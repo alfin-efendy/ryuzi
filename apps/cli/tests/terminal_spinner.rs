@@ -3,7 +3,9 @@
 //! is held and released one event at a time: fixtures/terminal/turn-spinner-row-120x40.json (the
 //! spinner row's states, and the tip row of a Turn older than 30 s) and
 //! fixtures/terminal/spinner-settings-120x40.json (the verbs and tips that `spinnerVerbs`,
-//! `spinnerTipsEnabled` and `spinnerTipsOverride` set).
+//! `spinnerTipsEnabled` and `spinnerTipsOverride` set), and
+//! fixtures/terminal/spinner-token-count-120x40.json (what the row, and an agent's rows, count
+//! and say while a reply streams).
 //!
 //! The glyph, the verb and the elapsed numbers are normalized as the fixtures say; the verb is
 //! checked on its own and the numbers against the snapshot's time. The composer's rows (36 to
@@ -20,12 +22,13 @@
 mod common;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    keys, post, quick, resize, row, sleep, text, wait_exit, wait_for, Capture, Probe, Step,
-    PRODUCT, VERSION,
+    keys, post, quick, resize, row, sleep, terminate, text, wait_exit, wait_for, Capture, Probe,
+    Step, PRODUCT, VERSION,
 };
 use regex::Regex;
+use serde_json::{json, Value};
 
 const SIZE: (usize, usize) = (120, 40);
 const MODEL: &str = "claude-opus-5-5";
@@ -868,4 +871,400 @@ fn next_turn_tip_cooldown_across_launches() {
         }
     }
     assert_tip_history(&probe, variant, name);
+}
+
+/// The replies of the variant `name` of spinner-token-count-120x40.json.
+fn counted(name: &str) -> Vec<Vec<Json>> {
+    let fixture = common::fixture("terminal/spinner-token-count-120x40.json");
+    let replies = variant(&fixture, name)["replies"].array();
+    replies.iter().map(|reply| reply.array().to_vec()).collect()
+}
+
+/// `events`, a recorded reply, as a queued script of the mock: a call reads note.txt, its input
+/// as long as the recorded one.
+fn reply_script(message: &str, events: &[Json]) -> String {
+    let number = |event: &Json, name: &str| event.get(name).map_or(0, Json::integer);
+    let pieces = events
+        .iter()
+        .filter(|event| event["event"].str() == "input_json_delta");
+    let length: i64 = pieces.map(|event| number(event, "characters")).sum();
+    let mut input = r#"{"file_path": "note.txt"}"#.to_owned();
+    while input.len() < length as usize {
+        input.push(' ');
+    }
+    let mut index = -1;
+    let mut script = String::new();
+    for event in events {
+        let kind = event["event"].str();
+        let delta = |delta: Value| json!({"type": "content_block_delta", "delta": delta});
+        let mut data = match kind {
+            "message_start" => json!({"type": kind, "message": {
+                "id": message, "type": "message", "role": "assistant", "model": "{{model}}",
+                "content": [], "stop_reason": null, "stop_sequence": null,
+                "usage": {"input_tokens": number(event, "inputTokens"), "output_tokens": 1},
+            }}),
+            "content_block_start" => {
+                index += 1;
+                let block = match event["block"].str() {
+                    "thinking" => json!({"type": "thinking", "thinking": "", "signature": ""}),
+                    "text" => json!({"type": "text", "text": ""}),
+                    tool => json!({
+                        "type": tool, "id": format!("toolu_{message}"), "name": "Read", "input": {},
+                    }),
+                };
+                json!({"type": kind, "content_block": block})
+            }
+            "thinking_delta" => {
+                let text = event.get("text").map_or("", Json::str);
+                let mut thinking = json!({"type": kind, "thinking": text});
+                if let Some(estimate) = event.get("estimatedTokens") {
+                    thinking["estimated_tokens"] = estimate.integer().into();
+                }
+                delta(thinking)
+            }
+            "text_delta" => delta(json!({"type": kind, "text": event["text"].str()})),
+            "signature_delta" => {
+                let signature = "c".repeat(number(event, "characters") as usize);
+                delta(json!({"type": kind, "signature": signature}))
+            }
+            "input_json_delta" => {
+                let rest = input.split_off(number(event, "characters") as usize);
+                let part = std::mem::replace(&mut input, rest);
+                delta(json!({"type": kind, "partial_json": part}))
+            }
+            "message_delta" => json!({
+                "type": kind,
+                "delta": {"stop_reason": event["stopReason"].str(), "stop_sequence": null},
+                "usage": {"output_tokens": number(event, "outputTokens")},
+            }),
+            _ => json!({"type": kind}),
+        };
+        let kind = data["type"].as_str().unwrap().to_owned();
+        if kind.starts_with("content_block") {
+            data["index"] = index.into();
+        }
+        script += &format!("event: {kind}\ndata: {data}\n\n");
+    }
+    script
+}
+
+/// Writes `scripts` to files of the probe and starts a mock that holds each event of them.
+fn paced_mock(probe: &Probe, scripts: &[String]) -> MockProvider {
+    let mut args = vec!["--reply", "ok", "--manual-ticks", "--target-model", MODEL];
+    let folder = probe.dir("scripts");
+    let write = |(at, script): (usize, &String)| {
+        let path = folder.join(format!("{at}.sse"));
+        std::fs::write(&path, script).unwrap();
+        path.display().to_string()
+    };
+    let files: Vec<String> = scripts.iter().enumerate().map(write).collect();
+    for file in &files {
+        args.extend(["--queue-events", file]);
+    }
+    MockProvider::start_with(&probe.dir("mock"), &args)
+}
+
+/// Releases the events of `replies` as the recording's mock paced them, and takes the screen just
+/// before each next one, at the step `<reply>-<event>`.
+fn paced(mock: &MockProvider, replies: &[Vec<Json>]) -> Vec<Step> {
+    // What the two steps of an event take besides the wait.
+    const STEPS: u64 = 40;
+    let wait = |event: &Json| match event["event"].str() {
+        // The recorded mock waited from the request on, which follows the tool's run.
+        "message_start" => event["waitMs"].integer() as u64 + 300,
+        _ => event["waitMs"].integer() as u64,
+    };
+    let waits = replies.iter().flatten().map(wait).skip(1).chain([400]);
+    let labels = replies.iter().enumerate();
+    let labels = labels.flat_map(|(at, reply)| (0..reply.len()).map(move |n| format!("{at}-{n}")));
+    let step = |(label, wait): (String, u64)| {
+        let release = tick(mock, &format!("tick-{label}"), 1);
+        [release, quick(sleep(&label, wait - STEPS))]
+    };
+    labels.zip(waits).flat_map(step).collect()
+}
+
+/// The number a row counts, 1.3k as 1,300, and the row with `{n}` in its place.
+fn number_apart(row: &str) -> (Option<i64>, String) {
+    let count = Regex::new(r"([\d.]+)(k?) tokens").unwrap();
+    let Some(parts) = count.captures(row) else {
+        return (None, row.to_owned());
+    };
+    let unit = if parts[2].is_empty() { 1.0 } else { 1_000.0 };
+    let number = (parts[1].parse::<f64>().unwrap() * unit).round() as i64;
+    let words = count.replace(row, "{n}${2} tokens");
+    (Some(number), words.into_owned())
+}
+
+/// Compares what `row` finds in the screen after each event of `replies` with the recorded rows. A
+/// number that stands over two events is the recorded one, or at the first of them off by the
+/// last steps of its run; one that still runs lies between those around it. The words may be
+/// those of the event before or after: a boundary can fall on either side of a snapshot.
+fn assert_counted(
+    capture: &Capture,
+    name: &str,
+    replies: &[Vec<Json>],
+    row: &dyn Fn(&str) -> Option<String>,
+) {
+    let recorded = |state: &Json| -> Option<Vec<(Option<i64>, String)>> {
+        let rows = match (state.get("row"), state.get("rowsByRun")) {
+            (Some(row), _) => std::slice::from_ref(row),
+            (None, Some(rows)) => rows.array(),
+            (None, None) => return None,
+        };
+        let shown = |row: &Json| (*row != Json::Null).then(|| number_apart(row.str()));
+        rows.iter().map(shown).collect()
+    };
+    let states: Vec<_> = (replies.iter().enumerate())
+        .flat_map(|(at, reply)| {
+            let states = reply.iter().enumerate();
+            states.map(move |(n, state)| (format!("{at}-{n}"), recorded(state)))
+        })
+        .collect();
+    let mut compared = 0;
+    for (at, (label, rows)) in states.iter().enumerate() {
+        let Some(rows) = rows else { continue };
+        let context = format!("{name} {label}");
+        let screen = capture.screen(label);
+        let got = row(label).unwrap_or_else(|| panic!("{context}: {:#?}", screen["rows"]));
+        let (number, words) = number_apart(&got);
+        let around = at.saturating_sub(1)..(at + 2).min(states.len());
+        let near: Vec<_> = (states[around].iter())
+            .filter_map(|(_, rows)| rows.as_ref())
+            .flatten()
+            .collect();
+        assert!(
+            near.iter().any(|(_, near)| *near == words),
+            "{context}: {got:?}, recorded {rows:?}"
+        );
+        let next = states.get(at + 1).and_then(|(_, next)| next.as_deref());
+        let stands = match (rows.as_slice(), next) {
+            ([(now, _)], Some([(next, _)])) => now == next,
+            _ => false,
+        };
+        // A row that was not there before, as of a view not open yet, says no least number.
+        let before = at.checked_sub(1).and_then(|at| states[at].1.as_deref());
+        let numbers = near.iter().map(|(number, _)| *number);
+        let least = numbers.clone().min().filter(|_| before.is_some()).flatten();
+        let between = number >= least && number <= numbers.max().flatten();
+        let settled = before.is_some_and(|before| before.iter().all(|row| row.0 == rows[0].0));
+        let off = if settled { 0 } else { 3 };
+        let same = match (number, rows[0].0) {
+            (Some(number), Some(recorded)) => number.abs_diff(recorded) <= off,
+            (number, recorded) => number == recorded,
+        };
+        assert!(
+            if stands { same } else { between },
+            "{context}: {got:?}, recorded {rows:?}"
+        );
+        compared += 1;
+    }
+    assert!(compared > 5, "{name}: {compared} rows compared");
+}
+
+/// The spinner row of a screen as spinner-token-count-120x40.json writes it.
+fn spinner_row(capture: &Capture, label: &str) -> Option<String> {
+    let spinner = Regex::new(r"^[·✢*✶✻✽●] Working…(?: \((?:\d+m )?\d+s(.*)\))?$").unwrap();
+    let rows = capture.screen(label)["rows"].strings();
+    let mut rows = rows.iter().map(|row| row.trim_end());
+    let row = rows.find(|row| spinner.is_match(row))?;
+    let note = spinner.captures(row).unwrap().get(1);
+    let thought = Regex::new(r"thought for \d+s").unwrap();
+    Some(match note {
+        None => "{frame} {verb}…".to_owned(),
+        Some(note) => {
+            let note = thought.replace(note.as_str(), "thought for {t}s");
+            format!("{{frame}} {{verb}}… ({{s}}s{note})")
+        }
+    })
+}
+
+/// A Turn of the main conversation: the spinner row counts and says what the recorded one does
+/// after each event, and a thinking group stands where it stood, with none for thinking without
+/// text.
+fn spinner_counts(name: &str, settings: &str) {
+    let replies = counted(name);
+    let probe = Probe::new();
+    std::fs::write(probe.dir("ws").join("note.txt"), "alpha\nbeta\n").unwrap();
+    probe.write_settings(settings);
+    let scripts = replies.iter().enumerate();
+    let scripts = scripts.map(|(at, reply)| reply_script(&format!("msg_{at}"), reply));
+    let mock = paced_mock(&probe, &scripts.collect::<Vec<_>>());
+    let mut steps = send();
+    steps.push(quick(sleep("requested", 700)));
+    steps.extend(paced(&mock, &replies));
+    steps.push(sleep("final", 1_000));
+    steps.extend(exit());
+    let capture = launch(&probe, &mock, &[], &steps, &[]);
+    assert_counted(&capture, name, &replies, &|label| {
+        spinner_row(&capture, label)
+    });
+
+    let time = Regex::new(r"^(?:● |  )(Thinking|Thought) for (?:\d+m )?\d+s").unwrap();
+    for (at, reply) in replies.iter().enumerate() {
+        for (n, state) in reply.iter().enumerate() {
+            // Where the runs differ a boundary is near. Thinking that shares a tool's row is not
+            // drawn as recorded.
+            if state.get("groupsByRun").is_some() || name == "reported-less" {
+                continue;
+            }
+            let label = format!("{at}-{n}");
+            let group = state.get("group").and_then(|group| group.get("8"));
+            let recorded = group.map_or(String::new(), |row| row.str().replace("{blink}", "  "));
+            let recorded = Some(recorded).filter(|row| row.starts_with("  Th"));
+            let screen = capture.screen(&label);
+            let shown = (6..34).map(|index| row(screen, index));
+            let mut shown = shown.filter(|row| time.is_match(row));
+            let shown = shown.next();
+            let shown = shown.map(|row| time.replace(&row, "  $1 for {g}s").into_owned());
+            assert_eq!(shown, recorded, "{name} {label}");
+        }
+    }
+    mock.finish();
+}
+
+/// An agent's replies: its footer row, or in a variant of a view the spinner row of its opened
+/// view, after each event. `named`, it is a teammate.
+fn agent_counts(name: &str, named: bool) {
+    let replies = counted(name);
+    let view = name.ends_with("-view");
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    std::fs::write(workspace.join("note.txt"), "alpha\nbeta\n").unwrap();
+    probe.write_settings(r#"{"teammateMode": "in-process"}"#);
+    let gate = probe.dir("gate").join("open");
+    let mut input = json!({
+        "description": "Worker Alpha", "prompt": "CHILD_ALPHA: read note.txt, then report.",
+        "subagent_type": "general-purpose",
+    });
+    match named {
+        true => input["name"] = "alpha".into(),
+        false => input["run_in_background"] = true.into(),
+    }
+    // The main conversation's two replies, then the agent's, each held until the gate opens.
+    let call = tool_use_script("msg_call", "toolu_launch", "Agent", &input.to_string());
+    let launched = text_script("msg_launched", "LAUNCHED");
+    let events = [&call, &launched].map(|script| script.matches("event: ").count());
+    let mut scripts = vec![
+        format!("@unless CHILD_ALPHA\n\n{call}"),
+        format!("@match toolu_launch\n\n{launched}"),
+    ];
+    let held = format!(
+        "@match CHILD_ALPHA\n@unless toolu_launch\n@hold {}",
+        gate.display()
+    );
+    let agents = replies.iter().enumerate();
+    scripts.extend(agents.map(|(at, reply)| {
+        let script = reply_script(&format!("msg_{at}"), reply);
+        format!("{held}\n\n{script}")
+    }));
+    let mock = paced_mock(&probe, &scripts);
+    let mut steps = send();
+    steps.push(tick(&mock, "call", events[0]));
+    steps.push(quick(sleep("called", 1_500)));
+    steps.push(tick(&mock, "launch", events[1]));
+    steps.push(wait_for("launched", "LAUNCHED"));
+    if view {
+        steps.push(keys("down", &["Down"]));
+        steps.push(keys("down-2", &["Down"]));
+        steps.push(keys("opened", &["Enter"]));
+    }
+    steps.push(quick(sleep("ready", 500)));
+    steps.push(quick(sleep("asked", 500)));
+    steps.extend(paced(&mock, &replies));
+    steps.push(terminate("end"));
+    probe.seed_profile(&[&workspace]);
+    let mut environment = vec![
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    if named {
+        environment.push(("RYUZI_EXPERIMENTAL_AGENT_TEAMS", "1".to_owned()));
+    }
+    let capture = probe.launch_observed(&[], &workspace, SIZE, &steps, &environment, |record| {
+        if record["label"].str() == "ready" {
+            std::fs::write(&gate, "").unwrap();
+        }
+    });
+    let footer = Regex::new(r" Worker Alpha .* (?:(?:\d+m )?\d+s( · [↑↓] .*)|idle)$").unwrap();
+    assert_counted(&capture, name, &replies, &|label| match view {
+        true => spinner_row(&capture, label),
+        false => {
+            let rows = capture.screen(label)["rows"].strings();
+            let found = rows
+                .iter()
+                .find_map(|row| footer.captures(row.trim_end()))?;
+            let count = found.get(1);
+            Some(count.map_or("idle".to_owned(), |count| {
+                format!("{{s}}s{}", count.as_str())
+            }))
+        }
+    });
+    mock.finish();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn spinner_counts_estimates_text_and_the_reported_output() {
+    spinner_counts("two-requests", "{}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn spinner_counts_a_call_right_after_the_thinking() {
+    spinner_counts("tool-after-thinking", "{}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn spinner_counts_thinking_text_and_signatures() {
+    spinner_counts("other-thinking", "{}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn spinner_counts_down_to_a_lower_reported_output() {
+    spinner_counts("reported-less", "{}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn spinner_holds_its_words_about_a_short_thinking() {
+    spinner_counts("short-thinking", "{}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn spinner_stands_while_a_reply_comes_with_reduced_motion() {
+    spinner_counts("reduced-motion", r#"{"prefersReducedMotion": true}"#);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agents_row_counts_its_reply_as_it_comes() {
+    agent_counts("agent-row", false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agents_row_takes_a_lower_reported_output() {
+    agent_counts("agent-less", false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_teammates_row_counts_its_reply_as_it_comes() {
+    agent_counts("teammate-row", true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agents_view_counts_and_says_that_it_thinks() {
+    agent_counts("agent-view", false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_teammates_view_counts_and_says_that_it_thinks() {
+    agent_counts("teammate-view", true);
 }

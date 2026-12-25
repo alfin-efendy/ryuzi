@@ -329,6 +329,7 @@ fn name(event: &Event) -> String {
         Event::CompactionStarted => "CompactionStarted".into(),
         Event::CompactionFinished(_) => "CompactionFinished".into(),
         Event::Delta(_) => "Delta".into(),
+        Event::Replied(output) => format!("Replied({output})"),
         Event::AccountRefused(..) => "AccountRefused".into(),
         Event::AgentReply(text, _) => format!("AgentReply({text})"),
         Event::AgentStarted(started) => format!("AgentStarted({})", started.call),

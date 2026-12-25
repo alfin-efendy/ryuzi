@@ -18,6 +18,7 @@ use super::messaging::{exact, Spelling};
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
 use crate::domain::cross_session::same_name;
 use crate::domain::teammate::Mode;
+use crate::domain::turn::counting::Following;
 
 mod alone;
 pub(super) mod shutdown;
@@ -274,8 +275,8 @@ pub struct Teammate {
     pub idle: bool,
     /// When its running or last Turn started.
     pub turn_started: Instant,
-    /// The tokens of its last reply.
-    pub tokens: u64,
+    /// What its replies came to so far, the one that streams too.
+    pub count: Following,
     pub said: Vec<Said>,
 }
 
@@ -453,7 +454,7 @@ impl Team {
                 started: now,
                 idle: false,
                 turn_started: now,
-                tokens: 0,
+                count: Following::default(),
                 said: vec![Said::From(LEAD.to_owned())],
             },
             inbox: VecDeque::new(),
@@ -595,10 +596,10 @@ impl Team {
         Some((target, Value::Object(routing)))
     }
 
-    /// Notes a reply of teammate `id` of `tokens` tokens.
-    pub(super) fn replied(&self, id: &str, tokens: u64) {
+    /// Goes on with the count of teammate `id`'s replies.
+    pub(in crate::application) fn follow(&self, id: &str, on: &mut dyn FnMut(&mut Following)) {
         if let Some(member) = self.lock().member(id) {
-            member.shown.tokens = tokens;
+            on(&mut member.shown.count);
         }
     }
 

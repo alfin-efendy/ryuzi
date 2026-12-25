@@ -183,6 +183,17 @@ impl Conversation {
         self.agents.mates.member(&task.task.id)
     }
 
+    /// The spinner row of the view of `member` at `now`, while a Turn of its runs: the Turn's
+    /// time, the tokens of its footer row and what the Model's thinking is at
+    /// (fixtures/terminal/spinner-token-count-120x40.json, teammate-view).
+    pub(in super::super) fn teammate_spinner(&self, member: &Teammate, now: Instant) -> String {
+        let elapsed = duration(now.saturating_duration_since(member.turn_started));
+        let awaited = !member.count.answering();
+        let (count, note) = self.reply_progress(&member.count, awaited, now);
+        let count = count.map_or_else(String::new, |count| format!(" · {count}"));
+        format!("✽ Working… ({elapsed}{count}{note})")
+    }
+
     /// Sends `line`, typed in the view of a teammate, to it as its next prompt.
     pub(in super::super) fn message_teammate(&mut self, line: String) {
         if let Some(id) = self.viewed_teammate().map(|member| member.id.clone()) {

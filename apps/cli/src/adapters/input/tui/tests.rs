@@ -31,7 +31,7 @@ use crate::adapters::output::credentials::tests::Scrambling;
 use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::journal::{Entrypoint, Writer};
 use crate::adapters::output::profile::tests::Scratch;
-use crate::adapters::output::recording::Recording;
+use crate::adapters::output::recording::{Piece, Recording};
 use crate::adapters::output::{agents, mcp, plugins, tools};
 use crate::application::assembly::{resumed_mode, Opening as ModeOpening};
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
@@ -47,7 +47,7 @@ use crate::domain::mention;
 use crate::domain::permission::{self, Mode, Places, Policy, Rule, Source};
 use crate::domain::renderer::Renderer;
 use crate::domain::session::{Login, Message};
-use crate::domain::turn::{Answer, Connection, Limit, TurnError};
+use crate::domain::turn::{self, Answer, Connection, Limit, TurnError};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
 mod argument_rows;
@@ -99,6 +99,7 @@ mod slash_recordings;
 mod status;
 mod subagent_recordings;
 mod table_wraps;
+mod thinking_count;
 mod vim_turn_keys;
 mod window_activation;
 mod workflow_rows;
@@ -3296,6 +3297,29 @@ fn scripted(
     (shell, release)
 }
 
+/// As [`scripted`], a reply that thinks and greets, its thinking delta reported in two parts: to
+/// the Client and as the stream's event, which counts it.
+fn greeting(boot: &mut Boot) -> (Shell<'_>, Sender<()>) {
+    let thought = "The user wants a short greeting.";
+    let script = vec![
+        Piece::Delta(Delta::BlockStart { thinking: true }),
+        Piece::Delta(Delta::Thinking(thought.into())),
+        Piece::Event(turn::Event::Thinking {
+            text: thought.into(),
+            estimated_tokens: None,
+        }),
+        Piece::Delta(Delta::BlockEnd),
+        Piece::Delta(Delta::BlockStart { thinking: false }),
+        Piece::Delta(Delta::Text("Hello world.".into())),
+        Piece::Delta(Delta::BlockEnd),
+    ];
+    let (anthropic, release) = anthropic().streaming(script, None);
+    let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.transcript.clear();
+    (shell, release)
+}
+
 /// fixtures/terminal/thinking-and-tool-blocks-120x40.json, the thinking prompt: the spinner
 /// says it is thinking from the thinking block's start and counts the thinking text; the block's
 /// stop draws the running group, its first two cells blinking, with the thinking text under it;
@@ -3303,16 +3327,8 @@ fn scripted(
 /// collapses the group to one row and draws the reply.
 #[test]
 fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
-    let deltas = vec![
-        Delta::BlockStart { thinking: true },
-        Delta::Thinking("The user wants a short greeting.".into()),
-        Delta::BlockEnd,
-        Delta::BlockStart { thinking: false },
-        Delta::Text("Hello world.".into()),
-        Delta::BlockEnd,
-    ];
     let mut boot = Boot::default();
-    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    let (mut shell, release) = greeting(&mut boot);
     shell.enter("Think, then say hello.");
     let spinner = |shell: &Shell, after: Duration| {
         shell.conversation.spinner(Instant::now() + after).unwrap()
@@ -3322,6 +3338,7 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
         shell.wait(|shell| spinner(shell, Duration::ZERO).ends_with(text));
     };
     step(&mut shell, "Working… (0s · thinking)");
+    release.send(()).unwrap();
     step(&mut shell, "Working… (0s · ↓ 8 tokens · thinking)");
     assert!(!shell.screen().iter().any(|row| row.contains("greeting")));
 
@@ -3334,10 +3351,13 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
     );
     assert!(spinner(&shell, Duration::ZERO).ends_with("(0s · ↓ 8 tokens · thinking)"));
 
-    step(&mut shell, "Working… (0s · ↓ 8 tokens · thought for 0s)");
-    // The note about the thinking time goes after about two seconds.
-    assert!(spinner(&shell, Duration::from_secs(3)).ends_with("(3s · ↓ 8 tokens)"));
-    step(&mut shell, " · ↓ 11 tokens · thought for 0s)");
+    // A thinking shorter than two seconds shows for two, and then how long it took for two.
+    let after = |shell: &Shell, ms| spinner(shell, Duration::from_millis(ms));
+    release.send(()).unwrap();
+    shell.wait(|shell| after(shell, 2_500).ends_with(" · ↓ 8 tokens · thought for 1s)"));
+    assert!(after(&shell, 0).ends_with("Working… (0s · ↓ 8 tokens · thinking)"));
+    assert!(after(&shell, 5_000).ends_with("(5s · ↓ 8 tokens)"));
+    step(&mut shell, " · ↓ 11 tokens · thinking)");
 
     release.send(()).unwrap();
     shell.wait(|shell| shell.screen()[10] == "● Hello world.");
@@ -3354,21 +3374,14 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
 /// 0.6 s apart (evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120) and the fixture's timing
 /// runs describe them (fixtures/terminal/thinking-and-tool-blocks-120x40.json, evidence
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f): 'Thinking for' and 'Thought for' give the Turn's
-/// elapsed time when the thinking block stopped, and keep it; the spinner's 'thought for' gives the
-/// time from the thinking block's start to the next block's start, rounded, and stays about two
+/// elapsed time when the thinking block stopped, the first only once the next block started and
+/// until then the time that goes on (spinner-token-count-120x40.json, other-thinking); the
+/// spinner's 'thought for' gives the time from the thinking block's start to the next block's start, rounded, and stays about two
 /// seconds from that start, after the text block stops too.
 #[test]
 fn the_thinking_times_follow_the_turn_and_the_blocks() {
-    let deltas = vec![
-        Delta::BlockStart { thinking: true },
-        Delta::Thinking("The user wants a short greeting.".into()),
-        Delta::BlockEnd,
-        Delta::BlockStart { thinking: false },
-        Delta::Text("Hello world.".into()),
-        Delta::BlockEnd,
-    ];
     let mut boot = Boot::default();
-    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    let (mut shell, release) = greeting(&mut boot);
     let start = Instant::now();
     shell.enter("Think, then say hello.");
     let at = |ms: u64| start + Duration::from_millis(ms);
@@ -3388,12 +3401,14 @@ fn the_thinking_times_follow_the_turn_and_the_blocks() {
     };
     deliver(&mut shell, 3_000);
     deliver(&mut shell, 3_500);
+    deliver(&mut shell, 3_500);
     deliver(&mut shell, 5_200);
     let group = |shell: &Shell, ms: u64| shell.conversation.group(at(ms), WIDTH).unwrap();
     assert!(group(&shell, 5_400)[0].ends_with("Thinking for 5s…"));
-    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 5s…"));
+    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 9s…"));
 
     deliver(&mut shell, 6_600);
+    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 5s…"));
     let spinner = |shell: &Shell, ms: u64| shell.conversation.spinner(at(ms)).unwrap();
     // The Turn started just after `start`, so its seventh second ends just after 7 s.
     assert!(spinner(&shell, 7_100).ends_with("(7s · ↓ 8 tokens · thought for 4s)"));
