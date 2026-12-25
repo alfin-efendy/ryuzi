@@ -443,6 +443,13 @@ fn escape_goes_on_in_the_worktree() {
     }
 }
 
+/// /clear begins a Session in the same worktree, and the shell asks about it as before.
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn clear_goes_on_in_the_worktree() {
+    Bench::new("clear-stay").replay("clear-stay");
+}
+
 /// A worktree with nothing to lose goes without a question, unless the Session has a name; one
 /// the Session entered by `path` stays.
 #[test]

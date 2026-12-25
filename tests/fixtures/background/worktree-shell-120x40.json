@@ -6460,6 +6460,234 @@
         "status": {"c12wt": []}
       }
     },
+    "clear-stay": {
+      "note": "/clear in a worktree: the next Session works there, `!pwd` and /status show it, and /exit asks about it.",
+      "queue": [
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {
+          "toolUse": {
+            "id": "toolu_w_write1",
+            "name": "Write",
+            "input": {"file_path": "{run}\\ws\\.claude\\worktrees\\c12wt\\dirty.txt", "content": "dirty\n"}
+          }
+        },
+        {"text": "WORK-DONE"},
+        {"text": "SHELL-DONE"},
+        {"text": "AFTER-DONE"},
+        {"text": "SPARE-DONE"}
+      ],
+      "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+      "runs": 1,
+      "runPathCells": 71,
+      "providerRequests": 6,
+      "steps": [
+        {
+          "label": "work",
+          "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "● WORK-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "cleared",
+          "input": [{"text": "/clear"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ /clear",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "pwd",
+          "input": [{"text": "!pwd"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ /clear",
+            "8": "! pwd",
+            "9": "  ⎿  {runPosix}/ws/.claude/worktrees/c12wt",
+            "11": "● SHELL-DONE",
+            "13": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "status",
+          "input": [{"text": "/status"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": "✻ {verb} for {time} · done {clock}",
+            "2": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "3": "  Settings  Status   Config   Usage   Stats",
+            "5": "  Version:                    2.1.337",
+            "6": "  Session name:               /rename to add a name",
+            "7": "  Session ID:                 {sessionId}",
+            "8": "  Session kind:               interactive",
+            "9": "  Peer address:               uds:\\\\.\\pipe\\LOCAL\\cc-msg-70fb825adbd709b919a1913caeaafe44",
+            "10": "  cwd:                        {run}\\ws\\.claude\\workt",
+            "11": "                              rees\\c12wt",
+            "12": "  Auth token:                 none",
+            "13": "  API key:                    ANTHROPIC_API_KEY",
+            "14": "  Anthropic base URL:         http://127.0.0.1:49219",
+            "15": "  Proxy:                      http://127.0.0.1:9",
+            "17": "  Model:                      Default (claude-opus-5-5)",
+            "18": "  Setting sources:            User settings",
+            "19": "  Managed settings (remote):  not fetched — not available with a custom ANTHROPIC_BASE_URL",
+            "20": "  Organization policy:        not fetched with a custom ANTHROPIC_BASE_URL",
+            "21": "  Auto mode server:           Disabled",
+            "22": "  Features:                   some aren't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set, such as",
+            "23": "                              /advisor, /artifact-diagramming, /design, /design-login, /design-sync, /import,",
+            "24": "                              /skill-doctor: https://code.claude.com/docs/en/env-vars",
+            "26": "  System diagnostics",
+            "27": "  ⚠ Native installation exists but {run}\\.local\\bin",
+            "28": "    is not in your PATH. Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add the",
+            "29": "    path above. Then restart your terminal.",
+            "30": "  ⚠ Running native installation but config install method is 'not set'",
+            "31": "    Run `claude install` to update configuration",
+            "32": "  ⚠ claude command at {run}\\.local\\bin\\claude.exe",
+            "33": "    missing or broken ({run}\\.local\\bin does not",
+            "34": "    exist)",
+            "35": "    Run claude install to repair the installation.",
+            "37": "  ←/→ to switch · Esc to close"
+          }
+        },
+        {
+          "label": "status-closed",
+          "input": [{"keys": ["Escape"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ /clear",
+            "8": "! pwd",
+            "9": "  ⎿  {runPosix}/ws/.claude/worktrees/c12wt",
+            "11": "● SHELL-DONE",
+            "13": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "afterwards",
+          "input": [{"text": "Still here?"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ /clear",
+            "8": "! pwd",
+            "9": "  ⎿  {runPosix}/ws/.claude/worktrees/c12wt",
+            "11": "● SHELL-DONE",
+            "13": "✻ {verb} for {time} · done {clock}",
+            "15": "❯ Still here?",
+            "17": "● AFTER-DONE",
+            "19": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "question",
+          "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ /clear",
+            "8": "! pwd",
+            "9": "  ⎿  {runPosix}/ws/.claude/worktrees/c12wt",
+            "11": "● SHELL-DONE",
+            "13": "✻ {verb} for {time} · done {clock}",
+            "15": "❯ Still here?",
+            "17": "● AFTER-DONE",
+            "19": "✻ {verb} for {time} · done {clock}",
+            "31": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "32": "  Exiting worktree session",
+            "33": "  You have 1 uncommitted file. These will be lost if you remove the worktree.",
+            "35": "  ❯ 1. Keep worktree    Stays at {run}\\ws\\.claude\\wo",
+            "36": "                        rktrees\\c12wt",
+            "37": "    2. Remove worktree  All changes and commits will be lost.",
+            "39": "  Enter to confirm · Esc to cancel"
+          }
+        },
+        {
+          "label": "answered-1",
+          "input": [{"keys": ["Enter"]}],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --worktree \"c12wt\" --resume {sessionId}",
+            "3": "Worktree kept. Your work is saved at {run}\\ws\\.claude\\",
+            "4": "worktrees\\c12wt on branch worktree-c12wt"
+          },
+          "cursor": [5, 0]
+        }
+      ],
+      "toolResults": {
+        "toolu_w_sel": {
+          "content": [
+            {"type": "tool_reference", "tool_name": "EnterWorktree"},
+            {"type": "tool_reference", "tool_name": "ExitWorktree"}
+          ]
+        },
+        "toolu_w_enter1": {
+          "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        "toolu_w_write1": {
+          "content": "File created successfully at: {run}\\ws\\.claude\\worktrees\\c12wt\\dirty.txt (file state is current in your context — no need to Read it back)"
+        }
+      },
+      "exitCode": 0,
+      "after": {
+        "worktreeList": [
+          "worktree {runSlash}/ws",
+          "HEAD {commit1}",
+          "branch refs/heads/main",
+          "",
+          "worktree {runSlash}/ws/.claude/worktrees/c12wt",
+          "HEAD {commit1}",
+          "branch refs/heads/worktree-c12wt",
+          ""
+        ],
+        "branches": ["main first", "worktree-c12wt first"],
+        "folders": {"c12wt": [".git", "README.md", "dirty.txt"]},
+        "status": {"c12wt": ["?? dirty.txt"]}
+      }
+    },
     "background-dirty": {
       "note": "A background shell runs as well: only the worktree question appears; Keep stops the shell.",
       "queue": [
