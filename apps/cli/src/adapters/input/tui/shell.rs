@@ -522,7 +522,7 @@ impl Shell<'_> {
             self.list_start = None;
         }
         if let Some(mut dialog) = self.export.take() {
-            match dialog.input(input, &self.workspace) {
+            match dialog.input(input, &self.folder()) {
                 None => self.export = Some(dialog),
                 Some(export::Choice::Result(result)) => self.export_result(dialog.line, result),
                 Some(export::Choice::Clipboard) => {
@@ -1849,13 +1849,19 @@ impl Shell<'_> {
         }
     }
 
+    /// The folder the Session works in: the worktree it is in, or else the launch's folder.
+    fn folder(&self) -> PathBuf {
+        let entered = self.conversation.worktree();
+        entered.map_or_else(|| self.workspace.clone(), |entered| entered.path)
+    }
+
     fn export(&mut self, line: String, filename: &str) {
         if filename.is_empty() {
             let mask = self.conversation.credential_mask();
             self.export = Some(export::Dialog::new(line, &self.transcript, mask));
             return;
         }
-        match export::path(&self.workspace, filename) {
+        match export::path(&self.folder(), filename) {
             Ok(path) => {
                 let result = self.export_to(&path, false);
                 self.finish_export(line, &path, result);

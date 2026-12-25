@@ -398,6 +398,13 @@ fn a_mention_reads_the_file_of_the_worktree() {
     }
 }
 
+/// export: a file /export names without a folder is written in the worktree.
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn an_export_is_written_in_the_worktree() {
+    Bench::new("export").replay("export");
+}
+
 /// registration: the folder the other Sessions list for the shell is the worktree from
 /// EnterWorktree to ExitWorktree. The Model's commands print it from the Session's registration.
 #[test]
