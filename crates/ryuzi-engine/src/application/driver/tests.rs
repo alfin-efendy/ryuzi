@@ -1966,13 +1966,62 @@ impl tools::mcp::Mcp for LongResult {
     }
 }
 
+/// Actions of the shell or of print mode that may call the tool of a [`LongResult`].
+fn long_result(characters: usize, shell: bool) -> Actions<Ran> {
+    use crate::domain::permission::{Rule, Source};
+
+    let mut policy = Policy::default();
+    policy.allow(Rule::parse("mcp__peer__read").unwrap(), Source::CliArg);
+    let places = Places {
+        working: vec![PathBuf::from("workspace")],
+        home: None,
+    };
+    let actions = Actions::new(policy, places, Ran::default());
+    let mut actions = match shell {
+        true => actions.for_client(ClientCapabilities::all(), Entrypoint::Shell),
+        false => actions.for_client(ClientCapabilities::none(), Entrypoint::Print),
+    };
+    actions.set_session("one", PathBuf::from("one/tool-results"));
+    let server = tools::mcp::Server {
+        name: "peer".into(),
+        source: "dynamic",
+        display_name: Some("Peer".into()),
+        instructions: None,
+        tools: vec![tools::mcp::Tool {
+            name: "read".into(),
+            title: None,
+            description: None,
+            input_schema: serde_json::json!({"type": "object"}),
+        }],
+    };
+    actions.set_mcp(LongResult(server, characters));
+    actions
+}
+
+/// The turns of a Model that calls the tool of a [`LongResult`] as `long`.
+fn long_result_turns() -> Vec<Vec<Content>> {
+    vec![
+        vec![call("long", "mcp__peer__read", serde_json::json!({}))],
+        vec![text("Read.")],
+    ]
+}
+
+/// Whether the Model was told, in its second request, of the file the result was saved in.
+fn told_of_the_file(provider: &Recording) -> bool {
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    requests[1].messages.iter().any(|message| {
+        matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|block| {
+            matches!(block, Content::ToolResult(result) if result.content.contains("long.json"))
+        }))
+    })
+}
+
 /// The driver gives a Turn's Actions what counts a result on the account that answers it: a text
 /// of 90,000 characters is asked about once, kept by its estimate and saved for its length. On a
 /// route without a count request nothing is asked, and a text is saved from 200,000 characters on.
 #[test]
 fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
-    use crate::domain::permission::{Rule, Source};
-
     let cases = [
         (false, 90_000, true),
         (true, 199_999, false),
@@ -1984,63 +2033,37 @@ fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
             let models = ["main-model"];
             let mut provider = Recording::new("anthropic", "Anthropic", &models, Some(models[0]));
             provider.uncounted = uncounted;
-            provider
-                .turns(vec![
-                    vec![call("long", "mcp__peer__read", serde_json::json!({}))],
-                    vec![text("Read.")],
-                ])
-                .shared()
+            provider.turns(long_result_turns()).shared()
         };
         let mut chat = signed_in(&provider);
         let prompts = Prompts::default();
-        let mut policy = Policy::default();
-        policy.allow(Rule::parse("mcp__peer__read").unwrap(), Source::CliArg);
-        let places = Places {
-            working: vec![PathBuf::from("workspace")],
-            home: None,
-        };
-        let mut actions = Actions::new(policy, places, Ran::default());
-        actions = if shell {
-            actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
-        } else {
-            actions.for_client(ClientCapabilities::none(), Entrypoint::Print)
-        };
-        actions.set_session("one", PathBuf::from("one/tool-results"));
-        let server = tools::mcp::Server {
-            name: "peer".into(),
-            source: "dynamic",
-            display_name: Some("Peer".into()),
-            instructions: None,
-            tools: vec![tools::mcp::Tool {
-                name: "read".into(),
-                title: None,
-                description: None,
-                input_schema: serde_json::json!({"type": "object"}),
-            }],
-        };
-        actions.set_mcp(LongResult(server, size));
         let mut handle = Handle::new(environment());
         let mut turn = recorded_in(&mut chat, "read", &prompts);
-        turn.actions = Some(Arc::new(Mutex::new(actions)));
+        turn.actions = Some(Arc::new(Mutex::new(long_result(size, shell))));
         let submitted = handle.submit(turn);
         until_end(&submitted.events, &mut |_| Some(Answer::Yes))
             .1
             .unwrap();
-        assert_eq!(provider.requests().len(), 2);
-        let requests = provider.requests();
-        let named = requests[1].messages.iter().any(|message| {
-            matches!(
-                message, Message::UserBlocks(blocks) if blocks.iter().any(|block| matches!(
-                    block, Content::ToolResult(result) if result.content.contains("long.json")
-                ))
-            )
-        });
-        assert_eq!(named, saved, "{size}");
+        assert_eq!(told_of_the_file(&provider), saved, "{size}");
         assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default)]);
         let counted = provider.counted();
         assert_eq!(counted.len(), usize::from(!uncounted), "{size}");
         assert!(counted.iter().all(|text| *text == "x".repeat(size)));
     }
+}
+
+/// A Combo's Turn counts a result on the target that answered, which no one knew when the Turn
+/// began.
+#[test]
+fn a_combos_tool_server_result_is_counted_on_the_target_that_answered() {
+    let (mut chat, second) = refusing_combo_to(long_result_turns());
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.actions = Some(Arc::new(Mutex::new(long_result(90_000, false))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    assert!(told_of_the_file(&second));
+    assert_eq!(second.counted().len(), 1);
 }
 
 /// A journal that keeps the mode each prompt's record carries.
@@ -2521,6 +2544,11 @@ fn the_end_names_the_model_that_answered_after_a_fallback_or_a_combo() {
 }
 
 fn refusing_combo() -> (Chat, Arc<Recording>) {
+    refusing_combo_to(vec![vec![text("From the second.")]])
+}
+
+/// A Combo whose first target refuses the account, and whose second answers with `turns`.
+fn refusing_combo_to(turns: Vec<Vec<Content>>) -> (Chat, Arc<Recording>) {
     let refused = TurnError::Answered(Box::new(crate::domain::turn::Answer {
         status: 403,
         account_refused: true,
@@ -2531,7 +2559,7 @@ fn refusing_combo() -> (Chat, Arc<Recording>) {
         Recording::new("openai", "OpenAI", &["one"], Some("one")).scripted(vec![], Some(refused));
     drop(gate);
     let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two"))
-        .turns(vec![vec![text("From the second.")]])
+        .turns(turns)
         .shared();
     let providers: Vec<Arc<dyn Provider>> = vec![first.shared(), second.clone()];
     let mut chat = Chat::new(providers, Box::new(Memory::default()));
