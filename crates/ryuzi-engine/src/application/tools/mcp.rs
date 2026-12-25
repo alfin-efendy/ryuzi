@@ -235,11 +235,22 @@ fn definitions(
 
 /// What a call that may move to the background gave.
 enum Called {
-    /// The answer: the result, and its blocks when the Model gets them one by one, as those of a
-    /// picture or of a result that was cut.
-    Answered(CallResult, Option<Vec<ResultBlock>>),
+    /// The answer: the result, and what the Model gets of it when that is not its texts as they
+    /// came.
+    Answered(CallResult, Option<Fitted>),
     /// The call moved to the background: the result's text ([`super::mcp_task::moved`]).
     Moved(String),
+}
+
+/// What the Model gets of a result that does not go as it came.
+enum Fitted {
+    /// Its blocks one by one, as those of a picture or of a result that was cut.
+    Apart(Vec<ResultBlock>),
+    /// The text that names the file of a result over the token limit. The records hold it too.
+    Named(String),
+    /// The text with a preview of the file of a result that is too long. The records hold the
+    /// blocks it stands for.
+    Preview(String),
 }
 
 /// The bytes of base64 data as the reference's `atob` reads it: ASCII white space is dropped and
@@ -421,8 +432,8 @@ impl<E: Effects> Actions<E> {
     /// chunk-wfknskkg.js `Ie`). One over the token limit is saved in a file that its text then
     /// names, or cut when it holds a picture, the saving is off or no file could be written. One
     /// whose text is still too long is saved with a preview. `pictured` holds the blocks of a
-    /// result that came with a picture, which can all be texts by now; the blocks come back when
-    /// the Model gets them one by one.
+    /// result that came with a picture, which can all be texts by now. `content` becomes the
+    /// blocks the records hold, and what the Model gets comes back when it is not their texts.
     fn fit_mcp(
         &mut self,
         call: &ToolUse,
@@ -430,7 +441,7 @@ impl<E: Effects> Actions<E> {
         content: &mut Vec<Value>,
         pictured: Option<Vec<ResultBlock>>,
         cancel: &Cancel,
-    ) -> Result<Option<Vec<ResultBlock>>, String> {
+    ) -> Result<Option<Fitted>, String> {
         let limits = self.result_limits;
         let slot = self.result_counter.lock();
         let counter = slot.unwrap_or_else(|p| p.into_inner()).clone();
@@ -460,8 +471,7 @@ impl<E: Effects> Actions<E> {
                     .then(|| self.save_over_limit(server, tool, &blocks))
                     .flatten();
                 if let Some(text) = saved {
-                    *content = vec![json!({"type":"text","text":text})];
-                    return Ok(None);
+                    return Ok(Some(Fitted::Named(text)));
                 }
                 // The Provider is asked again before a cut, as recorded
                 // (mcp-result-forms-print.json, e-false).
@@ -485,11 +495,10 @@ impl<E: Effects> Actions<E> {
             });
             if let Some(path) = saved {
                 let text = super::bash::persisted(&path, &json, &json);
-                *content = vec![json!({"type":"text","text":text})];
-                return Ok(None);
+                return Ok(Some(Fitted::Preview(text)));
             }
         }
-        Ok(apart.then_some(blocks))
+        Ok(apart.then_some(Fitted::Apart(blocks)))
     }
 
     /// Saves a result over the token limit, one text as it is and several as JSON: what the
@@ -659,7 +668,7 @@ impl<E: Effects> Actions<E> {
         // An error result is its text blocks alone: its pictures are not sent and not saved
         // (chunk-bh762e2f.js `sS`). A picture that cannot be read fails the result as a plain
         // error that names the server.
-        let blocks = if reply.is_error {
+        let fitted = if reply.is_error {
             reply
                 .content
                 .retain(|block| block["type"].as_str().is_none_or(|kind| kind != "image"));
@@ -686,7 +695,7 @@ impl<E: Effects> Actions<E> {
                 Err(message) => return Err(message),
             }
         };
-        Ok(Called::Answered(reply, blocks))
+        Ok(Called::Answered(reply, fitted))
     }
 
     pub(super) fn run_mcp(
@@ -702,17 +711,17 @@ impl<E: Effects> Actions<E> {
             // The move's result is the call's, a text block of its own
             // (fixtures/background/bg-mcp-task-print.json, userRecords[0]).
             Ok(Called::Moved(text)) => {
-                let blocks = vec![json!({"type":"text","text":text})];
+                let record = json!([{"type":"text","text":text}]);
                 return (
                     ToolResult::ran(&call.id, text, None),
                     Report::Mcp {
                         grant,
-                        blocks: Some(blocks),
-                        plain_error: false,
+                        record: Some(record),
+                        blocks: true,
                     },
                 );
             }
-            Ok(Called::Answered(reply, blocks)) => Ok((reply, blocks)),
+            Ok(Called::Answered(reply, fitted)) => Ok((reply, fitted)),
             Err(error) => Err(error),
         };
         if cancel.stopped() && reply.is_err() {
@@ -731,33 +740,44 @@ impl<E: Effects> Actions<E> {
             announcements.push(Message::System(announcement));
         }
         let mut sent = Vec::new();
-        let reply = reply.and_then(|(reply, blocks)| {
-            let text = match &blocks {
-                // The text blocks joined: a result of one picture and its caption has always
-                // said `caption\nsource` here.
-                Some(blocks) => blocks
-                    .iter()
-                    .filter_map(|block| match block {
-                        ResultBlock::Text(text) => Some(text.as_str()),
-                        ResultBlock::Image(_) => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                None => text(&reply.content)?,
+        // The text the Model gets, what the records hold, and whether those are the blocks the
+        // Model gets.
+        let reply = reply.and_then(|(reply, fitted)| {
+            let content = json!(reply.content);
+            let (text, record, blocks) = match fitted {
+                None => (text(&reply.content)?, content, true),
+                Some(Fitted::Apart(blocks)) => {
+                    // The text blocks joined: a result of one picture and its caption has always
+                    // said `caption\nsource` here.
+                    let text = blocks
+                        .iter()
+                        .filter_map(|block| match block {
+                            ResultBlock::Text(text) => Some(text.as_str()),
+                            ResultBlock::Image(_) => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    sent = blocks;
+                    (text, content, true)
+                }
+                Some(Fitted::Named(text)) => (text.clone(), json!(text), false),
+                Some(Fitted::Preview(text)) => (text, content, false),
             };
-            sent = blocks.unwrap_or_default();
-            Ok((text, reply))
+            Ok((text, record, blocks, reply))
         });
         // The stdio fault recording uses an explicit rule. Bypass mode keeps
         // its existing pipe diagnostic.
         let closed = matches!(grant, Grant::Rule(_))
             && matches!(&reply, Err(message) if message == "MCP server closed its output");
-        let plain_error = closed || reply.as_ref().is_ok_and(|(_, reply)| reply.plain_error);
-        let (text, error, blocks) = match reply {
-            Ok((mut text, reply)) => {
+        let plain_error = closed || reply.as_ref().is_ok_and(|(.., reply)| reply.plain_error);
+        let failed = |text: &str| json!(format!("Error: {text}"));
+        let (text, error, record, blocks) = match reply {
+            Ok((mut text, mut record, mut blocks, reply)) => {
                 if reply.is_error {
                     // A failed call's text keeps its first and last characters, as a command's.
+                    // The records hold it as it is here, without the note that may follow.
                     text = super::bash::cut_middle(text);
+                    (record, blocks) = (failed(&text), false);
                 }
                 // The tool's own error, from either transport, may come from a call made without
                 // its schema (mcp-result-forms-print.json, c-error and d-error).
@@ -786,17 +806,17 @@ impl<E: Effects> Actions<E> {
                          report a capability as unavailable without first searching."
                     )));
                 }
-                (
-                    text,
-                    reply.is_error.then_some(true),
-                    (!plain_error).then_some(reply.content),
-                )
+                (text, reply.is_error.then_some(true), Some(record), blocks)
             }
-            Err(_) if closed => ("Connection closed".into(), Some(true), None),
+            Err(_) if closed => {
+                let text = "Connection closed";
+                (text.into(), Some(true), Some(failed(text)), false)
+            }
             Err(message) => (
                 format!("<tool_use_error>{message}</tool_use_error>"),
                 Some(true),
                 None,
+                false,
             ),
         };
         // The first picture sent stays in `image`, with the joined text in `content`, as a
@@ -813,8 +833,8 @@ impl<E: Effects> Actions<E> {
             },
             Report::Mcp {
                 grant,
+                record,
                 blocks,
-                plain_error,
             },
         )
     }

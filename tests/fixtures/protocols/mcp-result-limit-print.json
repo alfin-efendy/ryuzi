@@ -136,6 +136,17 @@
           ]
         }
       ],
+      "toolUseResult": {
+        "content": "blocks",
+        "blocks": [
+          {
+            "type": "text",
+            "role": "peer text",
+            "characters": 49000,
+            "isUnitText": true
+          }
+        ]
+      },
       "savedFiles": [],
       "result": {
         "subtype": "success",
@@ -312,6 +323,17 @@
           "endsWith": "..\n</persisted-output>"
         }
       ],
+      "toolUseResult": {
+        "content": "blocks",
+        "blocks": [
+          {
+            "type": "text",
+            "role": "peer text",
+            "characters": 50001,
+            "isUnitText": true
+          }
+        ]
+      },
       "savedFiles": [
         {
           "name": "toolu_f11_p_50001.json",
@@ -488,6 +510,17 @@
           "endsWith": "..\n</persisted-output>"
         }
       ],
+      "toolUseResult": {
+        "content": "blocks",
+        "blocks": [
+          {
+            "type": "text",
+            "role": "peer text",
+            "characters": 400000,
+            "isUnitText": true
+          }
+        ]
+      },
       "savedFiles": [
         {
           "name": "toolu_f11_a_huge.json",
@@ -971,6 +1004,11 @@
           "maskedDigest": "sha256:5386332cb1824b03"
         }
       ],
+      "toolUseResult": {
+        "content": "string",
+        "kind": "as-the-model-got-it",
+        "characters": 1614
+      },
       "savedFiles": [
         {
           "name": "mcp-probe-text-{ms}-{rand}.txt",
@@ -2438,5 +2476,5 @@
       "variables": "MAX_MCP_OUTPUT_TOKENS, ENABLE_MCP_LARGE_OUTPUT_FILES and MCP_TRUNCATION_PROMPT_OVERRIDE name no product; the recordings set them under these names (ADR 0004)."
     }
   },
-  "coverage": "The mock Provider's count is fixed at 12, so the count could not be moved: under, at and over the limit are made with MAX_MCP_OUTPUT_TOKENS 13, 12 and 11. A count that is over a default limit of 25000 (and so the reference saving a text of 50000 characters or fewer at the default limit) was not recorded: no text up to 50000 characters is saved at the default limit, and the mock cannot answer more than 12. Not recorded: the vendor flag that replaces the default limit (the reference reads it from a server answer a user cannot set), the 'persist byte limit' cut of a very large text, a count_tokens request that fails (the first layer then falls back to the estimate), a Provider route with no token count, a result of structuredContent, a text block with annotations or _meta, an image that is not image/png, and the picture from a Streamable HTTP server beyond the one case here (ticket 48 records pictures). One run for each case; b-zero, c-error-huge, a-ask, g-image, e-false and c-two were run twice with the same facts."
+  "coverage": "The mock Provider's count is fixed at 12, so the count could not be moved: under, at and over the limit are made with MAX_MCP_OUTPUT_TOKENS 13, 12 and 11. A count that is over a default limit of 25000 (and so the reference saving a text of 50000 characters or fewer at the default limit) was not recorded: no text up to 50000 characters is saved at the default limit, and the mock cannot answer more than 12. Not recorded: the vendor flag that replaces the default limit (the reference reads it from a server answer a user cannot set), the 'persist byte limit' cut of a very large text, a count_tokens request that fails (the first layer then falls back to the estimate), a Provider route with no token count, a result of structuredContent, a text block with annotations or _meta, an image that is not image/png, and the picture from a Streamable HTTP server beyond the one case here (ticket 48 records pictures). One run for each case; b-zero, c-error-huge, a-ask, g-image, e-false and c-two were run twice with the same facts. The comparator's stream-json of these cases was not recorded, only its journal: `toolUseResult` is the member of that name in the journal's record of the result."
 }

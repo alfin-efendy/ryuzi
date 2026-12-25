@@ -559,10 +559,15 @@ pub enum Report {
     },
     /// Service requests for the transcript, separate from Provider usage.
     Searched { grant: Grant, requests: u64 },
+    /// A tool server's call. `record` is its tool use result as the records hold it: a text or
+    /// the result's blocks, and none for a call without a result, whose text then stands for it.
+    /// `blocks` says that the Model got the blocks of `record`, and no text in their place
+    /// (the `toolUseResult` of fixtures/protocols/mcp-result-limit-print.json and
+    /// mcp-result-forms-print.json).
     Mcp {
         grant: Grant,
-        blocks: Option<Vec<Value>>,
-        plain_error: bool,
+        record: Option<Value>,
+        blocks: bool,
     },
     /// WebFetch received a page and reported its response metadata.
     Fetched {

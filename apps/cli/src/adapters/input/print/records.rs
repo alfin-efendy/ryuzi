@@ -1024,12 +1024,13 @@ impl Records {
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
-            blocks: Some(blocks),
+            record: Some(record),
+            blocks: true,
             ..
         } = report
         {
             let mut value: Value = serde_json::from_str(&block).expect("serialized result");
-            value["content"] = json!(blocks);
+            value["content"] = record.clone();
             block = value.to_string();
         }
         let message = object(&[("role", string("user")), ("content", format!("[{block}]"))]);
@@ -1037,14 +1038,9 @@ impl Records {
             format!("[{}]", object(&[("id", string(&call.id)), member]))
         };
         let (used, meta) = match report {
-            Report::Mcp {
-                grant,
-                blocks,
-                plain_error,
-            } => (
-                match blocks {
-                    Some(blocks) => json!(blocks).to_string(),
-                    None if *plain_error => string(&format!("Error: {}", result.content)),
+            Report::Mcp { grant, record, .. } => (
+                match record {
+                    Some(record) => record.to_string(),
                     None => string(&result.content),
                 },
                 entry((

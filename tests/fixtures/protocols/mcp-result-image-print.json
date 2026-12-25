@@ -1017,6 +1017,30 @@
           "endsWith": "..\n</persisted-output>"
         }
       ],
+      "toolUseResult": {
+        "content": "blocks",
+        "blocks": [
+          {
+            "type": "text",
+            "role": "peer text",
+            "characters": 100000,
+            "isUnitText": true
+          },
+          {
+            "type": "text",
+            "role": "image left out",
+            "text": "[Image left out: it did not fit in the tool output limit]"
+          },
+          {
+            "type": "text",
+            "role": "cut notice",
+            "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+            "limit": 25000,
+            "characters": 314,
+            "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+          }
+        ]
+      },
       "savedFiles": [
         {
           "name": "mcp-probe-blob-{ms}-{rand}.png",
@@ -1198,5 +1222,5 @@
       "variables": "MAX_MCP_OUTPUT_TOKENS, ENABLE_MCP_LARGE_OUTPUT_FILES and MCP_TRUNCATION_PROMPT_OVERRIDE name no product; the recordings set them under these names (ADR 0004)."
     }
   },
-  "coverage": "The mock Provider's count is fixed at 12, so the count could not be moved: under, at and over the limit are made with MAX_MCP_OUTPUT_TOKENS 13, 12 and 11. A count that is over a default limit of 25000 (and so the reference saving a text of 50000 characters or fewer at the default limit) was not recorded: no text up to 50000 characters is saved at the default limit, and the mock cannot answer more than 12. Not recorded: the vendor flag that replaces the default limit (the reference reads it from a server answer a user cannot set), the 'persist byte limit' cut of a very large text, a count_tokens request that fails (the first layer then falls back to the estimate), a Provider route with no token count, a result of structuredContent, a text block with annotations or _meta, an image that is not image/png, and the picture from a Streamable HTTP server beyond the one case here (ticket 48 records pictures). One run for each case; b-zero, c-error-huge, a-ask, g-image, e-false and c-two were run twice with the same facts. Measured once and not a case here: 10 characters and an image with the limit 11 (44 characters), where the image is the first block that does not fit. The reference draws it again as a small JPEG, sends that without a line that names its file, and ends with the cut notice."
+  "coverage": "The mock Provider's count is fixed at 12, so the count could not be moved: under, at and over the limit are made with MAX_MCP_OUTPUT_TOKENS 13, 12 and 11. A count that is over a default limit of 25000 (and so the reference saving a text of 50000 characters or fewer at the default limit) was not recorded: no text up to 50000 characters is saved at the default limit, and the mock cannot answer more than 12. Not recorded: the vendor flag that replaces the default limit (the reference reads it from a server answer a user cannot set), the 'persist byte limit' cut of a very large text, a count_tokens request that fails (the first layer then falls back to the estimate), a Provider route with no token count, a result of structuredContent, a text block with annotations or _meta, an image that is not image/png, and the picture from a Streamable HTTP server beyond the one case here (ticket 48 records pictures). One run for each case; b-zero, c-error-huge, a-ask, g-image, e-false and c-two were run twice with the same facts. Measured once and not a case here: 10 characters and an image with the limit 11 (44 characters), where the image is the first block that does not fit. The reference draws it again as a small JPEG, sends that without a line that names its file, and ends with the cut notice. The comparator's stream-json of these cases was not recorded, only its journal: `toolUseResult` is the member of that name in the journal's record of the result."
 }

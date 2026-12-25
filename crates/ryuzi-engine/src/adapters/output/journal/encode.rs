@@ -91,7 +91,7 @@ pub(super) fn encode_tool(
             object.insert("toolResultScreened".into(), json!(false));
             result
         }
-        ToolRecord::Mcp(grant, content) => {
+        ToolRecord::Mcp(grant, content, _) => {
             object.insert(
                 "permissionDecision".into(),
                 super::super::mcp::decision(grant),
@@ -223,6 +223,7 @@ mod tests {
     use crate::application::session::{Saved, Store};
     use crate::domain::action::{ToolResult, ToolUse};
     use crate::domain::journal::Record;
+    use crate::domain::permission::Grant;
     use crate::domain::session::Message;
     use std::fs;
     use std::path::Path;
@@ -302,6 +303,70 @@ mod tests {
             assert_eq!(kept(&forked.location), object, "{id}");
             let (_, reopened) = store.open(&forked).unwrap();
             assert_eq!(reopened.records[..written.len()], written, "{id}");
+        }
+    }
+
+    /// The record of a tool server's call can hold more than the Model got: the blocks a preview
+    /// stands for, or an error's text without the note after it. The result in its message is
+    /// what the Model got, and that is what a reopened Session has.
+    #[test]
+    fn a_tool_servers_result_reads_back_as_the_model_got_it() {
+        let blocks = json!([{"type":"text","text":"One."},{"type":"text","text":"Two."}]);
+        let cases = [
+            ("blocks", "One.\nTwo.", None, blocks.clone(), true),
+            ("preview", "The start of One.", None, blocks, false),
+            (
+                "named",
+                "Saved in a.txt.",
+                None,
+                json!("Saved in a.txt."),
+                false,
+            ),
+            (
+                "error",
+                "Broken.\n\nNo schema was loaded.",
+                Some(true),
+                json!("Error: Broken."),
+                false,
+            ),
+        ];
+        for (id, got, failed, used, same) in cases {
+            let result = Content::ToolResult(ToolResult::ran("t1", got, failed));
+            let written = [
+                Record::Prompt {
+                    message: Message::User("Look.".into()),
+                    model: "p::m".into(),
+                },
+                Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
+                    id: "t1".into(),
+                    name: "mcp__probe__text".into(),
+                    input: Map::new(),
+                })])),
+                Record::Message(Message::UserBlocks(vec![result])),
+                Record::Message(Message::AssistantBlocks(vec![Content::Text(
+                    "Done.".into(),
+                )])),
+            ];
+            let scratch = Scratch::new(&format!("tool-server-result-{id}"));
+            let store = mode_store(&scratch);
+            let mut journal = store.create(id);
+            for (at, record) in written.iter().enumerate() {
+                let detail = ToolRecord::Mcp(Some(Grant::Workspace), Some(used.clone()), same);
+                match at {
+                    2 => journal.append_tool(record, detail).unwrap(),
+                    _ => journal.append(record).unwrap(),
+                }
+            }
+            drop(journal);
+            let saved = store.find(id).unwrap();
+            let text = fs::read_to_string(&saved.location).unwrap();
+            let line = text.lines().find(|line| line.contains("toolUseResult"));
+            let line: Value = serde_json::from_str(line.unwrap()).unwrap();
+            assert_eq!(line["toolUseResult"], used, "{id}");
+            let content = &line["message"]["content"][0]["content"];
+            assert_eq!(content, &if same { used } else { json!(got) }, "{id}");
+            let (_, reopened) = store.open(&saved).unwrap();
+            assert_eq!(reopened.records, written, "{id}");
         }
     }
 

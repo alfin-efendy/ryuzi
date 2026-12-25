@@ -87,8 +87,9 @@ pub fn answer(case: &Value) -> Value {
 }
 
 /// Checks a run of `case`, whose requests to the Provider were `requests`, each a path and a
-/// body, and whose profile is `config`: the count requests, what the Model got for the call and
-/// the files kept. The text the Model got comes back with what the fixture masks masked.
+/// body, and whose profile is `config`: the count requests, what the Model got for the call, the
+/// files kept and, where the case has it, the journal's record. The text the Model got comes back
+/// with what the fixture masks masked.
 pub fn check(case: &Value, requests: &[(String, Value)], config: &Path) -> String {
     let name = case["name"].as_str().unwrap();
     let is_count = |path: &str| path == "/v1/messages/count_tokens";
@@ -132,7 +133,55 @@ pub fn check(case: &Value, requests: &[(String, Value)], config: &Path) -> Strin
     for (file, wanted) in files.iter().zip(saved) {
         check_file(name, file, wanted, sent);
     }
+    if case.get("toolUseResult").is_some() {
+        let record = journal_record(config, &id);
+        let content = &record["message"]["content"][0]["content"];
+        let got = &results[0]["content"];
+        check_record(case, content, &record["toolUseResult"], got, config);
+    }
     told
+}
+
+/// The journal's record of the result of the call `id`.
+fn journal_record(config: &Path, id: &str) -> Value {
+    let entries = crate::common::entries_of(config);
+    let journal = entries.iter().find(|entry| entry.ends_with(".jsonl"));
+    let text = fs::read_to_string(config.join(journal.unwrap())).unwrap();
+    text.lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|record| record["message"]["content"][0]["tool_use_id"] == json!(id))
+        .unwrap()
+}
+
+/// A record of the case's call, whose result the Model got as `got`: `used`, its tool use result,
+/// has the form recorded from the comparator's journal, and `content`, the result in its message,
+/// holds blocks only where the Model got them, so never more than the Model.
+pub fn check_record(case: &Value, content: &Value, used: &Value, got: &Value, config: &Path) {
+    let name = case["name"].as_str().unwrap();
+    let wanted = &case["toolUseResult"];
+    if wanted["content"] == "blocks" {
+        assert!(used.is_array(), "{name}: the record holds no blocks");
+        check_result(case, used, wanted, &files(config));
+    } else {
+        let text = used
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: the record holds blocks, wanted {wanted}"));
+        match wanted["kind"].as_str().unwrap() {
+            "as-the-model-got-it" => assert_eq!(used, got, "{name}"),
+            "error-text" => {
+                let error = text.strip_prefix(wanted["startsWith"].as_str().unwrap());
+                let got = got.as_str().unwrap();
+                assert!(got.starts_with(error.unwrap()), "{name}: another text");
+                assert_eq!(json!(text.len()), wanted["characters"], "{name}");
+            }
+            other => panic!("{name}: no check of {other}"),
+        }
+    }
+    let held = match case["toolResult"][0]["content"] == "blocks" {
+        true => used,
+        false => got,
+    };
+    assert!(content == held, "{name}: the message holds another result");
 }
 
 /// One count request: the result's blocks as they are, as the one message, and no tools.

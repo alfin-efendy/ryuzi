@@ -550,7 +550,7 @@ impl Writer {
                     ),
                     Message::UserBlocks(blocks) => {
                         let mut content = blocks_json(blocks);
-                        if let Some(ToolRecord::Mcp(_, Some(result))) = &tool {
+                        if let Some(ToolRecord::Mcp(_, Some(result), true)) = &tool {
                             if content[0].get("image").is_none() {
                                 content[0]["content"] = result.clone();
                             }
