@@ -5,8 +5,13 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "plugin_install/earlier.rs"]
+mod earlier;
 #[path = "plugin_marketplaces/replay.rs"]
 mod replay;
+#[path = "plugin_marketplace_add/run.rs"]
+#[allow(dead_code)]
+mod run;
 
 use replay::Outcome;
 
