@@ -1240,6 +1240,118 @@ fn kill_agents_agent() {
     assert!(shell.key(Key::CtrlC).contains(&Effect::Exit));
 }
 
+/// The exit hint and the list's first row of fixtures/background/second-interrupt-120x40.json's
+/// `agent-background-pair`, right after its second Ctrl+C.
+fn second_interrupt_rows() -> [(usize, String); 2] {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/second-interrupt-120x40.json"
+    ))
+    .unwrap();
+    let case = (fixture["cases"].as_array().unwrap().iter())
+        .find(|case| case["name"] == "agent-background-pair")
+        .unwrap();
+    let pair = (case["steps"].as_array().unwrap().iter())
+        .find(|step| step["after"] == "pair")
+        .unwrap();
+    [36, 38].map(|row| (row, pair["rows"][row.to_string()].as_str().unwrap().into()))
+}
+
+/// A Ctrl+C that stopped the running sub-agent: it arms the exit and says so, and a second
+/// within the window exits.
+fn assert_stopped_and_armed(shell: &mut Shell, at: Instant) {
+    assert_eq!(shell.conversation.agent_count(), 0);
+    let screen = shell.screen();
+    assert!(
+        screen.iter().any(|row| row == "∷ Background agents stopped"),
+        "{screen:?}"
+    );
+    for (row, expected) in second_interrupt_rows() {
+        assert_eq!(screen[row], expected, "{screen:#?}");
+    }
+    assert!(screen[39].contains("stopped · "), "{}", screen[39]);
+    let next = at + Duration::from_millis(300);
+    let effects = shell.input(Input::Key(Key::CtrlC), next, WIDTH, HEIGHT);
+    assert_eq!(effects, [Effect::Exit]);
+}
+
+/// fixtures/background/second-interrupt-120x40.json, agent-background-apart: with the Turn
+/// stopped, the next Ctrl+C stops the sub-agent and arms the exit.
+#[test]
+fn a_ctrl_c_that_stops_the_agents_arms_the_exit() {
+    let mut boot = Boot::default();
+    let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+    let at = Instant::now();
+    let effects = shell.input(Input::Key(Key::CtrlC), at, WIDTH, HEIGHT);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_stopped_and_armed(&mut shell, at);
+}
+
+/// fixtures/background/second-interrupt-120x40.json, agent-background-pair: a second Ctrl+C that
+/// comes while the stopped Turn still winds down, here on its held first record, is a first press
+/// of the exit: it stops the sub-agent and arms it.
+#[test]
+fn a_second_ctrl_c_during_a_stopped_turns_wind_down_is_a_first_press() {
+    let mut boot = Boot::default();
+    let (mut shell, _record, _release) = held_kill_agent(&mut boot);
+    let (entered, writing) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let journal = super::HeldJournal {
+        hold_at: 0,
+        entered,
+        release: Some(held),
+        records: Default::default(),
+        gave_up: Default::default(),
+    };
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    shell.enter("Held");
+    writing.recv_timeout(Duration::from_secs(10)).unwrap();
+    let at = Instant::now();
+    let effects = shell.input(Input::Key(Key::CtrlC), at, WIDTH, HEIGHT);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(shell.conversation.stopping());
+    let second = at + Duration::from_millis(25);
+    let effects = shell.input(Input::Key(Key::CtrlC), second, WIDTH, HEIGHT);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_stopped_and_armed(&mut shell, second);
+    release.send(()).unwrap();
+}
+
+/// fixtures/background/second-interrupt-120x40.json, bash-pair: with no sub-agent, a second
+/// Ctrl+C that comes while the stopped Turn still winds down arms the exit.
+#[test]
+fn a_second_ctrl_c_during_a_wind_down_without_agents_arms_the_exit() {
+    let mut boot = Boot::default();
+    let (mut shell, _record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    let (entered, writing) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let journal = super::HeldJournal {
+        hold_at: 0,
+        entered,
+        release: Some(held),
+        records: Default::default(),
+        gave_up: Default::default(),
+    };
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    shell.enter("Held");
+    writing.recv_timeout(Duration::from_secs(10)).unwrap();
+    let at = Instant::now();
+    let effects = shell.input(Input::Key(Key::CtrlC), at, WIDTH, HEIGHT);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(shell.conversation.stopping());
+    let second = at + Duration::from_millis(25);
+    let effects = shell.input(Input::Key(Key::CtrlC), second, WIDTH, HEIGHT);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
+    let third = second + Duration::from_millis(300);
+    let effects = shell.input(Input::Key(Key::CtrlC), third, WIDTH, HEIGHT);
+    assert_eq!(effects, [Effect::Exit]);
+    release.send(()).unwrap();
+}
+
 #[test]
 fn stop_confirmation_uses_pair_reads() {
     for gap in [2999, 3000, 3001] {

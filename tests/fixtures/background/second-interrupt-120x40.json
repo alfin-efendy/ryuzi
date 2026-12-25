@@ -1,0 +1,896 @@
+{
+  "case": "second-interrupt-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "6c0f6a39-7a52-4c0e-9a55-9d3f2b7e1c84",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "conditions": [
+    "One interactive launch per case with a fresh home, profile and trusted workspace, a dummy key and a loopback mock Provider. NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1. The run was on the host, not in a command sandbox, so the Bash call ran.",
+    "Each case types 'Run it.' and presses Enter; the first reply calls the tool under 'calls'. agent: the launch is in the background, and the Turn's next request and the sub-agent's first request are both held 60000 ms, so that whichever arrives first the Turn and the sub-agent run. bash: a local allow rule for the exact command, which runs 39 s. notified: the launch is in the background, the Turn's next reply and the sub-agent's come at once, and the reply of the Turn the sub-agent's end starts is held 60000 ms, so that nothing of it has arrived at the press. notified-bash: the same with a background command of 3 s under an allow rule, the keys pressed after its end row.",
+    "The keys are pressed about 2500 ms after 'esc to interrupt' appeared (notified: after the sub-agent's end row). A 'pair' case writes both Ctrl+C in one step, 'gapMs' apart by the scenario (secondPressMs is what was written); at 10 ms the second meets the first's wind-down. An 'apart' case writes one Ctrl+C a step, each followed by its screen once output was quiet and again 1500 ms later."
+  ],
+  "calls": {
+    "agent": {
+      "name": "Agent",
+      "input": {
+        "description": "Alpha task",
+        "prompt": "Say ALPHA.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+      }
+    },
+    "bash": {
+      "name": "Bash",
+      "input": {
+        "command": "ping -n 40 127.0.0.1",
+        "description": "Ping the loopback address"
+      }
+    },
+    "notified-bash": {
+      "name": "Bash",
+      "input": {
+        "command": "ping -n 4 127.0.0.1",
+        "description": "Ping the loopback address",
+        "run_in_background": true
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "agent-background-pair",
+      "note": "The first Ctrl+C stops the Turn and leaves the sub-agent running. The second, during the wind-down, stops the sub-agent ('Background agents stopped') and arms the exit ('Press Ctrl-C again to exit').",
+      "secondPressMs": 25,
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "✢ Moseying… (14s · ↓ 5 tokens)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                                    14s"
+          }
+        },
+        {
+          "after": "pair",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "∷ Background agents stopped",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  Press Ctrl-C again to exit",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                          stopped · 14s"
+          }
+        },
+        {
+          "after": "after-pair",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "∷ Background agents stopped",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                          stopped · 14s"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "∷ Background agents stopped",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                          stopped · 14s"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0,
+      "gapMs": 10
+    },
+    {
+      "name": "agent-background-apart",
+      "note": "The same two effects with the presses apart: the second stops the sub-agent and arms the exit.",
+      "secondPressMs": 1427,
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "* Architecting… (14s · ↓ 5 tokens)",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                                    14s"
+          }
+        },
+        {
+          "after": "cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                                    14s"
+          }
+        },
+        {
+          "after": "after-cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                                    15s"
+          }
+        },
+        {
+          "after": "cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "∷ Background agents stopped",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  Press Ctrl-C again to exit",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                          stopped · 15s"
+          }
+        },
+        {
+          "after": "after-cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "∷ Background agents stopped",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                          stopped · 15s"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "∷ Interrupted · What should Claude do instead?",
+            "13": "∷ Background agents stopped",
+            "33": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "34": "❯",
+            "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Alpha task                                                                          stopped · 15s"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0
+    },
+    {
+      "name": "bash-pair",
+      "note": "The first Ctrl+C stops the Turn and its command. The second, during the wind-down, arms the exit.",
+      "secondPressMs": 22,
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Pinging the loopback address · 13s",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1 (13s · 16 lines)",
+            "10": "     (ctrl+b to run in background)",
+            "34": "✶ Photosynthesizing… (14s · ↓ 5 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "after": "pair",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  Press Ctrl-C again to exit"
+          }
+        },
+        {
+          "after": "after-pair",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0,
+      "gapMs": 10
+    },
+    {
+      "name": "bash-apart",
+      "note": "The same with the presses apart: the second is a first press of the exit.",
+      "secondPressMs": 882,
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Pinging the loopback address · 13s",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1 (13s · 16 lines)",
+            "10": "     (ctrl+b to run in background)",
+            "34": "* Drizzling… (14s · ↓ 5 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "after": "cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "after-cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  Press Ctrl-C again to exit"
+          }
+        },
+        {
+          "after": "after-cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ ping -n 40 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0
+    },
+    {
+      "name": "notified-pair",
+      "note": "A notification Turn of which nothing has arrived: the first Ctrl+C stops it with the interruption row and arms no exit; the second, 300 ms later, arms it.",
+      "secondPressMs": 308,
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "33": "✽ Swirling…",
+            "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents · esc to interrupt"
+          }
+        },
+        {
+          "after": "pair",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  Press Ctrl-C again to exit"
+          }
+        },
+        {
+          "after": "after-pair",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0,
+      "gapMs": 300
+    },
+    {
+      "name": "notified-apart",
+      "note": "The same with the presses apart.",
+      "secondPressMs": 1265,
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Worked for 0s · done 11:49 AM",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "33": "✽ Metamorphosing…",
+            "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents · esc to interrupt · ← for agents"
+          }
+        },
+        {
+          "after": "cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Worked for 0s · done 11:49 AM",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents · ← for agents"
+          }
+        },
+        {
+          "after": "after-cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Worked for 0s · done 11:49 AM",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "after": "cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Worked for 0s · done 11:49 AM",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  Press Ctrl-C again to exit"
+          }
+        },
+        {
+          "after": "after-cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Worked for 0s · done 11:49 AM",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Worked for 0s · done 11:49 AM",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0
+    },
+    {
+      "name": "notified-escape",
+      "note": "Escape stops such a Turn the same way.",
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "33": "✽ Sautéing…",
+            "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents · esc to interrupt"
+          }
+        },
+        {
+          "after": "esc",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "after": "after-cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "after": "cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  Press Ctrl-C again to exit"
+          }
+        },
+        {
+          "after": "after-cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "● Agent(Alpha task)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● QUICK-ONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Alpha task\" finished · 0s",
+            "17": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0
+    },
+    {
+      "name": "notified-bash-escape",
+      "note": "Escape stops the Turn a background command's end started the same way.",
+      "steps": [
+        {
+          "after": "running",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  Ran 1 shell command",
+            "10": "● QUICK-ONE",
+            "12": "✻ Brewed for 2s · done 12:01 PM",
+            "14": "● Background command \"Ping the loopback address\" completed (exit code 0)",
+            "33": "· Bloviating…",
+            "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "after": "esc",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  Ran 1 shell command",
+            "10": "● QUICK-ONE",
+            "12": "✻ Brewed for 2s · done 12:01 PM",
+            "14": "● Background command \"Ping the loopback address\" completed (exit code 0)",
+            "16": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "after-cc1",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  Ran 1 shell command",
+            "10": "● QUICK-ONE",
+            "12": "✻ Brewed for 2s · done 12:01 PM",
+            "14": "● Background command \"Ping the loopback address\" completed (exit code 0)",
+            "16": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  Ran 1 shell command",
+            "10": "● QUICK-ONE",
+            "12": "✻ Brewed for 2s · done 12:01 PM",
+            "14": "● Background command \"Ping the loopback address\" completed (exit code 0)",
+            "16": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  Press Ctrl-C again to exit"
+          }
+        },
+        {
+          "after": "after-cc2",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  Ran 1 shell command",
+            "10": "● QUICK-ONE",
+            "12": "✻ Brewed for 2s · done 12:01 PM",
+            "14": "● Background command \"Ping the loopback address\" completed (exit code 0)",
+            "16": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "later",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Run it.",
+            "8": "  Ran 1 shell command",
+            "10": "● QUICK-ONE",
+            "12": "✻ Brewed for 2s · done 12:01 PM",
+            "14": "● Background command \"Ping the loopback address\" completed (exit code 0)",
+            "16": "∷ Interrupted · What should Claude do instead?",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "exitedBeforeExitSteps": false,
+      "exitCode": 0
+    }
+  ],
+  "identity": {
+    "undecided": {}
+  },
+  "normalizations": [
+    "Screen rows are keyed by their row number, trailing blanks cut; empty rows are left out. The spinner word, the elapsed times and the token counts vary between runs."
+  ],
+  "coverage": "One run per case. The exit after the armed hint was not pressed within its window: each launch ended by the exit steps, Ctrl+C twice. A sub-agent called with run_in_background false was also run in the foreground position and showed 'Backgrounded agent' and the same screens; it is not kept here. In one earlier run of that case the sub-agent had already ended, and the second press stopped the Turn its end notification started. Unmeasured: a draft typed while the Turn runs together with a sub-agent, a Turn stopped before any reply content with a sub-agent, and the classic renderer."
+}

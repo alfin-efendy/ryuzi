@@ -761,3 +761,75 @@ fn draft_history_and_submit() {
     assert!(shell.conversation.turn_running());
     release.send(()).unwrap();
 }
+
+/// The row of `screen` after the step `after` of the case `name` of
+/// fixtures/background/second-interrupt-120x40.json.
+fn interrupted_row(name: &str, after: &str, row: usize) -> String {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/second-interrupt-120x40.json"
+    ))
+    .unwrap();
+    let case = (fixture["cases"].as_array().unwrap().iter())
+        .find(|case| case["name"] == name)
+        .unwrap();
+    let step = (case["steps"].as_array().unwrap().iter())
+        .find(|step| step["after"] == after)
+        .unwrap();
+    let row = step["rows"][row.to_string()].as_str().unwrap();
+    row.replace("Claude", "Ryuzi")
+}
+
+/// fixtures/background/second-interrupt-120x40.json, notified-pair and notified-bash-escape: Ctrl+C
+/// or Escape on a notification Turn of which nothing has arrived stops it with the interruption
+/// row, as any Turn, and arms no exit; the next Ctrl+C is a first press. What the Turn was told
+/// stays in the conversation.
+#[test]
+fn a_ctrl_c_or_escape_stops_a_notification_turn_before_its_reply() {
+    for key in [Key::CtrlC, Key::Esc] {
+        let mut boot = Boot::default();
+        let (provider, release) = anthropic().gated(&["Late."]);
+        let provider = provider
+            .turns(vec![background_calls(1), text("Started.")])
+            .shared();
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider,
+            allow_bash(),
+            None,
+            read_places(),
+            vec![],
+            true,
+        );
+        shell.prompt("Start background work.");
+        record.end_task(TASK, 0);
+        // The notification Turn's reply is past the turns, so it waits at the gate.
+        shell.wait(|s| s.conversation.turn_running() && record.provider.requests().len() == 3);
+        let at = Instant::now();
+        let effects = shell.input(Input::Key(key), at, WIDTH, HEIGHT);
+        assert!(effects.is_empty(), "{key:?}: {effects:?}");
+        assert!(!shell.conversation.turn_running(), "{key:?}");
+        let screen = shell.screen();
+        let row = interrupted_row("notified-pair", "pair", 17);
+        assert!(screen.contains(&row), "{key:?}: {screen:?}");
+        assert!(
+            screen.iter().any(|row| row == "❯ Start background work."),
+            "{key:?}: {screen:?}"
+        );
+        let hint = interrupted_row("notified-pair", "pair", 39);
+        assert!(!screen.contains(&hint), "{key:?}: {screen:?}");
+        let second = at + Duration::from_millis(300);
+        let effects = shell.input(Input::Key(Key::CtrlC), second, WIDTH, HEIGHT);
+        assert!(effects.is_empty(), "{key:?}: {effects:?}");
+        assert_eq!(shell.screen()[39], hint, "{key:?}");
+
+        drop(release);
+        shell.prompt("Next.");
+        let requests = record.provider.requests();
+        let sent = format!("{:?}", requests[3].messages);
+        assert!(
+            sent.contains(&format!("<task-id>{TASK}</task-id>")),
+            "{key:?}: {sent}"
+        );
+        assert!(sent.contains("[Request interrupted by user]"), "{key:?}: {sent}");
+    }
+}
