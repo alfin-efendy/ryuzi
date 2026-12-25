@@ -99,6 +99,8 @@ fn shown(dirs: &FreshDirs, text: &str) -> String {
 fn placed(dirs: &FreshDirs, text: &str) -> String {
     let mut text = ryuzi_names(text).replace("{isoTime}", "2026-01-01T00:00:00.000Z");
     text = text.replace("{seedTime}", "2026-01-01T00:00:00.000Z");
+    let forward = dirs.workspace.to_string_lossy().replace('\\', "/");
+    text = text.replace("{wsFwd}", &forward);
     for (name, path) in places(dirs) {
         let path = path.to_string_lossy();
         text = text
@@ -152,7 +154,8 @@ fn files(dirs: &FreshDirs) -> Vec<(PathBuf, String)> {
         for entry in common::entries_of(&root) {
             let path = root.join(&entry);
             if path.is_file() && entry != ".ryuzi.json" {
-                found.push((path.clone(), fs::read_to_string(path).unwrap()));
+                let bytes = fs::read(&path).unwrap();
+                found.push((path, String::from_utf8_lossy(&bytes).into_owned()));
             }
         }
     }
@@ -267,8 +270,91 @@ fn assert_stdout(stdout: &str, expect: &Json) {
     assert_eq!(lines.len(), expected, "{stdout:?}");
 }
 
-/// The options recording's cases of `group`, each compared whole: the streams and exit status of
-/// each launch, and every file the launches created or changed.
+/// What a case's launches did: the streams and exit status of each, the files they created or
+/// changed, those they removed, and which of the plugin folders are there.
+#[derive(Debug, PartialEq)]
+struct Outcome {
+    launches: Vec<(String, String, i64)>,
+    written: Vec<(PathBuf, String)>,
+    removed: Vec<PathBuf>,
+    folders: Vec<String>,
+}
+
+/// Seeds a fresh profile and workspace as `case` of `fixture` was seeded and runs its launches:
+/// what Ryuzi did, and what the recording says in Ryuzi's names.
+fn replay(fixture: &Json, case: &Json) -> (Outcome, Outcome) {
+    let dirs = trusted();
+    let wide = case.get("seedEncoding").map(Json::str) == Some("utf-16le");
+    for (source, wide) in [
+        (&fixture["contributions"]["markets"], false),
+        (&case["seed"], wide),
+    ] {
+        let Json::Object(seed) = source else {
+            panic!("no files")
+        };
+        for (file, text) in seed {
+            let (path, text) = (path_of(&dirs, file), placed(&dirs, text.str()));
+            write(&path, &text);
+            if wide {
+                let units = text.encode_utf16();
+                fs::write(&path, units.flat_map(u16::to_le_bytes).collect::<Vec<u8>>()).unwrap();
+            }
+        }
+    }
+    // The recorded runs' "nothing", "empty" and "note.txt" are not all seeded files.
+    if case["name"].str() == "more-json-empty" {
+        fs::create_dir(dirs.workspace.join("empty")).unwrap();
+    }
+    let before = files(&dirs);
+    let (mut did, mut recorded) = (Vec::new(), Vec::new());
+    for expect in case["launches"].array() {
+        let argv: Vec<String> = expect["argv"]
+            .strings()
+            .iter()
+            .map(|word| placed(&dirs, word))
+            .collect();
+        did.push(launch(&dirs, &argv));
+        recorded.push((
+            ryuzis(expect["stdoutUtf8"].str()),
+            ryuzis(expect["stderrUtf8"].str()),
+            expect["exitCode"].integer(),
+        ));
+    }
+    let expect = &case["expect"];
+    let Json::Object(written) = &expect["written"] else {
+        panic!("no files")
+    };
+    let mut changed: Vec<(PathBuf, String)> = files(&dirs)
+        .into_iter()
+        .filter(|file| !before.contains(file))
+        .map(|(path, text)| (path, shown(&dirs, &text)))
+        .collect();
+    let mut written: Vec<(PathBuf, String)> = written
+        .iter()
+        .map(|(file, text)| (path_of(&dirs, file), ryuzis(text.str())))
+        .collect();
+    changed.sort();
+    written.sort();
+    let known = before.iter().map(|(path, _)| path.clone());
+    let folders = ["profile/plugins", "profile/plugins/marketplaces"];
+    let there = |folder: &&str| path_of(&dirs, folder).is_dir();
+    let did = Outcome {
+        launches: did,
+        written: changed,
+        removed: known.filter(|path| !path.is_file()).collect(),
+        folders: folders.into_iter().filter(there).map(Into::into).collect(),
+    };
+    let removed = expect["removed"].strings();
+    let recorded = Outcome {
+        launches: recorded,
+        written,
+        removed: removed.iter().map(|file| path_of(&dirs, file)).collect(),
+        folders: expect["folders"].strings(),
+    };
+    (did, recorded)
+}
+
+/// The options recording's cases of `group`, each compared whole.
 fn assert_options(group: &str, cases: usize) {
     let fixture = common::fixture("extensions/plugin-marketplace-add-options-print.json");
     let mut compared = 0;
@@ -278,75 +364,62 @@ fn assert_options(group: &str, cases: usize) {
             continue;
         }
         compared += 1;
-        let dirs = trusted();
-        for source in [&fixture["contributions"]["markets"], &case["seed"]] {
-            let Json::Object(seed) = source else {
-                panic!("no files")
-            };
-            for (file, text) in seed {
-                write(&path_of(&dirs, file), &placed(&dirs, text.str()));
-            }
-        }
-        // The recorded runs' "nothing", "empty" and "note.txt" are not all seeded files.
-        if name == "more-json-empty" {
-            fs::create_dir(dirs.workspace.join("empty")).unwrap();
-        }
-        let before = files(&dirs);
-        for recorded in case["launches"].array() {
-            let argv: Vec<String> = recorded["argv"]
-                .strings()
-                .iter()
-                .map(|word| placed(&dirs, word))
-                .collect();
-            let (stdout, stderr, code) = launch(&dirs, &argv);
-            let mut error = ryuzis(recorded["stderrUtf8"].str());
-            // Ryuzi fetches nothing (f10-extensions-and-hooks R56), so a source it would have to
-            // fetch is refused in its own words; the recording's are a failed fetch's.
-            if name == "link-unreachable" {
-                error = "× Failed to add marketplace: Ryuzi does not fetch a marketplace from an \
-                         address; it adds one only from a folder\n"
+        let (did, mut recorded) = replay(&fixture, case);
+        // Ryuzi fetches nothing (f10-extensions-and-hooks R56), so a source it would have to
+        // fetch is refused in its own words; the recording's are a failed fetch's.
+        if name == "link-unreachable" {
+            recorded.launches[0].1 =
+                "× Failed to add marketplace: Ryuzi does not fetch a marketplace from an \
+                 address; it adds one only from a folder\n"
                     .to_owned();
-            }
-            assert_eq!(
-                (stdout, stderr, code),
-                (
-                    ryuzis(recorded["stdoutUtf8"].str()),
-                    error,
-                    recorded["exitCode"].integer()
-                ),
-                "{name}: {argv:?}"
-            );
         }
-        let after = files(&dirs);
-        let expect = &case["expect"];
-        let Json::Object(written) = &expect["written"] else {
-            panic!("no files")
-        };
-        let mut changed: Vec<(PathBuf, String)> = after
-            .iter()
-            .filter(|file| !before.contains(file))
-            .map(|(path, text)| (path.clone(), shown(&dirs, text)))
-            .collect();
-        let mut written: Vec<(PathBuf, String)> = written
-            .iter()
-            .map(|(file, text)| (path_of(&dirs, file), ryuzis(text.str())))
-            .collect();
-        changed.sort();
-        written.sort();
-        assert_eq!(changed, written, "{name}");
-        assert_eq!(expect["removed"].array(), [], "{name}");
-        for (path, _) in &before {
-            assert!(path.is_file(), "{name}: {path:?} was removed");
-        }
-        for folder in ["profile/plugins", "profile/plugins/marketplaces"] {
-            assert_eq!(
-                path_of(&dirs, folder).is_dir(),
-                expect["folders"].strings().iter().any(|f| f == folder),
-                "{name}: {folder}"
-            );
-        }
+        assert_eq!(did, recorded, "{name}");
     }
     assert_eq!(compared, cases, "{group}");
+}
+
+/// The cases of plugin-marketplace-add-forms-print.json that Ryuzi answers otherwise. The gap of
+/// f10-extensions-and-hooks R55 in the ledger names them.
+const OTHERWISE: [&str; 15] = [
+    // A marketplace from a file (R56).
+    "form-manifest-file",
+    // Words the form does not take are an unsupported invocation.
+    "form-empty",
+    "form-two",
+    "form-none",
+    "form-dashes",
+    "form-bogus",
+    "form-json-value",
+    "resolve-empty",
+    "resolve-dash-owner",
+    // `additionalMarketplaces` is not read as `extraKnownMarketplaces`.
+    "user-alias",
+    "user-both",
+    // The vendor's own marketplaces (R69, withdrawn).
+    "resolve-official",
+    // Another marketplace's unknown keys stay; the comparator drops them.
+    "add-marketplaces",
+    // A hook's keys keep their order, and `permissions` is not checked against the schema.
+    "add-hooks",
+    "add-permissions-invalid",
+];
+
+/// plugin-marketplace-add-forms-print.json: spellings of the source, settings files of other
+/// encodings and shapes, the order of their keys below the top level, and link sources the
+/// options recording leaves out.
+#[test]
+fn the_forms_recording_matches_but_for_the_named_cases() {
+    let fixture = common::fixture("extensions/plugin-marketplace-add-forms-print.json");
+    let mut wrong = Vec::new();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let (did, recorded) = replay(&fixture, case);
+        if (did == recorded) == OTHERWISE.contains(&name) {
+            wrong.push(format!("{name}\n   did {did:?}\n  want {recorded:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(fixture["cases"].array().len(), 67);
 }
 
 /// Which test compares the options recording's case `name`.
