@@ -1299,8 +1299,10 @@ impl Conversation {
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
         let task_model = launched.and_then(|agent| agent.model.clone());
+        let mut started = task.shell.started;
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
+            started = Instant::now();
         } else {
             let title = web_permission_text(&task.shell.description, false).into_owned();
             self.agents.launched.push(title);
@@ -1346,7 +1348,7 @@ impl Conversation {
             .with_label_writer(self.chat.label_writer(outgoing));
         let model = task_model.unwrap_or_else(|| outgoing.model().id);
         let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
-        let mut said = Said::new(model, self.preferences.clone(), look);
+        let mut said = Said::new(model, self.preferences.clone(), look, started);
         // A resumed run counts what its earlier one did until a reply of its own
         // (subagent-row-ends-120x40.json, resume-called-run-1; chunk-7efwbsvy.js, `slt`).
         let earlier = match self.agents.said.get(&id) {

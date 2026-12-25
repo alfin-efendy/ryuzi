@@ -24,6 +24,8 @@ pub(super) struct Said {
     labels: Vec<String>,
     /// The change each Write or Edit made, by its call's ID.
     changes: HashMap<String, tools::Change>,
+    /// When this run started: at the launch, or at the message that resumed the sub-agent.
+    started: Instant,
     /// When the last record came: a call with no result yet runs since then.
     since: Instant,
     /// The verb and the tips of the view's spinner row, read as the agent started.
@@ -44,13 +46,19 @@ pub(super) fn row_count(tokens: u64, called: bool) -> Option<String> {
 }
 
 impl Said {
-    pub(super) fn new(model: String, preferences: Preferences, look: spinner::Look) -> Self {
+    pub(super) fn new(
+        model: String,
+        preferences: Preferences,
+        look: spinner::Look,
+        started: Instant,
+    ) -> Self {
         Self {
             model,
             preferences,
             records: Vec::new(),
             labels: Vec::new(),
             changes: HashMap::new(),
+            started,
             since: Instant::now(),
             look,
             tokens: 0,
@@ -272,7 +280,8 @@ impl Conversation {
         self.agents.viewed.revision
     }
 
-    /// Makes the viewed agent as old as if it had started `by` earlier.
+    /// Makes the viewed agent as old as if it had been launched `by` earlier. A resumed run
+    /// started when it was resumed all the same.
     #[cfg(test)]
     pub(in super::super) fn age_viewed_agent(&mut self, by: Duration) {
         let id = self.viewed_agent().unwrap().to_owned();
@@ -280,7 +289,12 @@ impl Conversation {
         let task = (agents.active.iter_mut())
             .chain(&mut agents.finished)
             .find(|task| task.task.id == id);
-        task.unwrap().shell.started -= by;
+        let launch = &mut task.unwrap().shell.started;
+        let first = agents.said.get(&id).map(|said| said.lock().unwrap());
+        if let Some(mut said) = first.filter(|said| said.started == *launch) {
+            said.started -= by;
+        }
+        *launch -= by;
     }
 
     /// The viewed sub-agent's entries, without the last where the running call's rows count it.
@@ -290,16 +304,18 @@ impl Conversation {
     }
 
     /// The spinner row of the viewed sub-agent at `now` and the tip row under it, while it runs:
-    /// the time since it started and the tokens of its last reply, with `↑` while a reply is
-    /// awaited and `↓` otherwise. The tip is the one a Turn as old as the sub-agent at its last
-    /// record shows (subagent-view-activity-120x40.json, the steps enter and returned).
+    /// the time since this run started, which for a resumed one is its resume
+    /// (subagent-row-ends-120x40.json, resume-named-run-1), and the tokens of its last reply,
+    /// with `↑` while a reply is awaited and `↓` otherwise. The tip is the one a Turn as old as
+    /// the run at its last record shows (subagent-view-activity-120x40.json, the steps enter and
+    /// returned).
     pub(in super::super) fn agent_spinner(&self, now: Instant) -> Option<(String, Option<String>)> {
         let task = self.agent_view()?;
         let stopped = self.agents.stopped_at(&task.task.id).is_some();
         (task.launched.as_ref()).filter(|child| child.end.is_none() && !stopped)?;
         let said = self.agents.said.get(&task.task.id)?;
         let said = said.lock().unwrap_or_else(|p| p.into_inner());
-        let elapsed = now.saturating_duration_since(task.shell.started);
+        let elapsed = now.saturating_duration_since(said.started);
         let awaited = self.agents.viewed.running.is_empty()
             && !matches!(
                 said.records.last(),
@@ -314,7 +330,7 @@ impl Conversation {
         });
         let glyph = spinner_frame(elapsed, self.reduced_motion);
         let row = spinner_row(glyph, &said.look.verb, elapsed, count, "");
-        let age = said.since.saturating_duration_since(task.shell.started);
+        let age = said.since.saturating_duration_since(said.started);
         let tip = spinner::tip_row(&said.look, self.picked_tip.as_ref(), age);
         Some((row, tip))
     }

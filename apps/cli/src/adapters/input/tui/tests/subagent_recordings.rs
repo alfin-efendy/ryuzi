@@ -2541,6 +2541,12 @@ fn subagent_row_stopped_with_x_stays_when_another_sub_agent_starts() {
     drop(beta);
 }
 
+/// The seconds of the time `row` counts.
+fn seconds(row: &str) -> u64 {
+    let time = regex::Regex::new(r"\b(\d+)s\b").unwrap();
+    time.captures(row).unwrap()[1].parse().unwrap()
+}
+
 /// What a resumed run's first request ends with.
 const ROW_MESSAGE: &str = "The conversation that started you sent you a message while you \
     worked:\nMARKER_ROW: read it again.\n\nDeal with it before you finish your current task.";
@@ -2638,7 +2644,8 @@ fn subagent_footer_row_of_a_resumed_sub_agent_that_ended_keeps_its_arrow_and_tim
 }
 
 /// F12 R8: a sub-agent given a name has it on its row in place of its type, keeps its count when
-/// resumed, its view's spinner row included, and reads `idle` once it ended.
+/// resumed, its view's spinner row included, and reads `idle` once it ended. That spinner row
+/// counts the resumed run's own time, where the footer row goes on from the launch.
 #[test]
 fn subagent_footer_row_of_a_named_sub_agent_shows_its_name_and_idle() {
     let run = RowEnds::new("resume-named-run-1");
@@ -2666,10 +2673,25 @@ fn subagent_footer_row_of_a_named_sub_agent_shows_its_name_and_idle() {
     first.send(row_call()).unwrap();
     shell.wait(|s| shows(s, "↓ 4.0k tokens"));
     run.compare(&shell.screen(), "first-running", &[39]);
+    let steps = run.launch["steps"].as_array().unwrap();
+    let resumed_before = steps.iter().find(|step| step["label"] == "resumed-before");
+    let recorded = &resumed_before.unwrap()["rows"];
+    let recorded = [30, 39].map(|row: usize| recorded[row.to_string()].as_str().unwrap());
+    let earlier = seconds(recorded[1]) - seconds(recorded[0]);
+    assert_eq!(earlier, 9);
     open.send(()).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 8);
     shell.wait(|s| shows(s, "↑ 4.0k tokens)"));
-    run.compare(&shell.screen(), "resumed-before", &[39]);
+    shell
+        .conversation
+        .age_viewed_agent(Duration::from_secs(earlier));
+    let screen = shell.screen();
+    run.compare(&screen, "resumed-before", &[39]);
+    let spinner = (screen.iter().find(|row| row.ends_with("↑ 4.0k tokens)"))).unwrap();
+    assert!(
+        seconds(&screen[39]) >= seconds(spinner) + earlier,
+        "{screen:#?}"
+    );
     resumed.send(text("ALPHA_REPORT_2")).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 9);
     shell.wait(|s| shows(s, "idle"));
