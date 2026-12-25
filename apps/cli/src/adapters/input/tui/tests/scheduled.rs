@@ -499,6 +499,55 @@ fn cancelled(screen: &[String]) -> bool {
     rows.any(|row| row.trim() == "Pending wakeup cancelled")
 }
 
+/// loop-lifetime-120x40.json, ctrl-c and ctrl-c-draft: Ctrl+C at the idle prompt cancels the
+/// pending wake-up and nothing else: the draft stays, and only the presses after it clear the
+/// draft and exit.
+#[test]
+fn ctrl_c_cancels_the_pending_wake_up_before_anything_else() {
+    for draft in ["", "A draft."] {
+        let mut boot = Boot::default();
+        let turns = vec![pace("a", TICK, None), text("Scheduled.")];
+        let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.prompt("Watch the build.");
+        for c in draft.chars() {
+            shell.key(Key::Char(c));
+        }
+        let armed = |shell: &Shell<'_>| shell.screen()[39] == "  Press Ctrl-C again to exit";
+        assert_eq!(shell.key(Key::CtrlC), []);
+        let screen = shell.screen();
+        assert!(cancelled(&screen), "{screen:#?}");
+        assert!(!armed(&shell), "{screen:#?}");
+        assert_eq!(shell.composer.draft().text(), draft);
+        crate::application::tools::judged(&record.judgement).due_wake_ups();
+        for _ in 0..5 {
+            shell.tick(Instant::now());
+        }
+        assert!(!shell.conversation.busy());
+        assert_eq!(record.provider.requests().len(), 2);
+
+        assert_eq!(shell.key(Key::CtrlC), []);
+        assert!(armed(&shell), "{:#?}", shell.screen());
+        assert_eq!(shell.composer.draft().text(), "");
+        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    }
+}
+
+/// Ctrl+C in a panel closes it and leaves the pending wake-up (chunk-7efwbsvy.js `wr`; not
+/// measured).
+#[test]
+fn ctrl_c_in_a_panel_leaves_the_pending_wake_up() {
+    let mut boot = Boot::default();
+    let turns = vec![pace("a", TICK, None), text("Scheduled.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("Watch the build.");
+    shell.enter("/permissions");
+    assert!(shell.conversation.panel_open());
+    shell.key(Key::CtrlC);
+    assert!(!cancelled(&shell.screen()));
+    let judgement = crate::application::tools::judged(&record.judgement);
+    assert_eq!(judgement.cancel_wake_ups(), 1);
+}
+
 /// loop-120x40.json, tty-esc: Esc on an empty composer cancels the pending wake-up and says so.
 #[test]
 fn escape_cancels_the_pending_wake_up() {

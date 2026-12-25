@@ -4,8 +4,9 @@
 //! is idle shows '∷ Ryuzi resuming /loop wakeup (…)' and runs its prompt as a Turn; a tick the
 //! Model marked as unchanged is folded away under the next tick's row, which counts such ticks;
 //! the detailed transcript still shows them all; Esc cancels a pending wake-up. After
-//! loop-lifetime-120x40.json, a process that takes over a background Session has its pending
-//! wake-up again, and a plain shell that resumes a Session has none.
+//! loop-lifetime-120x40.json, Ctrl+C at the idle prompt cancels it too, a process that takes over a
+//! background Session has its pending wake-up again, and a plain shell that resumes a Session has
+//! none.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`. A wake-up waits 60 s at the
@@ -379,6 +380,35 @@ fn escape_cancels_the_pending_wake_up() {
         stopped.contains("there was no pending wakeup to cancel."),
         "{stopped}"
     );
+}
+
+/// loop-lifetime-120x40.json, ctrl-c-draft: Ctrl+C at the idle prompt cancels the pending wake-up
+/// and says so, and keeps the draft; the press after it clears the draft and arms the exit.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_cancels_the_pending_wake_up_and_keeps_the_draft() {
+    let case = resumed("ctrl-c-draft");
+    let shell = Shell::new(&queue(&case));
+    let mut steps = start_loop();
+    steps.push(text("type-draft", "A draft."));
+    steps.push(sleep("draft-idle", 1500));
+    steps.push(keys("press-1", &["Ctrl+C"]));
+    steps.push(sleep("press-1-idle", 1500));
+    steps.push(keys("press-2", &["Ctrl+C"]));
+    steps.push(sleep("press-2-idle", 1500));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run(&steps);
+    let recorded = case["observed"]["launches"].array()[0]["steps"].array();
+    for label in ["press-1", "press-2"] {
+        let step = recorded.iter().find(|step| step["label"].str() == label);
+        let rows = &step.unwrap()["rows"];
+        let screen = capture.screen(label);
+        for at in [6, 8, 35, 37, 39] {
+            let expected = rows[at.to_string().as_str()].str().trim();
+            assert_eq!(row(screen, at).trim(), expected, "{label} row {at}");
+        }
+    }
+    assert_eq!(model_requests(shell.mock).len(), 2);
 }
 
 /// The pending wake-up a background Session's job folder keeps.
