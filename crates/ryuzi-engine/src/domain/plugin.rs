@@ -11,7 +11,9 @@ pub mod market;
 pub mod name;
 pub mod remove;
 
+use std::iter::Peekable;
 use std::path::PathBuf;
+use std::str::Chars;
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -290,14 +292,7 @@ pub fn shown(text: &str, limit: usize) -> String {
                     .is_some()
                 {}
             }
-            '\u{1B}' if chars.peek() == Some(&'[') => {
-                chars.next();
-                while chars
-                    .next_if(|c| ('\u{20}'..='\u{3F}').contains(c))
-                    .is_some()
-                {}
-                chars.next_if(|c| ('\u{40}'..='\u{7E}').contains(c));
-            }
+            '\u{1B}' if chars.peek() == Some(&'[') => skip_sequence(&mut chars),
             '`' => out.push('\''),
             c if is_control_or_format(c) => out.push(' '),
             c => out.push(c),
@@ -327,6 +322,33 @@ pub fn shown(text: &str, limit: usize) -> String {
         cut.push(c);
     }
     cut
+}
+
+/// Passes the rest of an ANSI CSI sequence, from its `[`.
+fn skip_sequence(chars: &mut Peekable<Chars>) {
+    chars.next();
+    while chars
+        .next_if(|c| ('\u{20}'..='\u{3F}').contains(c))
+        .is_some()
+    {}
+    chars.next_if(|c| ('\u{40}'..='\u{7E}').contains(c));
+}
+
+/// `text` as the comparator prints a plugin's name or version in a line of its own: without its
+/// ANSI CSI sequences, and with a space for each other control or format character
+/// (fixtures/extensions/plugin-uninstall-print.json, case `last/u-operand-text`;
+/// plugin-prune-print.json, case `last/p-version-text`).
+pub fn printable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1B}' if chars.peek() == Some(&'[') => skip_sequence(&mut chars),
+            c if is_control_or_format(c) => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// What a launch loaded: its plugins, in the order of the options and then of the installed

@@ -12,7 +12,7 @@ use super::super::{answer, answer_with, refuse, suggest, Invocation, UsageError}
 use super::{reason, Figures};
 use crate::adapters::output::plugins::remove::{self, Failed, Uninstalled};
 use crate::domain::plugin::remove::{name, Unused, Wrong};
-use crate::domain::plugin::Scope;
+use crate::domain::plugin::{printable, Scope};
 
 /// One of the three forms, as parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -324,7 +324,7 @@ fn step<'a>(
         plugins(orphans.len())
     );
     for (key, version) in orphans {
-        listing += &format!("\n  {key} ({version})");
+        listing += &format!("\n  {key} ({})", printable(version));
     }
     if dry_run {
         return Step::Say(format!("{listing}\n(dry run — nothing removed)"));
@@ -435,9 +435,10 @@ fn uninstall_failed(
     json: bool,
     figures: Figures,
 ) -> ExitCode {
-    let message = failure(plugin, scope, failed);
+    let named = printable(plugin);
+    let message = failure(&named, scope, failed);
     let line_of_stderr = format!(
-        "{} Failed to uninstall plugin \"{plugin}\": {message}",
+        "{} Failed to uninstall plugin \"{named}\": {message}",
         figures.cross
     );
     if json {
@@ -491,6 +492,7 @@ fn prune_failed(message: &str, figures: Figures) -> ExitCode {
 }
 
 fn restored(plugin: &str, discard: bool, held: usize) -> String {
+    let plugin = printable(plugin);
     match (held, discard) {
         (0, _) => format!("No options or secrets are set aside for {plugin}.\n"),
         (_, true) => format!("Discarded the options and secrets set aside for {plugin}.\n"),
