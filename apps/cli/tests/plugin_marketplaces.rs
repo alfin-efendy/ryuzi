@@ -1,0 +1,309 @@
+//! Marketplaces from GitHub, git, web addresses and files, and `plugin marketplace list`, `remove`
+//! and `update`, against their recordings (f10-extensions-and-hooks R56, R57): each case is seeded
+//! as the comparator's run was, launches the packaged binary with the recorded arguments and
+//! compares the streams, the exit status, the files and folders left, the git commands, the web
+//! requests and what the stand-in ssh was asked, with the comparator's names in Ryuzi's.
+
+#![cfg(windows)]
+
+mod common;
+#[path = "plugin_marketplaces/replay.rs"]
+mod replay;
+
+use std::fs;
+use std::path::Path;
+use std::sync::Mutex;
+use std::thread;
+
+use serde_json::Value;
+
+use replay::{text, Outcome, Run};
+
+/// How many cases of a test run at the same time.
+const AT_ONCE: usize = 3;
+
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/extensions")
+        .join(name);
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+/// Changes what the recording of the case `name` says to what Ryuzi does on purpose. The gaps of
+/// f10-extensions-and-hooks R56 and R57 in the ledger name them.
+fn deviate(name: &str, recorded: &mut Outcome) {
+    let mut say = |launch: usize, from: &str, to: &str| {
+        let (stdout, stderr, _) = &mut recorded.launches[launch];
+        assert!(
+            stdout.contains(from) || stderr.contains(from),
+            "{name}: {from}"
+        );
+        *stdout = stdout.replace(from, to);
+        *stderr = stderr.replace(from, to);
+    };
+    match name {
+        // Without the vendor's built-in directory there is nothing to list or to refresh.
+        "list-none" => say(
+            0,
+            "Configured marketplaces:
+
+",
+            "No marketplaces configured
+",
+        ),
+        "update-none" => {
+            say(
+                0,
+                "No marketplaces needed updating",
+                "No marketplaces configured",
+            );
+            // The lock the comparator takes makes this folder.
+            recorded.folders.clear();
+        }
+        // The comparator prints the user, the password and every query value of an address.
+        "list-all" => {
+            say(1, "token=s3cr3t-word", "***");
+            say(1, "person:s3cr3t-word@", "");
+        }
+        "url-user" => say(2, "person:s3cr3t-word@", ""),
+        // An install that is refused writes nothing; the comparator leaves an empty member.
+        "url-install" | "file-elsewhere" => {
+            let settings = recorded.files.get_mut("profile/settings.json").unwrap();
+            assert!(
+                settings.contains(
+                    "  \"enabledPlugins\": {},
+"
+                ),
+                "{name}"
+            );
+            *settings = settings.replace(
+                "  \"enabledPlugins\": {},
+",
+                "",
+            );
+        }
+        // The comparator keeps a copy of the version a plugin has in its moved marketplace, which
+        // no install names. Ryuzi loads the plugin from the marketplace's folder.
+        "move-project-user-installed" => {
+            let copy = "profile/plugins/cache/c10-market/c10-plugin/3.0.0/";
+            let files = recorded.files.len();
+            recorded.files.retain(|file, _| !file.starts_with(copy));
+            assert_eq!(recorded.files.len(), files - 1);
+        }
+        // The comparator adds this when GIT_ALLOW_PROTOCOL keeps git from fetching what a part of
+        // the checkout needs, which only the recording's conditions do.
+        "sparse-outside" => say(
+            0,
+            "
+No lazy fetch from the promisor remote was attempted: GIT_ALLOW_PROTOCOL admits \
+             neither https nor ssh.
+",
+            "
+",
+        ),
+        _ => {}
+    }
+}
+
+/// The parts of two outcomes that differ.
+fn differences(did: &Outcome, recorded: &Outcome) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut compare = |what: String, did: String, recorded: String| {
+        if did != recorded {
+            // From a little before the first character that differs.
+            let same = did
+                .chars()
+                .zip(recorded.chars())
+                .take_while(|(a, b)| a == b);
+            let from = same.count().saturating_sub(40);
+            let part = |text: &str| text.chars().skip(from).take(300).collect::<String>();
+            let (did, recorded) = (part(&did), part(&recorded));
+            found.push(format!("  {what}\n     did {did}\n    want {recorded}"));
+        }
+    };
+    let launches = did.launches.len().max(recorded.launches.len());
+    for index in 0..launches {
+        let shown = |outcome: &Outcome| format!("{:?}", outcome.launches.get(index));
+        compare(format!("launch {index}"), shown(did), shown(recorded));
+    }
+    let names = did.files.keys().chain(recorded.files.keys());
+    for name in names.collect::<std::collections::BTreeSet<_>>() {
+        let shown = |outcome: &Outcome| format!("{:?}", outcome.files.get(name));
+        compare(name.clone(), shown(did), shown(recorded));
+    }
+    let shown = |lines: &[String]| format!("{lines:?}");
+    compare(
+        "folders".into(),
+        shown(&did.folders),
+        shown(&recorded.folders),
+    );
+    compare("git".into(), shown(&did.git), shown(&recorded.git));
+    compare("ssh".into(), shown(&did.ssh), shown(&recorded.ssh));
+    let (asked, wanted) = (&did.requests, &recorded.requests);
+    compare(
+        "requests".into(),
+        format!("{asked:?}"),
+        format!("{wanted:?}"),
+    );
+    found
+}
+
+/// Replays the cases of the recording `file` that `chosen` takes, `count` of them.
+fn assert_cases(file: &str, count: usize, chosen: impl Fn(&str) -> bool) {
+    let fixture = fixture(file);
+    let cases = fixture["cases"].as_array().unwrap();
+    let left: Vec<&Value> = cases
+        .iter()
+        .filter(|case| chosen(text(case, "name")))
+        .collect();
+    assert_eq!(left.len(), count, "cases");
+    let (left, wrong) = (Mutex::new(left), Mutex::new(Vec::new()));
+    thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| loop {
+                let Some(case) = left.lock().unwrap().pop() else {
+                    break;
+                };
+                let name = text(case, "name");
+                let run = Run::new(&fixture, case);
+                let did = run.left(run.launch_all());
+                run.assert_nobody_waits();
+                let mut recorded = run.recorded();
+                deviate(name, &mut recorded);
+                let differ = differences(&did, &recorded);
+                if !differ.is_empty() {
+                    wrong
+                        .lock()
+                        .unwrap()
+                        .push(format!("{name}\n{}", differ.join("\n")));
+                }
+            });
+        }
+    });
+    let mut wrong = wrong.into_inner().unwrap();
+    wrong.sort();
+    assert!(
+        wrong.is_empty(),
+        "{} differ\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+const GIT: &str = "plugin-marketplace-git-sources-print.json";
+const FILES: &str = "plugin-marketplace-url-and-file-sources-print.json";
+const MANAGE: &str = "plugin-marketplace-list-remove-update-print.json";
+
+/// Which test compares the git recording's case `name`.
+fn group_of(name: &str) -> &'static str {
+    let first = name.split('-').next().unwrap();
+    if name.contains("prefer-https") {
+        "prefer-https"
+    } else if name.contains("no-answer") || first == "timeout" {
+        "timeout"
+    } else {
+        match first {
+            "github" | "proxy" => "github",
+            "ssh" | "http" => "sign-in",
+            "git" | "json" | "again" | "scope" | "bad" | "temp" => "git",
+            "sparse" => "sparse",
+            "move" => "move",
+            "odd" => "odd",
+            "ref" => "ref",
+            "link" => "link",
+            _ => panic!("no group for {name}"),
+        }
+    }
+}
+
+fn assert_git(group: &str, count: usize) {
+    assert_cases(GIT, count, |name| group_of(name) == group);
+}
+
+#[test]
+fn a_github_marketplace_is_cloned() {
+    assert_git("github", 10);
+}
+
+#[test]
+fn a_git_marketplace_is_cloned() {
+    assert_git("git", 16);
+}
+
+#[test]
+fn a_refused_sign_in_ends_the_clone() {
+    assert_git("sign-in", 10);
+}
+
+#[test]
+fn prefer_https_leaves_ssh_out() {
+    assert_git("prefer-https", 3);
+}
+
+#[test]
+fn a_clone_ends_at_its_time_limit() {
+    assert_git("timeout", 6);
+}
+
+#[test]
+fn sparse_checks_out_the_named_folders() {
+    assert_git("sparse", 8);
+}
+
+#[test]
+fn a_marketplace_moves_to_another_source() {
+    assert_git("move", 9);
+}
+
+#[test]
+fn an_odd_address_does_not_reach_git() {
+    assert_git("odd", 9);
+}
+
+#[test]
+fn a_ref_stays_a_ref() {
+    assert_git("ref", 5);
+}
+
+#[test]
+fn an_install_link_adds_a_repository() {
+    assert_git("link", 3);
+}
+
+#[test]
+fn a_web_address_is_downloaded() {
+    assert_cases(FILES, 18, |name| name.contains("url"));
+}
+
+#[test]
+fn a_marketplace_file_is_added() {
+    assert_cases(FILES, 3, |name| name.starts_with("file"));
+}
+
+#[test]
+fn a_zip_file_and_an_npm_package_are_refused() {
+    assert_cases(FILES, 3, |name| {
+        name == "zip-path" || name.starts_with("npm")
+    });
+}
+
+#[test]
+fn list_shows_each_marketplace() {
+    assert_cases(MANAGE, 5, |name| name.starts_with("list"));
+}
+
+#[test]
+fn remove_takes_a_marketplace_and_its_plugins() {
+    assert_cases(MANAGE, 18, |name| name.starts_with("remove"));
+}
+
+#[test]
+fn update_refreshes_one_marketplace_or_all() {
+    let keeps = |name: &str| name.contains("keep");
+    assert_cases(MANAGE, 23, |name| name.contains("update") && !keeps(name));
+}
+
+#[test]
+fn keep_on_failure_leaves_the_copy_in_use() {
+    assert_cases(MANAGE, 4, |name| name.contains("keep"));
+}

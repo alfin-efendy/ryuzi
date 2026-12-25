@@ -1,9 +1,10 @@
-//! The `plugin` forms the comparator's CLI answers offline: adding a directory marketplace and
-//! installing a plugin from it, with the lines they print
-//! (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, case 'marketplace install
-//! from the CLI'; plugin-marketplace-add-options-print.json), and removing one (`removal`); and
-//! `--plugin-dir`, which loads a plugin folder for one launch.
+//! The `plugin` forms: adding a marketplace and installing a plugin from it, with the lines they
+//! print (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, case 'marketplace
+//! install from the CLI'; plugin-marketplace-add-options-print.json), the other forms for
+//! marketplaces (`marketplace`), and removing a plugin (`removal`); and `--plugin-dir`, which loads
+//! a plugin folder for one launch.
 
+pub mod marketplace;
 pub mod removal;
 
 use std::path::{Path, PathBuf};
@@ -12,8 +13,10 @@ use serde_json::json;
 
 use super::{Invocation, UsageError};
 use crate::adapters::output::git_ignore;
-use crate::adapters::output::plugins::{self as store, Added, Refusal};
+use crate::adapters::output::plugins::marketplaces::{self, Add, Added, Moved};
+use crate::adapters::output::plugins::{self as store, Refusal};
 use crate::adapters::output::settings::Unloadable;
+use crate::application::retry::Interrupt;
 use crate::domain::plugin::market_source::LinkRefusal;
 use crate::domain::plugin::name::{self, Unbacked};
 use crate::domain::plugin::{self as plugins, Scope};
@@ -24,15 +27,17 @@ pub struct AddForm {
     pub source: String,
     /// `--scope` as given: it is checked after the source. Without it the scope is `user`.
     pub scope: Option<String>,
+    /// `--sparse`: the folders to check out.
+    pub sparse: Vec<String>,
     pub json: bool,
     pub from_link: bool,
     pub resolve_only: bool,
 }
 
-/// The `plugin` (or `plugins`) forms: `marketplace add <source>` with its `--scope`, `--json`,
-/// `--from-link` and `--resolve-only` options, and `install <plugin>[@<market>]`, with
-/// `--scope user` or `--scope project` after it, and the removal forms (`removal::parse`). Any other
-/// form, among them `add`'s `--sparse` and an install at the `local` scope, is not implemented yet.
+/// The `plugin` (or `plugins`) forms: those for marketplaces (`marketplace::parse`), `install
+/// <plugin>[@<market>]`, with `--scope user` or `--scope project` after it, and the removal forms
+/// (`removal::parse`). Any other form, among them an install at the `local` scope, is not
+/// implemented yet.
 pub fn parse(rest: &[&str]) -> Result<Invocation, UsageError> {
     let operand = |value: &&str| !value.is_empty() && !value.starts_with('-');
     if let [verb, words @ ..] = rest {
@@ -41,7 +46,7 @@ pub fn parse(rest: &[&str]) -> Result<Invocation, UsageError> {
         }
     }
     Ok(match rest {
-        ["marketplace", "add", words @ ..] => return add(words),
+        ["marketplace", verb, words @ ..] => marketplace::parse(verb, words),
         ["install", plugin, scope @ ..] if operand(plugin) => {
             let scope = match scope {
                 [] | ["--scope", "user"] => Scope::User,
@@ -54,37 +59,6 @@ pub fn parse(rest: &[&str]) -> Result<Invocation, UsageError> {
             }
         }
         _ => Invocation::Unsupported,
-    })
-}
-
-/// `plugin marketplace add` with its options before or after the source.
-fn add(words: &[&str]) -> Result<Invocation, UsageError> {
-    let mut form = AddForm::default();
-    let mut words = words.iter();
-    while let Some(&word) = words.next() {
-        match word {
-            "--json" => form.json = true,
-            "--from-link" => form.from_link = true,
-            "--resolve-only" => form.resolve_only = true,
-            // The next word is the value, whatever it reads like.
-            "--scope" => {
-                let value = words
-                    .next()
-                    .ok_or(UsageError::MissingValue("--scope <scope>"))?;
-                form.scope = Some((*value).to_owned());
-            }
-            _ => match word.strip_prefix("--scope=") {
-                Some(value) => form.scope = Some(value.to_owned()),
-                None if form.source.is_empty() && !word.starts_with('-') => {
-                    form.source = word.to_owned();
-                }
-                None => return Ok(Invocation::Unsupported),
-            },
-        }
-    }
-    Ok(match form.source.is_empty() {
-        true => Invocation::Unsupported,
-        false => Invocation::MarketplaceAdd(form),
     })
 }
 
@@ -103,7 +77,7 @@ pub fn dirs_only(args: &[&str]) -> Option<Vec<String>> {
         .collect()
 }
 
-/// What `plugin marketplace add` writes: stdout and, when it refuses, the line for stderr, without
+/// What a `plugin marketplace` form writes: stdout and, when it refuses, the line for stderr, without
 /// its line feed. A refusal exits with status 1.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
@@ -114,20 +88,31 @@ pub struct Reply {
 /// Runs `plugin marketplace add` in `workspace` and words its outcome. A local declaration lists
 /// the local settings file in the global git ignore file, as a saved local permission does
 /// (ADR 0004).
-pub fn marketplace_add(workspace: &Path, form: &AddForm, figures: Figures) -> Reply {
+pub fn marketplace_add(
+    workspace: &Path,
+    form: &AddForm,
+    figures: Figures,
+    stop: &Interrupt,
+) -> Reply {
     if form.resolve_only {
         let refused = |reason: &str| Reply {
             stdout: String::new(),
             refused: Some(format!("{} {reason}", figures.cross)),
         };
-        return match (form.from_link, &form.scope) {
+        let plain = form.scope.is_none() && form.sparse.is_empty();
+        return match (form.from_link, plain) {
             (false, _) => refused("--resolve-only needs --from-link"),
-            (true, Some(_)) => refused("--resolve-only can't be combined with --sparse or --scope"),
-            (true, None) => resolved(store::linked_marketplace(&form.source), figures.cross),
+            (true, false) => refused("--resolve-only can't be combined with --sparse or --scope"),
+            (true, true) => resolved(store::linked_marketplace(&form.source), figures.cross),
         };
     }
-    let scope = form.scope.as_deref().unwrap_or(Scope::User.name());
-    let outcome = store::add_marketplace(workspace, &form.source, scope, form.from_link);
+    let add = Add {
+        source: &form.source,
+        scope: form.scope.as_deref().unwrap_or(Scope::User.name()),
+        sparse: &form.sparse,
+        from_link: form.from_link,
+    };
+    let outcome = marketplaces::add(workspace, &add, stop);
     if matches!(
         outcome,
         Ok(Added::New {
@@ -164,7 +149,7 @@ fn resolved(found: Result<Option<String>, Refusal>, cross: &str) -> Reply {
 }
 
 /// The lines for what an add did. `--json` ends stdout with one result line in place of the
-/// progress line and its warning.
+/// progress lines and their warning, and an install link's add with one that names it.
 fn add_reply(form: &AddForm, outcome: Result<Added, Refusal>, figures: Figures) -> Reply {
     let answered = |stdout| Reply {
         stdout,
@@ -187,23 +172,31 @@ fn add_reply(form: &AddForm, outcome: Result<Added, Refusal>, figures: Figures) 
     match outcome {
         Ok(Added::New {
             name,
-            path,
+            progress,
             scope,
             moved,
             ignored,
         }) => {
-            let moved = moved.map_or_else(String::new, |before| {
-                marketplace_moved(&name, &before, &path)
-            });
+            let moved = moved.map_or_else(String::new, |moved| marketplace_moved(&name, &moved));
+            let progress: String = progress.iter().map(|line| format!("{line}\n")).collect();
+            let link = match form.from_link {
+                true => format!("{}\n", json!({"name": name, "added": true})),
+                false => String::new(),
+            };
             answered(match form.json {
                 true => {
-                    let mut message = added_summary(&name, scope);
+                    let mut message = progress + &added_summary(&name, scope);
                     for line in moved.lines() {
                         message = message + "\n" + line.trim_start();
                     }
-                    succeeded(&name, &message)
+                    link + &succeeded(&name, &message)
                 }
-                false => marketplace_added(&name, scope, figures.tick) + &moved + &warning(ignored),
+                false if form.from_link => link + &warning(ignored),
+                false => {
+                    marketplace_added(&progress, &name, scope, figures.tick)
+                        + &moved
+                        + &warning(ignored)
+                }
             })
         }
         Ok(Added::Again {
@@ -233,6 +226,8 @@ fn add_failed(form: &AddForm, refusal: &Refusal, cross: &str) -> Reply {
     let unread = matches!(
         refusal,
         Refusal::SourceFormat
+            | Refusal::NotShorthand(_)
+            | Refusal::NotSparse(_)
             | Refusal::NoSuchPath(_)
             | Refusal::NotAJsonFile(_)
             | Refusal::UnknownScope(_)
@@ -255,6 +250,27 @@ fn add_failed(form: &AddForm, refusal: &Refusal, cross: &str) -> Reply {
         _ if unread || form.from_link => String::new(),
         _ => progress,
     };
+    // An install link's caller learns which marketplace has the name.
+    let kind = match refusal {
+        Refusal::NameTaken {
+            name, same_address, ..
+        } => match same_address {
+            true => Some(("same_address", name)),
+            false => Some(("name_taken", name)),
+        },
+        Refusal::NameCollides { name, .. } => Some(("name_taken", name)),
+        Refusal::Declared(name) => Some(("declared", name)),
+        _ => None,
+    };
+    let stdout = match kind.filter(|_| form.from_link) {
+        Some((kind, name)) => {
+            format!(
+                "{}\n{stdout}",
+                json!({"refused": {"kind": kind, "name": name}})
+            )
+        }
+        None => stdout,
+    };
     Reply {
         stdout,
         refused: Some(line),
@@ -265,10 +281,21 @@ fn add_failed(form: &AddForm, refusal: &Refusal, cross: &str) -> Reply {
 fn failure_code(refusal: &Refusal) -> &'static str {
     match refusal {
         Refusal::SourceFormat
+        | Refusal::NotShorthand(_)
+        | Refusal::NotSparse(_)
         | Refusal::NoSuchPath(_)
         | Refusal::NotAJsonFile(_)
-        | Refusal::Link(_)
-        | Refusal::Unfetched => "invalid_source",
+        | Refusal::Address(_)
+        | Refusal::Link(_) => "invalid_source",
+        Refusal::Fetch {
+            code: Some(code), ..
+        } => code,
+        Refusal::Refresh { why, .. } => failure_code(why),
+        Refusal::NoSuchMarket { .. } | Refusal::NotAdded(_) => "not_configured",
+        Refusal::NoLongerAMarketplace { why, .. } => match why {
+            Some(_) => "manifest_invalid",
+            None => "manifest_missing",
+        },
         Refusal::NoMarketplaceFile(_) => "manifest_missing",
         Refusal::MarketplaceJson { .. } | Refusal::MarketplaceSchema { .. } => "manifest_invalid",
         Refusal::Marketplaces(_) | Refusal::MarketplacesShape(_) | Refusal::AddSettings(_) => {
@@ -292,10 +319,11 @@ fn known_summary(name: &str, scope: Scope) -> String {
     )
 }
 
-/// What `plugin marketplace add` prints once the marketplace `name` is added. The progress text
-/// and the result are written to a pipe as one line.
-pub fn marketplace_added(name: &str, scope: Scope, tick: &str) -> String {
-    format!("Adding marketplace…{tick} {}\n", added_summary(name, scope))
+/// What `plugin marketplace add` prints once the marketplace `name` is added, with the lines
+/// `progress` of its fetch. The progress text and what follows are written to a pipe as one line.
+pub fn marketplace_added(progress: &str, name: &str, scope: Scope, tick: &str) -> String {
+    let added = added_summary(name, scope);
+    format!("Adding marketplace…{progress}{tick} {added}\n")
 }
 
 /// What `plugin marketplace add` prints for a marketplace `name` it already added (evidence
@@ -304,14 +332,22 @@ pub fn marketplace_known(name: &str, scope: Scope, tick: &str) -> String {
     format!("Adding marketplace…{tick} {}\n", known_summary(name, scope))
 }
 
-/// The lines `plugin marketplace add` adds when a marketplace of this `name` was added from the
-/// folder `before` and now comes from `after` (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4,
-/// c54).
-pub fn marketplace_moved(name: &str, before: &str, after: &str) -> String {
+/// The lines `plugin marketplace add` adds when a marketplace of this `name` came from another
+/// source before (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, c54;
+/// fixtures/extensions/plugin-marketplace-git-sources-print.json, move-*).
+pub fn marketplace_moved(name: &str, moved: &Moved) -> String {
+    let Moved { from, to, undo } = moved;
+    let what = match from == to {
+        true => "from a different source and now points at the new one".to_owned(),
+        false => format!("from {from} and now points at {to}"),
+    };
+    let first = match undo {
+        Some(file) => format!("remove '{name}' from extraKnownMarketplaces in {file}, then "),
+        None => String::new(),
+    };
     format!(
-        "  Marketplace '{name}' was already added from dir:{before} and now points at \
-         dir:{after}.\n  Plugins already installed from it now update from the new source. To \
-         undo, add the previous source again.\n"
+        "  Marketplace '{name}' was already added {what}.\n  Plugins already installed from it now \
+         update from the new source. To undo, {first}add the previous source again.\n"
     )
 }
 
@@ -532,9 +568,85 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
                 }
             }
         ),
-        Refusal::Unfetched => "Ryuzi does not fetch a marketplace from an address; it adds one \
-                               only from a folder"
-            .into(),
+        Refusal::Address(words) | Refusal::Fetch { words, .. } => words.clone(),
+        Refusal::Interrupted => "Interrupted".to_owned(),
+        Refusal::NotSparse(kind) => {
+            format!("--sparse works only with github and git marketplace sources (got: {kind})")
+        }
+        Refusal::NotShorthand(source) => format!(
+            "'{}' is not a valid GitHub owner/repo shorthand. For a git repo, use the full \
+             https:// clone URL from your host (typically ending in .git — some hosts like Azure \
+             DevOps omit it). For a hosted marketplace.json, use its https:// URL. For a local \
+             path, use ./ or an absolute path.",
+            plugins::printable(source)
+        ),
+        Refusal::Declared(market) => format!(
+            "Cannot add marketplace \"{market}\": its source doesn't match its \
+             extraKnownMarketplaces entry in user or managed settings; add it from the source that \
+             entry lists, or change the entry."
+        ),
+        Refusal::NameTaken { name, from, .. } => format!(
+            "Marketplace \"{name}\" is already added from a different source ({from}). To use this \
+             source instead, remove that marketplace first with /plugin marketplace remove {name}."
+        ),
+        Refusal::NameCollides { name, other } => format!(
+            "Marketplace name \"{name}\" collides with the registered marketplace \"{other}\": the \
+             two names fold onto one marketplaces/ entry (the same key up to letter case and \
+             filesystem-ignorable characters, or the same directory on this filesystem); refusing \
+             to publish over it. Remove that marketplace first (ryuzi plugin marketplace remove), \
+             or ask the author to rename."
+        ),
+        Refusal::NoSuchMarket { name, known } => format!(
+            "Marketplace '{}' not found. Available marketplaces: {}",
+            plugins::printable(name),
+            known.join(", ")
+        ),
+        Refusal::Refresh { name, why } => {
+            format!("Failed to refresh marketplace '{name}': {}", reason(why))
+        }
+        Refusal::NotRefreshable => "Unsupported marketplace source type for refresh".to_owned(),
+        Refusal::Gone(path) => format!(
+            "ENOENT: no such file or directory, open '{}'",
+            path.display()
+        ),
+        Refusal::NoLongerAMarketplace { name, from, why } => {
+            let remove = match name::is_typable(name) {
+                true => {
+                    format!("with: ryuzi plugin marketplace remove {name}")
+                }
+                false => "from /plugin or by editing known_marketplaces.json.".to_owned(),
+            };
+            let details = why.as_deref().map_or_else(String::new, |why| {
+                let why = match why {
+                    Refusal::MarketplaceSchema { file, issues } => {
+                        format!("Invalid schema: {} {}", file.display(), issues.join(", "))
+                    }
+                    Refusal::MarketplaceJson { file, detail } => format!(
+                        "Invalid JSON in {}: JSON Parse error: {detail}",
+                        file.display()
+                    ),
+                    why => reason(why),
+                };
+                format!(
+                    "\n\nDetails: the repository does have a marketplace.json, but it isn't a \
+                     valid marketplace file: {why}"
+                )
+            });
+            format!(
+                "The marketplace.json file is no longer present in this repository.\n\nThis \
+                 marketplace may have been deprecated or moved to a new location.\nSource: \
+                 {}\n\nYou can remove this marketplace {remove}{details}",
+                marketplace::address(from)
+            )
+        }
+        Refusal::NotAdded(name) => {
+            format!("Marketplace '{}' not found", plugins::printable(name))
+        }
+        Refusal::NotDeclared { name, scope } => format!(
+            "Marketplace '{name}' is not declared in {} settings. Omit --scope to remove it from \
+             all scopes.",
+            scope.name()
+        ),
         Refusal::Io(message) => message.clone(),
     }
 }
@@ -618,14 +730,16 @@ mod tests {
     #[test]
     fn the_measured_forms_parse() {
         let parse = |rest: &[&str]| parse(rest).ok().expect("a form");
-        let add = parse(&["marketplace", "add", "./c10-market"]);
-        assert!(matches!(add, Invocation::MarketplaceAdd(form) if form.source == "./c10-market"));
-        let add = parse(&["marketplace", "add", "--json", "./m", "--scope", "local"]);
-        assert!(matches!(
-            add,
-            Invocation::MarketplaceAdd(form)
-                if form.json && form.source == "./m" && form.scope.as_deref() == Some("local")
-        ));
+        let add = |rest: &[&str]| match parse(&[&["marketplace", "add"], rest].concat()) {
+            Invocation::Marketplace(marketplace::Form::Add(form)) => form,
+            _ => panic!("no add: {rest:?}"),
+        };
+        assert_eq!(add(&["./c10-market"]).source, "./c10-market");
+        let form = add(&["--json", "./m", "--scope", "local"]);
+        assert!(form.json && form.source == "./m" && form.scope.as_deref() == Some("local"));
+        // The comparator takes the first source and leaves the others out.
+        assert_eq!(add(&["./a", "./b"]).source, "./a");
+        assert_eq!(add(&["./a", "--sparse", "x"]).sparse, ["x"]);
         let install = parse(&["install", "c10-plugin@c10-market", "--scope", "project"]);
         assert!(matches!(
             install,
@@ -642,10 +756,9 @@ mod tests {
             &["install", "p@m", "--scope", "local"][..],
             &["update", "p@m"],
             &["uninstall", "p@m", "--help"],
-            &["marketplace", "add"],
-            &["marketplace", "add", "./a", "./b"],
-            &["marketplace", "add", "./a", "--sparse", "x"],
-            &["marketplace", "list"],
+            &["marketplace"],
+            &["marketplace", "browse"],
+            &["marketplace", "list", "--help"],
         ] {
             assert!(matches!(parse(rest), Invocation::Unsupported), "{rest:?}");
         }
@@ -803,8 +916,13 @@ mod tests {
                  the marketplace's maintainer can rename it."
             )
         );
+        let moved = Moved {
+            from: "dir:D:\\a".into(),
+            to: "dir:D:\\b".into(),
+            undo: None,
+        };
         assert_eq!(
-            marketplace_moved("m", "D:\\a", "D:\\b"),
+            marketplace_moved("m", &moved),
             "  Marketplace 'm' was already added from dir:D:\\a and now points at dir:D:\\b.\n  \
              Plugins already installed from it now update from the new source. To undo, add the \
              previous source again.\n"

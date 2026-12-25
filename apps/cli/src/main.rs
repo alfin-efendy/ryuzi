@@ -731,16 +731,8 @@ fn main() -> ExitCode {
             debug::log(Level::Debug, "Print mode finished");
             code
         }
-        Ok(Invocation::MarketplaceAdd(form)) => {
-            let workspace = env::current_dir().unwrap_or_default();
-            let reply = cli::plugin::marketplace_add(&workspace, &form, figures());
-            match reply.refused {
-                Some(reason) => {
-                    let _ = cli::answer(&reply.stdout);
-                    cli::refuse(&reason, 1)
-                }
-                None => cli::answer(&reply.stdout),
-            }
+        Ok(Invocation::Marketplace(form)) => {
+            form.run(&env::current_dir().unwrap_or_default(), figures())
         }
         Ok(Invocation::PluginRemoval(removal)) => {
             removal.run(&env::current_dir().unwrap_or_default(), figures())
