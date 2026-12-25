@@ -11,7 +11,7 @@ pub mod cron;
 mod effects;
 use effects::Worker;
 pub use effects::{
-    Answer, Attachments, Cancel, Change, Check, Effects, Inquiry, Offer, Question, Report,
+    Answer, Attachments, Cancel, Change, Check, Effects, Inquiry, Long, Offer, Question, Report,
     ShellCommand, ShellRun, Task,
 };
 #[cfg(any(test, feature = "testing"))]
@@ -3525,6 +3525,9 @@ mod tests {
         release: Option<std::rc::Rc<std::cell::Cell<bool>>>,
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
+        /// Whether no command's output can be saved, and the files of long outputs that went.
+        unsaved: bool,
+        discarded: Vec<PathBuf>,
         unreadable: Option<PathBuf>,
         /// The files a write to fails.
         pub(super) unwritable: Vec<PathBuf>,
@@ -3591,9 +3594,21 @@ mod tests {
         }
 
         fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+            if self.unsaved {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
             let file = folder.join("output.txt");
             self.files.insert(file.clone(), output.into());
             Ok(file)
+        }
+
+        fn save_output_file(&mut self, folder: &Path, output: &Path) -> io::Result<PathBuf> {
+            let output = String::from_utf8(self.files[output].clone()).unwrap();
+            self.save_output(folder, &output)
+        }
+
+        fn discard_output(&mut self, file: &Path) {
+            self.discarded.push(file.to_owned());
         }
 
         fn save_mcp_png(
@@ -6203,6 +6218,7 @@ mod tests {
     }
 
     mod client;
+    mod long_output;
 
     // MEASURED/outside-forms.md, print mode on 2026-12-15.
     #[cfg(windows)]

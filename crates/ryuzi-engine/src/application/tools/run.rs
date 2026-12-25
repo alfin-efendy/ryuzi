@@ -227,8 +227,9 @@ impl<E: Effects> Actions<E> {
                     Ok(run) if run.interrupted => {
                         (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                     }
-                    Ok(run) => {
-                        let result = self.shell_result(call, &shell, &run);
+                    Ok(mut run) => {
+                        let result = self.shell_result(call, &shell, &mut run);
+                        self.discard_long(&mut run);
                         (
                             result,
                             Report::Ran {
@@ -331,36 +332,61 @@ impl<E: Effects> Actions<E> {
         &mut self,
         call: &ToolUse,
         shell: &ShellCommand<'_>,
-        run: &ShellRun,
+        run: &mut ShellRun,
     ) -> ToolResult {
-        let failed = |code, output: &str| {
-            ToolResult::ran(&call.id, bash::failure_text(code, output), Some(true))
-        };
+        let failed = |text| ToolResult::ran(&call.id, text, Some(true));
         if run.timed_out {
-            let output = format!("{}\n{}", bash::timed_out(shell.timeout), run.output);
-            return failed(143, &output);
+            return failed(bash::stopped_text(shell.timeout, &run.output));
         }
         let code = run.code.unwrap_or(1);
         if bash::is_error(shell.command, code) {
-            return failed(code, &run.output);
+            return failed(bash::failure_text(code, &run.output));
         }
-        let text = bash::success_text(&run.output);
-        let saved = match (bash::too_long(&text), &self.session) {
-            (true, Some((_, folder))) => self.effects.save_output(folder, &run.output).ok(),
-            _ => None,
-        };
-        let text = match saved {
-            Some(file) => bash::persisted(&file, &run.output, &text),
-            None => text,
+        let text = match self.long_success(run) {
+            Some(Ok(text) | Err(text)) => text,
+            None => bash::success_text(&run.output),
         };
         ToolResult::ran(&call.id, text, Some(false))
+    }
+
+    /// The text of a success too long to send whole: the preview of its output, saved whole in the
+    /// Session's folder, which `run` then names, or its beginning when it could not be saved. None
+    /// when it is sent whole.
+    fn long_success(&mut self, run: &mut ShellRun) -> Option<Result<String, String>> {
+        let text = bash::visible(&run.output);
+        if run.long.is_none() && !bash::too_long(text) {
+            return None;
+        }
+        let saved = match (&self.session, &run.long) {
+            (Some((_, folder)), None) => self.effects.save_output(folder, &run.output).ok(),
+            (Some((_, folder)), Some(long)) => (long.file.as_ref())
+                .and_then(|file| self.effects.save_output_file(folder, file).ok()),
+            (None, _) => None,
+        };
+        Some(match saved {
+            Some(file) => {
+                let text = bash::persisted(&file, run.bytes(), text);
+                run.saved = Some((file, run.bytes()));
+                Ok(text)
+            }
+            None => Err(bash::unsaved(text)),
+        })
+    }
+
+    /// Removes the file of an output too long to hold, once `run`'s result is made.
+    fn discard_long(&mut self, run: &mut ShellRun) {
+        if let Some(file) = run.long.as_mut().and_then(|long| long.file.take()) {
+            self.effects.discard_output(&file);
+        }
     }
 
     /// Runs `command`, which the user typed in the composer's shell mode, as the Bash tool runs a
     /// call of the interactive shell: in the working directory under the default timeout, with
     /// no permission check, its progress and Ctrl+B taken as call `id`'s. A move to the
     /// background starts a task whose end is notified as any other's, under the command's text
-    /// as its description (fixtures/terminal/composer-shell-background-120x40.json).
+    /// as its description (fixtures/terminal/composer-shell-background-120x40.json). A long output
+    /// is saved and previewed, or stops at the limit when the command failed or was stopped
+    /// (shell-mode-long-output-120x40.json).
     pub fn run_user_command(
         &mut self,
         id: &str,
@@ -395,14 +421,22 @@ impl<E: Effects> Actions<E> {
                 bash::UserCommand::Moved(result.content)
             }
             Ok(run) if run.interrupted => bash::UserCommand::Interrupted,
-            Ok(run) => bash::UserCommand::Ran {
-                code: if run.timed_out {
-                    143
-                } else {
-                    run.code.unwrap_or(1)
-                },
-                output: run.output,
-            },
+            Ok(mut run) => {
+                let (output, code) = match run.code.unwrap_or(1) {
+                    _ if run.timed_out => (bash::stopped_output(shell.timeout, &run.output), 143),
+                    0 => match self.long_success(&mut run) {
+                        Some(Ok(text)) => {
+                            self.discard_long(&mut run);
+                            return bash::UserCommand::Saved(bash::shell_preview(&text));
+                        }
+                        Some(Err(text)) => (text, 0),
+                        None => (std::mem::take(&mut run.output), 0),
+                    },
+                    code => (bash::head(&run.output).to_owned(), code),
+                };
+                self.discard_long(&mut run);
+                bash::UserCommand::Ran { output, code }
+            }
             Err(error) => bash::UserCommand::Failed(error),
         }
     }

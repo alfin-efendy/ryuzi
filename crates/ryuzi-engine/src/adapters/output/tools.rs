@@ -26,8 +26,10 @@ use crate::application::tools::{
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
 
+mod printed;
 mod scripts;
 mod transient;
+use printed::{Out, Printed};
 use transient::Transient;
 
 /// How often a running command is looked at for its end or an interrupt.
@@ -85,7 +87,7 @@ pub struct Local {
 pub type AfterOutput = Box<dyn FnOnce(&mut Child) + Send>;
 
 #[cfg(test)]
-type MoveWriter = Box<dyn FnOnce(&Task, fs::File) -> Box<dyn Write + Send> + Send>;
+type MoveWriter = Box<dyn FnOnce(&Task, fs::File) -> Out + Send>;
 
 /// Runs on a background command's thread once its end is settled, with whether the stop settled
 /// it, before the thread writes that end.
@@ -133,12 +135,17 @@ impl Drop for AgentLock {
 }
 
 impl Local {
-    fn save_result(&mut self, folder: &Path, file: PathBuf, data: &[u8]) -> io::Result<PathBuf> {
+    fn save_result(
+        &mut self,
+        folder: &Path,
+        file: PathBuf,
+        mut data: impl Read,
+    ) -> io::Result<PathBuf> {
         if let Some(transient) = &mut self.transient {
             transient.save(folder, &file, data)?;
         } else {
             fs::create_dir_all(folder)?;
-            fs::File::create_new(&file)?.write_all(data)?;
+            io::copy(&mut data, &mut fs::File::create_new(&file)?)?;
         }
         Ok(file)
     }
@@ -181,13 +188,48 @@ impl Local {
         }
     }
 
-    fn write_prefix<W: Write>(&self, task: &Task, mut out: W, output: &[u8]) -> Option<W> {
-        if out.write_all(output).is_err() {
-            drop(out);
-            self.output.discard(&task.file);
-            return None;
+    /// The task a foreground command becomes if it is moved to the background, and its new file.
+    fn foreground_file(&mut self, shell: &ShellCommand<'_>, session: &str) -> Option<(Task, Out)> {
+        let (task, out) = self.task_output(shell, session).ok()?;
+        #[cfg(test)]
+        if let Some(writer) = self.move_writer.take() {
+            let out = writer(&task, out);
+            return Some((task, out));
         }
-        Some(out)
+        Some((task, Box::new(out)))
+    }
+
+    /// Adds `chunk` to what a foreground command `printed`, all of which goes to a file once it
+    /// no longer fits.
+    fn collect(
+        &mut self,
+        printed: &mut Printed,
+        chunk: &[u8],
+        shell: &ShellCommand<'_>,
+        session: &str,
+    ) {
+        if let Some(broken) = printed.push(chunk, || self.foreground_file(shell, session)) {
+            self.output.discard(&broken);
+        }
+    }
+
+    /// The task of a foreground command that is moved to the background, its file holding what
+    /// the command `printed` so far.
+    fn moving(
+        &mut self,
+        printed: &mut Printed,
+        shell: &ShellCommand<'_>,
+        session: &str,
+    ) -> Option<(Task, Out)> {
+        match printed.move_out(|| self.foreground_file(shell, session)) {
+            Ok(moving) => Some(moving),
+            Err(broken) => {
+                if let Some(broken) = broken {
+                    self.output.discard(&broken);
+                }
+                None
+            }
+        }
     }
 
     /// The folder in Ryuzi's temporary directory that holds the background output of the
@@ -1070,6 +1112,8 @@ impl Effects for Local {
     /// Runs `command` in its folder through `bash -c`, in a job it joins before it starts (see
     /// [`spawn`]). Cancellation, a console interrupt or timeout ends the whole tree.
     /// When the shell exits on its own, jobs it started with `&` can keep running.
+    /// An output that no longer fits in what [`Printed`] holds goes to the file the command would
+    /// have as a background task, in the same Session.
     fn bash(&mut self, shell: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         let bash = self.bash.as_ref().ok_or("Git Bash was not found")?;
         let job = Arc::new(job::Job::new());
@@ -1087,7 +1131,12 @@ impl Effects for Local {
             self.retain_pipe.as_ref(),
         )?;
         let chunks = read_output(pipe);
-        let mut output = Vec::new();
+        let mut printed = Printed::default();
+        let session = match (&self.move_at_timeout, shell.interactive) {
+            (Some(session), _) => session.clone(),
+            (None, Some((_, session))) => session.to_owned(),
+            (None, None) => String::new(),
+        };
         let started = Instant::now();
         if let Some((call, _)) = shell.interactive {
             *cancel.foreground() = Some(bash::Foreground {
@@ -1111,18 +1160,16 @@ impl Effects for Local {
             if started.elapsed() >= shell.timeout {
                 // A command moved at its timeout keeps running in the background with what it
                 // printed so far at the start of its task file; a failed move ends it as before.
-                if let Some(session) = self.move_at_timeout.take() {
-                    if let Ok((task, out)) = self.task_output(shell, &session) {
-                        if let Some(out) = self.write_prefix(&task, out, &output) {
-                            let limit = bash::background_timeout(None);
-                            self.track(&task, job, child, out, chunks, Some(limit));
-                            return Ok(ShellRun {
-                                moved: Some(task),
-                                output: String::from_utf8_lossy(&output).into_owned(),
-                                timed_out: true,
-                                ..ShellRun::default()
-                            });
-                        }
+                if self.move_at_timeout.take().is_some() {
+                    if let Some((task, out)) = self.moving(&mut printed, shell, &session) {
+                        let limit = bash::background_timeout(None);
+                        self.track(&task, job, child, out, chunks, Some(limit));
+                        return Ok(ShellRun {
+                            moved: Some(task),
+                            output: printed.until_now(),
+                            timed_out: true,
+                            ..ShellRun::default()
+                        });
                     }
                 }
                 job.end();
@@ -1144,7 +1191,7 @@ impl Effects for Local {
                 Ok(None) => {}
                 Err(error) => return Err(error.to_string()),
             }
-            if let Some((_, session)) = shell.interactive {
+            if shell.interactive.is_some() {
                 let requested = cancel
                     .foreground()
                     .as_mut()
@@ -1155,17 +1202,9 @@ impl Effects for Local {
                     if after == bash::AfterMove::Interrupt {
                         cancel.cancel();
                     }
-                    // If the output file cannot be opened the child is still ours to wait for.
-                    let Ok((task, out)) = self.task_output(shell, session) else {
-                        continue;
-                    };
-                    #[cfg(test)]
-                    let out: Box<dyn Write + Send> = match self.move_writer.take() {
-                        Some(writer) => writer(&task, out),
-                        None => Box::new(out),
-                    };
-                    // The Model can read the task file as soon as it receives the result.
-                    let Some(out) = self.write_prefix(&task, out, &output) else {
+                    // The Model can read the task file as soon as it receives the result. If the
+                    // file cannot be opened or written the child is still ours to wait for.
+                    let Some((task, out)) = self.moving(&mut printed, shell, &session) else {
                         continue;
                     };
                     self.track(&task, job, child, out, chunks, None);
@@ -1182,12 +1221,13 @@ impl Effects for Local {
                         let lines = chunk.iter().filter(|&&b| b == b'\n').count();
                         if let Some(shell) = cancel.foreground().as_mut() {
                             shell.lines +=
-                                lines + usize::from(output.is_empty() && chunk[0] != b'\n');
+                                lines + usize::from(printed.bytes() == 0 && chunk[0] != b'\n');
                         }
                     }
-                    output.extend(chunk);
+                    self.collect(&mut printed, &chunk, shell, &session);
                     #[cfg(any(test, feature = "testing"))]
-                    if let Some((_, hold)) = self.after_output.take_if(|(n, _)| output.len() >= *n)
+                    if let Some((_, hold)) =
+                        self.after_output.take_if(|(n, _)| printed.bytes() >= *n)
                     {
                         hold(&mut child);
                     }
@@ -1202,13 +1242,22 @@ impl Effects for Local {
             #[cfg(windows)]
             job.set_kill_on_close(false)?;
         }
-        drain_output(chunks, |chunk| output.extend(chunk));
+        drain_output(chunks, |chunk| {
+            self.collect(&mut printed, &chunk, shell, &session);
+        });
+        let (output, mut long) = printed.finish();
+        if interrupted {
+            if let Some(file) = long.as_mut().and_then(|long| long.file.take()) {
+                self.output.discard(&file);
+            }
+        }
         Ok(ShellRun {
-            moved: None,
-            output: String::from_utf8_lossy(&output).into_owned(),
+            output,
+            long,
             code,
             interrupted,
             timed_out,
+            ..ShellRun::default()
         })
     }
 
@@ -1363,6 +1412,17 @@ impl Effects for Local {
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
         let file = folder.join(format!("{}.txt", random_id("", 9)));
         self.save_result(folder, file, output.as_bytes())
+    }
+
+    /// Copies the file `output` as [`Effects::save_output`] writes a text.
+    fn save_output_file(&mut self, folder: &Path, output: &Path) -> io::Result<PathBuf> {
+        let output = fs::File::open(output)?;
+        let file = folder.join(format!("{}.txt", random_id("", 9)));
+        self.save_result(folder, file, output)
+    }
+
+    fn discard_output(&mut self, file: &Path) {
+        self.output.discard(file);
     }
 
     fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
@@ -2225,6 +2285,145 @@ mod tests {
         let run = local.bash(&shell, &Cancel::default()).unwrap();
         assert_eq!(run.code, Some(0));
         assert_eq!(run.output, format!("p{}", "e".repeat(4000)));
+    }
+
+    /// Every file under `folder`.
+    fn files(folder: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(folder).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => found.extend(files(&path)),
+                false => found.push(path),
+            }
+        }
+        found
+    }
+
+    /// Prints 20 MB: `e` up to the last bytes, `tail`.
+    const LONG: &str = "head -c 19999996 /dev/zero | tr '\\0' e; printf tail";
+
+    fn is_long(text: &[u8]) -> bool {
+        let (start, tail) = text.split_at(text.len() - 4);
+        text.len() == 20_000_000 && tail == b"tail" && start.iter().all(|b| *b == b'e')
+    }
+
+    /// A command that prints 20 MB: no more than the bound of it is held, the rest is in a file,
+    /// and that is saved whole and gone once it is discarded.
+    #[test]
+    fn a_long_output_is_held_up_to_a_bound() {
+        let scratch = Scratch::new("bash-long");
+        let (mut local, folder) = Local::for_task_test(&scratch.0);
+        let shell = ShellCommand {
+            command: LONG,
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(30),
+            interactive: None,
+        };
+        let run = local.bash(&shell, &Cancel::default()).unwrap();
+        assert_eq!(run.code, Some(0));
+        assert!(
+            run.output.len() <= 128 * 1024,
+            "{} bytes held",
+            run.output.len()
+        );
+        assert_eq!(run.bytes(), 20_000_000);
+        assert_eq!(run.output, "e".repeat(printed::START));
+        let long = run.long.unwrap();
+        assert_eq!(long.end, "e".repeat(printed::END - 4) + "tail");
+        let file = long.file.unwrap();
+        assert!(is_long(&fs::read(&file).unwrap()));
+        let results = scratch.0.join("results");
+        let saved = local.save_output_file(&results, &file).unwrap();
+        assert!(is_long(&fs::read(&saved).unwrap()));
+        assert_eq!(files(&results), [saved]);
+        local.discard_output(&file);
+        assert_eq!(files(&folder), [] as [PathBuf; 0]);
+        drop(local);
+        assert!(!folder.exists());
+    }
+
+    /// An interrupted command's output is told nowhere, so its file goes at once.
+    #[test]
+    fn an_interrupted_commands_long_output_leaves_no_file() {
+        let scratch = Scratch::new("bash-long-stop");
+        let (mut local, folder) = Local::for_task_test(&scratch.0);
+        let cancel = Cancel::default();
+        let request = cancel.clone();
+        let (seen, spilled) = mpsc::channel();
+        let looked = folder.clone();
+        local.after_output = Some((
+            20_000_000,
+            Box::new(move |_| {
+                seen.send(files(&looked).len()).unwrap();
+                request.cancel();
+            }),
+        ));
+        let command = format!("{LONG}; sleep 20");
+        let shell = ShellCommand {
+            command: &command,
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(30),
+            interactive: Some(("call", "session")),
+        };
+        let run = local.bash(&shell, &cancel).unwrap();
+        assert!(run.interrupted);
+        assert_eq!(spilled.try_recv(), Ok(1));
+        assert_eq!(run.long.unwrap().file, None);
+        assert_eq!(files(&folder), [] as [PathBuf; 0]);
+    }
+
+    /// A command moved after it printed 20 MB, by Ctrl+B or at its timeout: its task's file, the
+    /// one its output went to, has every byte, and only the end of it is told.
+    #[cfg(windows)]
+    #[test]
+    fn a_long_output_moves_whole_to_the_background() {
+        for at_timeout in [false, true] {
+            let scratch = Scratch::new("bash-long-move");
+            let (mut local, folder) = Local::for_task_test(&scratch.0);
+            let cancel = Cancel::default();
+            let go = scratch.0.join("go");
+            let command =
+                format!("{LONG}; until test -f go; do sleep .05; done; printf ' and after'");
+            let run = if at_timeout {
+                let shell = ShellCommand {
+                    command: &command,
+                    cwd: &scratch.0,
+                    timeout: Duration::from_secs(4),
+                    interactive: None,
+                };
+                local.bash_moving(&shell, &cancel, "session").unwrap()
+            } else {
+                let request = cancel.clone();
+                local.after_output = Some((
+                    20_000_000,
+                    Box::new(move |_| request.background("call", bash::AfterMove::Continue)),
+                ));
+                let shell = ShellCommand {
+                    command: &command,
+                    cwd: &scratch.0,
+                    timeout: Duration::from_secs(30),
+                    interactive: Some(("call", "session")),
+                };
+                local.bash(&shell, &cancel).unwrap()
+            };
+            let task = run.moved.expect("moved to the background");
+            assert_eq!(run.timed_out, at_timeout);
+            let told = match at_timeout {
+                true => "e".repeat(printed::END - 4) + "tail",
+                false => String::new(),
+            };
+            assert!(run.output == told, "{} bytes told", run.output.len());
+            assert_eq!(files(&folder), std::slice::from_ref(&task.file));
+            assert!(is_long(&fs::read(&task.file).unwrap()));
+            fs::write(go, "").unwrap();
+            let ended = local.ended_task(Some(Duration::from_secs(10)));
+            assert_eq!(ended, Some((task.id, 0)));
+            let all = fs::read(task.file).unwrap();
+            let (before, after) = all.split_at(20_000_000);
+            assert!(is_long(before));
+            assert_eq!(after, b" and after\n[exited with code 0]\n");
+        }
     }
 
     /// A stop may leave the writer to finish on another thread. Wait for its marker and

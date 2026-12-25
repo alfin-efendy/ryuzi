@@ -42,7 +42,7 @@ Runs no program: it prints, as JSON, the screen a terminal of that size shows af
 | `scrollback` | Scrollback limit of the screen model. |
 | `replies` | `"none"` (default) answers no terminal queries. `"cursor"` answers DSR 5 and 6. |
 | `inputEncoding` | `"auto"` (default) sends win32-input-mode records once the console requests DECSET 9001, and xterm bytes otherwise. `"vt"` and `"win32"` force one encoding. |
-| `settle` `{quietMs, maxMs}` | After each step, wait until output has been quiet for `quietMs` (default 400), or until `maxMs` (default 4000). |
+| `settle` `{quietMs, maxMs, unansweredMs}` | After each step, wait until output has been quiet for `quietMs` (default 400), or until `maxMs` (default 4000). While nothing was written since the step's last key, text, paste or raw input, the quiet lasts at least `unansweredMs` (default 0): a loaded machine can take longer than `quietMs` to answer. |
 | `fastAfterExit` | `true` hurries once the program has exited: the `gapMs` after each key is skipped, and every settle, the cleanup's included, ends after at most 50 ms without output. Absent or `false` (default): the steps after an exit wait as the ones before it. |
 | `observe` `{label: directory}` | Directories to scan before and after every step. |
 | `copyChangedFilesUpTo` | Changed files up to this size are copied into the capture. |
@@ -113,7 +113,7 @@ Each line of `timing.jsonl` but the last is `{"step": {...}, "snapshotMs": n}`, 
 
 The last line is `{"cleanup": {"beginMs": n, "ms": n, "stillRunning": bool}}`: when the cleanup after the last step started, how long it took until the console's output ended, and whether the program was still running then.
 
-Ryuzi's terminal tests (`apps/cli/tests/common/shell.rs`) run every launch with `settle` `{"quietMs": 150}` and `fastAfterExit`. With `HARNESS_TIMING_DIR` set to a directory, they append one line per launch to `<dir>/<pid>.jsonl`, `<pid>` being the test process's: the test's arguments, its thread, the pid, the launch's number in the process, the milliseconds spent finding or building this tool (`toolMs`) and running it (`wallMs`), the console size, the first record of `chunks.jsonl` (`firstOutput`) and the lines of `timing.jsonl` (`steps`).
+Ryuzi's terminal tests (`apps/cli/tests/common/shell.rs`) run every launch with `settle` `{"quietMs": 150, "unansweredMs": 500}` and `fastAfterExit`. With `HARNESS_TIMING_DIR` set to a directory, they append one line per launch to `<dir>/<pid>.jsonl`, `<pid>` being the test process's: the test's arguments, its thread, the pid, the launch's number in the process, the milliseconds spent finding or building this tool (`toolMs`) and running it (`wallMs`), the console size, the first record of `chunks.jsonl` (`firstOutput`) and the lines of `timing.jsonl` (`steps`).
 
 ## Limits
 
