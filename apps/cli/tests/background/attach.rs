@@ -744,8 +744,8 @@ fn a_session_wakes_and_restarts_in_the_conversation_clear_began() {
 }
 
 /// `/resume` alone leaves the job with the conversation it named, which a wake opens; once a Turn
-/// ended in the other conversation, the job names that one and a wake opens it
-/// (background-wake-120x40.json `scenarios.resumeAlone` and `resumeAndATurn`).
+/// ended in the other conversation, the job names that one and a wake, a respawn and a crash
+/// restart open it (background-wake-120x40.json `scenarios.resumeAlone` and `resumeAndATurn`).
 #[test]
 fn a_session_wakes_in_a_resumed_conversation_once_a_turn_ended_there() {
     const OTHER: &str = "75000000-1111-4222-8333-000000000075";
@@ -788,7 +788,13 @@ fn a_session_wakes_in_a_resumed_conversation_once_a_turn_ended_there() {
 
     let shown = rows_of(&bench.attached(&short, "SECOND_DONE"));
     assert!(shown.contains("❯ OTHER_PROMPT"), "{shown}");
-    assert_eq!(bench.status(&short, "idle")["sessionId"], OTHER);
+    let woken = bench.status(&short, "idle");
+    assert_eq!(woken["sessionId"], OTHER);
+    assert!(bench.piped(&["respawn", &short]).status.success());
+    let respawned = bench.restarted(&short, &woken);
+    assert_eq!(respawned["sessionId"], OTHER);
+    crash(&bench, &short);
+    assert_eq!(bench.restarted(&short, &respawned)["sessionId"], OTHER);
     assert_eq!(bench.job(&short)["sessionId"], session);
     assert_eq!(main_requests(&bench.mock).len(), 3);
     bench.owned.end();
