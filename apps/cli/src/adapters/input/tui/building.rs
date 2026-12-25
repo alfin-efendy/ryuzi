@@ -33,7 +33,7 @@ use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::{workflow, Effects};
+use crate::application::tools::{judged, workflow, Effects, SharedJudgement};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Places, Rule, Source};
@@ -479,7 +479,6 @@ pub(super) fn session<P: Profile>(
         .as_ref()
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
-    let paths = WorkspaceFiles(workspace.clone());
     let shown = if hides_path(&std::env::var("RYUZI_HIDE_CWD").unwrap_or_default()) {
         String::new()
     } else {
@@ -608,7 +607,6 @@ pub(super) fn session<P: Profile>(
         }
     }
     let tool_servers = assembled.tool_servers;
-    let mentioned = workspace.clone();
     let startup_actions = assembled.actions.clone();
     let mut conversation = conversation(
         Conversation::with_turns(chat, pin, save, assembled.turns),
@@ -621,9 +619,7 @@ pub(super) fn session<P: Profile>(
     .with_powerup_banner(offer == Some(powerup::Offer::Banner))
     .with_tmux(|name| std::env::var(name).ok())
     .with_actions(assembled.actions, rule_saver(&workspace))
-    .with_attach(Box::new(move |prompt| {
-        files::attachments(prompt, &mentioned)
-    }))
+    .with_attach(Box::new(files::attachments))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.hosted = hosted.is_some();
     if conversation.hosted {
@@ -751,6 +747,11 @@ pub(super) fn session<P: Profile>(
             .into_iter()
             .map(|failure| Entry::Notice(conversation::login_failed(failure))),
     );
+    let judgement = startup_actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .judgement();
+    let paths = SessionFiles(judgement);
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
     if bypass_blocked {
         composer.bypass_disabled();
@@ -958,6 +959,26 @@ fn pin(settings: &[Option<String>; 3]) -> Option<Pin> {
 /// A file of the project settings directory as the shell names it, with the platform's separator.
 fn project_file(name: &str) -> String {
     format!(".ryuzi{MAIN_SEPARATOR}{name}")
+}
+
+/// The files of the folder the Session works in, which EnterWorktree and ExitWorktree move
+/// (fixtures/background/worktree-shell-120x40.json, mention-list).
+#[derive(Debug)]
+struct SessionFiles(SharedJudgement);
+
+impl Paths for SessionFiles {
+    fn folder(&self) -> PathBuf {
+        let judged = judged(&self.0);
+        judged.places.root().map(PathBuf::from).unwrap_or_default()
+    }
+
+    fn top_level(&self) -> Vec<String> {
+        WorkspaceFiles(self.folder()).top_level()
+    }
+
+    fn index(&self) -> mention::Index {
+        WorkspaceFiles(self.folder()).index()
+    }
 }
 
 /// The Workspace's files, as the @ list offers them, with the files Ryuzi reads its commands

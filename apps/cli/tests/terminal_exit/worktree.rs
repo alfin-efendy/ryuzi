@@ -386,6 +386,16 @@ fn both_worktree_tools_move_the_shell() {
     Bench::new("tools").replay("tools");
 }
 
+/// mention-one and mention-list: in the worktree `@` offers its files, and a prompt that names one
+/// reads it there, and not that of the checkout the Session left.
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn a_mention_reads_the_file_of_the_worktree() {
+    for case in ["mention-one", "mention-list"] {
+        Bench::new(case).replay(case);
+    }
+}
+
 /// The question of a changed file and of a commit; Keep, which has the focus, deletes nothing.
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]

@@ -147,6 +147,38 @@ fn both_tools_move_the_session_and_the_shell_follows() {
     assert_eq!(record.ran(), ["pwd", "pwd"]);
 }
 
+/// mention-one: the files a prompt names with `@` are read in the folder the Session works in.
+#[test]
+fn a_mention_is_read_where_the_session_works() {
+    let keep = serde_json::json!({"action": "keep"});
+    let turns = vec![
+        text("LOOK-DONE"),
+        enter(),
+        text("ENTERED-DONE"),
+        text("LOOK-DONE"),
+        tool("leave", "ExitWorktree", keep),
+        text("LEFT-DONE"),
+        text("LOOK-DONE"),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, _) = worktree_shell(&mut boot, turns);
+    let folders = Arc::new(Mutex::new(Vec::new()));
+    let read = folders.clone();
+    let attach = move |prompt: &str, folder: &Path| {
+        if prompt.contains('@') {
+            read.lock().unwrap().push(folder.to_path_buf());
+        }
+        Default::default()
+    };
+    shell.conversation = shell.conversation.with_attach(Box::new(attach));
+    let look = "Look at @README.md now.";
+    for prompt in [look, "Enter.", look, "Leave.", look] {
+        shell.prompt(prompt);
+    }
+    let read = [WORKSPACE, TREE, WORKSPACE].map(PathBuf::from);
+    assert_eq!(*folders.lock().unwrap(), read);
+}
+
 /// The other rows of both tools: a removal, and the refusals, whose words after the first
 /// sentence are those the Model gets (rows, clean).
 #[test]

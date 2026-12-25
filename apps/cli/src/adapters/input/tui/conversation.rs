@@ -205,8 +205,8 @@ pub struct Pin {
 /// was not saved.
 pub type Save =
     Box<dyn FnMut(crate::adapters::output::settings::ModelEdit<'_>) -> Result<(), String>>;
-/// Reads what a prompt's mentions attach.
-pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
+/// Reads what a prompt's mentions attach from the folder the Session works in.
+pub type Attach = Box<dyn Fn(&str, &std::path::Path) -> Mentioned>;
 
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
