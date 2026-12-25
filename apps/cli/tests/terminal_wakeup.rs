@@ -22,8 +22,8 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, row, sleep, terminate, text, wait_for, wait_for_within, Probe,
-    Step, PRODUCT, VERSION,
+    exit_after_first_ctrl_c, exit_by_ctrl_c_twice, keys, row, sleep, terminate, text, wait_for,
+    wait_for_within, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use ryuzi_engine::domain::cron;
@@ -391,12 +391,12 @@ fn ctrl_c_cancels_the_pending_wake_up_and_keeps_the_draft() {
     let shell = Shell::new(&queue(&case));
     let mut steps = start_loop();
     steps.push(text("type-draft", "A draft."));
-    steps.push(sleep("draft-idle", 1500));
-    steps.push(keys("press-1", &["Ctrl+C"]));
-    steps.push(sleep("press-1-idle", 1500));
-    steps.push(keys("press-2", &["Ctrl+C"]));
-    steps.push(sleep("press-2-idle", 1500));
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.push(wait_for("draft", "A draft."));
+    steps.push(keys("cancel", &["Ctrl+C"]));
+    steps.push(wait_for("press-1", "Pending wakeup cancelled"));
+    steps.push(keys("arm", &["Ctrl+C"]));
+    steps.push(wait_for("press-2", "Press Ctrl-C again to exit"));
+    steps.extend(exit_after_first_ctrl_c("arm"));
     let capture = shell.run(&steps);
     let recorded = case["observed"]["launches"].array()[0]["steps"].array();
     for label in ["press-1", "press-2"] {
