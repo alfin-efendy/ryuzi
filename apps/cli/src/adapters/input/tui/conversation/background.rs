@@ -757,9 +757,10 @@ impl Agents {
     }
 
     /// Stops the running sub-agent `agent` for the person, whose row stays as a stopped one: the
-    /// agent, unless it had ended. A running Turn holds Actions: without them the agent is
-    /// stopped through its own handle, and its worker leaves Actions, with no notification, once
-    /// the Turn lets go.
+    /// agent, unless it had ended or that Turn's TaskStop had stopped it, whose result tells of it
+    /// (subagent-row-ends-120x40.json, taskstop-x-run-1). A running Turn holds Actions: without
+    /// them the agent is stopped through its own handle, and its worker leaves Actions, with no
+    /// notification, once the Turn lets go.
     fn stop_agent<E: Effects>(
         &mut self,
         actions: Option<&mut tools::Actions<E>>,
@@ -767,10 +768,11 @@ impl Agents {
     ) -> Option<&tools::Background> {
         let id = agent.task.id.clone();
         let cancel = self.cancels.remove(&id);
+        let earlier = (cancel.as_ref()).is_some_and(tools::Cancel::is_cancelled);
         let task = match actions {
             Some(actions) => actions.agents.stop_by_person(&id)?,
             None => {
-                if let Some(launched) = &agent.launched {
+                if let Some(launched) = agent.launched.as_ref().filter(|_| !earlier) {
                     launched.inbox.stop_by_person();
                 }
                 cancel?.stop();
@@ -785,7 +787,8 @@ impl Agents {
             until: Instant::now() + KEPT,
         };
         self.stopped.push((task, stopped));
-        self.stopped.last().map(|(task, _)| task)
+        let told = self.stopped.last().filter(|_| !earlier);
+        told.map(|(task, _)| task)
     }
 
     /// How many agents have a row under `main`.

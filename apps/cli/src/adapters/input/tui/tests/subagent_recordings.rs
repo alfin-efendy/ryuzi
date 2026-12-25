@@ -2883,6 +2883,54 @@ fn subagent_row_stopped_with_x_is_told_before_a_clear() {
     assert_eq!(told_stops(&record), [0, 0, 0, 0, 1, 0]);
 }
 
+/// F12 R8: `x` on the row of a sub-agent the Model's TaskStop has just stopped, which reads as
+/// running until that Turn lets go, tells of no stop by the person. The row is a stopped one then,
+/// as the recorded one is at once, and `x` clears it (taskstop-x-run-1).
+#[test]
+fn subagent_row_of_one_the_model_stopped_tells_of_no_stop_by_the_person() {
+    let run = RowEnds::new("taskstop-x-run-1");
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        run.main(5),
+    ];
+    let mut provider = row_provider(1200, turns);
+    let stop = provider.hold_prompt("Stop it.");
+    let after = provider.hold_prompt("toolu_stop");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    shell.wait(|s| !s.conversation.busy());
+    let launch = result(
+        follow_up(&record.provider.requests(), "toolu_ag"),
+        "toolu_ag",
+    );
+    let id = launch
+        .lines()
+        .find_map(|line| line.strip_prefix("agentId: "));
+    let input = serde_json::json!({"task_id": id.unwrap()});
+    stop.send(vec![tool_call("toolu_stop", "TaskStop", input)])
+        .unwrap();
+    shell.enter("Stop it.");
+    shell.wait(|_| record.provider.requests().len() == 6);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "alpha", &[36, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "alpha-x", &[36, 37, 38, 39]);
+    after.send(run.main(4)).unwrap();
+    shell.wait(|s| !s.conversation.busy());
+    // What was still untold would start a Turn of its own here.
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.busy(), "{:#?}", shell.screen());
+    shell.prompt("What now?");
+    assert_eq!(told_stops(&record), [0; 7]);
+}
+
 /// F12 R8: a stopped sub-agent's row keeps its place when another sub-agent starts
 /// (stopped-launch-run-1).
 #[test]
