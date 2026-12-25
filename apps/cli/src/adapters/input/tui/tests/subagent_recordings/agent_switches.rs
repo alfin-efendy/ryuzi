@@ -478,8 +478,14 @@ fn a_nested_sub_agent_runs_within_its_call_with_the_disable_switch() {
     shell.prompt("Delegate it.");
     let requests = record.provider.requests();
     let (result, error) = answer(&requests, "toolu_nested");
-    assert!(!error && result.contains("  BELOW_REPORT
-"), "{result}");
+    assert!(
+        !error
+            && result.contains(
+                "  BELOW_REPORT
+"
+            ),
+        "{result}"
+    );
     assert_eq!(requests.len(), 5);
 }
 

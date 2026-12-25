@@ -18,7 +18,7 @@ use super::{launch, Child, Pace, Progress};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::journal::INTERRUPTED;
 use crate::domain::session::Entrypoint;
-use crate::domain::turn::{Event as Part, Usage};
+use crate::domain::turn::{Event as Part, TurnError, Usage};
 
 /// The comparator's delay (agent-switches-print.json, p-auto; chunk-jxetey4p.js, `XBr`).
 const DELAY: Duration = Duration::from_secs(120);
@@ -57,6 +57,8 @@ enum Told {
     Reply(String, Vec<Content>),
     Progress(Progress),
     Answered(Box<(ToolUse, ToolResult, Report)>, Meta),
+    /// A request of it, or of a sub-agent within its calls, goes out, or is answered.
+    Asking(bool),
     /// A request of it, or of what runs within its calls, used this.
     Spent(Usage),
     /// It ended, with no notification when it was stopped.
@@ -142,6 +144,11 @@ impl Awaited {
         self.tell(Told::Reply(text.to_owned(), content.to_vec()));
     }
 
+    /// Tells the call that a request goes `out`, or that it is answered.
+    pub(in crate::application) fn asking(&self, out: bool) {
+        self.tell(Told::Asking(out));
+    }
+
     /// Tells the call what a request used. The Turn counts it once the sub-agent ended within
     /// the call, however it ended.
     pub(in crate::application) fn spent(&self, used: &Usage) {
@@ -191,10 +198,11 @@ impl Awaited {
 }
 
 /// What a sub-agent that ended within its call told that call: its notification, unless it was
-/// stopped, what it used, and the calls it was denied.
+/// stopped, whether a request of it was out, what it used, and the calls it was denied.
 #[derive(Default)]
 struct Within {
     end: Option<Box<Notification>>,
+    asking: bool,
     used: Usage,
     denied: Vec<ToolUse>,
 }
@@ -215,6 +223,7 @@ impl Within {
                 }
                 observe(Step::AgentAnswered(tool, result, report), meta);
             }
+            Told::Asking(out) => self.asking = out,
             Told::Spent(used) => self.used = std::mem::take(&mut self.used) + used,
             Told::Ended(end) => {
                 self.end = end;
@@ -228,8 +237,9 @@ impl Within {
 /// Runs `child`, which the Agent call `call` started in the foreground, on a thread of its own,
 /// and waits for its end, or, when it moves, until the delay has passed by `pace`, after which it
 /// goes on in the background. The listings have it as `listed`. What answers the call, nothing
-/// when the Turn was stopped, or why it could not be launched. The person's stop of the sub-agent
-/// alone answers the call, and the Turn goes on
+/// when the Turn was stopped, or why it could not be launched. In print mode a stop while a
+/// request of the sub-agent is out interrupts the Turn, as it does one that asks within the Turn.
+/// The person's stop of the sub-agent alone answers the call, and the Turn goes on
 /// (fixtures/background/agent-switch-rows-120x40.json, row-x and view-esc).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run<E: Effects>(
@@ -241,14 +251,15 @@ pub(super) fn run<E: Effects>(
     cancel: &Cancel,
     denials: &mut Vec<ToolUse>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
-) -> Result<Option<ToolResult>, String> {
+) -> Result<Option<ToolResult>, TurnError> {
     let (tell, told) = mpsc::channel();
     let awaited = Awaited(Arc::new(Mutex::new(State::Waiting)), tell);
     child.awaited = Some(awaited.clone());
     let started = child.subagent();
     let id = started.id.clone();
     let since = pace.map(|pace| (pace, pace.now()));
-    let launched = launch(actions, &call.id, &started.description, child)?;
+    let launched =
+        launch(actions, &call.id, &started.description, child).map_err(TurnError::Invalid)?;
     let run = actions.agents.cancel_of(&id).cloned();
     let print = actions.judged().entrypoint == Entrypoint::Print;
     if let Some(task) = actions.agents.active().find(|task| task.task.id == id) {
@@ -279,6 +290,9 @@ pub(super) fn run<E: Effects>(
     let (Some(ended), Some(result)) = (ended, result) else {
         actions.agents.stop(&id);
         denials.extend(within.denied);
+        if print && within.asking && cancel.is_cancelled() {
+            return Err(TurnError::Interrupted);
+        }
         return Ok(alone.then(|| ToolResult::ran(&call.id, INTERRUPTED, Some(true))));
     };
     let status = tell_end(&ended, print, observe);

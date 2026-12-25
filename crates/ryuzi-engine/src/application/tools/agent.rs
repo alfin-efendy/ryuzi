@@ -3537,10 +3537,11 @@ pub(super) fn run_with_questions<E: Effects>(
                 ToolResult::not_run(&call.id, super::REJECTED),
                 Report::Rejected,
             )),
-            Err(text) => {
+            Err(TurnError::Invalid(text)) => {
                 names.remove(&id);
                 refused(text)
             }
+            Err(interrupted) => Err(interrupted),
         };
     }
     let apart = resume::apart(child.isolated, &child.context, &child.judgement);
