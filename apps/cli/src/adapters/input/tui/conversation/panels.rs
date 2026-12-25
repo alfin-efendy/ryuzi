@@ -88,6 +88,7 @@ impl Conversation {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
             Panel::BackgroundExit(dialog) => Some(dialog.rows(width)),
+            Panel::WorktreeExit(dialog) => Some(dialog.rows(width)),
             Panel::Offer(offer) => Some(offer.rows(width)),
             Panel::PeerReview(review) => Some(review.rows(width, height)),
             Panel::Status {
@@ -480,7 +481,11 @@ impl Conversation {
         }
         let mut snapshot = super::super::status::Snapshot::empty();
         snapshot.session_id = session.to_owned();
-        snapshot.cwd = workspace.to_string_lossy().into_owned();
+        // The header keeps the launch's folder; this names the worktree the Session moved to
+        // (fixtures/background/worktree-shell-120x40.json, tools, status).
+        let entered = self.worktree().map(|entered| entered.path);
+        let cwd = entered.as_deref().unwrap_or(workspace);
+        snapshot.cwd = cwd.to_string_lossy().into_owned();
         snapshot.api_key = api_key;
         snapshot.provider_account = provider_account;
         snapshot.model = model;

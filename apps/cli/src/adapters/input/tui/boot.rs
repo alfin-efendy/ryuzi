@@ -59,10 +59,16 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
         // The last write to the global state file comes after the console input is back in
         // cooked mode and before the mode the shell started with returns.
         boot.end();
-        Ok(ending.code)
+        Ok(ending)
     });
     match ended {
-        Ok(code) => ExitCode::from(code),
+        Ok(ending) => {
+            // The Session's commands ended with the shell, and the terminal is the person's again.
+            if let Some((worktree, parting)) = ending.worktree {
+                parting.carry_out(&worktree);
+            }
+            ExitCode::from(ending.code)
+        }
         Err(error) => {
             cli::report(format_args!("{}: {error}", view::COMMAND));
             ExitCode::FAILURE

@@ -308,12 +308,9 @@ fn a_teammate_tells_the_lead_it_is_idle_and_wakes_on_a_message() {
     steps.push(sleep("window", 2_000));
     let (capture, bodies, _probe) = shell.run(steps);
 
-    let stopped = screen(&capture, "interrupted");
-    let row = stopped.iter().find(|row| row.contains("◯ alpha"));
-    assert!(
-        row.is_some_and(|row| row.ends_with(" stopped")),
-        "{stopped:#?}"
-    );
+    // The row of a teammate that waits for mail goes with its stop
+    // (teammate-view-tools-120x40.json, mate-idle-x-run-1).
+    lacks(&capture, "interrupted", "◯ alpha");
 
     // The launch is its call alone, and the roster lists the teammate under the lead.
     shows(

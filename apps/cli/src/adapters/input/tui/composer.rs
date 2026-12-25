@@ -193,6 +193,7 @@ mod tests {
     use super::*;
     use crate::domain::command::Origin;
     use crate::domain::mention::Suggestion;
+    use std::path::PathBuf;
     use std::sync::{Arc, Condvar, Mutex};
     use std::thread;
 
@@ -1915,6 +1916,47 @@ mod tests {
                 selected: None
             })
         );
+    }
+
+    /// A folder with a file of its name; the test moves to another.
+    #[derive(Debug)]
+    struct Moving(Arc<Mutex<PathBuf>>);
+
+    impl Paths for Moving {
+        fn folder(&self) -> PathBuf {
+            self.0.lock().unwrap().clone()
+        }
+
+        fn top_level(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn index(&self) -> mention::Index {
+            mention::Index::new(vec![format!("README-{}.md", self.folder().display())])
+        }
+    }
+
+    /// fixtures/background/worktree-shell-120x40.json, mention-list: after a move `@` offers the
+    /// files of the new folder.
+    #[test]
+    fn another_folder_has_an_index_of_its_own() {
+        let folder = Arc::new(Mutex::new(PathBuf::from("ws")));
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(Moving(folder.clone()))));
+        for name in ["ws", "worktree", "ws"] {
+            *folder.lock().unwrap() = name.into();
+            typed(&mut composer, "@READ", Instant::now());
+            indexed(&mut composer);
+            let offered = Suggestion::Path(format!("README-{name}.md"));
+            assert_eq!(
+                composer.menu(),
+                Some(Menu::Mentions {
+                    suggestions: vec![offered],
+                    selected: None
+                })
+            );
+            press(&mut composer, Key::CtrlU, Instant::now());
+        }
     }
 
     /// Waits for the index the first '@' started reading.

@@ -527,11 +527,13 @@ pub trait Effects {
     }
     /// Makes the worktree `name` an Agent call with isolation "worktree" asks for, in the
     /// repository that holds `working`, with the `worktree` settings of `working`'s project, and
-    /// locks it for the sub-agent (F12 R61; ADR 0087).
+    /// locks it for the sub-agent (F12 R61; ADR 0087). Once `cancel` stops the sub-agent, it waits
+    /// for no answer of origin and makes none.
     fn make_agent_worktree(
         &mut self,
         _working: &Path,
         _name: &str,
+        _cancel: &Cancel,
     ) -> Result<super::agent::Checkout, worktree::Unmade> {
         Err(worktree::Unmade::NotARepository)
     }
@@ -881,8 +883,9 @@ impl Effects for Box<dyn Effects + Send> {
         &mut self,
         working: &Path,
         name: &str,
+        cancel: &Cancel,
     ) -> Result<super::agent::Checkout, worktree::Unmade> {
-        (**self).make_agent_worktree(working, name)
+        (**self).make_agent_worktree(working, name, cancel)
     }
     fn git_status(&self, dir: &Path) -> Option<GitStatus> {
         (**self).git_status(dir)

@@ -33,6 +33,7 @@ use super::terminal::{self, Console, Event};
 use super::theme;
 use super::view::{self, DraftView, Entry, Frame};
 use super::wheel::{self, Wheel};
+use super::worktree_exit::{self, Parting};
 use super::{
     draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, reader, resume,
     skill_panel, terminal_setup, wrap, Ending,
@@ -50,6 +51,7 @@ use crate::domain::looping;
 use crate::domain::permission::{self, Mode, Source};
 use crate::domain::renderer::{self, Renderer};
 use crate::domain::session::Entrypoint;
+use crate::domain::worktree::{self, leaving::Leaving};
 
 /// How long 'Pending wakeup cancelled' stands: it still showed 7.2 s after the key and was gone
 /// 8 s after it (fixtures/background/loop-120x40.json, tty-esc).
@@ -145,6 +147,8 @@ pub(super) struct Shell<'a> {
     pub(super) right_press: Option<(usize, usize)>,
     /// Reads the text a right click pastes; a test puts its own clipboard here.
     pub(super) clipboard_text: fn() -> Option<String>,
+    /// Asks git what the Session's worktree holds as the person leaves; a test says so itself.
+    pub(super) see_worktree: fn(&worktree::Session) -> worktree::leaving::Seen,
     /// The warnings of the workflow folders above the Workspace that were not read and of the
     /// workflows whose names no command can have, under the composer for this launch
     /// ([`super::workflow_warning`]).
@@ -519,7 +523,7 @@ impl Shell<'_> {
             self.list_start = None;
         }
         if let Some(mut dialog) = self.export.take() {
-            match dialog.input(input, &self.workspace) {
+            match dialog.input(input, &self.folder()) {
                 None => self.export = Some(dialog),
                 Some(export::Choice::Result(result)) => self.export_result(dialog.line, result),
                 Some(export::Choice::Clipboard) => {
@@ -1846,13 +1850,19 @@ impl Shell<'_> {
         }
     }
 
+    /// The folder the Session works in: the worktree it is in, or else the launch's folder.
+    fn folder(&self) -> PathBuf {
+        let entered = self.conversation.worktree();
+        entered.map_or_else(|| self.workspace.clone(), |entered| entered.path)
+    }
+
     fn export(&mut self, line: String, filename: &str) {
         if filename.is_empty() {
             let mask = self.conversation.credential_mask();
             self.export = Some(export::Dialog::new(line, &self.transcript, mask));
             return;
         }
-        match export::path(&self.workspace, filename) {
+        match export::path(&self.folder(), filename) {
             Ok(path) => {
                 let result = self.export_to(&path, false);
                 self.finish_export(line, &path, result);
@@ -2245,6 +2255,53 @@ impl Shell<'_> {
         }
     }
 
+    /// The ending when the person leaves, `typed` being the line of the command that said so. The
+    /// Session's worktree goes with it, or stays: there is no ending while the shell asks which
+    /// (fixtures/background/worktree-shell-120x40.json). A background Session leaves its worktree
+    /// to its job.
+    pub(super) fn leave(&mut self, typed: Option<String>, columns: usize) -> Option<Ending> {
+        let ending = self.exit(columns);
+        let worktree = self.conversation.worktree();
+        let Some(session) = worktree.filter(|_| !self.conversation.hosted) else {
+            return Some(ending);
+        };
+        let parting = if self.conversation.worktree_exit_open() {
+            // Ctrl+C twice at the question ends the shell without an answer.
+            let answer = self.conversation.worktree_answer();
+            answer.unwrap_or(Parting::Kept)
+        } else {
+            let see = || (self.see_worktree)(&session);
+            let named = self.conversation.session_name.as_deref();
+            match worktree::leaving::leaving(&session, see, named) {
+                Leaving::Left => Parting::Left,
+                Leaving::Gone => Parting::Gone,
+                Leaving::Remove(standing) => Parting::Removed {
+                    told: Some(standing),
+                    asked: false,
+                },
+                Leaving::Ask(question) => {
+                    let classic = self.composer.classic;
+                    let upper = typed.is_some() && !classic;
+                    // The classic renderer prints the command above the question.
+                    let (printed, typed) = match classic {
+                        true => (typed, None),
+                        false => (None, typed),
+                    };
+                    let result = Vec::new();
+                    let printed = printed.map(|line| Entry::Submitted { line, result });
+                    self.transcript.extend(printed);
+                    let dialog = worktree_exit::Dialog::open(question, typed, upper);
+                    self.conversation.ask_worktree_exit(dialog);
+                    return None;
+                }
+            }
+        };
+        Some(Ending {
+            worktree: Some((session, parting)),
+            ..ending
+        })
+    }
+
     pub(super) fn input_step<T>(
         &mut self,
         now: Instant,
@@ -2619,9 +2676,11 @@ impl Shell<'_> {
                 self.read_effects(console, &mut drawing, &mut first)?
             };
             if let Some((width, effects)) = input {
+                let mut typed = None;
                 for effect in effects {
                     match effect {
                         Effect::History(text) => {
+                            typed = Some(text.text());
                             let _ = history::append(
                                 &text.text(),
                                 text.pastes(),
@@ -2632,7 +2691,18 @@ impl Shell<'_> {
                         Effect::BackslashReturn => {
                             let _ = profile::record_backslash_return();
                         }
-                        Effect::Exit => return Ok(self.exit(width)),
+                        Effect::Exit => {
+                            let command = typed.take();
+                            if let Some(ending) = self.leave(command.clone(), width) {
+                                if let Some((_, parting)) = &ending.worktree {
+                                    self.clear_classic(&mut drawing, command)?;
+                                    if matches!(parting, Parting::Removed { .. }) {
+                                        self.conversation.leave_work();
+                                    }
+                                }
+                                return Ok(ending);
+                            }
+                        }
                         Effect::Keybindings(line) => {
                             let result = match &mut self.composer.keybindings {
                                 Some(file) => file.edit(|path| editor::open(console, path)),
@@ -2779,6 +2849,24 @@ impl Shell<'_> {
                 });
             }
         }
+    }
+
+    /// Takes the frame of the classic renderer off the main screen as a person leaves a worktree:
+    /// the answered question, or the composer with the `command` that asked nothing, which stays
+    /// in its place (worktree-shell-120x40.json, classic-dirty-keep and classic-w-clean). The
+    /// cursor is on the row below the command then.
+    fn clear_classic(&self, drawing: &mut Drawing, command: Option<String>) -> io::Result<()> {
+        let Screen::Classic(drawn) = &mut drawing.screen else {
+            return Ok(());
+        };
+        if self.conversation.worktree_exit_open() {
+            rewrite_inline(drawn, &[], &[])?;
+        } else if let Some(command) = command {
+            rewrite_inline(drawn, &view::echo(&command), &[])?;
+        } else {
+            return Ok(());
+        }
+        terminal::write("\x1b[A")
     }
 
     /// Opens `renderer`: the alternate screen for the fullscreen one, after recording this
@@ -3038,7 +3126,7 @@ impl Shell<'_> {
             }
             let hint = if let Some(dialog) = self.dismissal() {
                 self.cancellation.hint(dialog)
-            } else if self.conversation.background_exit_open() {
+            } else if self.conversation.exit_dialog_open() {
                 self.composer.interrupt_hint()
             } else {
                 if let Some(hint) = self.composer.interrupt_hint() {
@@ -3129,30 +3217,20 @@ impl Shell<'_> {
             }
         }
         // The cells a selection leaves out of these rows are those their glyphs and indents say,
-        // in a waiting prompt too. A teammate's view, set below, names its own.
+        // in a waiting prompt too.
         if let Some(rows) = &mut group {
             rows.copying.gutters.clear();
         }
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
+        let mut agent_head = None;
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
-        let teammate = self.conversation.viewed_teammate();
-        if let (Some(task), Some(member)) = (agent, teammate) {
-            agent_hint = Some(format!(
-                "Message @{}…",
-                conversation::web_permission_text(&member.name, false)
-            ));
-            tip = None;
-            spinner = (!member.idle).then(|| {
-                let elapsed = conversation::duration(task.shell.started.elapsed());
-                format!("✽ Working… ({elapsed})")
-            });
-            group = Some(conversation::teammate_view(member, width));
-        } else if let Some(task) = agent {
+        if let Some(task) = agent {
             if let Some(child) = &task.launched {
-                let kind = conversation::web_permission_text(&child.kind, false);
-                agent_hint = Some(format!("Message @{kind}…"));
+                let name = self.conversation.viewed_name().unwrap_or(&child.kind);
+                let name = conversation::web_permission_text(name, false);
+                agent_hint = Some(format!("Message @{name}…"));
                 let rows = self.conversation.agent_spinner(Instant::now());
                 (spinner, tip) = rows.map_or((None, None), |(row, tip)| (Some(row), tip));
                 let detailed = self.conversation.detailed();
@@ -3162,12 +3240,13 @@ impl Shell<'_> {
                     .agent_running(Instant::now(), width, verbose);
                 let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
                 let entries = self.conversation.agent_entries(counted);
+                agent_head = self.conversation.teammate_head(width);
                 // The classic renderer prints its own transcript above the frame, so the view
                 // is drawn under it, but for the detailed one, which replaces all of it.
                 if self.composer.classic && !detailed {
-                    let mut rows = view::Laid::default();
-                    for (index, entry) in entries.iter().enumerate() {
-                        if index > 0 {
+                    let mut rows = agent_head.take().unwrap_or_default();
+                    for entry in entries {
+                        if !rows.is_empty() {
                             rows.push(String::new());
                         }
                         rows.append(entry.laid(width, verbose, true));
@@ -3210,8 +3289,8 @@ impl Shell<'_> {
         }
         // What a running Turn shows of tools and files passes the filter the transcript's
         // entries pass ([`printable`]).
-        if let Some(group) = &mut group {
-            group.rows.iter_mut().for_each(printable::row);
+        for rows in [&mut group, &mut agent_head].into_iter().flatten() {
+            rows.rows.iter_mut().for_each(printable::row);
         }
         for text in [&mut spinner, &mut tip].into_iter().flatten() {
             printable::row(text);
@@ -3285,15 +3364,18 @@ impl Shell<'_> {
                 footer.push_str(selection::COPY_HINT);
             }
         }
+        // A sub-agent its call named is titled as a teammate is
+        // (fixtures/background/subagent-row-ends-120x40.json, resume-named-run-1).
         shown.draft.agent = agent.map(|task| {
-            let title = match teammate {
-                Some(member) => format!("@{}", member.name),
+            let title = match self.conversation.viewed_name() {
+                Some(name) => format!("@{name}"),
                 None => task.shell.description.clone(),
             };
             conversation::web_permission_text(&title, false).into_owned()
         });
         let frame = Frame {
             workspace: &self.shown,
+            head: agent_head,
             message,
             transcript: if agent.is_some() {
                 viewed_entries

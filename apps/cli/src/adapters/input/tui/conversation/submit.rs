@@ -73,14 +73,13 @@ impl Conversation {
         }
         self.placeholder = None;
         let line = submission.draft.echo();
+        let root = self.places.as_ref().and_then(Places::root);
         // Only a typed prompt's mentions attach files.
         let mentioned = match (&submission.recorded, &self.attach) {
-            (Message::User(text), Some(attach)) => attach(text),
+            (Message::User(text), Some(attach)) => attach(text, root.unwrap_or("".as_ref())),
             _ => Mentioned::default(),
         };
-        let settings = crate::adapters::output::settings::auto_compact(
-            self.places.as_ref().and_then(Places::root),
-        );
+        let settings = crate::adapters::output::settings::auto_compact(root);
         if let Some(compaction) =
             self.chat
                 .automatic_compaction(&settings, &submission.request, &mentioned.attached)
@@ -290,18 +289,23 @@ impl Conversation {
     pub(super) fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         if !matches!(
             self.panel,
-            None | Some(Panel::Background(_) | Panel::BackgroundExit(_))
+            None | Some(Panel::Background(_) | Panel::BackgroundExit(_) | Panel::WorktreeExit(_))
         ) {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
             return false;
         };
-        let batch = match actions.try_lock() {
-            Ok(mut actions) => actions.notification_batch(),
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification_batch(),
+        let mut actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
+        for stopped in self.agents.untold.drain(..) {
+            actions.tell_stop(stopped);
+        }
+        let batch = actions.notification_batch();
+        drop(actions);
         if batch.is_empty() {
             return self.notify_team(now, transcript);
         }
@@ -310,7 +314,7 @@ impl Conversation {
         let hooks = self.turn_hooks();
         // The reply arrives while the exit dialog stays open
         // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
-        if !self.background_exit_open() {
+        if !self.exit_dialog_open() {
             self.panel = None;
         }
         // A monitor's event ends nothing.

@@ -8,6 +8,8 @@
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
+pub mod leaving;
+
 /// The most characters a name may have (chunk-w5hzhzjk.js, by static reading).
 pub const NAME_MOST: usize = 64;
 
@@ -206,12 +208,21 @@ pub struct Session {
     pub lock: Option<String>,
     /// Only EnterWorktree can give removal rights, and only for a fresh branch and directory.
     pub made_from: Option<String>,
+    /// The commit a worktree of a launch with -w started at. The person can have it removed at the
+    /// end of the Session ([`leaving`]); ExitWorktree cannot remove it.
+    pub launched_from: Option<String>,
 }
 
 impl Session {
     /// Whether EnterWorktree made this worktree in this Session.
     pub fn owned(&self) -> bool {
         self.made_from.is_some()
+    }
+
+    /// The commit the worktree started at, when this Session made it.
+    pub fn started_at(&self) -> Option<&str> {
+        let commit = self.made_from.as_ref().or(self.launched_from.as_ref());
+        commit.map(String::as_str)
     }
 }
 
@@ -235,6 +246,7 @@ impl Made {
             repository: self.repository,
             lock: Some(self.lock),
             made_from: None,
+            launched_from: Some(self.base),
         }
     }
 
@@ -242,6 +254,7 @@ impl Made {
         let base = self.base.clone();
         Session {
             made_from: Some(base),
+            launched_from: None,
             ..self.launched(original)
         }
     }
@@ -273,6 +286,10 @@ pub struct Found {
     pub branch: Option<String>,
     pub repository: PathBuf,
     pub managed: bool,
+    /// Whether it is the folder it was asked for from.
+    pub current: bool,
+    /// The lock of another Ryuzi process that still runs.
+    pub held: Option<String>,
 }
 
 /// What removing a worktree would discard: its uncommitted files and the commits its branch has
@@ -348,6 +365,49 @@ pub fn question_reason(path: &str) -> String {
         "permission-root relocation to \"{path}\" \u{2014} a model-supplied worktree outside \
          .ryuzi/worktrees/"
     )
+}
+
+/// The failure of a move into a folder that is no worktree of the repository at `repository`,
+/// after the person agreed to it (worktree-shell-120x40.json, path-outside).
+pub fn unregistered(path: &Path, repository: &Path) -> String {
+    format!(
+        "Cannot enter worktree: {} is not a registered worktree of {root}. Run 'git -C {root} \
+         worktree list' to see registered worktrees.",
+        path.display(),
+        root = repository.display()
+    )
+}
+
+/// The same for the repository's main checkout (path-main).
+pub fn main_checkout(path: &Path) -> String {
+    format!(
+        "Cannot enter worktree: {} is the main working tree, not a linked worktree.",
+        path.display()
+    )
+}
+
+/// Why the Session does not enter the worktree `found`, which the call names `path`, whatever the
+/// person agreed to: it works there, it is `in_worktree` and this one is not under
+/// `.ryuzi/worktrees`, or another process holds it (path-self, path-registered-in, path-locked).
+pub fn closed(found: &Found, path: &Path, in_worktree: bool) -> Option<String> {
+    let why = if found.current {
+        "is the current working directory.".to_owned()
+    } else if in_worktree && !found.managed {
+        let trees = found.repository.join(".ryuzi").join("worktrees");
+        format!(
+            "is not under {}. Switching from this session is limited to worktrees managed by \
+             Ryuzi (created under .ryuzi/worktrees/ of this repository).",
+            trees.display()
+        )
+    } else {
+        let lock = found.held.as_deref()?;
+        format!(
+            "belongs to another running Ryuzi session (locked: {}). Wait for that session to \
+             finish or choose a different worktree.",
+            quoted(lock)
+        )
+    };
+    Some(format!("Cannot enter worktree: {} {why}", path.display()))
 }
 
 /// ExitWorktree with no worktree entered: the comparator's first sentence, then Ryuzi's words.
@@ -495,6 +555,30 @@ pub fn moved_in(to: &Path, from: &Path, first: bool) -> String {
     text
 }
 
+/// What follows the directive of a fork in a worktree of its own at `folder`, whose conversation
+/// works in `from`: Ryuzi's words for the facts of the comparator's note (ADR 0025;
+/// fixtures/background/agent-shell-offer-120x40.json, fork-worktree).
+pub fn fork_note(folder: &Path, from: &Path) -> String {
+    let (folder, from) = (folder.display(), from.display());
+    format!(
+        "The conversation above works in {from}. You work in a git worktree of your own, {folder}: \
+         a separate checkout of the same repository. A path of the conversation names a file in \
+         {from}; use the file at the same place in your worktree instead. Read a file again \
+         before you edit it, since the conversation may have changed its own copy. What you \
+         change stays in your worktree and leaves {from} as it is."
+    )
+}
+
+/// The environment update that moves a fork from `from` into its worktree at `folder`: the
+/// comparator's lines with Ryuzi's guidance for working in one (fork-worktree there).
+pub fn fork_moved_in(folder: &Path, from: &Path) -> String {
+    format!(
+        "{}\n - Additional working directories added:\n  - {}",
+        moved_in(folder, from, true),
+        folder.display()
+    )
+}
+
 /// A sub-agent's EnterWorktree without `path`: the comparator's first sentence, then Ryuzi's
 /// words (fixtures/background/subagent-worktree-print.json, child-enter and plain-child-enter).
 /// The comparator goes on to point at a `path` switch or an Agent `cwd`, which its own sub-agents
@@ -544,6 +628,21 @@ pub fn moved_out(to: &Path, from: &Path) -> String {
         "# Environment update\n - Primary working directory: {} (was {})\n - The working \
          directory is not a git worktree now.",
         to.display(),
+        from.display()
+    )
+}
+
+/// The environment update of a sub-agent that a message resumes at `to`, once its own worktree at
+/// `from` was removed (fixtures/background/agent-shell-offer-120x40.json, resume-fork-clean).
+/// When `to` is `linked`, a worktree too, it starts as that of a move between worktrees does
+/// ([`moved_in`]).
+pub fn agent_moved_out(to: &Path, from: &Path, linked: bool) -> String {
+    let moved = match linked {
+        true => moved_in(to, from, false),
+        false => moved_out(to, from),
+    };
+    format!(
+        "{moved}\n - Additional working directories removed:\n  - {}",
         from.display()
     )
 }

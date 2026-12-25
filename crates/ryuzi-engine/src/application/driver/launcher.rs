@@ -1106,11 +1106,16 @@ pub(super) fn start<E: Effects + Send + 'static>(
     }
 }
 
+/// What a Client keeps of a teammate's run, made for its task and the `Outgoing` its requests go
+/// out on.
+pub type KeepMate = dyn Fn(&Background, &Outgoing) -> Box<dyn Transcript> + Send + Sync;
+
 /// What the shell's teammates start with ([`start_teammates`]): the Session, the Effects each
-/// one's Actions run on, and where each asks its Client.
+/// one's Actions run on, what the Client keeps of each, and where each asks its Client.
 pub(super) struct Mating<E> {
     pub(super) session: Arc<SessionState>,
     pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
+    pub(super) keep: Box<KeepMate>,
     pub(super) ask: Sender<Asked>,
 }
 
@@ -1132,7 +1137,10 @@ pub(super) fn start_teammates<E: Effects + Send + 'static>(
     let stall = parent.agents.stall();
     let effects = mating.effects.clone();
     while let Some((worker, task, cancel)) = parent.next_teammate(|| effects()) {
-        let child = ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+        let kept = (mating.keep)(&task, &launcher.outgoing);
+        let child = ChildRequest::detached(worker, task, stall)
+            .with_hooks(hooks.clone())
+            .with_transcript(kept);
         launcher.launch(child, mating.ask.clone(), cancel);
     }
 }

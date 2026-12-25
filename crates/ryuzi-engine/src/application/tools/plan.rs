@@ -1437,7 +1437,7 @@ mod exit_plan_tests {
             .iter()
             .any(|t| t.name == ENTER.name || t.name == SPEC.name));
         assert!(judged.announcement().unwrap().ends_with(
-            ":\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nExitPlanMode\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            ":\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
         ));
         let search = |query: &str| {
             let call = call("s", "ToolSearch", json!({ "query": query }));

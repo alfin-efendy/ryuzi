@@ -15,6 +15,8 @@ use common::shell::{
     self, checkpoint, keys, row, sleep, text, wait_exit, wait_for, Capture, Step, PRODUCT,
 };
 
+const OPEN: &str =
+    include_str!("../../../../tests/fixtures/background/agent-view-open-120x40.json");
 const BACKGROUND: &str =
     include_str!("../../../../tests/fixtures/background/slash-background-120x40.json");
 const STOP: &str = include_str!("../../../../tests/fixtures/background/slash-stop-120x40.json");
@@ -579,6 +581,45 @@ fn background_in_an_attached_session_leaves_for_the_agent_view() {
             .count(),
         1
     );
+    assert_eq!(main_requests_of(&bench), 1);
+    bench.owned.end();
+}
+
+/// The agent view an attached Client left for keeps the Client (agent-view-open-120x40.json,
+/// `attached`): Enter returns to the Session, and Ctrl+Z there brings the view back, where one
+/// attached with `attach` ends its Client.
+#[test]
+fn the_view_an_attached_client_left_for_takes_it_back() {
+    let (mut bench, short) = Bench::idle();
+    let mut steps = vec![wait_for("attached", "READY_FOR_ATTACH")];
+    steps.extend(slash("bg", "/background"));
+    steps.extend([
+        wait_for("view", "enter to return"),
+        keys("return", &["Enter"]),
+        wait_for("returned", "❯ /background"),
+        keys("leave", &["Ctrl+Z"]),
+        wait_for("after-ctrlz", "enter to return"),
+    ]);
+    steps.extend(shell::exit_by_ctrl_c_twice());
+    let capture = bench.launch(&["attach", &short], &steps);
+    assert_eq!(capture.exit_code(), 0);
+    let recorded: Value = serde_json::from_str(OPEN).unwrap();
+    let launches = recorded["launches"].as_array().unwrap();
+    let attached = launches.iter().find(|of| of["label"] == "attached");
+    let steps = attached.unwrap()["steps"].as_array().unwrap();
+    for label in ["view", "after-ctrlz"] {
+        let step = steps.iter().find(|step| step["label"] == label).unwrap();
+        let screen = capture.screen(label);
+        for index in ["5", "6", "8", "9", "12", "13", "39"] {
+            let want = step["rows"][index].as_str().unwrap();
+            assert_eq!(row(screen, index.parse().unwrap()), want, "{label}");
+        }
+        let session = row(screen, 10);
+        assert!(session.starts_with("❯ ✻ ATTACH_TEST"), "{label}: {session}");
+        shell::assert_shell_modes(screen, true, label);
+    }
+    bench.owned.record();
+    assert_eq!(bench.session(&short).unwrap()["status"], "idle");
     assert_eq!(main_requests_of(&bench), 1);
     bench.owned.end();
 }
