@@ -572,6 +572,16 @@ pub fn moved_out(to: &Path, from: &Path) -> String {
     )
 }
 
+/// The environment update of a sub-agent that a message resumes at `to`, once its own worktree at
+/// `from` was removed (fixtures/background/agent-shell-offer-120x40.json, resume-fork-clean).
+pub fn agent_moved_out(to: &Path, from: &Path) -> String {
+    format!(
+        "{}\n - Additional working directories removed:\n  - {}",
+        moved_out(to, from),
+        from.display()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

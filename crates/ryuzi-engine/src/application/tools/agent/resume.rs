@@ -21,6 +21,7 @@ use crate::domain::context::Context;
 use crate::domain::permission::Places;
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
+use crate::domain::worktree;
 use serde_json::Value;
 
 /// How long a message waits for the run of a sub-agent that was stopped to end.
@@ -57,6 +58,8 @@ pub(in super::super) struct Kept {
     foreground: bool,
     /// The worktree kept for it.
     worktree: Option<(PathBuf, String)>,
+    /// What tells its next run that its own worktree is gone.
+    moved: Option<String>,
 }
 
 impl std::fmt::Debug for Kept {
@@ -92,16 +95,21 @@ pub(super) struct Left {
 
 /// Keeps `child` in its inbox for a later message, as its run `left` it. It gives up its place
 /// among the running sub-agents. A sub-agent whose worktree was removed with nothing changed in
-/// it goes on where it started (`apart`, chunk-r8434nwf.js, worktreeCleanlyRemoved; read from
-/// source, unmeasured), and one whose worktree was kept goes on in it.
+/// it goes on where it started (`apart`), and is told so
+/// (fixtures/background/agent-shell-offer-120x40.json, resume-fork-clean and resume-plain-clean),
+/// and one whose worktree was kept goes on in it.
 pub(super) fn keep(mut child: Child, mut left: Left, apart: Apart) {
     child.place.release();
     child.isolated = false;
     child.resumed = None;
     child.tap = left.ran.tap.take();
+    let mut moved = None;
     if let (None, Some((context, places))) = (&left.worktree, apart) {
         child.context = context;
-        judged(&child.judgement).places = places;
+        let mut judged = judged(&child.judgement);
+        let left = std::mem::replace(&mut judged.places, places);
+        let folders = judged.places.root().zip(left.root());
+        moved = folders.map(|(to, from)| worktree::agent_moved_out(to, from));
     }
     let inbox = child.inbox.clone();
     let within = left.foreground;
@@ -112,6 +120,7 @@ pub(super) fn keep(mut child: Child, mut left: Left, apart: Apart) {
         interrupted: left.interrupted,
         foreground: left.foreground,
         worktree: left.worktree,
+        moved,
     }));
     // A background run's worker closes its inbox at the run's end ([`Actions::run_agent`]); one
     // that ran within its call has no worker, and has ended.
@@ -147,6 +156,7 @@ impl<E: Effects> Actions<E> {
             interrupted,
             foreground,
             worktree,
+            moved,
         } = *kept;
         let session = self.session.as_ref().map(|(id, _)| id.clone());
         let cwd = self.cwd();
@@ -169,6 +179,7 @@ impl<E: Effects> Actions<E> {
             appended.push(Message::User(USER_INTERRUPT.to_owned()));
         }
         appended.push(Message::User(messaging::framed(message)));
+        appended.extend(moved.map(Message::System));
         let mut messages = ran.history;
         messages.extend(appended.iter().cloned());
         if let Some(tap) = &child.tap {

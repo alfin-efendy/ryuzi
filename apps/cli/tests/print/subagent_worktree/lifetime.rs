@@ -625,3 +625,87 @@ fn a_worker_leaves_its_childs_checkout_with_it() {
         },
     );
 }
+
+/// agent-shell-offer-120x40.json, resume-fork-clean and resume-plain-clean: a message resumes a
+/// fork, and any sub-agent, whose worktree is gone because nothing changed in it, where the
+/// conversation that launched it works, and an environment update after the message says so. A
+/// fork's own conversation still names the worktree as its folder.
+#[test]
+fn a_resumed_sub_agent_is_told_that_its_worktree_is_gone() {
+    let test = "a_resumed_sub_agent_is_told_that_its_worktree_is_gone";
+    checkout(test, |root, parent| {
+        let recording: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/background/agent-shell-offer-120x40.json"
+        ))
+        .unwrap();
+        *parent = Actions::new(Default::default(), parent.places(), local())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        for (case, kind) in [
+            ("resume-fork-clean", "fork"),
+            ("resume-plain-clean", "general-purpose"),
+        ] {
+            let launches = recording["launches"].as_array().unwrap();
+            let case = launches.iter().find(|launch| launch["case"] == case);
+            let recorded = strings_of(&case.unwrap()["resumed"]["environmentUpdate"]);
+            let task = json!({
+                "description":"Side task","prompt":"Check","subagent_type":kind,"isolation":"worktree"
+            });
+            let (id, first) = ends(parent, call("a", "Agent", task));
+            let folder = root.join(format!(".ryuzi/worktrees/agent-{id}"));
+            assert!(!folder.exists(), "{kind}: it changed nothing");
+            let again = json!({"to":id,"summary":"look again","message":"Look again."});
+            let (resumed, told) = ends(parent, call("s", "SendMessage", again));
+            assert_eq!(resumed, id);
+            // Its conversation so far, its report, the message and the update.
+            let added = &told[first.len()..];
+            let [_, Message::User(message), Message::System(update)] = added else {
+                panic!("{kind}: {added:#?}")
+            };
+            assert!(message.contains("Look again."), "{message}");
+            let place = |line: &str| {
+                let line = line.replace("{ws}", &root.display().to_string());
+                line.replace(".claude", ".ryuzi").replace("{agentId}", &id)
+            };
+            let got: Vec<&str> = update.lines().collect();
+            let want: Vec<String> = recorded.iter().map(|line| place(line)).collect();
+            assert_eq!(got.len(), want.len(), "{kind}: {update}");
+            for (got, want) in got.iter().zip(&want) {
+                assert!(
+                    got == want || want.starts_with("{guidance"),
+                    "{kind}: {got}"
+                );
+            }
+        }
+    });
+}
+
+/// Runs a Turn of `parent` with the call `asks`, then the background sub-agent it launches or
+/// resumes, which reports at once: that sub-agent's ID and the messages of its request.
+fn ends(parent: &mut Actions<Local>, asks: Content) -> (String, Vec<Message>) {
+    let mut calls = vec![asks];
+    turn(parent, &Cancel::default(), |_| {
+        Ok(reply(std::mem::take(&mut calls)))
+    })
+    .unwrap();
+    let (mut worker, cancel) = parent.next_agent(local).expect("a sub-agent");
+    let mut asked = None;
+    let end = worker.run_agent(
+        &cancel,
+        &mut |request, child, _| {
+            asked = Some((child.unwrap().id.clone(), request.messages));
+            Ok(reply(vec![]))
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::Yes,
+        &mut |_, _, _| None,
+    );
+    let (id, messages) = asked.expect("a request");
+    parent.finish_agent(&id, end);
+    (id, messages)
+}
+
+fn strings_of(value: &Value) -> Vec<String> {
+    let texts = value.as_array().unwrap().iter();
+    texts.map(|text| text.as_str().unwrap().into()).collect()
+}
