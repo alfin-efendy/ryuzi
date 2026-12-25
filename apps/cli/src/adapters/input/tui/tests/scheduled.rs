@@ -493,6 +493,61 @@ fn a_tick_the_user_answered_is_not_folded() {
     assert_eq!(requests[5].messages.last(), Some(&user(TICK)));
 }
 
+/// Whether `screen` says that the pending wake-up is cancelled.
+fn cancelled(screen: &[String]) -> bool {
+    let mut rows = screen.iter();
+    rows.any(|row| row.trim() == "Pending wakeup cancelled")
+}
+
+/// loop-lifetime-120x40.json, ctrl-c and ctrl-c-draft: Ctrl+C at the idle prompt cancels the
+/// pending wake-up and nothing else: the draft stays, and only the presses after it clear the
+/// draft and exit.
+#[test]
+fn ctrl_c_cancels_the_pending_wake_up_before_anything_else() {
+    for draft in ["", "A draft."] {
+        let mut boot = Boot::default();
+        let turns = vec![pace("a", TICK, None), text("Scheduled.")];
+        let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.prompt("Watch the build.");
+        for c in draft.chars() {
+            shell.key(Key::Char(c));
+        }
+        let armed = |shell: &Shell<'_>| shell.screen()[39] == "  Press Ctrl-C again to exit";
+        assert_eq!(shell.key(Key::CtrlC), []);
+        let screen = shell.screen();
+        assert!(cancelled(&screen), "{screen:#?}");
+        assert!(!armed(&shell), "{screen:#?}");
+        assert_eq!(shell.composer.draft().text(), draft);
+        crate::application::tools::judged(&record.judgement).due_wake_ups();
+        for _ in 0..5 {
+            shell.tick(Instant::now());
+        }
+        assert!(!shell.conversation.busy());
+        assert_eq!(record.provider.requests().len(), 2);
+
+        assert_eq!(shell.key(Key::CtrlC), []);
+        assert!(armed(&shell), "{:#?}", shell.screen());
+        assert_eq!(shell.composer.draft().text(), "");
+        assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    }
+}
+
+/// Ctrl+C in a panel closes it and leaves the pending wake-up (chunk-7efwbsvy.js `wr`; not
+/// measured).
+#[test]
+fn ctrl_c_in_a_panel_leaves_the_pending_wake_up() {
+    let mut boot = Boot::default();
+    let turns = vec![pace("a", TICK, None), text("Scheduled.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("Watch the build.");
+    shell.enter("/permissions");
+    assert!(shell.conversation.panel_open());
+    shell.key(Key::CtrlC);
+    assert!(!cancelled(&shell.screen()));
+    let judgement = crate::application::tools::judged(&record.judgement);
+    assert_eq!(judgement.cancel_wake_ups(), 1);
+}
+
 /// loop-120x40.json, tty-esc: Esc on an empty composer cancels the pending wake-up and says so.
 #[test]
 fn escape_cancels_the_pending_wake_up() {
@@ -500,10 +555,6 @@ fn escape_cancels_the_pending_wake_up() {
     let turns = vec![pace("a", TICK, None), text("Scheduled.")];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.prompt("Watch the build.");
-    let cancelled = |screen: &[String]| {
-        let mut rows = screen.iter();
-        rows.any(|row| row.trim() == "Pending wakeup cancelled")
-    };
     // Esc that leaves shell mode is the composer's alone (chunk-7efwbsvy.js `isEscapeTaken`).
     shell.key(Key::Char('!'));
     shell.key(Key::Esc);
@@ -697,6 +748,221 @@ fn a_due_loop_command_is_expanded_and_echoed() {
         "{:?}",
         requests[2].messages
     );
+}
+
+/// loop-lifetime-print.json, changing: a wake-up of a loop over loop.md takes the file up as it is
+/// then. The first tick is given the tasks and an unchanged file is only referred to; a changed
+/// one is given anew; without a file the autonomous check stands in, and the profile's file is
+/// taken once it is there.
+#[test]
+fn a_due_loop_over_loop_md_follows_the_file() {
+    follow_loop_md("changing", 5);
+    let profile = crate::adapters::output::profile::data_dir().unwrap();
+    std::fs::remove_file(profile.join("loop.md")).unwrap();
+}
+
+/// loop-lifetime-print.json, shrinking: a file cut down to the part before its own `---` is given
+/// anew too.
+#[test]
+fn a_due_loop_over_a_shortened_loop_md_is_given_what_is_left() {
+    follow_loop_md("shrinking", 2);
+}
+
+/// Runs the `ticks` wake-ups of the recorded print case `name` and holds each against its request.
+fn follow_loop_md(name: &str, ticks: usize) {
+    let recorded: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/loop-lifetime-print.json"
+    ))
+    .unwrap();
+    let cases = recorded["cases"].as_array().unwrap();
+    let case = cases.iter().find(|case| case["name"] == name).unwrap();
+    let replies = case["scriptedReplies"].as_array().unwrap();
+    let turns = replies.iter().map(|reply| match &reply["toolUse"] {
+        serde_json::Value::Null => text(reply["text"].as_str().unwrap()),
+        call => wake(call["id"].as_str().unwrap(), call["input"].clone()),
+    });
+    let scratch = Scratch::new(&format!("loop-md-{name}"));
+    let workspace = scratch.0.join("ws");
+    let profile = crate::adapters::output::profile::data_dir().unwrap();
+    let place = |name: &str| match name.strip_prefix(r"{profile}\") {
+        Some(name) => profile.join(name),
+        None => workspace.join(name.replace(r"{ws}\.claude", ".ryuzi")),
+    };
+    let put = |files: &serde_json::Value| {
+        for (name, content) in files.as_object().unwrap() {
+            let path = place(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            match content.as_str() {
+                Some(text) => std::fs::write(path, text).unwrap(),
+                None => std::fs::remove_file(path).unwrap(),
+            }
+        }
+    };
+    put(&case["workspaceFiles"]);
+    let places = Places {
+        working: vec![workspace.clone()],
+        home: None,
+    };
+    let mut boot = Boot::default();
+    let turns = turns.collect();
+    let (mut shell, record) =
+        tool_shell_in(&mut boot, turns, Policy::default(), None, places, vec![]);
+    shell.prompt("/loop");
+
+    let requests = case["observed"]["requests"].as_array().unwrap();
+    let changes = case["fileChanges"].as_array().unwrap();
+    let mut seen = 0;
+    for request in requests.iter().skip(2).step_by(2) {
+        let n = request["n"].as_u64().unwrap();
+        for change in changes
+            .iter()
+            .filter(|change| change["afterRequest"] == n - 1)
+        {
+            put(&change["files"]);
+        }
+        fire(&mut shell, &record, n as usize + 1);
+        let sent = &record.provider.requests()[n as usize - 1];
+        let Some(Message::User(sent)) = sent.messages.last() else {
+            panic!("{n}: {:?}", sent.messages.last())
+        };
+        let holds = &request["newMessages"][0]["content"][0]["holds"];
+        let tasks = holds["tasks"].as_array();
+        for (word, task) in [
+            ("WORKSPACE-TASK", "WORKSPACE-TASK: tidy the notes."),
+            ("CHANGED-TASK", "CHANGED-TASK: water the plants."),
+            ("PROFILE-TASK", "PROFILE-TASK: sort the photos."),
+            ("FIRST-TASK", "FIRST-TASK: tidy the notes."),
+            ("SECOND-TASK", "SECOND-TASK: water the plants."),
+        ] {
+            let given = tasks.is_some_and(|tasks| tasks.iter().any(|task| task == word));
+            assert_eq!(sent.contains(task), given, "{n}: {sent}");
+        }
+        if let Some(file) = holds["file"][0].as_str() {
+            let file = place(file);
+            assert!(sent.contains(&*file.to_string_lossy()), "{n}: {sent}");
+        }
+        let alone = sent.starts_with("# Autonomous loop check");
+        assert_eq!(holds["autonomousCheck"], alone, "{n}: {sent}");
+        let referred = sent.starts_with("# The tasks of this loop, unchanged");
+        assert_eq!(referred, tasks.is_none() && !alone, "{n}: {sent}");
+        assert!(sent.contains("<<loop.md-dynamic>>"), "{n}: {sent}");
+        seen += 1;
+    }
+    assert_eq!(seen, ticks);
+}
+
+/// The wake-up the call `a` set for `at`, as the folder of the job `job` keeps it, taken over by
+/// `shell` as the process of that background Session does. Where it is kept.
+fn take_over(shell: &mut Shell<'_>, job: &str, at: i64) -> PathBuf {
+    let jobs = crate::adapters::output::profile::data_dir().unwrap();
+    let folder = jobs.join("jobs").join(job);
+    std::fs::create_dir_all(&folder).unwrap();
+    let kept = serde_json::json!(
+        {"toolUseId": "a", "scheduledFor": at, "chainStartedAt": at - 60_000}
+    );
+    let path = folder.join(".pending-wakeup");
+    std::fs::write(&path, kept.to_string()).unwrap();
+    let history = [
+        Message::AssistantBlocks(pace("a", TICK, None)),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+            "a",
+            "Next wakeup",
+            None,
+        ))]),
+    ];
+    shell.conversation.job = Some(job.into());
+    shell
+        .conversation
+        .take_over_wake_up(&history, &mut shell.transcript);
+    path
+}
+
+/// What `request` tells the Model of the passed wake-up `a`, before the typed `prompt`.
+fn told_passed(request: &Request, prompt: &str) -> bool {
+    matches!(request.messages.last(), Some(Message::ExpandedPrompt { metadata, body, .. })
+        if metadata.contains("<task-id>a</task-id>") && body == prompt)
+}
+
+/// loop-lifetime-120x40.json, job-due: a wake-up whose time passed is told with the next prompt
+/// that is sent. One that Esc took back before a reply told the Model nothing.
+#[test]
+fn a_prompt_taken_back_leaves_the_passed_wake_up_to_tell() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().scripted(vec![], Some(answered(400, "late failure")));
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let past = process::now_ms() as i64 - 60_000;
+    take_over(&mut shell, "85000001", past);
+    let row = "will not fire";
+    assert_eq!(shell.transcript.len(), 1, "{:?}", shell.transcript);
+    assert!(shell.screen().join("\n").contains(row));
+    shell.enter("One.");
+    shell.wait(|_| !record.provider.requests().is_empty());
+    assert!(told_passed(&record.provider.requests()[0], "One."));
+    shell.key(Key::Esc);
+    assert_eq!(shell.composer.draft().text(), "One.");
+    drop(release);
+    shell.wait(|shell| shell.conversation.can_resume());
+    shell.key(Key::CtrlU);
+    shell.prompt("Two.");
+    let requests = record.provider.requests();
+    assert!(told_passed(&requests[1], "Two."), "{:?}", requests[1]);
+    shell.prompt("Three.");
+    let requests = record.provider.requests();
+    assert_eq!(requests[2].messages.last(), Some(&user("Three.")));
+}
+
+/// A prompt that a hook blocks is not sent, so the next one tells of the passed wake-up.
+#[test]
+fn a_blocked_prompt_leaves_the_passed_wake_up_to_tell() {
+    let scratch = Scratch::new("passed-wake-up-blocked");
+    let mut boot = Boot::default();
+    let once = "if ! test -e once; then touch once; echo REFUSED >&2; exit 2; fi";
+    let hooks = serde_json::json!({"UserPromptSubmit": command(once)});
+    let (mut shell, record) = hooked(&mut boot, &scratch, hooks);
+    let past = process::now_ms() as i64 - 60_000;
+    take_over(&mut shell, "85000002", past);
+    shell.prompt("One.");
+    assert!(record.provider.requests().is_empty(), "nothing is sent");
+    shell.key(Key::CtrlU);
+    shell.prompt("Two.");
+    let requests = record.provider.requests();
+    assert!(told_passed(&requests[0], "Two."), "{:?}", requests[0]);
+}
+
+/// A cancelled wake-up that the job's folder could not let go is taken away later, so that the
+/// next process does not run it.
+#[test]
+fn a_wake_up_its_job_still_keeps_is_taken_away_later() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![], Policy::default(), None);
+    let session = "85000003-1111-4222-8333-000000000085";
+    let job = serde_json::json!({
+        "short": &session[..8], "sessionId": session, "cwd": "ws", "state": "working",
+        "detail": "", "template": "bg", "intent": "", "createdAt": 1, "updatedAt": 1
+    });
+    shell.conversation.found_job(session, &job);
+    let ahead = process::now_ms() as i64 + 600_000;
+    let kept = take_over(&mut shell, &session[..8], ahead);
+    assert!(shell.conversation.cancel_wake_ups());
+    let now = Instant::now();
+    shell.conversation.note_wake_up(now);
+
+    // From here on the job's folder can be written.
+    std::fs::write(kept.with_file_name("state.json"), job.to_string()).unwrap();
+    let again = Duration::from_secs(5);
+    let before = now + again - Duration::from_millis(1);
+    shell.conversation.note_wake_up(before);
+    assert!(kept.exists());
+    shell.conversation.note_wake_up(now + again);
+    assert!(!kept.exists());
 }
 
 /// A job that comes due while a summary is being written waits for its end, and then runs once.

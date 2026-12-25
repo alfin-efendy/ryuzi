@@ -191,6 +191,26 @@ fn motion_reuses_the_drawn_transcript() {
 }
 
 #[test]
+fn a_new_entry_lays_out_no_reply_again() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    grow(&mut shell, 1);
+    shell.screen();
+    let laid = view::REPLY_LAYOUTS.get();
+    grow(&mut shell, 4);
+    let screen = shell.screen();
+    assert_eq!(view::REPLY_LAYOUTS.get() - laid, 1);
+    for text in ["READ-DONE".to_owned(), numbered(1), numbered(6)] {
+        assert!(screen.iter().any(|row| row.contains(&text)), "{text}");
+    }
+    // Another width has other rows.
+    let narrow = shell.frame(None, 60, 40).1;
+    let mut buf = Buffer::empty(Rect::new(0, 0, 60, 40));
+    (&narrow).render(buf.area, &mut buf);
+    assert_eq!(view::REPLY_LAYOUTS.get() - laid, 4);
+}
+
+#[test]
 fn hover_lifts_the_dimming_of_a_truncated_write_result() {
     let mut boot = Boot::default();
     let mut shell = start(&mut boot);

@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, TurnHooks, TurnLog};
-use crate::application::chat::Outgoing;
+use crate::application::chat::{Delta, Outgoing};
 use crate::application::retry::Interrupt;
 use crate::application::session::Recorder;
 use crate::application::tools::agent::observers::{Deliver, Observing, Pairing};
@@ -31,6 +31,7 @@ use crate::application::tools::{
 use crate::domain::action::ToolUse;
 use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
+use crate::domain::turn::counting::Following;
 use crate::domain::turn::{Block, Event as Streamed, Reply, TurnError, Usage};
 
 /// How often a sub-agent that waits for its Client's answer looks whether it was stopped.
@@ -74,7 +75,12 @@ pub struct ChildRequest<E: Effects> {
     warming: Option<Entered>,
     /// Told the tokens of the sub-agent's own replies ([`ChildRequest::replying`]).
     replying: Option<Replied>,
+    /// Counts the sub-agent's own replies while they stream ([`ChildRequest::followed`]).
+    follows: Option<Follows>,
 }
+
+/// Gives the count of a sub-agent's replies that a Client shows to what goes on with it.
+pub type Follows = Box<dyn Fn(&mut dyn FnMut(&mut Following)) + Send>;
 
 /// What a workflow's agent leaves besides its completion: the usage the last block of its own
 /// replies reported as it completed, the tool uses among those blocks, and the calls it was
@@ -134,6 +140,7 @@ impl<E: Effects> ChildRequest<E> {
             seen: None,
             warming: None,
             replying: None,
+            follows: None,
         };
         Some((child, cancel))
     }
@@ -153,7 +160,14 @@ impl<E: Effects> ChildRequest<E> {
             seen: None,
             warming: None,
             replying: None,
+            follows: None,
         }
+    }
+
+    /// Counts the replies to the sub-agent's own requests with `follows` while they stream.
+    pub fn followed(mut self, follows: Follows) -> Self {
+        self.follows = Some(follows);
+        self
     }
 
     /// Tells `entered`, the attempt's part in its prompt prefix, of each reply to a request of
@@ -323,6 +337,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             seen,
             warming,
             replying,
+            follows,
         } = child;
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
@@ -386,6 +401,11 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     // Told once for each request of the sub-agent's own, at the first thing
                     // its reply reports (chunk-dy1shxyf.js, `responded`).
                     let mut unanswered = warming.as_ref().filter(|_| own.is_some());
+                    let follow = |on: &mut dyn FnMut(&mut Following)| {
+                        if let Some(follows) = follows.as_ref().filter(|_| own.is_some()) {
+                            follows(on);
+                        }
+                    };
                     let reply = watched(timeout, interrupt, |interrupt, event| {
                         let mut seeing = |streamed: Streamed| {
                             // A request that is sent again got no reply yet.
@@ -410,10 +430,33 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                     seen.tools.push(tool.name.clone());
                                 }
                             }
+                            follow(&mut |count| count.take(&streamed, Instant::now()));
                             event(streamed);
                         };
-                        outgoing.isolated(request, agent, &mut seeing, interrupt)
+                        let mut writing = |delta: Delta| {
+                            follow(&mut |count| {
+                                let now = Instant::now();
+                                match &delta {
+                                    Delta::BlockStart { thinking } => count.block(*thinking, now),
+                                    Delta::ToolStart(_) => count.block(false, now),
+                                    Delta::Text(text) | Delta::ToolInput(text) => {
+                                        count.wrote(text, now);
+                                    }
+                                    _ => {}
+                                }
+                            });
+                        };
+                        outgoing.isolated_streaming(
+                            request,
+                            agent,
+                            &mut writing,
+                            &mut seeing,
+                            interrupt,
+                        )
                     });
+                    if let Ok(reply) = &reply {
+                        follow(&mut |count| count.replied(reply, Instant::now()));
+                    }
                     // A reply that reported nothing while it came is one all the same.
                     if let (Some(warming), Ok(_)) = (unanswered, &reply) {
                         warming.replied();
@@ -1108,7 +1151,7 @@ pub(super) fn start<E: Effects + Send + 'static>(
 
 /// What a Client keeps of a teammate's run, made for its task and the `Outgoing` its requests go
 /// out on.
-pub type KeepMate = dyn Fn(&Background, &Outgoing) -> Box<dyn Transcript> + Send + Sync;
+pub type KeepMate = dyn Fn(&Background, &Outgoing) -> (Box<dyn Transcript>, Follows) + Send + Sync;
 
 /// What the shell's teammates start with ([`start_teammates`]): the Session, the Effects each
 /// one's Actions run on, what the Client keeps of each, and where each asks its Client.
@@ -1137,10 +1180,11 @@ pub(super) fn start_teammates<E: Effects + Send + 'static>(
     let stall = parent.agents.stall();
     let effects = mating.effects.clone();
     while let Some((worker, task, cancel)) = parent.next_teammate(|| effects()) {
-        let kept = (mating.keep)(&task, &launcher.outgoing);
+        let (kept, follows) = (mating.keep)(&task, &launcher.outgoing);
         let child = ChildRequest::detached(worker, task, stall)
             .with_hooks(hooks.clone())
-            .with_transcript(kept);
+            .with_transcript(kept)
+            .followed(follows);
         launcher.launch(child, mating.ask.clone(), cancel);
     }
 }
