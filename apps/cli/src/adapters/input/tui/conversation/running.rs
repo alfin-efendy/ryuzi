@@ -649,7 +649,7 @@ impl Running {
                     }
                     return;
                 }
-                Report::Worktree { .. } => Some(format!("Error: {content}")),
+                Report::Worktree { record, .. } => record.as_str().map(str::to_owned),
                 Report::Refused if !unwrapped(content).starts_with("InputValidationError") => {
                     Some(format!("Error: {}", unwrapped(content)))
                 }

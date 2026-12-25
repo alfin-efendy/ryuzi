@@ -19,17 +19,21 @@ fn recorded(case: &str, step: &str) -> Vec<(usize, String)> {
     let mut rows: Vec<_> = rows
         .iter()
         .map(|(at, row)| {
-            let row = row.as_str().unwrap();
-            let row = row
-                .replace(r"{run}\ws", WORKSPACE)
-                .replace("{run}", r"D:\p")
-                .replace(".claude", ".ryuzi")
-                .replace("Claude", "Ryuzi");
+            let row = ours(row.as_str().unwrap());
             (at.parse().unwrap(), row)
         })
         .collect();
     rows.sort();
     rows
+}
+
+/// Recorded words in Ryuzi's spelling, for the workspace D:\p\ws.
+fn ours(text: &str) -> String {
+    text.replace(r"{run}\ws", WORKSPACE)
+        .replace("{run}", r"D:\p")
+        .replace(".claude", ".ryuzi")
+        .replace("Claude Code", "Ryuzi")
+        .replace("Claude", "Ryuzi")
 }
 
 /// The recorded rows of `step` from the one that starts with `from` to the next blank row.
@@ -269,6 +273,56 @@ fn a_path_outside_the_managed_folder_asks_in_the_recorded_card() {
         &block("path-registered", "entered", "● Entering worktree"),
     );
     assert_eq!(status_folder(&mut shell), r"D:\p\far");
+}
+
+/// path-registered-in, path-main and path-self: from its worktree the Session moves neither to
+/// one outside the project's folder nor to the main checkout, also when the person agrees, nor to
+/// where it is. The worktree stays its own, which /exit asks about. path-outside is the same from
+/// the main checkout, for a folder that is no worktree. The call's rows say why.
+#[test]
+fn a_refused_path_leaves_the_shell_where_it_was() {
+    let cases: Value = serde_json::from_str(CASES).unwrap();
+    for (case, path, asks) in [
+        ("path-registered-in", r"D:\p\far", true),
+        ("path-main", WORKSPACE, true),
+        ("path-self", TREE, false),
+        ("path-outside", r"D:\p\ws\elsewhere", true),
+    ] {
+        let entered = case != "path-outside";
+        let mut turns = vec![
+            tool("path", "EnterWorktree", serde_json::json!({"path": path})),
+            text("DONE"),
+        ];
+        if entered {
+            turns.insert(0, enter());
+        }
+        let mut boot = Boot::default();
+        let (mut shell, _) = worktree_shell(&mut boot, turns);
+        shell.see_worktree = dirty;
+        shell.enter("Work there.");
+        let asked = |shell: &Shell<'_>| shell.conversation.panel(WIDTH).is_some();
+        shell.wait(|shell| !shell.conversation.busy() || asked(shell));
+        assert_eq!(asked(&shell), asks, "{case}");
+        if asks {
+            shell.screen();
+            shell.conversation.drawn();
+            shell.key(Key::Enter);
+            shell.wait(|shell| !shell.conversation.busy());
+        }
+        let stays = if entered { TREE } else { WORKSPACE };
+        assert_eq!(status_folder(&mut shell), stays, "{case}");
+        let screen = shell.screen();
+        let call = format!("● Entering worktree({path})");
+        let at = (screen.iter().position(|row| *row == call)).expect("the call's row");
+        let rows = screen[at + 1..].iter().take_while(|row| !row.is_empty());
+        let rows: Vec<_> = rows.map(|row| row.replace('\u{a0}', " ")).collect();
+        let rows: Vec<_> = rows.iter().map(|row| row.trim_start()).collect();
+        let id = if entered { "toolu_w_enter2" } else { "toolu_w_enter1" };
+        let told = &cases["cases"][case]["toolResults"][id]["content"];
+        let told = ours(told.as_str().unwrap());
+        assert_eq!(rows.join(" "), format!("⎿  Error: {told}"), "{case}");
+        assert_eq!(exit(&mut shell).is_none(), entered, "{case}");
+    }
 }
 
 const DIRTY: Standing = Standing {
