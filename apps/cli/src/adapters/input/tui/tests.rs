@@ -4874,13 +4874,17 @@ impl Effects for MemoryEffects {
         })
     }
 
-    /// The one worktree outside the managed folder is `far`.
+    /// Every folder in `.ryuzi/worktrees` is a worktree, and `far` is one outside it.
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree_rules::Found> {
-        path.ends_with("far").then(|| worktree_rules::Found {
+        let managed = (path.parent()).is_some_and(|dir| dir.ends_with(".ryuzi/worktrees"));
+        let own = working.ancestors().find(|dir| dir.ends_with(".ryuzi"));
+        (managed || path.ends_with("far")).then(|| worktree_rules::Found {
             path: path.to_path_buf(),
             branch: Some("far".into()),
-            repository: working.to_path_buf(),
-            managed: false,
+            repository: own.and_then(Path::parent).unwrap_or(working).to_path_buf(),
+            managed,
+            current: path == working,
+            held: None,
         })
     }
 

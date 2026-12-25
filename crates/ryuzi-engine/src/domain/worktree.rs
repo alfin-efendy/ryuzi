@@ -286,6 +286,10 @@ pub struct Found {
     pub branch: Option<String>,
     pub repository: PathBuf,
     pub managed: bool,
+    /// Whether it is the folder it was asked for from.
+    pub current: bool,
+    /// The lock of another Ryuzi process that still runs.
+    pub held: Option<String>,
 }
 
 /// What removing a worktree would discard: its uncommitted files and the commits its branch has
@@ -372,6 +376,38 @@ pub fn unregistered(path: &Path, repository: &Path) -> String {
         path.display(),
         root = repository.display()
     )
+}
+
+/// The same for the repository's main checkout (path-main).
+pub fn main_checkout(path: &Path) -> String {
+    format!(
+        "Cannot enter worktree: {} is the main working tree, not a linked worktree.",
+        path.display()
+    )
+}
+
+/// Why the Session does not enter the worktree `found`, which the call names `path`, whatever the
+/// person agreed to: it works there, it is `in_worktree` and this one is not under
+/// `.ryuzi/worktrees`, or another process holds it (path-self, path-registered-in, path-locked).
+pub fn closed(found: &Found, path: &Path, in_worktree: bool) -> Option<String> {
+    let why = if found.current {
+        "is the current working directory.".to_owned()
+    } else if in_worktree && !found.managed {
+        let trees = found.repository.join(".ryuzi").join("worktrees");
+        format!(
+            "is not under {}. Switching from this session is limited to worktrees managed by \
+             Ryuzi (created under .ryuzi/worktrees/ of this repository).",
+            trees.display()
+        )
+    } else {
+        let lock = found.held.as_deref()?;
+        format!(
+            "belongs to another running Ryuzi session (locked: {}). Wait for that session to \
+             finish or choose a different worktree.",
+            quoted(lock)
+        )
+    };
+    Some(format!("Cannot enter worktree: {} {why}", path.display()))
 }
 
 /// ExitWorktree with no worktree entered: the comparator's first sentence, then Ryuzi's words.

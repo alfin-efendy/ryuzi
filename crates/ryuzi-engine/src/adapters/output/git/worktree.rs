@@ -250,8 +250,14 @@ fn prepare_folder(root: &Path, path: &Path) -> std::io::Result<()> {
 pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
     let git = Git::here(working)?;
     let listed = git.registered(&working.join(path)).ok()??;
+    let runs = |lock: &String| {
+        let pid = crate::domain::removal::lock_pid(lock);
+        pid.is_some_and(|pid| pid != std::process::id() && !process::gone(pid))
+    };
     Some(worktree::Found {
         managed: listed.managed,
+        current: fs::canonicalize(working).ok() == fs::canonicalize(&listed.path).ok(),
+        held: listed.lock.filter(runs),
         path: listed.path,
         branch: listed.branch,
         repository: git.root,
@@ -971,21 +977,60 @@ mod tests {
         assert_eq!(again(|| Err(met.to_owned())), Err(met.to_owned()));
     }
 
+    /// The ID of a process that has ended.
+    fn ended_process() -> u32 {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        child.id()
+    }
+
+    /// A worktree is found with the lock of another Ryuzi process that runs. This process's own
+    /// lock, that of a process that ended and one that is not Ryuzi's hold nothing.
+    #[test]
+    fn a_worktree_is_found_with_the_lock_that_holds_it() {
+        let scratch = Scratch::new("found-held");
+        let root = scratch.0.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let git = Git::at(&root).expect("git on PATH");
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        ] {
+            git.run(&root, args).unwrap();
+        }
+        let made = make(&root, Some("c12wt"), &Settings::default(), 7).unwrap();
+        let target = made.path.to_string_lossy();
+        // The system's first process runs as long as the system does.
+        let first = if cfg!(windows) { 4 } else { 1 };
+        for (reason, holds) in [
+            (worktree::lock_reason("c12wt", first), true),
+            (worktree::agent_lock_reason("agent-a1", first), true),
+            (worktree::lock_reason("c12wt", std::process::id()), false),
+            (worktree::lock_reason("c12wt", ended_process()), false),
+            (format!("kept by hand (pid {first})"), false),
+        ] {
+            git.unlock(&made.path).unwrap();
+            git.run(&root, &["worktree", "lock", "--reason", &reason, &target])
+                .unwrap();
+            let found = find(&root, &made.path).unwrap();
+            assert_eq!(found.held, holds.then_some(reason));
+            assert!(!found.current);
+        }
+        // From the worktree itself, by a relative path too.
+        assert!(find(&made.path, &made.path).unwrap().current);
+        assert!(find(&made.path, Path::new(".")).unwrap().current);
+    }
+
     /// A resumed run's call makes the worktree its earlier attempt made: it is entered again only
     /// while nobody holds it and it is still on its own branch, with the commit it was made from.
     #[test]
     fn a_kept_agent_worktree_is_entered_only_unlocked_and_on_its_own_branch() {
-        /// The ID of a process that has ended.
-        fn ended_process() -> u32 {
-            let mut child = Command::new(std::env::current_exe().unwrap())
-                .arg("--list")
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
-            child.wait().unwrap();
-            child.id()
-        }
-
         let scratch = crate::adapters::output::profile::tests::Scratch::new("kept-worktree");
         let root = scratch.0.join("repo");
         fs::create_dir_all(&root).unwrap();

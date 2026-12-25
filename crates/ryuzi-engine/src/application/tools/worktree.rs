@@ -347,18 +347,23 @@ impl<E: Effects> Actions<E> {
                 Ok(Enter::Existing(path)) => {
                     let path = self.judged().places.resolve(Path::new(&path));
                     let child = matches!(self.judged().agents, agent::Scope::Child(_));
-                    match self.effects.find_worktree(&root, &path) {
-                        Some(found) if child => failed(self.child_switch(&root, &found.path)),
-                        Some(found)
-                            if found.managed || agreed == Some(&worktree::question(&path)) =>
-                        {
-                            self.enter(call, grant, &root, found)
-                        }
-                        Some(_) => failed(worktree::question(&path)),
-                        None => {
-                            let repository = self.worktree().map(|entered| entered.repository);
-                            failed(worktree::unregistered(&path, &repository.unwrap_or(root)))
-                        }
+                    let entered = self.worktree();
+                    let Some(found) = self.effects.find_worktree(&root, &path) else {
+                        let repository = entered.map_or(root, |entered| entered.repository);
+                        let place = |path: &Path| self.effects.place(path).path;
+                        return failed(match place(&path) == place(&repository) {
+                            true => worktree::main_checkout(&path),
+                            false => worktree::unregistered(&path, &repository),
+                        });
+                    };
+                    if let Some(why) = worktree::closed(&found, &path, entered.is_some()) {
+                        failed(why)
+                    } else if child {
+                        failed(self.child_switch(&root, &found.path))
+                    } else if found.managed || agreed == Some(&worktree::question(&path)) {
+                        self.enter(call, grant, &root, found)
+                    } else {
+                        failed(worktree::question(&path))
                     }
                 }
                 Ok(Enter::New(name)) => match self.effects.make_worktree(&root, name.as_deref()) {
@@ -806,6 +811,8 @@ mod tests {
             branch: Some("far".into()),
             repository: repository.to_path_buf(),
             managed: false,
+            current: false,
+            held: None,
         }
     }
 
@@ -839,6 +846,73 @@ mod tests {
                 );
                 assert_eq!(actions.cwd(), original);
             }
+        }
+    }
+
+    /// worktree-shell-120x40.json, path-self, path-locked, path-registered-in and path-main: a
+    /// refused move, also one the person agreed to, leaves the Session the worktree it made, which
+    /// the shell asks about at its end.
+    #[test]
+    fn a_refused_move_leaves_the_session_its_own_worktree() {
+        let original = places().root().unwrap().to_path_buf();
+        let trees = original.join(".ryuzi").join("worktrees");
+        let (own, other) = (trees.join("test"), trees.join("other"));
+        let far = original.parent().unwrap().join("far");
+        let managed = |path: &Path| worktree::Found {
+            managed: true,
+            ..found(path, &original)
+        };
+        for (path, found, asks, why) in [
+            (
+                &own,
+                Some(worktree::Found {
+                    current: true,
+                    ..managed(&own)
+                }),
+                false,
+                "is the current working directory.".to_owned(),
+            ),
+            (
+                &other,
+                Some(worktree::Found {
+                    held: Some("ryuzi session other (pid 7)".into()),
+                    ..managed(&other)
+                }),
+                false,
+                "belongs to another running Ryuzi session (locked: \u{201c}ryuzi session other \
+                 (pid 7)\u{201d}). Wait for that session to finish or choose a different worktree."
+                    .to_owned(),
+            ),
+            (
+                &far,
+                Some(found(&far, &original)),
+                true,
+                format!(
+                    "is not under {}. Switching from this session is limited to worktrees managed \
+                     by Ryuzi (created under .ryuzi/worktrees/ of this repository).",
+                    trees.display()
+                ),
+            ),
+            (
+                &original,
+                None,
+                true,
+                "is the main working tree, not a linked worktree.".to_owned(),
+            ),
+        ] {
+            let mut memory = Memory::default();
+            memory.found = found;
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+            let entered = entered_worktree(&mut actions);
+            let input = json!({"path": path}).to_string();
+            let (result, asked) = approved(&mut actions, call("enter", ENTER.name, &input), || {});
+            assert_eq!(actions.cwd(), entered.path, "{result}");
+            assert_eq!(actions.worktree(), Some(entered), "{result}");
+            let text = format!("Cannot enter worktree: {} {why}", path.display());
+            assert_eq!(result, text);
+            assert_eq!(asked, asks.then(|| worktree::question(path)));
+            assert!(memory.unlocked.is_empty(), "{:?}", memory.unlocked);
         }
     }
 
