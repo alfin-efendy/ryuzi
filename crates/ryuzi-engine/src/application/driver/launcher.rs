@@ -405,13 +405,14 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         return Err(TurnError::Failed(why.clone()));
                     }
                     // A tool's helper request and a foreground Agent call run on this same
-                    // thread. Only the background agent's own requests have a watchdog, and
-                    // only they are what its progress summaries describe and what a
-                    // workflow counts its agent's blocks from.
+                    // thread. Only the background agent's own requests have a watchdog, once
+                    // no call waits for it, and only they are what its progress summaries
+                    // describe and what a workflow counts its agent's blocks from.
                     let own = agent.filter(|turn| turn.id == id);
-                    let timeout = stall.filter(|_| own.is_some());
                     let seeing_own = seen.as_ref().filter(|_| own.is_some());
                     let waiting = awaited.as_ref().filter(|_| own.is_some());
+                    let watched_now = own.is_some() && waiting.is_none_or(|call| call.moved());
+                    let timeout = stall.filter(|_| watched_now);
                     // While its call waits for it, it spends within the budget of the Turn.
                     let budget = || {
                         let waiting = awaited.as_ref().is_some_and(|call| !call.moved());
