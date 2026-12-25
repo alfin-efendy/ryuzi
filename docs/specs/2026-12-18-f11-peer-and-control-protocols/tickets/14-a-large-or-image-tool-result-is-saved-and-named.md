@@ -3,7 +3,7 @@ id: f11-peer-and-control-protocols/14
 type: story
 title: "A large or image tool result is saved and named"
 status: ready-for-agent
-blocked_by: []
+blocked_by: [48]
 covers: [R16]
 areas: [mcp/results]
 size: M
@@ -30,6 +30,7 @@ Ryuzi saves a large result and an image result already, but only for a stdio ser
 Consumes (exists at this ticket's base):
 - The Provider's token count on the Anthropic Messages route (`count_tokens` of the Provider port in `crates/ryuzi-engine/src/application/chat.rs`), which `mcp_large_result_print` already compares (existing).
 - The text of a saved result, `persisted` in `crates/ryuzi-engine/src/application/tools/bash.rs` (existing).
+- A tool result as ordered blocks, and the recordings of pictures from a stdio and a Streamable HTTP server (ticket 48).
 Produces:
 - Nothing that another ticket builds on.
 
