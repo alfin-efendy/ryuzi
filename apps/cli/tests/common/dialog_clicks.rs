@@ -1005,7 +1005,7 @@ pub fn permissions_answers() {
         &[list, &folders[0]],
         removes,
     );
-    run.press("Down");
+    // The mark is still on the folder.
     enter(&mut run, removes);
     answered(
         &mut run,
