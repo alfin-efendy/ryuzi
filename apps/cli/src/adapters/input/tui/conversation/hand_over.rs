@@ -17,6 +17,8 @@ use crate::domain::background::{self, Handed, Launch, Resumed, Source, REPLY_ON_
 const MOVING: &str = "Moving to the background…";
 /// What `/background` says before the Session's first prompt (`scenarios.nothingYet`).
 const NOTHING_YET: &str = "Nothing to background yet. Send a message first.";
+/// What `/background` says when the prompt it waited for was not sent, as a hook blocked it.
+const NOT_SENT: &str = "The prompt was not sent. The Session stays here.";
 /// What the Session keeps of a command that prints nothing.
 const NO_CONTENT: &str = "(no content)";
 
@@ -40,7 +42,9 @@ impl Backgrounding {
 impl Conversation {
     /// Runs `/background`, typed as `line` with `prompt`, in the Session `session` working in
     /// `workspace`: a background Session sends its Client to the agent view and drops the prompt;
-    /// any other shell hands its conversation over, unless it has none yet.
+    /// any other shell hands its conversation over, unless it has none yet. A running Turn's
+    /// prompt is recorded first: its hooks may still block it or add to it, and the copy, which
+    /// takes it from the journal, runs none of them again.
     pub(in super::super) fn background(
         &mut self,
         line: String,
@@ -76,9 +80,14 @@ impl Conversation {
         let launch = self.handed_launch(prompt, session, workspace);
         let short = launch.short().to_owned();
         let (sender, answer) = mpsc::channel();
+        let recorded = (self.running.is_some()).then(|| self.turns.record_wait());
         thread::spawn(move || {
             let workspace = Path::new(&launch.workspace).to_path_buf();
-            let _ = sender.send(super::super::agent_view::hand_over(&workspace, &launch));
+            let answer = match recorded.map_or(Ok(()), |wait| wait()) {
+                Ok(()) => super::super::agent_view::hand_over(&workspace, &launch),
+                Err(_) => Err(NOT_SENT.to_owned()),
+            };
+            let _ = sender.send(answer);
         });
         self.panel = Some(Panel::Backgrounding(Backgrounding {
             line,

@@ -2419,8 +2419,13 @@ impl<E: Effects + Send + 'static> Handle<E> {
 
     /// Waits until the current prompt is recorded, or says why it was not.
     pub fn recorded(&mut self) -> Result<(), PromptFailure> {
+        self.record_wait()()
+    }
+
+    /// The wait of [`Handle::recorded`] for the current prompt, for another thread.
+    pub fn record_wait(&self) -> impl FnOnce() -> Result<(), PromptFailure> + Send + 'static {
         let first = self.lock().current().and_then(|turn| turn.first.clone());
-        match first {
+        move || match first {
             Some(first) => lock(&first).result(true).expect("waited for the record"),
             None => Ok(()),
         }

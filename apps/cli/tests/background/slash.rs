@@ -1057,6 +1057,73 @@ fn a_handed_over_turn_keeps_its_hooks() {
     owned.end();
 }
 
+/// `/background` while a UserPromptSubmit hook still looks at the prompt waits for the hook: the
+/// background Session sends the prompt with the context the hook gives, and a prompt it blocks is
+/// sent by neither, the Session staying in the terminal.
+#[test]
+fn background_waits_for_the_hooks_of_the_prompt() {
+    for blocks in [false, true] {
+        let bench = scripted(&["FIRST-DONE", "SECOND-DONE"], &[]);
+        let ends = match blocks {
+            true => "echo REFUSED >&2; exit 2",
+            false => "echo HOOK-CONTEXT",
+        };
+        let hook = format!("touch asked; until test -e go; do sleep 0.1; done; {ends}");
+        let hooks = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
+            {"type": "command", "command": hook}
+        ]}]}});
+        bench.term.write_settings(&hooks.to_string());
+        let file = |name: &str| bench.workspace.join(name);
+        let mut steps = vec![
+            ready(),
+            text("hello-type", "Say hello."),
+            keys("hello-enter", &["Enter"]),
+            running(),
+        ];
+        steps.extend(slash("bg", "/background"));
+        steps.push(checkpoint(wait_for("moving", "Moving to the background")));
+        let at = |label: &str| match label {
+            "running" => wait_for_value(Duration::from_secs(60), "the hook", || {
+                file("asked").exists().then_some(())
+            }),
+            "moving" => {
+                assert_eq!(main_requests_of(&bench), 0);
+                fs::write(file("go"), "").unwrap();
+            }
+            _ => {}
+        };
+        if blocks {
+            steps.push(wait_for("kept", "The Session stays here"));
+            steps.extend(shell::exit_by_ctrl_c_twice());
+            let capture = bench.term.launch_observed(
+                &[],
+                &bench.workspace,
+                SIZE,
+                &steps,
+                &bench.extra(),
+                |record| at(record["label"].str()),
+            );
+            assert_eq!(capture.exit_code(), 0);
+            let kept = shown(capture.screen("kept")).join("\n");
+            assert!(kept.contains("REFUSED"), "{kept}");
+            assert_eq!(main_requests_of(&bench), 0);
+            assert!(listed(&bench, &["agents", "--json", "--all"]).is_empty());
+            continue;
+        }
+        let (capture, owned) = handed_over_at(&bench, &[], steps, |label| {
+            at(label);
+            if label == "check" {
+                idle_session(&bench);
+            }
+        });
+        assert_eq!(capture.exit_code(), 0);
+        let requests = main_requests(&bench.mock);
+        let last = requests.last().expect("the background request").to_string();
+        assert_eq!(last.matches("HOOK-CONTEXT").count(), 1, "{last}");
+        owned.end();
+    }
+}
+
 /// `/background` while the reply to a finished call is awaited keeps the call and its result, and
 /// the background Session asks for that reply again.
 #[test]
