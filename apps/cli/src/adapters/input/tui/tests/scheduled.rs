@@ -802,6 +802,120 @@ fn follow_loop_md(name: &str, ticks: usize) {
     assert_eq!(seen, ticks);
 }
 
+/// The wake-up the call `a` set for `at`, as the folder of the job `job` keeps it, taken over by
+/// `shell` as the process of that background Session does. Where it is kept.
+fn take_over(shell: &mut Shell<'_>, job: &str, at: i64) -> PathBuf {
+    let jobs = crate::adapters::output::profile::data_dir().unwrap();
+    let folder = jobs.join("jobs").join(job);
+    std::fs::create_dir_all(&folder).unwrap();
+    let kept = serde_json::json!(
+        {"toolUseId": "a", "scheduledFor": at, "chainStartedAt": at - 60_000}
+    );
+    let path = folder.join(".pending-wakeup");
+    std::fs::write(&path, kept.to_string()).unwrap();
+    let history = [
+        Message::AssistantBlocks(pace("a", TICK, None)),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+            "a",
+            "Next wakeup",
+            None,
+        ))]),
+    ];
+    shell.conversation.job = Some(job.into());
+    shell
+        .conversation
+        .take_over_wake_up(&history, &mut shell.transcript);
+    path
+}
+
+/// What `request` tells the Model of the passed wake-up `a`, before the typed `prompt`.
+fn told_passed(request: &Request, prompt: &str) -> bool {
+    matches!(request.messages.last(), Some(Message::ExpandedPrompt { metadata, body, .. })
+        if metadata.contains("<task-id>a</task-id>") && body == prompt)
+}
+
+/// loop-lifetime-120x40.json, job-due: a wake-up whose time passed is told with the next prompt
+/// that is sent. One that Esc took back before a reply told the Model nothing.
+#[test]
+fn a_prompt_taken_back_leaves_the_passed_wake_up_to_tell() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().scripted(vec![], Some(answered(400, "late failure")));
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let past = process::now_ms() as i64 - 60_000;
+    take_over(&mut shell, "85000001", past);
+    let row = "will not fire";
+    assert_eq!(shell.transcript.len(), 1, "{:?}", shell.transcript);
+    assert!(shell.screen().join("\n").contains(row));
+    shell.enter("One.");
+    shell.wait(|_| !record.provider.requests().is_empty());
+    assert!(told_passed(&record.provider.requests()[0], "One."));
+    shell.key(Key::Esc);
+    assert_eq!(shell.composer.draft().text(), "One.");
+    drop(release);
+    shell.wait(|shell| shell.conversation.can_resume());
+    shell.key(Key::CtrlU);
+    shell.prompt("Two.");
+    let requests = record.provider.requests();
+    assert!(told_passed(&requests[1], "Two."), "{:?}", requests[1]);
+    shell.prompt("Three.");
+    let requests = record.provider.requests();
+    assert_eq!(requests[2].messages.last(), Some(&user("Three.")));
+}
+
+/// A prompt that a hook blocks is not sent, so the next one tells of the passed wake-up.
+#[test]
+fn a_blocked_prompt_leaves_the_passed_wake_up_to_tell() {
+    let scratch = Scratch::new("passed-wake-up-blocked");
+    let mut boot = Boot::default();
+    let once = "if ! test -e once; then touch once; echo REFUSED >&2; exit 2; fi";
+    let hooks = serde_json::json!({"UserPromptSubmit": command(once)});
+    let (mut shell, record) = hooked(&mut boot, &scratch, hooks);
+    let past = process::now_ms() as i64 - 60_000;
+    take_over(&mut shell, "85000002", past);
+    shell.prompt("One.");
+    assert!(record.provider.requests().is_empty(), "nothing is sent");
+    shell.key(Key::CtrlU);
+    shell.prompt("Two.");
+    let requests = record.provider.requests();
+    assert!(told_passed(&requests[0], "Two."), "{:?}", requests[0]);
+}
+
+/// A cancelled wake-up that the job's folder could not let go is taken away later, so that the
+/// next process does not run it.
+#[test]
+fn a_wake_up_its_job_still_keeps_is_taken_away_later() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![], Policy::default(), None);
+    let session = "85000003-1111-4222-8333-000000000085";
+    let job = serde_json::json!({
+        "short": &session[..8], "sessionId": session, "cwd": "ws", "state": "working",
+        "detail": "", "template": "bg", "intent": "", "createdAt": 1, "updatedAt": 1
+    });
+    shell.conversation.found_job(session, &job);
+    let ahead = process::now_ms() as i64 + 600_000;
+    let kept = take_over(&mut shell, &session[..8], ahead);
+    assert!(shell.conversation.cancel_wake_ups());
+    let now = Instant::now();
+    shell.conversation.note_wake_up(now);
+
+    // From here on the job's folder can be written.
+    std::fs::write(kept.with_file_name("state.json"), job.to_string()).unwrap();
+    let again = Duration::from_secs(5);
+    let before = now + again - Duration::from_millis(1);
+    shell.conversation.note_wake_up(before);
+    assert!(kept.exists());
+    shell.conversation.note_wake_up(now + again);
+    assert!(!kept.exists());
+}
+
 /// A job that comes due while a summary is being written waits for its end, and then runs once.
 #[test]
 fn a_due_job_waits_for_a_compaction() {

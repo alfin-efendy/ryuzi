@@ -156,7 +156,7 @@ impl Conversation {
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
-                self.job_reports.passed = None;
+                let passed = self.job_reports.passed.take();
                 let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()
@@ -203,6 +203,7 @@ impl Conversation {
                 );
                 running.asked_title = asked_title;
                 running.unasked_title = unasked_title;
+                running.passed = passed;
                 running.invocation = invocation;
                 running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
@@ -239,7 +240,9 @@ impl Conversation {
     /// it, and the row under it says why, as a notice after a Cron job's row does; a background
     /// command's notification leaves only its row ([`Conversation::notify`]).
     pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
-        let running = self.running.take();
+        let mut running = self.running.take();
+        let passed = running.as_mut().and_then(|running| running.passed.take());
+        self.job_reports.untold(passed);
         let scheduled = running.as_ref().is_some_and(|running| running.scheduled);
         // A prompt that was not sent names no Session.
         if running.as_ref().is_some_and(|running| running.asked_title) {
@@ -1106,6 +1109,7 @@ impl Conversation {
             return None;
         }
         self.chat.fail();
+        self.job_reports.untold(running.passed);
         // The prompt goes back to the composer, so it no longer waits for a title.
         self.titles.withdraw();
         // stop_turn acknowledged the prompt and fenced further worker writes.
@@ -1220,6 +1224,7 @@ pub(super) fn start(
     Running {
         asked_title: false,
         unasked_title: None,
+        passed: None,
         stopping: None,
         delivered: false,
         before_command: None,

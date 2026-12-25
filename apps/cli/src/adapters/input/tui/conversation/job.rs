@@ -12,7 +12,7 @@ use crate::domain::job_report;
 use crate::domain::wakeup::Pending;
 use serde_json::Value;
 
-/// How long a changed mode that the job did not take waits for its next try.
+/// How long a changed mode or wake-up that the job did not take waits for its next try.
 const AGAIN: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -30,6 +30,8 @@ pub(super) struct JobReports {
     mode_again: Option<Instant>,
     /// The pending wake-up of a /loop that the job's folder keeps.
     wake_up: Option<Pending>,
+    /// When a change of it that the folder did not take may be tried again.
+    wake_up_again: Option<Instant>,
     /// What tells the Model, with the next prompt, of a wake-up whose time passed before this
     /// process took the Session over.
     pub(super) passed: Option<String>,
@@ -49,6 +51,12 @@ impl JobReports {
     pub(super) fn leave_conversation(&mut self) {
         self.name = None;
         self.passed = None;
+    }
+
+    /// The prompt that was to tell the Model of a passed wake-up with `notice` was not sent: the
+    /// next one tells it.
+    pub(super) fn untold(&mut self, notice: Option<String>) {
+        self.passed = notice.or(self.passed.take());
     }
 
     /// Whether reports may still come.
@@ -169,20 +177,24 @@ impl Conversation {
 
     /// Keeps the pending wake-up of a dynamic /loop in the job's folder as it is now, for the
     /// process that takes the Session over (loop-lifetime-120x40.json, job-pending).
-    pub(in super::super) fn note_wake_up(&mut self) {
+    pub(in super::super) fn note_wake_up(&mut self, now: Instant) {
         let Some(job) = &self.job else {
             return;
         };
         let pending = tools::judged(&self.judgement).pending_wake_up();
         let reports = &mut self.job_reports;
-        if pending == reports.wake_up {
+        let waits = reports.wake_up_again.is_some_and(|again| now < again);
+        if pending == reports.wake_up || waits {
             return;
         }
-        if let Err(error) = daemon::keep_wake_up(job, &reports.session, pending.as_ref()) {
-            let message = format!("[job] {job} does not keep the pending wake-up: {error}");
-            debug::log(Level::Warn, &message);
+        match daemon::keep_wake_up(job, &reports.session, pending.as_ref()) {
+            Ok(()) => reports.wake_up = pending,
+            Err(error) => {
+                let message = format!("[job] {job} still keeps its earlier wake-up: {error}");
+                debug::log(Level::Warn, &message);
+                reports.wake_up_again = Some(now + AGAIN);
+            }
         }
-        reports.wake_up = pending;
     }
 
     /// Takes over the wake-up the process before this one left pending in the Session of the
