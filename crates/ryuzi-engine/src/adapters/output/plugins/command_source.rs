@@ -136,11 +136,7 @@ fn is_absolute(path: &str) -> bool {
 /// Whether `path` starts with two slashes, as the address of another computer does.
 fn is_network(path: &str) -> bool {
     let mut chars = path.chars();
-    let slash = |c: Option<char>| match c {
-        Some('/') => true,
-        Some('\\') => cfg!(windows),
-        _ => false,
-    };
+    let slash = |c: Option<char>| c == Some('/') || cfg!(windows) && c == Some('\\');
     slash(chars.next()) && slash(chars.next())
 }
 

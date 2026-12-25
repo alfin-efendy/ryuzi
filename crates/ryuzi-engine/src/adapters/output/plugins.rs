@@ -157,7 +157,7 @@ fn load_with(
             .entry(market)
             .or_insert_with(|| Market::known(&known, market));
         let root = match found.as_ref().map(|market| market.place(name)) {
-            Some(Place::InPlace(root)) => Some(root),
+            Some(Place::Folder(root)) => Some(root),
             _ => install_path(key, records, workspace),
         };
         let Some(root) = root else {
@@ -444,7 +444,7 @@ enum Holds {
 /// Where a session loads an installed plugin from.
 enum Place {
     /// The user's marketplace folder, whose edits count.
-    InPlace(PathBuf),
+    Folder(PathBuf),
     /// The copy that the install made.
     Copy,
     /// The marketplace does not have it any more.
@@ -498,7 +498,7 @@ impl Market {
         match self.entry(name) {
             None => Place::Gone,
             Some(entry) if self.holds == Holds::Own && in_folder(&entry) => {
-                self.plugin_root(name).map_or(Place::Gone, Place::InPlace)
+                self.plugin_root(name).map_or(Place::Gone, Place::Folder)
             }
             Some(_) => Place::Copy,
         }
@@ -1049,7 +1049,7 @@ pub fn install(workspace: &Path, asked: &Install, stop: &Interrupt) -> Result<In
         .map_err(|error| settings_refusal(error, settings_file.clone()))?;
     // Where a session loads the plugin from.
     let loaded = match found.from.place(&found.name) {
-        Place::InPlace(root) => root,
+        Place::Folder(root) => root,
         _ if cache.is_dir() => cache,
         _ => origin.root,
     };

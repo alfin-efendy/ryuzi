@@ -71,7 +71,7 @@ impl Installs {
                 // As a session reads it: from the user's marketplace, else from its install's copy.
                 let place = Market::known(&known, market).map(|market| market.place(plugin));
                 let root = match place {
-                    Some(Place::InPlace(root)) => root,
+                    Some(Place::Folder(root)) => root,
                     Some(Place::Gone) => return None,
                     Some(Place::Copy) | None => install_path(key, table?.get(key)?, workspace)?,
                 };

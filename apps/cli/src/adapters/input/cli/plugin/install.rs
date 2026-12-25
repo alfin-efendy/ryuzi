@@ -223,7 +223,7 @@ impl Form {
         workspace: &Path,
         figures: Figures,
         stop: &Interrupt,
-    ) -> Result<ExitCode, Failure> {
+    ) -> Result<ExitCode, Box<Failure>> {
         let plugin = match &self.marketplace {
             Some(source) => {
                 let market = self.add(workspace, source, figures, stop)?;
@@ -233,7 +233,7 @@ impl Form {
         };
         let bare = matches!(name::operand(&plugin), Operand::Plugin { market: None, .. });
         if self.replace && bare {
-            return Err(Failure {
+            return Err(Box::new(Failure {
                 what: Some(format!("install plugin \"{plugin}\"")),
                 plugin,
                 message: "--replace switches one copy of a plugin for another, so it needs the \
@@ -243,7 +243,7 @@ impl Form {
                 code: "replace_needs_full_id",
                 command: false,
                 shown: None,
-            });
+            }));
         }
         let Some(reviewed) = self.review(workspace, &plugin) else {
             return Ok(ExitCode::FAILURE);
@@ -267,14 +267,14 @@ impl Form {
                     Refusal::Command(trouble) => (trouble.refused, trouble.failed),
                     _ => (false, false),
                 };
-                return Err(Failure {
+                return Err(Box::new(Failure {
                     what: (!refused).then(|| format!("install plugin \"{plugin}\"")),
                     message: reason(&refusal),
                     code: code(&refusal),
                     command,
                     shown: reviewed.shown.filter(|_| refused),
                     plugin,
-                });
+                }));
             }
         };
         if self.scope == Scope::Local && matches!(installed, Installed::New { .. }) {
@@ -316,7 +316,7 @@ impl Form {
         source: &str,
         figures: Figures,
         stop: &Interrupt,
-    ) -> Result<String, Failure> {
+    ) -> Result<String, Box<Failure>> {
         const BEGINS: &str = "Adding marketplace…\n";
         let add = Add {
             source,
@@ -354,14 +354,14 @@ impl Form {
                     message += " (a marketplace already added is named after the plugin instead: \
                                 <plugin>@<marketplace>)";
                 }
-                return Err(Failure {
+                return Err(Box::new(Failure {
                     plugin: self.plugin.clone(),
                     what: Some("add marketplace".to_owned()),
                     message,
                     code: failure_code(&refusal),
                     command: false,
                     shown: None,
-                });
+                }));
             }
         };
         if !self.json {

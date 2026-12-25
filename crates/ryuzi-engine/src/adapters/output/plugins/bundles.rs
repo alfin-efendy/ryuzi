@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::{archive, manifest_path, read_json, read_object, stays_in, write_json};
 use crate::adapters::output::{digest, files, process};
@@ -74,7 +74,7 @@ fn one(dir: &Path, root: &Path, name: &str, key: &str) -> io::Result<()> {
         users.push(key.into());
     }
     let cached = before.get("cachedAt").filter(|_| same).cloned();
-    let record_of = json!({
+    let Value::Object(members) = json!({
         "source": name,
         "contentHash": hash,
         "extractedPath": to.display().to_string(),
@@ -82,11 +82,10 @@ fn one(dir: &Path, root: &Path, name: &str, key: &str) -> io::Result<()> {
         "lastChecked": now,
         "sourceIdentity": identity(&file, &found),
         "pluginIds": users,
-    });
-    match record_of {
-        Value::Object(members) => write_json(&record, &members),
-        _ => write_json(&record, &Map::new()),
-    }
+    }) else {
+        return Ok(());
+    };
+    write_json(&record, &members)
 }
 
 fn milliseconds(time: Option<SystemTime>) -> f64 {
