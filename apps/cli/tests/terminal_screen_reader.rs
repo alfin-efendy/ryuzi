@@ -1886,7 +1886,10 @@ fn saved_rows(capture: &Capture, label: &str, ws: &Path) -> Vec<String> {
         .unwrap_or_else(|| panic!("{label}: no journal's name: {rows:?}"));
     let saved = rows[from..=from + to].to_vec();
     // The probe's root holds the workspace at home\ws and the profile beside home.
-    let root = ws.parent().and_then(Path::parent).expect("the probe's root");
+    let root = ws
+        .parent()
+        .and_then(Path::parent)
+        .expect("the probe's root");
     let projects = root.join("profile").join("projects");
     assert!(
         saved

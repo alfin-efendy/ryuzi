@@ -1259,7 +1259,9 @@ fn classic_rewind_restores_the_compact_command_with_its_summary() {
             &scratch,
             2,
             vec![
-                text("<summary>The user asked for an edit of notes.txt, and it was made.</summary>"),
+                text(
+                    "<summary>The user asked for an edit of notes.txt, and it was made.</summary>",
+                ),
                 text("Charlie reply."),
                 text("Delta reply."),
             ],

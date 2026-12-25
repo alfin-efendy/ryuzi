@@ -569,10 +569,7 @@ pub fn shows_last_reply(history: &[Message]) -> bool {
     history.split_last().is_some_and(|(last, earlier)| {
         finished_reply(last)
             && earlier.iter().any(|message| {
-                matches!(
-                    message,
-                    Message::Assistant(_) | Message::AssistantBlocks(_)
-                )
+                matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
             })
     })
 }
