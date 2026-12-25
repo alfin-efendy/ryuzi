@@ -18,7 +18,7 @@ use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, exit_by_ctrl_c_twice, keys, keys_apart, post, quick, row, text, wait_for,
-    wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    wait_for_any, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 
@@ -122,6 +122,24 @@ fn check_step(screen: &Json, step: &Json, replace: &dyn Fn(&str) -> String, cont
         ),
         None => {}
     }
+}
+
+/// The running command's row two seconds on, as recorded, or later: a loaded machine can draw no
+/// frame for a whole second.
+const RUNNING: [&str; 4] = [
+    "Running… (2s)",
+    "Running… (3s)",
+    "Running… (4s)",
+    "Running… (5s)",
+];
+
+/// Compares the screen of a [`RUNNING`] wait with the recorded one, but for the second it shows.
+fn check_running(screen: &Json, step: &Json, replace: &dyn Fn(&str) -> String) {
+    let rows = screen["rows"].strings();
+    let shown = |text: &&str| rows.iter().any(|row| row.contains(text));
+    let shown = RUNNING.into_iter().find(shown).expect("the running row");
+    let replace = |text: &str| replace(text).replace(RUNNING[0], shown);
+    check_step(screen, step, &replace, "running");
 }
 
 fn same(text: &str) -> String {
@@ -754,7 +772,7 @@ fn esc_stops_a_command_and_gives_it_back_as_a_draft() {
                 &format!("{py} -I -c \"import time; time.sleep(20)\""),
             ),
             keys("submit", &["Enter"]),
-            wait_for("running", "Running… (2s)"),
+            wait_for_any("running", &RUNNING),
             keys("stopped", &["Esc"]),
             wait_for("restored", "! for shell mode"),
             text("type-more", "What happened?"),
@@ -763,7 +781,7 @@ fn esc_stops_a_command_and_gives_it_back_as_a_draft() {
         ]
     });
     let replace = with_python(&py);
-    check_step(run.screen("running"), &steps[1], &replace, "running");
+    check_running(run.screen("running"), &steps[1], &replace);
     assert_eq!(
         row(run.screen("running"), 8),
         "     (ctrl+b to run in background)"
@@ -814,7 +832,7 @@ fn ctrl_b_moves_a_command_to_the_background() {
                 &format!("{py} -I -c \"import time; time.sleep(20)\""),
             ),
             keys("submit", &["Enter"]),
-            wait_for("running", "Running… (2s)"),
+            wait_for_any("running", &RUNNING),
             keys("move", &["Ctrl+B"]),
             wait_for("moved", "1 shell · ↓ to manage"),
             keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
@@ -824,7 +842,7 @@ fn ctrl_b_moves_a_command_to_the_background() {
         ]
     });
     let replace = with_python(&py);
-    check_step(run.screen("running"), &steps[1], &replace, "running");
+    check_running(run.screen("running"), &steps[1], &replace);
     // The existing exit dialog has one fewer choice (terminal_shell), so the
     // description is one row lower than the recording's row 33.
     let description = steps[3]["rows"]["33"]

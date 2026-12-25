@@ -116,6 +116,16 @@ pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     ))
 }
 
+/// Waits until one of `texts` is visible, then lets the output settle.
+pub fn wait_for_any(label: &str, texts: &[&str]) -> Step {
+    let texts: Vec<String> = texts.iter().map(|text| quote(text)).collect();
+    Step(format!(
+        r#"{{"label": {}, "waitFor": [{}], "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        texts.join(", ")
+    ))
+}
+
 /// Waits until a run of consecutive `rows` (screen row, text) of a screen `height` rows tall is
 /// visible as those whole rows ([`rows_text`]), then lets the output settle: the wait for the
 /// frame a comparison reads when a step redraws more than one row, or a list settles after the
@@ -1184,9 +1194,9 @@ impl Capture {
         }
     }
 
-    /// The last input writes with their harness times, the last output's time and how the
-    /// program ended: what tells a harness that stalled between two writes from a program that
-    /// did not act on them.
+    /// The last input writes with their harness times, the last output's time, how the program
+    /// ended and the screen before that: what tells a harness that stalled between two writes
+    /// from a program that did not act on them.
     fn last_writes(&self) -> String {
         let writes: Vec<String> = self
             .inputs
@@ -1203,10 +1213,21 @@ impl Capture {
             .collect();
         let writes = &writes[writes.len().saturating_sub(4)..];
         let output = self.output_times().last().copied().unwrap_or(-1);
+        // The last record is the cleanup's.
+        let steps = self
+            .records
+            .split_last()
+            .map_or(&[][..], |(_, steps)| steps);
+        let screen = steps.last().map_or_else(Vec::new, |record| {
+            let mut rows = record["screen"]["rows"].strings();
+            rows.retain(|row| !row.trim().is_empty());
+            rows
+        });
         format!(
-            "last writes: {}; last output at {output} ms; exit: {:?}",
+            "last writes: {}; last output at {output} ms; exit: {:?}; screen:\n{}",
             writes.join(", "),
-            self.result["exit"]
+            self.result["exit"],
+            screen.join("\n")
         )
     }
 
