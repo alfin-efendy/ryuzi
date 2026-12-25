@@ -21,6 +21,12 @@
    "tree-1": {
     ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
     "README.md": "market 1.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\"name\": \"c10-plugin\"}",
+    "other/note.txt": "note\n"
+   },
+   "tree-2": {
+    ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "README.md": "market 1.0.0\n",
     "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
     "other/note.txt": "note\n"
    }
@@ -5301,6 +5307,953 @@
    }
   },
   {
+   "name": "command-message",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo a note 1>&2& echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  echo a note 1>&2& echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"c10-plugin@c10-market\"...‼ Installed plugin: c10-plugin@c10-market (scope: user). Its install command printed a message. Check it in case the plugin needs another step: “a note”\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0-569a21f0c917\",\n        \"version\": \"1.0.0-569a21f0c917\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"sourceCommand\": \"echo a note 1>&2& echo %CD%\\\\made\",\n        \"sourceProducerPath\": \"{home}\\\\made\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917/commands/hello.md": "Hello.\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo a note 1>&2& echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-message-json",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo a note 1>&2& echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes",
+      "--json"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  echo a note 1>&2& echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\n{\"command\":\"install\",\"outcome\":\"ok\",\"plugin\":\"c10-plugin@c10-market\",\"pluginId\":\"c10-plugin@c10-market\",\"scope\":\"user\",\"message\":\"Installed plugin: c10-plugin@c10-market (scope: user). Its install command printed a message. Check it in case the plugin needs another step: “a note”\",\"commandPrinted\":true}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0-569a21f0c917\",\n        \"version\": \"1.0.0-569a21f0c917\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"sourceCommand\": \"echo a note 1>&2& echo %CD%\\\\made\",\n        \"sourceProducerPath\": \"{home}\\\\made\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917/commands/hello.md": "Hello.\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo a note 1>&2& echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-message-piped",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo a note 1>&2& echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  echo a note 1>&2& echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nNot an interactive terminal, so the command was only displayed, not accepted. Re-run in a terminal to confirm it, or pass -y/--yes to accept the command shown above.\nInstalling plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "c10-plugin@c10-market is installed by running a command on this machine (`echo a note 1>&2& echo %CD%\\made`) that has not been reviewed yet, so it was not run. Review and accept it from its /plugin details pane, or in a terminal: run `claude plugin install c10-plugin@c10-market`.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo a note 1>&2& echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-timeout-odd",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": 601\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: source.timeout: Too big: expected number to be <=600\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": 601\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-timeout-half",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": 1.5\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: source.timeout: Invalid input: expected int, received number\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": 1.5\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-timeout-zero",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": 0\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: source.timeout: Too small: expected number to be >0\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": 0\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-timeout-word",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": \"1\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: source.timeout: Invalid input: expected number, received string\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\",\n        \"timeout\": \"1\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-number",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": 5\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: source.command: Invalid input: expected string, received number\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": 5\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-big",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"for /L %i in (1,1,9000) do @echo 0123456789\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  for /L %i in (1,1,9000) do @echo 0123456789\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Plugin source command `for /L %i in (1,1,9000) do @echo 0123456789` printed more than 64 KB and was stopped; it must print a single absolute path.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"for /L %i in (1,1,9000) do @echo 0123456789\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-missing-program",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"no-such-program-of-anyone\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  no-such-program-of-anyone\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Plugin source command `no-such-program-of-anyone` exited with code 1: 'no-such-program-of-anyone' is not recognized as an internal or external command, operable program or batch file.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"no-such-program-of-anyone\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "command-long-error",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"(for /L %i in (1,1,90) do @echo 0123456789 1>&2)& exit 4\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  (for /L %i in (1,1,90) do @echo 0123456789 1>&2)& exit 4\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Plugin source command `(for /L %i in (1,1,90) do @echo 0123456789 1>&2)& exit 4` exited with code 4: 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 01234…\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"(for /L %i in (1,1,90) do @echo 0123456789 1>&2)& exit 4\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "version-git-market",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\{commitStart}",
+       "source": "c10-plugin@c10-market"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\{commitStart}\",\n        \"version\": \"{commitStart}\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"gitCommitSha\": \"{commit}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/{commitStart}/.claude-plugin/plugin.json": "{\"name\": \"c10-plugin\"}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\"name\": \"c10-plugin\"}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "version-git-folder",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\"name\": \"c10-plugin\"}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/.git/HEAD",
+      "ref: refs/heads/main\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/.git/config",
+      "[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = true\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/.git/refs/heads/main",
+      "e3d1de8e4cae5c68c9bce198fa625888bda35adc\n"
+     ]
+    },
+    {
+     "commit": [
+      "ws/market/.git",
+      "tree-1"
+     ],
+     "branch": "main"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is already installed (scope: user) — it loads in place from {ws}\\market\\plugins\\c10-plugin, so edits there take effect at the next session start or /reload-plugins\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\{commitStart}\",\n        \"version\": \"{commitStart}\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"gitCommitSha\": \"{commit}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/{commitStart}/.claude-plugin/plugin.json": "{\"name\": \"c10-plugin\"}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\"name\": \"c10-plugin\"}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "ws/market/.git"
+    ]
+   }
+  },
+  {
+   "name": "version-git-plugin",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\"name\": \"c10-plugin\"}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.git/HEAD",
+      "ref: refs/heads/main\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.git/config",
+      "[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = true\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.git/refs/heads/main",
+      "e3d1de8e4cae5c68c9bce198fa625888bda35adc\n"
+     ]
+    },
+    {
+     "commit": [
+      "ws/market/plugins/c10-plugin/.git",
+      "tree-1"
+     ],
+     "branch": "main"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is already installed (scope: user) — it loads in place from {ws}\\market\\plugins\\c10-plugin, so edits there take effect at the next session start or /reload-plugins\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\{commitStart}\",\n        \"version\": \"{commitStart}\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"gitCommitSha\": \"{commit}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/{commitStart}/.claude-plugin/plugin.json": "{\"name\": \"c10-plugin\"}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\"name\": \"c10-plugin\"}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "ws/market/plugins/c10-plugin/.git"
+    ]
+   }
+  },
+  {
    "name": "replace-bare",
    "seed": [
     {
@@ -6294,7 +7247,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -6342,7 +7295,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -6391,7 +7344,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -6450,7 +7403,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -6498,7 +7451,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -6536,7 +7489,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -6575,7 +7528,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -6623,7 +7576,7 @@
     {
      "commit": [
       "remotes/ssh/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -8193,7 +9146,7 @@
  "normalizations": [
   "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, in the spelling of the text around it.",
   "{contentHash} is the first 20 digits of the sha256 of a bundle's bytes, {sha256} all of them, and {sourceHash} the first 16 digits of the sha256 of the path of the plugin's folder in its marketplace, the folder's birth time in whole ms and the bundle as the manifest names it, joined with NUL; {inode}, {size}, {mtimeMs} and {ctimeMs} are the bundle file's. The rule for {sourceHash} was checked against three runs.",
-  "{isoTime} is a time the run wrote, {millis} the time in an .orphaned_at file, {commit} a commit id, {port} the loopback server's port and {random} the changing end of a temporary folder's name. A hash of a command or of a folder is as recorded: neither depends on where the run was."
+  "{isoTime} is a time the run wrote, {millis} the time in an .orphaned_at file, {commit} a commit id, {commitStart} its first 12 digits, {port} the loopback server's port and {random} the changing end of a temporary folder's name. A hash of a command or of a folder is as recorded: neither depends on where the run was."
  ],
  "coverage": "F10 f10-extensions-and-hooks R58: plugin install with its scopes, --json, --yes, --accept-command, --replace and --marketplace for each kind of source, and an entry installed by running a command. Not measured: --config and --cowork, the refusals inside a Session of the comparator, a mode link command where links are supported, and a clone over real https or ssh. The question at a terminal is plugin-install-question-120x40.json."
 }

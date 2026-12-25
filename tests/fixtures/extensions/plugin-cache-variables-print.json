@@ -19,7 +19,7 @@
  ],
  "contributions": {
   "trees": {
-   "tree-1": {
+   "tree-2": {
     ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
     "README.md": "market 1.0.0\n",
     "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
@@ -411,7 +411,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -1010,7 +1010,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -4201,7 +4201,7 @@
     {
      "commit": [
       "remotes/https/acme/tools.git",
-      "tree-1"
+      "tree-2"
      ],
      "branch": "main",
      "tag": "v1"
@@ -4367,7 +4367,7 @@
  "normalizations": [
   "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, in the spelling of the text around it.",
   "{contentHash} is the first 20 digits of the sha256 of a bundle's bytes, {sha256} all of them, and {sourceHash} the first 16 digits of the sha256 of the path of the plugin's folder in its marketplace, the folder's birth time in whole ms and the bundle as the manifest names it, joined with NUL; {inode}, {size}, {mtimeMs} and {ctimeMs} are the bundle file's. The rule for {sourceHash} was checked against three runs.",
-  "{isoTime} is a time the run wrote, {millis} the time in an .orphaned_at file, {commit} a commit id, {port} the loopback server's port and {random} the changing end of a temporary folder's name. A hash of a command or of a folder is as recorded: neither depends on where the run was."
+  "{isoTime} is a time the run wrote, {millis} the time in an .orphaned_at file, {commit} a commit id, {commitStart} its first 12 digits, {port} the loopback server's port and {random} the changing end of a temporary folder's name. A hash of a command or of a folder is as recorded: neither depends on where the run was."
  ],
  "coverage": "F10 f10-extensions-and-hooks R58: CLAUDE_CODE_PLUGIN_CACHE_DIR, CLAUDE_CODE_PLUGIN_MCPB_DIR, CLAUDE_CODE_PLUGIN_SEED_DIR and CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE at install and at a Session's start, and from where a Session loads a plugin of a fetched marketplace and one installed by a command (fetched-loads, command-loads)."
 }
