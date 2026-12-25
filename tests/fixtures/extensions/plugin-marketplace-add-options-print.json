@@ -1,0 +1,2910 @@
+{
+ "case": "plugin-marketplace-add-options-print",
+ "family": "F10",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline on 2026-12-25 through the probe harness. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each case has a fresh home, profile, workspace, AppData and temporary directory; its launches share them and start in {ws}. No -p, --model or keystrokes. The workspace is trusted.",
+  "PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at 127.0.0.1:9, where nothing listens. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and an SSH stub (product-parity D38); the stub was not called.",
+  "A case's files are contributions.markets and its own seed. expect.written holds every file of ws/, profile/ and .config/ that the case's launches created or changed, without profile/.claude.json and its backups; expect.folders names the plugin folders that are there afterwards.",
+  "No request reached the mock Provider, no non-loopback endpoint was observed and no process was left."
+ ],
+ "contributions": {
+  "markets": {
+   "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+   "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+   "ws/moved/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+   "ws/moved/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+  }
+ },
+ "cases": [
+  {
+   "name": "scope-user",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "user"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-local",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in local settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.local.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     ".config/git/ignore": "**/.claude/settings.local.json\n"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-first-equals",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "--scope=project",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-twice",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "local",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-unknown",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "managed"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Unknown scope 'managed'. Use one of: user, project, local\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "scope-case",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "User"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Unknown scope 'User'. Use one of: user, project, local\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "scope-empty",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope="
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Unknown scope ''. Use one of: user, project, local\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "scope-missing",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "error: option '--scope <scope>' argument missing\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "scope-unknown-no-folder",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./nothing",
+      "--scope",
+      "managed"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Path does not exist: {ws}\\nothing\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "scope-project-again",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in project settings\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-local-again",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in local settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in local settings\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.local.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     ".config/git/ignore": "**/.claude/settings.local.json\n"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-user-then-project",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in project settings\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-then-local",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in local settings\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "ws/.claude/settings.local.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     ".config/git/ignore": "**/.claude/settings.local.json\n"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-then-user",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user settings\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-moved",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./moved",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n  Marketplace 'c10-market' was already added from dir:{ws}\\market and now points at dir:{ws}\\moved.\n  Plugins already installed from it now update from the new source. To undo, add the previous source again.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\moved\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\moved\"\n    },\n    \"installLocation\": \"{ws}\\\\moved\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-user-moved-project",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./moved",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n  Marketplace 'c10-market' was already added from dir:{ws}\\market and now points at dir:{ws}\\moved.\n  Plugins already installed from it now update from the new source. To undo, add the previous source again.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\moved\"\n      }\n    }\n  }\n}\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\moved\"\n    },\n    \"installLocation\": \"{ws}\\\\moved\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-moved-user",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./moved"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n  Marketplace 'c10-market' was already added from dir:{ws}\\market and now points at dir:{ws}\\moved.\n  Plugins already installed from it now update from the new source. To undo, add the previous source again.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\moved\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\moved\"\n    },\n    \"installLocation\": \"{ws}\\\\moved\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-order",
+   "seed": {
+    "ws/.claude/settings.json": "{\"zProbe\":1,\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"enabledPlugins\":{},\"aProbe\":2}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ],\n    \"deny\": [\n      \"Bash\"\n    ]\n  },\n  \"enabledPlugins\": {},\n  \"theme\": \"dark\",\n  \"zProbe\": 1,\n  \"aProbe\": 2,\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-local-order",
+   "seed": {
+    "ws/.claude/settings.local.json": "{\"zProbe\":1,\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"enabledPlugins\":{},\"aProbe\":2}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in local settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ],\n    \"deny\": [\n      \"Bash\"\n    ]\n  },\n  \"enabledPlugins\": {},\n  \"theme\": \"dark\",\n  \"zProbe\": 1,\n  \"aProbe\": 2,\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     ".config/git/ignore": "**/.claude/settings.local.json\n"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-broken",
+   "seed": {
+    "ws/.claude/settings.json": "{broken"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid JSON syntax in settings file at {ws}\\.claude\\settings.json\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-local-broken",
+   "seed": {
+    "ws/.claude/settings.local.json": "{broken"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Adding marketplace…\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid JSON syntax in settings file at {ws}\\.claude\\settings.local.json\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-array",
+   "seed": {
+    "ws/.claude/settings.json": "[]"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n‼ {ws}\\.claude\\settings.json does not load (it is not a JSON object), so Claude Code ignores the whole file, including anything this command wrote there. Fix the file, then run this command again if its change is missing. If a newer Claude Code wrote the file, update Claude Code instead.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "[]\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-model42",
+   "seed": {
+    "ws/.claude/settings.json": "{\"zProbe\":1,\"model\":42,\"theme\":\"dark\"}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n‼ {ws}\\.claude\\settings.json does not load (its \"model\" is not valid), so Claude Code ignores the whole file, including anything this command wrote there. Fix the file, then run this command again if its change is missing. If a newer Claude Code wrote the file, update Claude Code instead.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"zProbe\": 1,\n  \"model\": 42,\n  \"theme\": \"dark\",\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "scope-project-user-broken",
+   "seed": {
+    "profile/settings.json": "{broken"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "json-ok",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"Successfully added marketplace: c10-market (declared in user settings)\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "json-project",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"Successfully added marketplace: c10-market (declared in project settings)\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "json-again",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"Marketplace 'c10-market' already on disk — declared in user settings\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "json-moved",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./moved",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"Successfully added marketplace: c10-market (declared in user settings)\\nMarketplace 'c10-market' was already added from dir:{ws}\\\\market and now points at dir:{ws}\\\\moved.\\nPlugins already installed from it now update from the new source. To undo, add the previous source again.\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\moved\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\moved\"\n    },\n    \"installLocation\": \"{ws}\\\\moved\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "json-missing",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./nothing",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Path does not exist: {ws}\\\\nothing\",\"failureCode\":\"invalid_source\"}\n",
+     "stderrUtf8": "× Path does not exist: {ws}\\nothing\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "json-schema",
+   "seed": {
+    "ws/bad/.claude-plugin/marketplace.json": "{\n  \"name\": \"two words\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "ws/bad/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./bad",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Failed to parse marketplace file at {ws}\\\\bad\\\\.claude-plugin\\\\marketplace.json: Invalid schema: {ws}\\\\bad\\\\.claude-plugin\\\\marketplace.json name: Marketplace name cannot contain spaces. Use kebab-case (e.g., \\\"my-marketplace\\\")\",\"failureCode\":\"manifest_invalid\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\bad\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\bad\\.claude-plugin\\marketplace.json name: Marketplace name cannot contain spaces. Use kebab-case (e.g., \"my-marketplace\")\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "json-bad-source",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "nonsense",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Invalid marketplace source format. Try: owner/repo, https://..., or ./path\",\"failureCode\":\"invalid_source\"}\n",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "json-path-missing",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "../nothing",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Path does not exist: {home}\\\\nothing\",\"failureCode\":\"invalid_source\"}\n",
+     "stderrUtf8": "× Path does not exist: {home}\\nothing\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "json-unknown-scope",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json",
+      "--scope",
+      "managed"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Unknown scope 'managed'. Use one of: user, project, local\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "json-broken-settings",
+   "seed": {
+    "profile/settings.json": "{broken"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Invalid JSON syntax in settings file at {profileDir}\\\\settings.json\",\"failureCode\":\"error_validation\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid JSON syntax in settings file at {profileDir}\\settings.json\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "json-array-settings",
+   "seed": {
+    "profile/settings.json": "[]"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"Successfully added marketplace: c10-market (declared in user settings)\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/settings.json": "[]\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-folder",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--from-link"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace in deep link: expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "link-folder-json",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--from-link",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Invalid marketplace in deep link: expected a GitHub \\\"owner/repo\\\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\",\"failureCode\":\"invalid_source\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace in deep link: expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "link-bare",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "nonsense",
+      "--from-link"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to add marketplace: Invalid marketplace in deep link: expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "link-known",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link"
+     ],
+     "stdoutUtf8": "{\"name\":\"acme-tools\",\"added\":false}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-known-url",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://github.com/acme/tools",
+      "--from-link"
+     ],
+     "stdoutUtf8": "{\"name\":\"acme-tools\",\"added\":false}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-known-ssh",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git@github.com:acme/tools.git",
+      "--from-link"
+     ],
+     "stdoutUtf8": "{\"name\":\"acme-tools\",\"added\":false}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-known-git",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/kit.git",
+      "--from-link"
+     ],
+     "stdoutUtf8": "{\"name\":\"acme-git\",\"added\":false}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-known-project",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "{\"name\":\"acme-tools\",\"added\":false}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-known-json",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"name\":\"acme-tools\",\"added\":false}\n{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"acme-tools\",\"message\":\"Marketplace 'acme-tools' is already added; nothing changed\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-known-unknown-scope",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--scope",
+      "managed"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Unknown scope 'managed'. Use one of: user, project, local\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "link-unreachable",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://127.0.0.1:9/none/marketplace.json",
+      "--from-link"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to add marketplace: Could not connect to https://127.0.0.1:9/none/marketplace.json. Please check your internet connection and verify the URL is correct.\n\nTechnical details: connect ECONNREFUSED 127.0.0.1:9\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-alone",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× --resolve-only needs --from-link\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "resolve-scope",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--resolve-only",
+      "--scope",
+      "user"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× --resolve-only can't be combined with --sparse or --scope\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-folder",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to look up the marketplace: Invalid marketplace in deep link: expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "resolve-bare",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "nonsense",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to look up the marketplace: Invalid marketplace in deep link: expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "resolve-none",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":null}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "resolve-other",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/other",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":null}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-known",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-known-case",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "Acme/Tools",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-known-url",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://github.com/acme/tools.git",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-known-ssh",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "git@github.com:acme/tools.git",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-known-git",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/kit.git",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-git\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-known-catalog",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://127.0.0.1:9/m/marketplace.json",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-url\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-ref-missing",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/pinned",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":null}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-ref-hash",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/pinned#v1",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-pinned\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-ref-at",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/pinned@v1",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-pinned\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-ref-extra",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#v2",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":null}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-json",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--resolve-only",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "resolve-declared",
+   "seed": {
+    "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"acme-declared\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/declared\"\n      }\n    }\n  }\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/declared",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":null}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "resolve-percent",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme%2Ftools",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to look up the marketplace: Invalid marketplace in deep link: percent-encoded characters are not allowed in the source\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "resolve-dots",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://example.test/a/../b.git",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to look up the marketplace: Invalid marketplace in deep link: \".\", \"..\" and empty path segments are not allowed\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "resolve-bad-ref",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#a b",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to look up the marketplace: Invalid marketplace in deep link: the git ref after \"#\" or \"@\" may only contain letters, digits, \".\", \"_\", \"-\" and \"/\"\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "more-plain-missing",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./nothing"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Path does not exist: {ws}\\nothing\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "more-plain-bare",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "market"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Invalid marketplace source format. Try: owner/repo, https://..., or ./path\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "more-plain-missing-project",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./nothing",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Path does not exist: {ws}\\nothing\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "more-json-empty",
+   "seed": {
+    "ws/note.txt": "x"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./empty",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Marketplace file not found at {ws}\\\\empty\\\\.claude-plugin\\\\marketplace.json\",\"failureCode\":\"manifest_missing\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace file not found at {ws}\\empty\\.claude-plugin\\marketplace.json\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-file",
+   "seed": {
+    "ws/note.txt": "x"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./note.txt",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"File path must point to a .json file (marketplace.json), but got: {ws}\\\\note.txt\",\"failureCode\":\"invalid_source\"}\n",
+     "stderrUtf8": "× File path must point to a .json file (marketplace.json), but got: {ws}\\note.txt\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "more-json-syntax",
+   "seed": {
+    "ws/odd/.claude-plugin/marketplace.json": "{,}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./odd",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Failed to parse marketplace file at {ws}\\\\odd\\\\.claude-plugin\\\\marketplace.json: Invalid JSON in {ws}\\\\odd\\\\.claude-plugin\\\\marketplace.json: JSON Parse error: Expected '}'\",\"failureCode\":\"manifest_invalid\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\odd\\.claude-plugin\\marketplace.json: Invalid JSON in {ws}\\odd\\.claude-plugin\\marketplace.json: JSON Parse error: Expected '}'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-colon",
+   "seed": {
+    "ws/odd/.claude-plugin/marketplace.json": "{\n  \"name\": \"a:b\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./odd",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Cannot add marketplace \\\"a:b\\\": Claude Code cannot install plugins from a marketplace with this name. Each part of a plugin id (plugin@marketplace) may use only the letters a-z and A-Z, digits, \\\".\\\", \\\"_\\\" and \\\"-\\\", and must start with a letter or digit. The name is set by \\\"name\\\" in the marketplace's marketplace.json; ask its maintainer to change it.\",\"failureCode\":\"error_unknown\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"a:b\": Claude Code cannot install plugins from a marketplace with this name. Each part of a plugin id (plugin@marketplace) may use only the letters a-z and A-Z, digits, \".\", \"_\" and \"-\", and must start with a letter or digit. The name is set by \"name\" in the marketplace's marketplace.json; ask its maintainer to change it.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-constructor",
+   "seed": {
+    "ws/odd/.claude-plugin/marketplace.json": "{\n  \"name\": \"constructor\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./odd",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Cannot add marketplace \\\"constructor\\\": Claude Code reserves this name and cannot register a marketplace under it. The name is set by \\\"name\\\" in the marketplace's marketplace.json; ask its maintainer to change it.\",\"failureCode\":\"error_unknown\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"constructor\": Claude Code reserves this name and cannot register a marketplace under it. The name is set by \"name\" in the marketplace's marketplace.json; ask its maintainer to change it.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-dot",
+   "seed": {
+    "ws/odd/.claude-plugin/marketplace.json": "{\n  \"name\": \"abc.\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./odd",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Marketplace name \\\"abc.\\\" is not a plain directory name; refusing to cache it\",\"failureCode\":\"error_unknown\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace name \"abc.\" is not a plain directory name; refusing to cache it\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-official",
+   "seed": {
+    "ws/odd/.claude-plugin/marketplace.json": "{\n  \"name\": \"claude-plugins-official\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./odd",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"The name 'claude-plugins-official' is reserved for official Anthropic marketplaces and can only be used with GitHub sources from the 'anthropics' organization.\",\"failureCode\":\"error_unknown\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: The name 'claude-plugins-official' is reserved for official Anthropic marketplaces and can only be used with GitHub sources from the 'anthropics' organization.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-known-broken",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{,}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Failed to load marketplace configuration: JSON Parse error: Expected '}'\",\"failureCode\":\"error_validation\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to load marketplace configuration: JSON Parse error: Expected '}'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "more-json-known-array",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "[]"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Marketplace configuration file is corrupted: : Invalid input: expected record, received array\",\"failureCode\":\"error_validation\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace configuration file is corrupted: : Invalid input: expected record, received array\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "more-json-project-broken",
+   "seed": {
+    "ws/.claude/settings.json": "{broken"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Invalid JSON syntax in settings file at {ws}\\\\.claude\\\\settings.json\",\"failureCode\":\"error_validation\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Invalid JSON syntax in settings file at {ws}\\.claude\\settings.json\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-model42",
+   "seed": {
+    "ws/.claude/settings.json": "{\"model\":42}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"ok\",\"marketplace\":\"c10-market\",\"message\":\"Successfully added marketplace: c10-market (declared in project settings)\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "{\n  \"model\": 42,\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-json-resolve-alone",
+   "seed": {},
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--json",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× --resolve-only needs --from-link\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": []
+   }
+  },
+  {
+   "name": "more-resolve-known-broken",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{,}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to read the added marketplaces: Failed to load marketplace configuration: JSON Parse error: Expected '}'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "more-link-known-broken",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{,}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to add marketplace: Failed to load marketplace configuration: JSON Parse error: Expected '}'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "more-link-known-broken-json",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{,}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools",
+      "--from-link",
+      "--json"
+     ],
+     "stdoutUtf8": "{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Failed to load marketplace configuration: JSON Parse error: Expected '}'\",\"failureCode\":\"error_validation\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Failed to load marketplace configuration: JSON Parse error: Expected '}'\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "more-resolve-slash",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://github.com/acme/tools/",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-resolve-www",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://www.github.com/acme/tools",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-resolve-userinfo",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "ssh@ssh.github.com:acme/tools",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":\"acme-tools\"}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-resolve-git-case",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/Acme/kit.git",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":null}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-resolve-git-nodot",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "https://git.example.test/acme/kit",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "{\"existing\":null}\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-resolve-http",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "http://git.example.test/acme/kit.git",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to look up the marketplace: Invalid marketplace in deep link: expected a GitHub \"owner/repo\", an https:// URL, or a git SSH URL like git@host:owner/repo.git\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-resolve-empty-ref",
+   "seed": {
+    "profile/plugins/known_marketplaces.json": "{\n  \"acme-tools\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-tools\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-git\": {\n    \"source\": {\n      \"source\": \"git\",\n      \"url\": \"https://git.example.test/acme/kit.git\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-git\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-url\": {\n    \"source\": {\n      \"source\": \"url\",\n      \"url\": \"https://127.0.0.1:9/m/marketplace.json\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-url\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"acme-pinned\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/pinned\",\n      \"ref\": \"v1\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\acme-pinned\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+    "profile/plugins/marketplaces/acme-git/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-git\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-pinned/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-pinned\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-tools\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "profile/plugins/marketplaces/acme-url/.claude-plugin/marketplace.json": "{\n  \"name\": \"acme-url\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools#",
+      "--from-link",
+      "--resolve-only"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to look up the marketplace: Invalid marketplace in deep link: the git ref after \"#\" or \"@\" may only contain letters, digits, \".\", \"_\", \"-\" and \"/\"\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "written": {},
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "more-project-array-again",
+   "seed": {
+    "ws/.claude/settings.json": "[]"
+   },
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in project settings)\n‼ {ws}\\.claude\\settings.json does not load (it is not a JSON object), so Claude Code ignores the whole file, including anything this command wrote there. Fix the file, then run this command again if its change is missing. If a newer Claude Code wrote the file, update Claude Code instead.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in project settings\n‼ {ws}\\.claude\\settings.json does not load (it is not a JSON object), so Claude Code ignores the whole file, including anything this command wrote there. Fix the file, then run this command again if its change is missing. If a newer Claude Code wrote the file, update Claude Code instead.\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "written": {
+     "ws/.claude/settings.json": "[]\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}"
+    },
+    "removed": [],
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  }
+ ],
+ "identity": {
+  "substitutions": {
+   "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ (ADR 0046)",
+   "profile": "profile/ is RYUZI_CONFIG_DIR (ADR 0004)",
+   "projectSettingsPath": "ws/.claude/ becomes ws/.ryuzi/, and the git ignore rule **/.ryuzi/settings.local.json (ADR 0004, ADR 0005)",
+   "product": "Claude Code becomes Ryuzi in messages (ADR 0003)"
+  }
+ },
+ "normalizations": [
+  "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes, doubled inside JSON strings.",
+  "{isoTime} is a lastUpdated value written by the run or seeded."
+ ],
+ "coverage": "F10 f10-extensions-and-hooks R55: --scope, --json, --from-link and --resolve-only of plugin marketplace add, one run each. Not measured: an add through --from-link of a source that must be fetched, and its {\"refused\": ...} line."
+}

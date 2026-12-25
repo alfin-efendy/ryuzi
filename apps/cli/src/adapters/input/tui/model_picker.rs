@@ -1,4 +1,6 @@
 //! The /model panel. All choices and effort values come from the caller.
+use std::{cell::Cell, ops::Range};
+
 use super::{
     combo_builder::{Action, Builder, Choices},
     keys::Key,
@@ -7,6 +9,14 @@ use super::{
 };
 use crate::adapters::input::combos::{self, Stale};
 use crate::application::combo::Combo;
+
+/// The options a click reads on the rows that page a long list.
+pub(super) const MORE_ABOVE: usize = usize::MAX;
+pub(super) const MORE_BELOW: usize = usize::MAX - 1;
+
+/// The Models a list shows at once, at most (chunk-7efwbsvy.js `visibleOptionCount`;
+/// fixtures/terminal/dialog-option-clicks-120x40.json, `modellong`).
+const PAGE: usize = 10;
 
 pub(super) const NOT_LOADED: &str = "Catalog not loaded · r to reload";
 pub(super) const MAX_WARNING: &str = "May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.";
@@ -44,6 +54,9 @@ pub(super) struct Picker {
     expanded: bool,
     filter: String,
     editing_filter: bool,
+    /// The first shown Model, by its place among the listed ones. The list moves only when the
+    /// focus leaves it or a click pages it, so a frame keeps where the last one stood.
+    top: Cell<usize>,
     pub loading: bool,
     pub message: Option<String>,
 }
@@ -64,6 +77,7 @@ impl Picker {
             expanded: false,
             filter: String::new(),
             editing_filter: false,
+            top: Cell::new(0),
             loading: false,
             message: None,
         };
@@ -142,6 +156,7 @@ impl Picker {
         self.filter = old.filter;
         self.editing_filter = old.editing_filter;
         self.builder = old.builder;
+        self.top = old.top;
         self.message = old.message;
         if let Some(row) = old.models.get(old.focus) {
             if let Some(i) = self.models.iter().position(|m| m.selector == row.selector) {
@@ -317,6 +332,81 @@ impl Picker {
         if let Some(builder) = &self.builder {
             return builder.rows(width, height);
         }
+        let (mut rows, footer) = self.frame(width, plain_rule);
+        let list = self.list(width);
+        let room = height.saturating_sub(rows.len() + footer.len() + 1).max(1);
+        // Paging the whole panel by keys or the wheel shows every Model.
+        let page = (height != usize::MAX && !list.fits(room)).then(|| {
+            let page = list.page(self.top.get(), page_room(room, &rows));
+            self.top.set(page.top);
+            page
+        });
+        let (lines, above, below) = match &page {
+            Some(page) => (page.lines.clone(), page.top, list.models.len() - page.end),
+            None => (0..list.entries.len(), 0, 0),
+        };
+        if above > 0 {
+            // The row above stands on the blank one over the list, unless the filter is there.
+            if !rows[3].is_empty() {
+                rows.push(String::new());
+            }
+            let at = rows.len() - 1;
+            rows[at] = more(options, at, '↑', above, MORE_ABOVE);
+        }
+        for (entry, model) in &list.options {
+            let shown = entry.start.max(lines.start)..entry.end.min(lines.end);
+            if !shown.is_empty() {
+                let at =
+                    rows.len() + shown.start - lines.start..rows.len() + shown.end - lines.start;
+                options.add_padded(at, width, 2, *model);
+            }
+        }
+        rows.extend_from_slice(&list.entries[lines]);
+        if page.is_some() {
+            // With nothing below, the row keeps its line.
+            let row = match below {
+                0 => String::new(),
+                hidden => more(options, rows.len(), '↓', hidden, MORE_BELOW),
+            };
+            rows.push(row);
+        }
+        rows.extend(footer);
+        rows
+    }
+
+    /// Pages the list as a click on the row above it (`MORE_ABOVE`) or below it does, on a screen
+    /// `width` columns wide and `height` rows high (chunk-yvcsrpsf.js `scroll-viewport`): the
+    /// focus stays on a Model the new page shows, and else moves to its nearest one.
+    pub fn page(&mut self, more: usize, width: usize, height: usize) {
+        let (rows, footer) = self.frame(width, false);
+        let list = self.list(width);
+        let room = height.saturating_sub(rows.len() + footer.len() + 1).max(1);
+        let room = page_room(room, &rows);
+        // The frame that drew the clicked row left the page it stands on.
+        let old = list.page(self.top.get(), room);
+        let shown = (old.end - old.top).max(1);
+        let top = if more == MORE_BELOW {
+            (old.top + shown).min(list.last_top(room))
+        } else {
+            let mut top = old.top.saturating_sub(shown);
+            // The page before reaches the first Model this one showed.
+            while top < old.top && list.end(top, room) < old.top {
+                top += 1;
+            }
+            top
+        };
+        let last = list.end(top, room).saturating_sub(1).max(top);
+        let focus = list.focus.unwrap_or(list.models.len()).clamp(top, last);
+        if let Some(&(_, model)) = list.models.get(focus) {
+            self.focus = model;
+        }
+        self.top.set(top);
+        self.message = None;
+        self.expanded |= self.level() == Some("max");
+    }
+
+    /// The panel's rows above its list and below it.
+    fn frame(&self, width: usize, plain_rule: bool) -> (Vec<String>, Vec<String>) {
         let mut rows = vec![
             if plain_rule { "─" } else { "▔" }.repeat(width),
             "  Select model".into(),
@@ -381,11 +471,18 @@ impl Picker {
                     .into(),
             );
         }
+        (rows, footer)
+    }
+
+    /// The list's rows at `width` columns, and the Models and options among them.
+    fn list(&self, width: usize) -> List {
         let mut heading = "";
         let mut number = 0;
         let mut entries = Vec::new();
+        let mut options = Vec::new();
         let mut models = Vec::new();
-        let mut focus = 0;
+        let mut focus = None;
+        let mut builder = false;
         for (i, model) in self
             .models
             .iter()
@@ -402,8 +499,13 @@ impl Picker {
                 }
                 continue;
             }
+            // The row that opens the Combo builder is an option but no Model.
+            let opens_builder = model.selector.as_deref() == Some("combo::");
             if i == self.focus {
-                focus = entries.len();
+                match opens_builder {
+                    true => builder = true,
+                    false => focus = Some(models.len()),
+                }
             }
             number += 1;
             let mark = if self.focus == i { "❯" } else { " " };
@@ -423,26 +525,134 @@ impl Picker {
                     prefix = " ".repeat(column);
                 }
             }
-            models.push((start..entries.len(), i));
+            if !opens_builder {
+                models.push((start..entries.len(), i));
+            }
+            options.push((start..entries.len(), i));
         }
         if entries.is_empty() {
             entries.push("  No matches.".into());
         }
-        let room = height.saturating_sub(rows.len() + footer.len() + 1).max(1);
-        let first = focus
-            .saturating_sub(room / 2)
-            .min(entries.len().saturating_sub(room));
-        for (entry, model) in models {
-            let shown = entry.start.max(first)..entry.end.min(first.saturating_add(room));
-            if !shown.is_empty() {
-                let at = rows.len() + shown.start - first..rows.len() + shown.end - first;
-                options.add_padded(at, width, 2, model);
+        List {
+            entries,
+            options,
+            models,
+            focus,
+            builder,
+        }
+    }
+}
+
+/// The rows of the list, and where its Models and options stand among them.
+struct List {
+    entries: Vec<String>,
+    /// The rows of each option and its place among the picker's Models.
+    options: Vec<(Range<usize>, usize)>,
+    /// The options that are Models: all but the one that opens the Combo builder.
+    models: Vec<(Range<usize>, usize)>,
+    /// The focused Model's place in `models`.
+    focus: Option<usize>,
+    /// Whether the focus is on the Combo builder's row, after the last Model.
+    builder: bool,
+}
+
+/// What a list that does not fit shows: the rows `lines`, holding the Models `top..end`.
+struct Page {
+    top: usize,
+    end: usize,
+    lines: Range<usize>,
+}
+
+impl List {
+    fn fits(&self, room: usize) -> bool {
+        self.models.len() <= PAGE && self.entries.len() <= room
+    }
+
+    /// The first row of the page that starts at the Model `top`: the headings and notes before
+    /// a Model go with it.
+    fn start(&self, top: usize) -> usize {
+        let before = top.checked_sub(1).and_then(|i| self.models.get(i));
+        before.map_or(0, |(rows, _)| rows.end)
+    }
+
+    /// The Model after the last one that fits `room` rows from `top`.
+    fn end(&self, top: usize, room: usize) -> usize {
+        let start = self.start(top);
+        let fitting = (self.models.iter().skip(top).take(PAGE))
+            .take_while(|(rows, _)| rows.end - start <= room)
+            .count();
+        // A Model taller than the room is shown cut.
+        (top + fitting.max(1)).min(self.models.len())
+    }
+
+    /// The first Model of the last page.
+    fn last_top(&self, room: usize) -> usize {
+        let count = self.models.len();
+        (0..count)
+            .find(|&top| self.end(top, room) == count)
+            .unwrap_or(0)
+    }
+
+    /// The page from `top`, moved as little as keeps the focus on it.
+    fn page(&self, top: usize, room: usize) -> Page {
+        let count = self.models.len();
+        let mut top = top.min(self.last_top(room));
+        if let Some(focus) = self.focus {
+            top = top.min(focus);
+            while focus >= self.end(top, room) {
+                top += 1;
             }
         }
-        rows.extend(entries.into_iter().skip(first).take(room));
-        rows.extend(footer);
-        rows
+        if self.builder {
+            // Its row follows the last Model: show the end of the list.
+            top = self.last_top(room);
+            while top + 1 < count && self.entries.len() - self.start(top) > room {
+                top += 1;
+            }
+            let first = self.start(top).max(self.entries.len().saturating_sub(room));
+            // No Model is shown where the rows after the last one take the whole room.
+            top += (self.models[top..].iter())
+                .take_while(|(rows, _)| rows.end <= first)
+                .count();
+            return Page {
+                top,
+                end: count,
+                lines: first..self.entries.len(),
+            };
+        }
+        let end = self.end(top, room);
+        // The headings and notes over a Model leave it the rows it needs.
+        let start = match self.models.get(top) {
+            Some((rows, _)) => rows.end.saturating_sub(room).min(rows.start),
+            None => 0,
+        };
+        let start = self.start(top).max(start);
+        // What follows the last Model is shown as far as it fits.
+        let last = match self.models.get(end.wrapping_sub(1)) {
+            Some((rows, _)) if end < count => rows.end,
+            _ => self.entries.len(),
+        };
+        Page {
+            top,
+            end,
+            lines: start..last.min(start + room),
+        }
     }
+}
+
+/// The rows a page of Models has in a list that does not fit `room` rows: the row below takes
+/// one, and the row above one more when the filter stands on the blank one over the list.
+fn page_room(room: usize, above: &[String]) -> usize {
+    let taken = 1 + usize::from(!above[3].is_empty());
+    room.saturating_sub(taken).max(1)
+}
+
+/// The row at `at` that counts `hidden` Models, recording the cells of its button: the words and
+/// one column at each side (chunk-158yfgs5.js `mm`).
+fn more(options: &mut Options, at: usize, arrow: char, hidden: usize, option: usize) -> String {
+    let words = format!("{arrow} {hidden} more");
+    options.add(at..at + 1, 3..5 + wrap::cells(&words), option);
+    format!("    {words}")
 }
 
 pub(super) fn display(level: &str) -> (&'static str, &str) {
