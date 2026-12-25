@@ -646,7 +646,7 @@ pub(super) fn session<P: Profile>(
         conversation.found_job(&opened.id, record);
     }
     let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
-    let launched = launch.worktree.is_some();
+    let launched_into = launch.worktree.clone();
     if let Some(worktree) = launch.worktree {
         startup_actions
             .lock()
@@ -718,9 +718,9 @@ pub(super) fn session<P: Profile>(
         }
     }
     // -w names the worktree before the one the Session was in.
-    let notice = match launched {
-        true => None,
-        false => conversation.back_to_worktree(&mut opened, &workspace),
+    let notice = match launched_into {
+        Some(_) => None,
+        None => conversation.back_to_worktree(&mut opened, &workspace),
     };
     let shown = shown_folder(
         &conversation
@@ -823,6 +823,8 @@ pub(super) fn session<P: Profile>(
         housekeeping: Some(housekeeping(&workspace)),
         queue: Default::default(),
         workspace,
+        trusted: true,
+        launched_into,
         session: opened.id,
         permissions,
         approved: added,

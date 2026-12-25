@@ -105,6 +105,10 @@ pub(super) struct Shell<'a> {
     pub(super) plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     pub(super) plugin_hooks: Vec<settings::hooks::Hook>,
     pub(super) workspace: PathBuf,
+    /// Whether the person trusts it: the shell opens after that question.
+    pub(super) trusted: bool,
+    /// The worktree `-w` took the launch to, as long as it is the Workspace.
+    pub(super) launched_into: Option<worktree::Session>,
     pub(super) shown: String,
     pub(super) session: String,
     pub(super) permissions: permission::Launch,
@@ -728,6 +732,7 @@ impl Shell<'_> {
         send_now: bool,
         now: Instant,
     ) -> Vec<Effect> {
+        self.leave_launch_worktree(false);
         let mut effects = Vec::new();
         for effect in commands {
             // Queued commands separate batches by their position. Remember
@@ -1797,12 +1802,13 @@ impl Shell<'_> {
         match source {
             Resume::Picker(_) | Resume::Argument { .. } => {
                 opened.recorder.mark_resumed();
+                self.leave_launch_worktree(true);
                 let grants = Grants {
                     entrypoint: Entrypoint::Shell,
                     workspace: &self.workspace,
                     launch: &self.permissions,
                     approved: &self.approved,
-                    trusted: true,
+                    trusted: self.trusted,
                 };
                 (self.conversation).resume_picked(&grants, opened.reopened.saved_mode);
             }
@@ -1877,6 +1883,20 @@ impl Shell<'_> {
                 });
                 false
             }
+        }
+    }
+
+    /// Once the Session left the worktree of `-w`, or `/resume` opens `another`, the Workspace is
+    /// the folder the shell was started in (worktree-resume-120x40.json, away-w to away-w-gone).
+    fn leave_launch_worktree(&mut self, another: bool) {
+        let left = self.launched_into.take_if(|launched| {
+            let entered = self.conversation.worktree();
+            another || entered.is_none_or(|entered| entered.path != launched.path)
+        });
+        if let Some(launched) = left {
+            self.workspace = launched.original;
+            self.trusted = profile::workspace_trusted(&self.workspace);
+            self.conversation.launch_from(&self.workspace);
         }
     }
 

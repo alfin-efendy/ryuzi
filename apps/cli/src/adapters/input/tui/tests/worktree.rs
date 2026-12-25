@@ -682,6 +682,50 @@ fn a_picked_session_leaves_the_worktree_of_the_one_before_it() {
     }
 }
 
+/// Once the Session left the worktree of `-w`, /add-dir remembers a folder in the settings of the
+/// folder the shell was started in and does not make the removed one again. A Session picked with
+/// /resume takes no allow rule from there while nobody trusts it.
+#[test]
+fn the_launch_leaves_its_worktree_with_the_session() {
+    let scratch = Scratch::new("launch-leaves");
+    let [ws, tree, added] = ["ws", "tree", "added"].map(|name| scratch.0.join(name));
+    std::fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    let rule = r#"{"permissions":{"allow":["Bash(touch *)"]}}"#;
+    std::fs::write(ws.join(".ryuzi/settings.json"), rule).unwrap();
+    std::fs::create_dir(&added).unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, record) = worktree_shell(&mut boot, Vec::new());
+    shell.workspace.clone_from(&tree);
+    let files = SettingsFiles(tree.clone());
+    shell.conversation = shell.conversation.with_files(Box::new(files));
+    shell.launched_into = Some(worktree_rules::Session {
+        original: ws.clone(),
+        path: tree.clone(),
+        ..session()
+    });
+
+    shell.enter(&format!("/add-dir {}", added.display()));
+    for key in [Key::Down, Key::Enter, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    let saved = std::fs::read_to_string(ws.join(".ryuzi/settings.local.json")).unwrap();
+    assert!(saved.contains("additionalDirectories"), "{saved}");
+    assert!(!tree.exists());
+
+    let picked = Opened {
+        id: "picked".into(),
+        recorder: cleared_journal(&scratch),
+        reopened: Reopened::default(),
+    };
+    let source = Resume::Picker("/resume".into());
+    assert!(shell
+        .resume_selected(source, Some(picked), |_, _| panic!("no question"))
+        .unwrap());
+    let judged = record.judgement.lock().unwrap();
+    assert_eq!(judged.places.root(), Some(ws.as_path()));
+    assert_eq!(judged.policy.rules(permission::Kind::Allow), []);
+}
+
 /// The journal of a Session that worked in a worktree and is in none now, and the environment
 /// update that its next prompt carries (cut-gone).
 fn left_the_worktree() -> (Reopened, Message) {

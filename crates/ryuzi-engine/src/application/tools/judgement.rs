@@ -1043,8 +1043,8 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Replace grants in place so the policy editor and tool inventory see the
-    /// same launch settings as the next Turn. `places` begin in the folder of the launch, so
-    /// the Session is in a worktree, and held to it, only when that is one the launch entered.
+    /// same launch settings as the next Turn. `places` begin in the folder of the launch: the
+    /// Session is in no worktree.
     pub fn restore_permissions(
         &mut self,
         policy: Policy,
@@ -1054,8 +1054,7 @@ impl<E: Effects> Actions<E> {
         self.proposed = None;
         self.moved = None;
         let mut judged = self.judged();
-        let entered = judged.worktree.take();
-        judged.worktree = entered.filter(|entered| places.root() == Some(&entered.path));
+        judged.worktree = None;
         if let (Some(background), Some(root)) = (&mut judged.background, places.root()) {
             let held = (background.fence.take()).map(|(tree, _)| self.effects.place(&tree));
             background.fence = isolation::launched_in(&self.effects.place(root), held.as_ref());

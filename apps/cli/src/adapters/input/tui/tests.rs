@@ -491,6 +491,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),
         workspace: PathBuf::from("workspace"),
+        trusted: true,
+        launched_into: None,
         shown: "~\\workspace".into(),
         session: "session".into(),
         permissions: permission::Launch::default(),

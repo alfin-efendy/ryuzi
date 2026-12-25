@@ -22,24 +22,44 @@ const REMOVE: &str = "❯ 2. Remove worktree";
 
 /// Replays the recorded case `name` and compares every launch with it.
 pub(super) fn replay(name: &str) {
-    let bench = Bench::new(CASES, name);
-    prepare(&bench, name);
+    replay_in(&Bench::new(CASES, name), name);
+}
+
+/// The SessionStart hooks of away-w-gone: those of the two launches run in their folders, and the
+/// one of `/resume` where the shell was started, as the worktree is gone.
+pub(super) fn start_hooks() {
+    let bench = Bench::new(CASES, "away-w-gone");
+    let slashes = |path: &Path| path.to_str().unwrap().replace(char::from(92), "/");
+    let seen = bench.run.join("seen");
+    let command = format!("pwd -W >> '{}'", slashes(&seen));
+    let hook = serde_json::json!({"hooks": [{"type": "command", "command": command}]});
+    let settings = serde_json::json!({"hooks": {"SessionStart": [hook]}});
+    bench.probe.write_settings(&settings.to_string());
+    replay_in(&bench, "away-w-gone");
+    let ws = slashes(&bench.ws);
+    let ran = fs::read_to_string(seen).unwrap();
+    let ran: Vec<&str> = ran.lines().collect();
+    assert_eq!(ran, [&ws, &format!("{ws}/.ryuzi/worktrees/c12wt"), &ws]);
+}
+
+fn replay_in(bench: &Bench, name: &str) {
+    prepare(bench, name);
     let launches = bench.case["launches"].as_array().unwrap();
     let mut seen = 0;
     for (n, launch) in launches.iter().enumerate() {
         let context = format!("{name}, launch {}", n + 1);
         if let Some(before) = launch["before"].as_str() {
-            change(&bench, before);
+            change(bench, before);
         }
-        let sessions = sessions(&bench);
+        let sessions = sessions(bench);
         let argv = bench.argv(launch);
         let argv: Vec<String> = argv.iter().map(|arg| known(arg, &sessions)).collect();
-        let steps = typed(&bench, name, launch, &sessions);
+        let steps = typed(bench, name, launch, &sessions);
         let capture = bench.launch_with(&argv, &steps, &fullscreen());
-        compare(&bench, launch, &capture, &context);
-        seen = assert_told(&bench, launch, seen, &context);
+        compare(bench, launch, &capture, &context);
+        seen = assert_told(bench, launch, seen, &context);
         bench.assert_after(&launch["after"], &context);
-        assert_bound(&bench, &launch["after"]["worktreeState"], &context);
+        assert_bound(bench, &launch["after"]["worktreeState"], &context);
     }
 }
 
@@ -176,6 +196,7 @@ fn typed(bench: &Bench, name: &str, launch: &Value, sessions: &[String]) -> Vec<
             // Of a first launch the recording keeps the last screens only.
             let typed = match name {
                 "far" => "Work over there.",
+                _ if name.starts_with("away-") => "Say it.",
                 _ => "Work in a worktree.",
             };
             steps.push(text("work-text", typed));

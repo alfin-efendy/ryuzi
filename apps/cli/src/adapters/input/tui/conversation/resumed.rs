@@ -3,8 +3,10 @@
 
 use std::path::Path;
 
+use super::super::building::SettingsFiles;
 use super::{tools, Conversation, Entry};
 use crate::adapters::output::git::worktree::resuming as git;
+use crate::application::policy::Editor;
 use crate::application::session::Opened;
 use crate::domain::worktree::{self, resuming::Start};
 
@@ -33,6 +35,18 @@ impl Conversation {
         }
         let _ = opened.recorder.notice(&out.in_shell());
         Some(Entry::Notice(out.in_shell()))
+    }
+
+    /// The launch's folder is `folder` from now on: the hooks of a Session's start run there, and
+    /// /permissions shows and changes its settings files.
+    pub(in super::super) fn launch_from(&mut self, folder: &Path) {
+        if let Some(hooks) = &mut self.hooks {
+            hooks.set_workspace(folder);
+        }
+        if self.policy.is_some() {
+            let files = Box::new(SettingsFiles(folder.to_path_buf()));
+            self.policy = Some(Editor::new(self.judgement.clone(), files));
+        }
     }
 
     /// The name of the last worktree that was the Session's own, while its folder is there and

@@ -3,7 +3,7 @@
 //! fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json, launch hk-tty), which the
 //! engine's Turn driver runs, and the reason row of a call a rule or a hook denied.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -31,6 +31,11 @@ impl ToolHooks {
     /// The hooks run where `judgement` says the Session works.
     pub(super) fn following(self, judgement: SharedJudgement) -> Self {
         Self(self.0.following(judgement))
+    }
+
+    /// The launch's folder is `workspace` from now on.
+    pub(super) fn set_workspace(&mut self, workspace: &Path) {
+        self.0.set_workspace(workspace);
     }
 
     /// Names the Session the next Turns belong to. Another Session than before is told again

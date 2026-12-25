@@ -616,6 +616,11 @@ impl SessionHooks {
         self
     }
 
+    /// The launch's folder is `workspace` from now on.
+    pub fn set_workspace(&mut self, workspace: &Path) {
+        self.workspace = workspace.to_path_buf();
+    }
+
     /// Names the Session the next Turns belong to. Another Session than before is told again
     /// what keeps a configured hook from running.
     pub fn set_session(&mut self, id: &str) {

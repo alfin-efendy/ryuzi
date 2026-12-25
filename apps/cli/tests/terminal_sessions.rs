@@ -4530,6 +4530,17 @@ fn slash_resume_goes_back_to_the_worktree() {
     }
 }
 
+/// /resume of a Session in no worktree, from one in a worktree: it works where the shell was
+/// started, also with `-w`, and the end asks nothing about the worktree of the one before it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_leaves_the_worktree_of_the_session_before_it() {
+    for case in ["away-enter", "away-w", "away-w-kept"] {
+        worktree::replay(case);
+    }
+    worktree::start_hooks();
+}
+
 /// A Session picked from the list of `--resume` goes back to its worktree (not recorded: the
 /// comparator's list has no such Session, cut-picker).
 #[test]
