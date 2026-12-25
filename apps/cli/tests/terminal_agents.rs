@@ -998,6 +998,41 @@ fn a_session_that_opens_slowly_leaves_the_view_its_keys() {
     assert_view_modes(&capture, "given-up");
 }
 
+/// AC4 against agent-view-open-120x40.json `removed`: once another command removed the opened
+/// Session, the view selects the row that took its place and says what came of the Session.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_removed_while_it_is_open_leaves_its_place_to_the_next() {
+    let case = Case::new("AVO_DONE");
+    let first = started(&case, "AVO_PROMPT", 1);
+    let second = started(&case, "AVO_OTHER", 2);
+    let steps = [
+        wait_for("view", "❯ ✻ AVO_OTHER"),
+        keys("open", &["Enter"]),
+        checkpoint(wait_for("session", "● ok")),
+        wait_for("removed", "That session was removed"),
+        keys("exit-view", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let capture = case.launch(&[], &steps, |record| {
+        if record["label"].str() == "session" {
+            assert_eq!(case.piped(&["rm", &second]).0, 0);
+        }
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let fixture: Value = serde_json::from_str(OPEN).unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    let removed = launches.iter().find(|of| of["label"] == "removed").unwrap();
+    let screen = capture.screen("removed");
+    assert_eq!(
+        row(screen, 39),
+        screen_of(&recorded(removed), "removed")[39]
+    );
+    assert!(row(screen, 6).starts_with("❯ ✻ AVO_PROMPT"));
+    assert_view_modes(&capture, "removed");
+    case.stop(&first);
+}
+
 #[test]
 #[ignore = "needs the pseudo-console harness"]
 fn a_cleared_draft_can_be_restored_and_an_untrusted_dispatch_refused() {

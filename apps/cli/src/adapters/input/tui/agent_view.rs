@@ -32,7 +32,7 @@ use super::{
 };
 use crate::adapters::input::cli::view_options::ViewOptions;
 use crate::adapters::output::{catalog, daemon, history, settings};
-use crate::domain::background::{failure, shown as plain, started_in, Launch, Source};
+use crate::domain::background::{shown as plain, started_in, Launch, Source};
 use crate::domain::permission::{self, Mode};
 
 /// The composer's placeholder.
@@ -219,8 +219,10 @@ enum Notice {
     Clear(Instant),
     /// The draft was cleared; Ctrl+Y puts it back.
     Cleared,
-    /// What came of the last prompt or of the Session opened last, until the next key.
+    /// What came of the last prompt or of opening a Session, until the next key.
     Said(String),
+    /// The Session opened last ended: its job then, null once it is removed. Until the next key.
+    Ended(Value),
 }
 
 /// What Enter asks for.
@@ -294,6 +296,11 @@ impl AgentView {
     fn update(&mut self, rows: Vec<Row>) {
         self.pending
             .retain(|pending| !rows.iter().any(|row| row.short == pending.short));
+        // `rm` ends a Session before it removes it.
+        let gone = !(rows.iter()).any(|row| Some(&row.short) == self.from.as_ref());
+        if gone && matches!(self.notice, Notice::Ended(_)) {
+            self.notice = Notice::Ended(Value::Null);
+        }
         self.rows = rows;
         self.settle();
     }
@@ -504,13 +511,14 @@ impl AgentView {
 
     /// The hint row's text in `width` cells: what the options name before the view's own keys.
     fn hint(&self, now: Instant, width: usize) -> String {
+        let cut = |text: &str| view::cut(text, width.saturating_sub(2));
         let keys = |keys: &str| {
             let mut named = named(&self.options);
             if named.is_empty() {
                 return keys.to_owned();
             }
             named.push(keys.to_owned());
-            view::cut(&named.join(" · "), width.saturating_sub(2))
+            cut(&named.join(" · "))
         };
         match &self.notice {
             Notice::Exit(since) if now < *since + EXIT_WINDOW => {
@@ -523,7 +531,11 @@ impl AgentView {
             }
             Notice::Clear(since) if now < *since + EXIT_WINDOW => "esc again to clear".into(),
             Notice::Cleared => "Cleared · ctrl+y to restore".into(),
-            Notice::Said(reason) => reason.clone(),
+            Notice::Said(said) => cut(said),
+            Notice::Ended(job) => {
+                let from = self.from.clone().map(Selected::Job);
+                cut(&ended(job, self.selection() == from))
+            }
             _ if !self.draft.is_empty() => {
                 keys("enter to create · esc×2 to clear · ctrl+f to find")
             }
@@ -660,7 +672,7 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
 
 /// A Session's row: the selection mark, its glyph, its name padded to `names` cells and its
 /// detail, with its age at the right edge of `width` (agents-filters-120x40.json); a detail too
-/// long for the row is cut with an ellipsis.
+/// long for the row is cut with an ellipsis (agent-view-open-120x40.json, `given-up`).
 fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: char) -> String {
     let age = row.age(now);
     let names = names.min(width.saturating_sub(6 + age.len()));
@@ -678,8 +690,8 @@ fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: cha
     let padding = " ".repeat(names.saturating_sub(wrap::cells(&name)));
     let left = format!("{mark}{} {name}{padding}  ", row.glyph(frame));
     let room = width.saturating_sub(wrap::cells(&left) + age.len());
-    let detail = if room > 1 {
-        view::cut(&row.detail, room - 1)
+    let detail = if room > 2 {
+        view::cut(&row.detail, room - 2)
     } else {
         String::new()
     };
@@ -786,28 +798,36 @@ fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> E
 /// says.
 fn visit(profile: &daemon::Profile, short: &str) -> Notice {
     use daemon::Attached;
-    Notice::Said(
-        match daemon::attach(profile, short, super::takes_colours()) {
-            Attached::Detached | Attached::Left => return Notice::None,
-            Attached::Replaced(notice) => notice,
-            Attached::Ended | Attached::NoSession => ended(daemon::job(profile, short).as_ref()),
-            Attached::Failed(reason) => format!("Couldn't attach to {short} — {reason}"),
-        },
-    )
+    match daemon::attach(profile, short, super::takes_colours()) {
+        Attached::Detached | Attached::Left => Notice::None,
+        Attached::Replaced(notice) => Notice::Said(notice),
+        Attached::Ended | Attached::NoSession => {
+            Notice::Ended(daemon::job(profile, short).unwrap_or_default())
+        }
+        Attached::Failed(reason) => Notice::Said(format!("Couldn't attach to {short} — {reason}")),
+    }
 }
 
-/// What the view says of the Session it opened once that one ended, whose job is `job` now
-/// (chunk-yw9syv6a.js `Gr`).
-fn ended(job: Option<&Value>) -> String {
-    let Some(job) = job else {
+/// What the view says of the Session it opened once that one ended, whose job is `job` then
+/// (chunk-yw9syv6a.js `Gr`). Of one that was given up it says what its process printed, if
+/// anything (agent-view-open-120x40.json, `given-up`). Enter resumes one only while it is
+/// `selected`.
+fn ended(job: &Value, selected: bool) -> String {
+    if job.is_null() {
         return "That session was removed".into();
-    };
-    if let Some(why) = failure(job) {
-        return format!("Session can't start — {why}");
     }
     match job["state"].as_str() {
+        Some("failed") => {
+            let detail = plain(job["detail"].as_str().unwrap_or_default());
+            let printed = (detail.split_once(" before init — ")).map_or(&*detail, |(_, text)| text);
+            let why = (printed.strip_prefix("Error:")).map_or(printed, str::trim_start);
+            let said = [why, &*detail, "it crashed repeatedly"];
+            let why = said.into_iter().find(|why| !why.is_empty());
+            format!("Session can't start — {}", why.unwrap_or_default())
+        }
         Some("stopped") => "That session was stopped".into(),
-        _ => "That session exited. Press Enter to resume it".into(),
+        _ if selected => "That session exited. Press Enter to resume it".into(),
+        _ => "That session exited".into(),
     }
 }
 
@@ -1540,7 +1560,7 @@ mod tests {
             detail: "stopped from session".into(),
             ..session("done", Section::Completed, 6)
         };
-        view.returned("done", Notice::Said("That session was stopped".into()));
+        view.returned("done", ended_as("stopped", "stopped from session"));
         view.update(rows.clone());
         assert_shows(&view, "open", "done-stopped");
         view.step(false);
@@ -1634,7 +1654,7 @@ mod tests {
             assert_shows(&view, "alone", step);
         }
         assert_eq!(view.enter(), Entered::Open("idle".into()));
-        view.returned("idle", Notice::Said("That session was stopped".into()));
+        view.returned("idle", ended_as("stopped", "stopped from session"));
         let stopped = Row {
             detail: "stopped from session".into(),
             ..session("idle", Section::Completed, 1)
@@ -1672,25 +1692,139 @@ mod tests {
         );
     }
 
-    /// chunk-yw9syv6a.js `Gr`: what the view says of an opened Session that ended, the stopped one
-    /// as `done-stopped` of agent-view-open-120x40.json records it.
+    /// The notice of an opened Session that ended with its job in `state`.
+    fn ended_as(state: &str, detail: &str) -> Notice {
+        Notice::Ended(serde_json::json!({"state": state, "detail": detail}))
+    }
+
+    /// AC4, `hidden` and `removed`: once the opened Session's row is hidden with its section, or
+    /// gone, the row in its place is selected. The footer then offers to resume none, for Enter
+    /// opens the selected one. `rm` ends a Session before it removes it.
+    #[test]
+    fn a_session_that_ends_out_of_sight_leaves_its_place_to_the_next() {
+        let (done, busy) = (Section::Completed, Section::Working);
+        let rows = vec![
+            session("done", done, 1),
+            Row {
+                detail: "LATE_REPLY".into(),
+                ..session("third", busy, 2)
+            },
+            Row {
+                name: "IDLE_PROMPT".into(),
+                ..session("idle", busy, 3)
+            },
+            session("busy", busy, 4),
+        ];
+        let mut view = view();
+        view.update(rows.clone());
+        assert_shows(&view, "hidden", "start");
+        for step in ["to-idle", "to-late", "to-heading"] {
+            view.step(true);
+            assert_shows(&view, "hidden", step);
+        }
+        assert_eq!(view.enter(), Entered::Nothing);
+        assert_shows(&view, "hidden", "collapsed");
+        for step in ["back-late", "back-idle"] {
+            view.step(false);
+            assert_shows(&view, "hidden", step);
+        }
+        assert_eq!(view.enter(), Entered::Open("idle".into()));
+        view.returned("idle", ended_as("stopped", "stopped from session"));
+        let mut hidden = rows.clone();
+        hidden[2] = Row {
+            name: "IDLE_PROMPT".into(),
+            detail: "stopped from session".into(),
+            ..session("idle", done, 5)
+        };
+        view.update(hidden);
+        assert_shows(&view, "hidden", "stopped");
+        view.notice = ended_as("working", "IDLE_REPLY");
+        assert_eq!(view.hint(view.opened, 120), "That session exited");
+        view.step(true);
+        assert_shows(&view, "hidden", "to-heading-2");
+        assert_eq!(view.enter(), Entered::Nothing);
+        assert_shows(&view, "hidden", "expanded");
+
+        let mut view = self::view();
+        view.update(rows.clone());
+        view.step(true);
+        assert_shows(&view, "removed", "to-idle");
+        assert_eq!(view.enter(), Entered::Open("idle".into()));
+        view.returned("idle", ended_as("stopped", "stopped"));
+        view.update(rows.clone());
+        assert_eq!(view.hint(view.opened, 120), "That session was stopped");
+        view.update(rows.into_iter().filter(|row| row.short != "idle").collect());
+        assert_shows(&view, "removed", "removed");
+        for (step, down) in [("up", false), ("down", true)] {
+            view.step(down);
+            assert_shows(&view, "removed", step);
+        }
+    }
+
+    /// AC4, `crashed` and `given-up`: the footer says why the service gave the opened Session up,
+    /// what its process printed without what comes before that in its row, cut at the width, and
+    /// Enter opens it again.
+    #[test]
+    fn the_view_says_why_the_opened_session_was_given_up() {
+        let printed = format!(
+            "exit 1 before init — …{}❯ {}",
+            "─".repeat(61),
+            "─".repeat(118)
+        );
+        for (launch, detail) in [
+            ("crashed", "exit 1 within 5s of spawn ×3"),
+            ("given-up", printed.as_str()),
+        ] {
+            let mut view = view();
+            let idle = session("idle", Section::Working, 1);
+            view.update(vec![idle.clone()]);
+            assert_shows(&view, launch, "start");
+            assert_eq!(view.enter(), Entered::Open("idle".into()));
+            view.returned("idle", ended_as("failed", detail));
+            view.update(vec![Row {
+                detail: detail.into(),
+                ended: Some(27_001),
+                ..session("idle", Section::Completed, 1)
+            }]);
+            assert_shows(&view, launch, "given-up");
+            view.step(true);
+            assert_shows(&view, launch, "key");
+            assert_eq!(view.enter(), Entered::Open("idle".into()));
+            view.returned("idle", Notice::None);
+            view.update(vec![Row {
+                detail: String::new(),
+                ..idle
+            }]);
+            assert_shows(&view, launch, "woken-left");
+        }
+    }
+
+    /// chunk-yw9syv6a.js `Gr`: what the view says of an opened Session that ended.
     #[test]
     fn the_view_says_how_the_opened_session_ended() {
-        let job = |state: &str| serde_json::json!({"state": state, "detail": "exit 1 before init"});
-        for (job, want) in [
-            (Some(job("stopped")), "That session was stopped"),
+        for (state, detail, want) in [
+            ("stopped", "", "That session was stopped"),
             (
-                Some(job("working")),
+                "working",
+                "",
                 "That session exited. Press Enter to resume it",
             ),
             (
-                Some(job("failed")),
+                "failed",
+                "exit 1 before init",
                 "Session can't start — exit 1 before init",
             ),
-            (None, "That session was removed"),
+            (
+                "failed",
+                "exit 1 before init — Error: no such model",
+                "Session can't start — no such model",
+            ),
+            ("failed", "", "Session can't start — it crashed repeatedly"),
         ] {
-            assert_eq!(ended(job.as_ref()), want);
+            let job = serde_json::json!({"state": state, "detail": detail});
+            assert_eq!(ended(&job, true), want);
         }
+        assert_eq!(ended(&Value::Null, true), "That session was removed");
     }
 
     /// On a screen too short for the list, the rows above the selected one make room for it, with
