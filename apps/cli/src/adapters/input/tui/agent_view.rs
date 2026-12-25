@@ -173,6 +173,16 @@ impl Row {
         }
     }
 
+    /// The row while its Session opens (agent-view-open-120x40.json, `opening`).
+    fn opening(&self) -> Row {
+        Row {
+            section: Section::Working,
+            busy: true,
+            detail: "opening… · esc to cancel".into(),
+            ..self.clone()
+        }
+    }
+
     /// How long the Session has been, until it ended.
     fn age(&self, now: u64) -> String {
         let ms = self.ended.unwrap_or(now).saturating_sub(self.created);
@@ -241,6 +251,8 @@ struct AgentView {
     at: usize,
     /// The sections whose rows are hidden.
     collapsed: BTreeSet<Section>,
+    /// The Session the service wakes for this Client, until it is attached or given up.
+    opening: Option<String>,
     /// The Session opened last, or the one an attached Client came from with `/background`:
     /// Enter on its row returns.
     from: Option<String>,
@@ -262,6 +274,7 @@ impl AgentView {
             selected: None,
             at: 0,
             collapsed: BTreeSet::new(),
+            opening: None,
             from: None,
             draft: Draft::default(),
             cleared: None,
@@ -379,11 +392,42 @@ impl AgentView {
                 self.settle();
             }
             Some(Selected::Job(short)) if self.rows.iter().any(|row| row.short == short) => {
+                self.opening = Some(short.clone());
                 return Entered::Open(short);
             }
             _ => {}
         }
         Entered::Nothing
+    }
+
+    /// Whether `input` is for the view. While a Session opens, Escape and Ctrl+C give that up, an
+    /// arrow gives it up and moves on, and other input is dropped (agent-view-open-120x40.json,
+    /// `opening`; Escape and the dropped input from chunk-d49htyb6.js).
+    fn takes(&mut self, input: &Input) -> bool {
+        if self.opening.is_none() {
+            return true;
+        }
+        let moves = matches!(input, Input::Key(Key::Up | Key::Down)) && self.places().len() > 1;
+        if moves || matches!(input, Input::Key(Key::CtrlC | Key::Esc)) {
+            self.opening = None;
+        }
+        moves
+    }
+
+    /// Takes the answer whether the service runs the Session `short`: whether to attach to it,
+    /// which is not so once its opening was given up.
+    fn ready(&mut self, short: &str, ready: Result<(), String>) -> bool {
+        if self.opening.as_deref() != Some(short) {
+            return false;
+        }
+        match ready {
+            Ok(()) => true,
+            Err(why) => {
+                self.opening = None;
+                self.notice = Notice::Said(why);
+                false
+            }
+        }
     }
 
     /// Selects `row`, dispatched from here, which shows until the list holds it.
@@ -395,6 +439,7 @@ impl AgentView {
 
     /// Takes the view back from the Session `short`, opened from here, with what it says of it.
     fn returned(&mut self, short: &str, notice: Notice) {
+        self.opening = None;
         self.from = Some(short.to_owned());
         self.selected = Some(Selected::Job(short.to_owned()));
         self.notice = notice;
@@ -442,10 +487,8 @@ impl AgentView {
     fn deadline(&self, now: Instant, refresh: Instant) -> Instant {
         let mut deadline = refresh;
         if !self.reduced_motion
-            && self
-                .listed()
-                .iter()
-                .any(|row| row.busy && row.section != Section::Completed)
+            && (self.opening.is_some()
+                || (self.listed().iter()).any(|row| row.busy && row.section != Section::Completed))
         {
             let elapsed = now.saturating_duration_since(self.opened);
             let into_frame = elapsed.as_millis() % SPIN.as_millis();
@@ -580,6 +623,8 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
             if selected {
                 marked = body.len();
             }
+            let opening = (view.opening.as_ref() == Some(&row.short)).then(|| row.opening());
+            let row = opening.as_ref().unwrap_or(row);
             body.push(entry(row, mark(selected), names, width, now, frame));
         }
     }
@@ -833,8 +878,13 @@ fn new_sessions(workspace: &Path, options: &ViewOptions) -> String {
     parts.join(" · ")
 }
 
-/// The answer of a dispatch thread: the short id and why it was not dispatched, if it was not.
-type Dispatched = (String, Option<String>);
+/// What a thread of the view answers about the Session of a short id.
+enum Answer {
+    /// It was dispatched, or why it was not.
+    Dispatched(String, Option<String>),
+    /// The service runs it, or why it does not.
+    Ready(String, Result<(), String>),
+}
 
 /// Shows `view` until it ends, or until it opens a Session: that one's short id, once the
 /// service runs it.
@@ -844,16 +894,23 @@ fn run(
     workspace: &Path,
     filter: Option<&Path>,
     view: &mut AgentView,
-    (sender, answers): &(mpsc::Sender<Dispatched>, mpsc::Receiver<Dispatched>),
+    (sender, answers): &(mpsc::Sender<Answer>, mpsc::Receiver<Answer>),
 ) -> io::Result<Option<String>> {
     console.enter_alternate()?;
     terminal::write(&terminal::title(&format!("{COMMAND} agents")))?;
     let mut terminal = Terminal::new(backend())?;
     let mut refreshed: Option<Instant> = None;
     loop {
-        while let Ok((short, failure)) = answers.try_recv() {
-            view.answer(&short, failure);
+        while let Ok(answer) = answers.try_recv() {
             refreshed = None;
+            match answer {
+                Answer::Dispatched(short, failure) => view.answer(&short, failure),
+                Answer::Ready(short, ready) => {
+                    if view.ready(&short, ready) {
+                        return Ok(Some(short));
+                    }
+                }
+            }
         }
         let now = Instant::now();
         if refreshed.is_none_or(|at| now >= at + REFRESH) {
@@ -889,6 +946,9 @@ fn run(
         let Some(Event::Input(input)) = console.next(Some(deadline))? else {
             continue;
         };
+        if !view.takes(&input) {
+            continue;
+        }
         let now = Instant::now();
         match input {
             Input::Key(Key::CtrlC) => match view.notice {
@@ -911,13 +971,7 @@ fn run(
             }
             Input::Key(Key::Enter) => match view.enter() {
                 Entered::Nothing => {}
-                Entered::Open(short) => match cli::background::ready(profile, &short) {
-                    Ok(()) => return Ok(Some(short)),
-                    Err(why) => {
-                        view.notice = Notice::Said(why);
-                        refreshed = None;
-                    }
-                },
+                Entered::Open(short) => wake(profile, short, sender, console.waker()),
                 Entered::Dispatch(prompt) => {
                     let options = view.options.words.clone();
                     let row = dispatch(workspace, prompt, options, sender, console.waker());
@@ -942,6 +996,22 @@ fn run(
     }
 }
 
+/// Has the service run the Session `short`, starting one when none does, on a thread of its own,
+/// which answers on `answers` and wakes the console.
+fn wake(
+    profile: &daemon::Profile,
+    short: String,
+    answers: &mpsc::Sender<Answer>,
+    done: impl Fn() + Send + 'static,
+) {
+    let (profile, answers) = (profile.clone(), answers.clone());
+    thread::spawn(move || {
+        let ready = cli::background::ready(&profile, &short);
+        let _ = answers.send(Answer::Ready(short, ready));
+        done();
+    });
+}
+
 /// Hands `prompt` to the profile's service as a new Session in `workspace`, started with
 /// `options`, on a thread of its own, which answers on `answers` and wakes the console; the row it
 /// shows until it is listed.
@@ -949,7 +1019,7 @@ fn dispatch(
     workspace: &Path,
     prompt: String,
     options: Vec<String>,
-    answers: &mpsc::Sender<Dispatched>,
+    answers: &mpsc::Sender<Answer>,
     wake: impl Fn() + Send + 'static,
 ) -> Row {
     let launch = Launch {
@@ -979,7 +1049,7 @@ fn dispatch(
     thread::spawn(move || {
         let short = launch.short().to_owned();
         let failure = hand_over(&workspace, &launch).err();
-        let _ = answers.send((short, failure));
+        let _ = answers.send(Answer::Dispatched(short, failure));
         wake();
     });
     row
@@ -1483,6 +1553,64 @@ mod tests {
             ..session("done", Section::Working, 0)
         };
         back(&mut view, "done", &rows, "woken-left");
+    }
+
+    /// `opening`: while the service wakes a Session its row says so under a moving mark, and the
+    /// footer stays. Ctrl+C and Escape give the opening up and do no more, an arrow moves on too,
+    /// and other input is dropped. An answer opens only what is still opening.
+    #[test]
+    fn a_session_opens_until_a_key_gives_that_up() {
+        let mut view = view();
+        let mut rows: Vec<Row> = (["one", "two", "three"].iter().zip(1..))
+            .map(|(short, at)| session(short, Section::Completed, at))
+            .collect();
+        let woken = |short: &str, order| Row {
+            detail: String::new(),
+            order,
+            ..session(short, Section::Working, 0)
+        };
+        view.update(rows.clone());
+        assert_shows(&view, "opening", "start");
+        assert_eq!(view.enter(), Entered::Open("three".into()));
+        assert!(!view.takes(&Input::Key(Key::CtrlC)));
+        assert!(!view.ready("three", Ok(())), "given up");
+        rows[2] = woken("three", 4);
+        view.update(rows.clone());
+        assert_shows(&view, "opening", "ctrl-c");
+        for step in ["to-heading", "to-two"] {
+            assert!(view.takes(&Input::Key(Key::Down)));
+            view.step(true);
+            assert_shows(&view, "opening", step);
+        }
+        assert_eq!(view.enter(), Entered::Open("two".into()));
+        assert!(view.takes(&Input::Key(Key::Down)));
+        view.step(true);
+        rows[1] = woken("two", 5);
+        view.update(rows.clone());
+        assert_shows(&view, "opening", "down");
+        assert_eq!(view.enter(), Entered::Open("one".into()));
+        assert_shows(&view, "opening", "opening");
+        let now = view.opened + SPIN;
+        assert_eq!(view.deadline(now, now + REFRESH), now + SPIN);
+        for input in [
+            Input::Key(Key::Enter),
+            Input::Key(Key::Char('x')),
+            Input::Paste("x".into()),
+        ] {
+            assert!(!view.takes(&input));
+        }
+        assert!(!view.ready("two", Ok(())), "another one's answer");
+        assert_shows(&view, "opening", "opening");
+        assert!(!view.ready("one", Err("refused".into())));
+        assert_eq!(view.notice, Notice::Said("refused".into()));
+        assert_eq!(view.enter(), Entered::Open("one".into()));
+        assert!(!view.takes(&Input::Key(Key::Esc)));
+        assert_eq!(view.enter(), Entered::Open("one".into()));
+        assert!(view.ready("one", Ok(())));
+        view.returned("one", Notice::None);
+        rows[0] = woken("one", 6);
+        view.update(rows);
+        assert_shows(&view, "opening", "left");
     }
 
     /// AC3 and AC4, `alone`, and `back-view` of agent-view-options-120x40.json: while the Session

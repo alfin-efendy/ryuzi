@@ -28,8 +28,8 @@ use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
     assert_restored, assert_shell_modes, checkpoint, exit_after_first_ctrl_c, keys, paste, quick,
-    resize, row, sleep, text, wait_exit, wait_for, wait_for_within, Capture, Probe, Step,
-    CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
+    resize, row, sleep, text, wait_exit, wait_for, wait_for_within, wait_gone, Capture, Probe,
+    Step, CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use serde_json::{json, Value};
@@ -704,6 +704,11 @@ fn resizing_and_losing_the_listed_sessions_with_reduced_motion() {
 fn started(case: &Case, prompt: &str, count: usize) -> String {
     let (status, said) = case.piped(&["--bg", prompt]);
     assert_eq!(status, 0, "{said}");
+    idle(case, prompt, count)
+}
+
+/// Waits until `count` Sessions are listed as idle; the short id of the one started with `prompt`.
+fn idle(case: &Case, prompt: &str, count: usize) -> String {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let (_, listed) = case.piped(&["agents", "--json"]);
@@ -935,6 +940,62 @@ fn enter_starts_a_given_up_session_again_or_says_why_it_cannot() {
     assert_eq!(case.main_requests().len(), 2);
     assert_eq!(case.piped(&["stop", &short]).0, 0);
     case.stop(&running);
+}
+
+/// `opening` of agent-view-open-120x40.json: while the service is found and wakes the Session, its
+/// row says that it opens and the view still takes its keys. Escape gives the opening up and
+/// stays. Here the service is exiting and holds its lock until `release` is there, so that the
+/// wake waits for the next service.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_that_opens_slowly_leaves_the_view_its_keys() {
+    let case = Case::new("AVO_DONE");
+    let mut extra = case.extra().to_vec();
+    extra.push(("RYUZI_TEST_DAEMON_FAULT", "exiting".into()));
+    let launch = (case.probe).run_piped_with(&["--bg", "AVO_PROMPT"], &case.ws, &extra);
+    assert!(launch.status.success());
+    let short = idle(&case, "AVO_PROMPT", 1);
+    assert_eq!(case.piped(&["stop", &short]).0, 0);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let exiting = || {
+        let log = fs::read_to_string(case.probe.profile.join("daemon.log"));
+        log.is_ok_and(|log| log.contains("idle 5s with no clients"))
+    };
+    while !exiting() {
+        assert!(Instant::now() < deadline, "the service began to exit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let steps = [
+        wait_for("view", "enter to resume"),
+        quick(keys("open", &["Enter"])),
+        quick(wait_for("opening", "opening… · esc to cancel")),
+        quick(keys("give-up", &["Esc"])),
+        wait_gone("given-up", "opening…"),
+        quick(keys("open-again", &["Enter"])),
+        checkpoint(quick(wait_for("opening-again", "opening…"))),
+        wait_for_within("session", "● AVO_DONE", 60_000),
+        keys("leave", &["Ctrl+Z"]),
+        checkpoint(wait_for("back", "enter to return")),
+        wait_for("stopped", "1 completed"),
+        keys("exit-view", &["Esc"]),
+        wait_exit("exit"),
+    ];
+    let capture = case.launch(&[], &steps, |record| match record["label"].str() {
+        "opening-again" => fs::write(case.probe.profile.join("release"), "").unwrap(),
+        "back" => case.stop(&short),
+        _ => {}
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let opening = row(capture.screen("opening"), 6);
+    assert!(opening.starts_with('❯'), "{opening}");
+    assert!(
+        opening.contains(" AVO_PROMPT    opening… · esc to cancel  "),
+        "{opening}"
+    );
+    let given_up = capture.screen("given-up");
+    assert!(row(given_up, 6).starts_with("❯ ∙ AVO_PROMPT    stopped  "));
+    assert_eq!(row(given_up, 39), row(capture.screen("view"), 39));
+    assert_view_modes(&capture, "given-up");
 }
 
 #[test]
