@@ -1868,14 +1868,13 @@ fn mcp_image_result_a_text_then_each_format() {
 #[test]
 fn mcp_image_result_error_keeps_its_text_and_drops_its_picture() {
     let case = blocks_case("e");
-    let run = blocks_run(&case);
+    // The recording loaded the tool with ToolSearch first, so no paragraph about an unloaded
+    // schema follows the text.
+    let run = blocks_run_with(&case, false, true);
     let sent = blocks_sent(&run, &case);
-    // The text alone as one string, an error: the picture is not sent (the tool was not loaded
-    // by a search first, so Ryuzi's own paragraph about that may follow the text).
-    assert_eq!(sent["is_error"], true, "{sent}");
-    let text = sent["content"].as_str().unwrap();
-    assert!(text.starts_with("TEXT_OF_THE_FAILURE"), "{text}");
-    assert!(!sent.to_string().contains("\"image\""), "{sent}");
+    let wanted = &case["expect"]["secondRequestToolResult"];
+    assert_eq!(sent["content"], wanted["content"], "{sent}");
+    assert_eq!(sent["is_error"], wanted["is_error"], "{sent}");
     // Nothing is saved for a picture the Model does not get.
     assert!(!run
         .dirs
