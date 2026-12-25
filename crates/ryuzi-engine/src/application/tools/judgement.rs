@@ -1,6 +1,7 @@
 //! Session judgement, tool inventory, and the state retained from file reads.
 
 use super::*;
+use crate::domain::isolation;
 use crate::domain::orchestration::Switches;
 use crate::domain::proactivity;
 use crate::domain::worktree;
@@ -1043,7 +1044,7 @@ impl<E: Effects> Actions<E> {
 
     /// Replace grants in place so the policy editor and tool inventory see the
     /// same launch settings as the next Turn. `places` begin in the folder of the launch, so
-    /// the Session is in a worktree only when that is one the launch entered.
+    /// the Session is in a worktree, and held to it, only when that is one the launch entered.
     pub fn restore_permissions(
         &mut self,
         policy: Policy,
@@ -1055,6 +1056,10 @@ impl<E: Effects> Actions<E> {
         let mut judged = self.judged();
         let entered = judged.worktree.take();
         judged.worktree = entered.filter(|entered| places.root() == Some(&entered.path));
+        if let (Some(background), Some(root)) = (&mut judged.background, places.root()) {
+            let held = (background.fence.take()).map(|(tree, _)| self.effects.place(&tree));
+            background.fence = isolation::launched_in(&self.effects.place(root), held.as_ref());
+        }
         judged.policy = policy;
         judged.places = places;
         judged.web_search = service;

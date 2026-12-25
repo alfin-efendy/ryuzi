@@ -141,9 +141,13 @@ impl<E: Effects> Actions<E> {
         judged.worktree = Some(session);
     }
 
-    /// A resumed Session goes on in the worktree it was in.
+    /// A resumed Session goes on in the worktree it was in, and a background one's writes are
+    /// held to it. Its job goes on naming the worktree the Session made.
     pub fn resume_in_worktree(&mut self, session: worktree::Session) {
         self.set_root(&session.path);
+        if let Some(background) = &mut self.judged().background {
+            background.fence = Some((session.path.clone(), session.repository.clone()));
+        }
         self.started_in_worktree(session);
     }
 
@@ -588,6 +592,36 @@ mod tests {
                 && result.content.contains("Access is denied. launched"),
             "{result:?}"
         );
+    }
+
+    /// A background Session that goes back to a worktree writes there and not in the shared
+    /// checkout, also when its job names no worktree, and one that leaves it for another
+    /// conversation is no longer held to it.
+    #[test]
+    fn a_resumed_background_session_is_held_to_the_worktree_it_goes_back_to() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let launch = actions.cwd();
+        actions.run_in_background(("0c12c12c".into(), "launched".into()), false, None);
+        let closed = |actions: &Actions<&mut Memory>, file: &Path| {
+            let judged = actions.judged();
+            actions.closed_to_write(&judged, file).is_some()
+        };
+        let trees = ["first", "second"].map(|name| launch.join(".ryuzi/worktrees").join(name));
+        for path in &trees {
+            actions.resume_in_worktree(worktree::Session {
+                repository: launch.clone(),
+                original: launch.clone(),
+                path: path.clone(),
+                branch: None,
+                lock: None,
+                made_from: None,
+            });
+            assert!(closed(&actions, &launch.join("a.txt")));
+            assert!(!closed(&actions, &path.join("a.txt")));
+        }
+        actions.restore_permissions(Policy::default(), places(), Default::default());
+        assert!(!closed(&actions, &launch.join("a.txt")));
     }
 
     /// Memory cannot inspect a Git worktree. An unknown status is not a clean checkout.
