@@ -251,6 +251,8 @@ pub struct Conversation {
     pub(super) job: Option<String>,
     /// Whether the Session is being left for the agent view, once its running tool call ends.
     pub(super) leaving: bool,
+    /// Asks the background service for a Session, which the tests answer themselves.
+    pub(super) service: hand_over::Service,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
     /// The launch options a Session handed over with `/background` takes.
@@ -2097,6 +2099,7 @@ impl Conversation {
             hosted: false,
             job: None,
             leaving: false,
+            service: super::agent_view::hand_over,
             job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,

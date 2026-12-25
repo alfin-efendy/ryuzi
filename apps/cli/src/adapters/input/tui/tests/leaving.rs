@@ -3,6 +3,35 @@
 //! chunk-7efwbsvy.js). What it opens is checked in tests/terminal_agents.rs and tests/background.
 
 use super::*;
+use crate::adapters::output::daemon;
+use crate::domain::background::Launch;
+
+/// Stands in for the background service: it refuses the Session and says which it was asked for.
+fn refused(_: &Path, launch: &Launch) -> Result<daemon::Accepted, String> {
+    Err(launch.to_json().to_string())
+}
+
+/// The Session that the service is asked for once the shell is left, which it refuses.
+fn asked_for(shell: &mut Shell) -> Launch {
+    let until = Instant::now() + Duration::from_secs(10);
+    while shell.conversation.modal() {
+        assert!(Instant::now() < until, "no answer: {:#?}", shell.screen());
+        assert_eq!(shell.conversation.handed_off(&mut shell.transcript), None);
+        thread::sleep(Duration::from_millis(2));
+    }
+    let why = (shell.transcript.iter().rev()).find_map(|entry| match entry {
+        Entry::Notice(why) => why.strip_prefix("Couldn't open the agent view: "),
+        _ => None,
+    });
+    let launch = serde_json::from_str(why.expect("the service's reason")).unwrap();
+    Launch::from_json(&launch).unwrap()
+}
+
+/// What names the job of `launch`, and the last reply it says.
+fn named(launch: &Launch) -> (&str, Option<&str>) {
+    let handed = launch.handed.as_ref().unwrap();
+    (&handed.intent, handed.reply.as_deref())
+}
 
 /// `shell-empty`, `draft-left` and `draft-typed`: within a draft the key moves the cursor.
 #[test]
@@ -61,4 +90,36 @@ fn left_keeps_a_session_with_queued_prompts() {
     assert_eq!(shell.transcript.last(), Some(&Entry::Notice(kept.into())));
     std::fs::write(scratch.0.join("release"), "").unwrap();
     shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// `named` and `shell-only`: the job is named after the conversation's last prompt. A conversation
+/// without a prompt goes along unnamed, and one that Ryuzi's commands alone fill does not.
+#[test]
+fn the_job_is_named_after_the_last_prompt() {
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &["FIRST_REPLY", "SECOND_REPLY"]);
+    shell.conversation.service = refused;
+    shell.enter("/status");
+    shell.key(Key::Esc);
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    assert_eq!((launch.resumed, launch.handed), (None, None));
+    for prompt in ["FIRST_PROMPT", "SECOND_PROMPT"] {
+        shell.prompt(prompt);
+    }
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    assert!(launch.resumed.is_some());
+    assert_eq!(named(&launch), ("SECOND_PROMPT", Some("SECOND_REPLY")));
+
+    let mut boot = Boot::default();
+    let turns = vec![text("BANG_REPLY")];
+    let (mut shell, _record) = tool_shell(&mut boot, turns, allow_bash(), None);
+    shell.conversation.service = refused;
+    shell.prompt("!echo BANG_RAN");
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    assert!(launch.resumed.is_some());
+    assert_eq!(named(&launch), ("(backgrounded)", Some("BANG_REPLY")));
 }

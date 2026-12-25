@@ -21,6 +21,11 @@ const NOTHING_YET: &str = "Nothing to background yet. Send a message first.";
 const FINISHING: &str = "∷ Backgrounding after the current tool finishes…";
 /// What the Session keeps of a command that prints nothing.
 const NO_CONTENT: &str = "(no content)";
+/// What names the job of a conversation without a prompt.
+const UNNAMED: &str = "(backgrounded)";
+
+/// How the service is asked for the Session of a launch in a workspace; why it is not there.
+pub(in super::super) type Service = fn(&Path, &Launch) -> Result<daemon::Accepted, String>;
 
 /// A handoff the service has not answered yet: the command's line, none for the Left key, when it
 /// began, the id of the Session it asks for and the service's answer.
@@ -119,15 +124,18 @@ impl Conversation {
         })
     }
 
-    /// Whether the conversation has something to hand over: a prompt, a reply or a running Turn.
+    /// Whether the conversation has something to hand over: a prompt, a command for the shell
+    /// (agent-view-leaving-120x40.json, `shell-only`), a reply or a running Turn. What a command
+    /// of Ryuzi's said is nothing.
     fn begun(&self) -> bool {
-        let said = |message: &Message| {
-            typed(message).is_some()
-                || replied(message).is_some()
-                || matches!(
-                    message,
-                    Message::Summary(_) | Message::ExpandedPrompt { .. }
-                )
+        let command =
+            |text: &str| text.starts_with("<local-command-") || text.starts_with("<command-name>");
+        let said = |message: &Message| match message {
+            Message::System(_) | Message::Attached(_) => false,
+            Message::UserBlocks(blocks) => {
+                (blocks.iter()).any(|block| !matches!(block, Content::Text(text) if command(text)))
+            }
+            _ => true,
         };
         self.running.is_some() || self.chat.history().iter().any(said)
     }
@@ -136,9 +144,10 @@ impl Conversation {
     fn hand_over(&mut self, line: Option<String>, launch: Launch) {
         let short = launch.short().to_owned();
         let (sender, answer) = mpsc::channel();
+        let service = self.service;
         thread::spawn(move || {
             let workspace = Path::new(&launch.workspace).to_path_buf();
-            let _ = sender.send(super::super::agent_view::hand_over(&workspace, &launch));
+            let _ = sender.send(service(&workspace, &launch));
         });
         self.panel = Some(Panel::Backgrounding(Backgrounding {
             line,
@@ -164,11 +173,12 @@ impl Conversation {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
-        // The job is named after the prompt given now, or else the conversation's first one.
-        let intent = prompt.clone().or_else(|| {
-            let first = self.chat.history().iter().find_map(typed);
-            first.or_else(|| self.running.as_ref()?.prompt.as_ref().map(Draft::text))
-        });
+        // The job is named after the prompt given now, or else the conversation's last one
+        // (agent-view-leaving-120x40.json, `named`; chunk-91ax2v50.js, `aUt`).
+        let intent = (prompt.clone())
+            .or_else(|| self.running.as_ref()?.prompt.as_ref().map(Draft::text))
+            .or_else(|| self.chat.history().iter().rev().find_map(typed))
+            .or_else(|| self.begun().then(|| UNNAMED.to_owned()));
         let reply = (self.chat.history().iter().rev()).find_map(replied);
         // The job record takes these from the conversation: no credential Ryuzi holds goes there.
         let mask = self.credential_mask();
