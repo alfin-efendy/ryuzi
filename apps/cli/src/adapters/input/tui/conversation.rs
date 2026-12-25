@@ -127,6 +127,20 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .transcript_path()
 }
 
+/// The entry the classic renderer's screen starts with after a compaction: it names the journal's
+/// file, `path`, when there is one, and the /rewind point of the `/compact` `command`.
+fn compacted_entry(
+    path: Option<std::path::PathBuf>,
+    places: Option<&Places>,
+    command: Option<usize>,
+) -> Entry {
+    let home = places.and_then(|p| p.home.as_deref());
+    Entry::Compacted {
+        path: path.map(|path| super::view::shown_workspace(&path, home)),
+        command,
+    }
+}
+
 /// Saves a rule a prompt's second choice allows from now on, in the local settings of the folder
 /// the Session works in.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
@@ -472,19 +486,20 @@ fn transcript(
         let checkpoint = checkpoints.next_if(|&(_, position)| position == at);
         if let Record::Message(Message::Summary(summary)) = record {
             if starts_at == Some(at) {
-                let start = super::rewind::kept_from(&entries, &journal::history(&records[..at]));
-                let home = places.and_then(|p| p.home.as_deref());
-                let path = recorder.transcript_path();
-                let compacted = Entry::Compacted {
-                    path: path.map(|path| super::view::shown_workspace(&path, home)),
-                    command: checkpoint.map(|(index, _)| index),
-                };
-                let before = entries.len();
-                let summary = summary.clone();
-                super::rewind::replace_compacted(&mut entries, points, compacted, summary, start);
+                let history = journal::history(&records[..at]);
+                let command = checkpoint.map(|(index, _)| index);
+                let end = entries.len();
+                let start = super::rewind::replace_compacted(
+                    &mut entries,
+                    points,
+                    compacted_entry(recorder.transcript_path(), places, command),
+                    summary.clone(),
+                    journal::shown_reply(&history),
+                    end,
+                );
                 // The Turn that a compaction between its rounds belongs to goes on.
                 if let Some((from, _)) = &mut turn {
-                    *from = (*from).max(start) + entries.len() - before;
+                    *from = (*from).max(start) - start + super::rewind::COMPACTED_HEAD;
                 }
             } else {
                 entries.push(Entry::Summary(summary.clone()));
@@ -946,6 +961,9 @@ pub(super) fn gerund(description: &str) -> String {
 }
 
 enum Event {
+    /// A compaction between the Turn's rounds left this summary and kept the round that the
+    /// Model's message starts.
+    Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
     /// A call needs approval; the answer goes back on the sender.
@@ -993,7 +1011,7 @@ impl Event {
             | driver::Event::Replied(_)
             | driver::Event::StopHookError
             | driver::Event::CompactionStarted
-            | driver::Event::CompactionFinished(_)
+            | driver::Event::CompactionFinished(Err(_))
             | driver::Event::Part(_)
             | driver::Event::AgentStarted(_)
             | driver::Event::AgentPart(_)
@@ -1001,6 +1019,9 @@ impl Event {
             | driver::Event::Fallback(_)
             | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
+            driver::Event::CompactionFinished(Ok(boundary)) => {
+                Event::Compacted(boundary.summary?, boundary.reply)
+            }
             driver::Event::StopBlock(text)
             | driver::Event::StopCapped(text)
             | driver::Event::Reminded(text)
@@ -1739,7 +1760,7 @@ impl Conversation {
         };
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
-            let pending = op.automatic.unwrap();
+            let mut pending = op.automatic.unwrap();
             if let Ok(OperationResult::Automatic(summary)) = response {
                 let mut recorder = self
                     .journal
@@ -1748,6 +1769,7 @@ impl Conversation {
                 if let Some(recorder) = &mut recorder {
                     recorder.protect(self.chat.credential_mask());
                 }
+                let reply = journal::shown_reply(self.chat.history()).cloned();
                 let saved = summary.apply(
                     &mut self.chat,
                     recorder.as_deref_mut(),
@@ -1757,11 +1779,34 @@ impl Conversation {
                 match saved {
                     Ok((summary, _)) => {
                         self.compact_reads();
+                        if self.classic {
+                            let waits = match &pending {
+                                Waiting::Job(scheduled) => scheduled.row,
+                                Waiting::Prompt(_) => transcript.len(),
+                            };
+                            let path = self.journal.as_ref().and_then(transcript_path);
+                            let compacted = compacted_entry(path, self.places.as_ref(), None);
+                            let start = super::rewind::replace_compacted(
+                                transcript,
+                                &mut self.points,
+                                compacted,
+                                summary,
+                                reply.as_ref(),
+                                waits,
+                            );
+                            if let Waiting::Job(scheduled) = &mut pending {
+                                let row = scheduled.row - start + super::rewind::COMPACTED_HEAD;
+                                self.move_tick(scheduled.row, row);
+                                scheduled.row = row;
+                            }
+                            self.reprint = true;
+                        } else {
+                            transcript.push(Entry::Summary(summary));
+                        }
                         for point in &mut self.points {
                             point.history = None;
                         }
                         self.omitted.clear();
-                        transcript.push(Entry::Summary(summary));
                     }
                     Err(why) => {
                         transcript.push(Entry::Notice(format!("Could not save the summary: {why}")))
@@ -1844,7 +1889,7 @@ impl Conversation {
                     }
                 }
                 let mut result = vec!["Compacted (ctrl+o to see full summary)".to_owned()];
-                let start = super::rewind::kept_from(transcript, self.chat.history());
+                let reply = journal::shown_reply(self.chat.history()).cloned();
                 let names = self.chat.compact(summary.clone());
                 if !names.is_empty() {
                     result.push(format!("Skills restored ({})", names.join(", ")));
@@ -1855,23 +1900,24 @@ impl Conversation {
                             .push(Entry::Notice(format!("Could not save the command: {why}")));
                     }
                 }
-                let path = journal.as_ref().and_then(|j| j.transcript_path());
                 drop(journal);
                 self.compact_reads();
                 // The classic renderer's screen starts here; the fullscreen one keeps the Turns
                 // and reads the summary after them.
                 if self.classic {
-                    let home = self.places.as_ref().and_then(|p| p.home.as_deref());
-                    let compacted = Entry::Compacted {
-                        path: path.map(|path| super::view::shown_workspace(&path, home)),
-                        command: self.journal.is_some().then_some(self.prompts),
-                    };
+                    let compacted = compacted_entry(
+                        self.journal.as_ref().and_then(transcript_path),
+                        self.places.as_ref(),
+                        self.journal.is_some().then_some(self.prompts),
+                    );
+                    let end = transcript.len();
                     super::rewind::replace_compacted(
                         transcript,
                         &mut self.points,
                         compacted,
                         summary.clone(),
-                        start,
+                        reply.as_ref(),
+                        end,
                     );
                     self.reprint = true;
                 }

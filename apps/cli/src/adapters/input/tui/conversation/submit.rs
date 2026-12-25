@@ -806,6 +806,15 @@ impl Conversation {
                 );
                 continue;
             }
+            if let Event::Compacted(summary, reply) = event {
+                let banner = self.classic.then(|| {
+                    let path = self.journal.as_ref().and_then(transcript_path);
+                    super::compacted_entry(path, self.places.as_ref(), None)
+                });
+                self.reprint |= banner.is_some();
+                running.compacted(banner, summary, reply, transcript, &mut self.points);
+                continue;
+            }
             running.tool_event(
                 event,
                 Instant::now(),
