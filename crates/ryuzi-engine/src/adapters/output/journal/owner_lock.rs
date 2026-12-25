@@ -17,7 +17,7 @@ use crate::adapters::output::history;
 /// What a writer that no longer holds the lock is told.
 pub(super) const NOT_OWNER: &str = "this process no longer owns the Session";
 /// How long a lock file may stay without a readable owner while its writer fills it in.
-const LOCK_FILLING: Duration = Duration::from_secs(2);
+pub(super) const LOCK_FILLING: Duration = Duration::from_secs(2);
 
 /// Why a journal cannot be opened for writing.
 #[derive(Debug)]
@@ -60,8 +60,9 @@ pub fn held(journal: &Path) -> bool {
 }
 
 /// Takes the lock at `lock` for this process with `nonce`: creates it, or, when it exists, takes
-/// it over once its owner is verified dead. A live owner keeps it.
-pub(super) fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
+/// it over once its owner is verified dead. A live owner keeps it. What stands in the way for a
+/// moment is waited for as long as `patience`; with none, a lock being filled in stays.
+pub(super) fn acquire(lock: &Path, nonce: &str, patience: Duration) -> Result<(), OpenError> {
     let started = Instant::now();
     loop {
         match OpenOptions::new().write(true).create_new(true).open(lock) {
@@ -86,26 +87,29 @@ pub(super) fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
                         .and_then(|at| at.elapsed().ok())
                         .is_some_and(|age| age < LOCK_FILLING)
                 };
-                match owner(lock) {
+                let waits = started.elapsed() < patience;
+                let in_the_way = match owner(lock) {
                     Some(owner) if owner.alive() => return Err(OpenError::InUse(owner.pid)),
                     // Being filled in by the writer that just made it.
-                    None if filling() && started.elapsed() < LOCK_FILLING => {
-                        thread::sleep(Duration::from_millis(10));
-                    }
+                    None if filling() && (waits || patience.is_zero()) => Some(error),
                     // A dead owner's lock goes. Another process that reads it at that moment, or
                     // removes it first, keeps Windows from removing it for a moment.
                     _ => match fs::remove_file(lock) {
-                        Err(error)
-                            if error.kind() == io::ErrorKind::PermissionDenied
-                                && started.elapsed() < LOCK_FILLING =>
-                        {
-                            thread::sleep(Duration::from_millis(10));
+                        Err(kept) if kept.kind() == io::ErrorKind::PermissionDenied => Some(kept),
+                        Err(kept) if kept.kind() != io::ErrorKind::NotFound => {
+                            return Err(OpenError::Io(kept))
                         }
-                        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                            return Err(OpenError::Io(error))
-                        }
-                        _ => {}
+                        // No lock is there and none can be made: Windows still removes the last
+                        // one, or the folder takes no new file.
+                        Err(_) if error.kind() == io::ErrorKind::PermissionDenied => Some(error),
+                        _ => None,
                     },
+                };
+                if let Some(error) = in_the_way {
+                    if !waits {
+                        return Err(OpenError::Io(error));
+                    }
+                    thread::sleep(Duration::from_millis(10));
                 }
             }
             Err(error) => return Err(OpenError::Io(error)),
@@ -120,10 +124,10 @@ pub struct Held {
 }
 
 impl Held {
-    /// The lock file at `lock`, unless a process that runs holds it or it cannot be written.
+    /// The lock file at `lock`, unless a process that runs holds it or it cannot be written now.
     pub fn take(lock: &Path) -> Option<Held> {
         let nonce = history::new_session_id();
-        acquire(lock, &nonce).ok()?;
+        acquire(lock, &nonce, Duration::ZERO).ok()?;
         Some(Held {
             lock: lock.to_path_buf(),
             nonce,
@@ -221,5 +225,51 @@ mod tests {
         .unwrap();
         let (taken, _) = Writer::open(journal, Path::new("ws"), Entrypoint::Print).unwrap();
         assert!(taken.holds());
+    }
+
+    /// Makes `folder` take no new file.
+    #[cfg(windows)]
+    fn close(folder: &Path) {
+        let mut icacls = std::process::Command::new("icacls");
+        icacls.arg(folder).args(["/deny", "*S-1-1-0:(WD)"]);
+        let done = icacls.stdout(std::process::Stdio::null()).status();
+        assert!(done.unwrap().success());
+    }
+
+    #[cfg(unix)]
+    fn close(folder: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+
+    /// The scheduled jobs are looked at again within a second. A lock that another shell fills in
+    /// at that moment, one with a folder in its place and one whose folder takes no new file are
+    /// not waited for, and what is there stays.
+    #[test]
+    fn a_held_lock_that_cannot_be_taken_now_is_not_waited_for() {
+        let scratch = Scratch::new("lock-not-now");
+        let filling = scratch.0.join("filling.lock");
+        fs::write(&filling, "").unwrap();
+        let folder = scratch.0.join("folder.lock");
+        fs::create_dir(&folder).unwrap();
+        let closed = scratch.0.join("closed");
+        fs::create_dir(&closed).unwrap();
+        close(&closed);
+        let locks = [filling, folder, closed.join("any.lock")];
+        let taken = locks.each_ref().map(|lock| {
+            let (send, taken) = std::sync::mpsc::channel();
+            let lock = lock.clone();
+            thread::spawn(move || send.send(Held::take(&lock).is_some()));
+            taken.recv_timeout(LOCK_FILLING / 2)
+        });
+        assert_eq!(taken, [Ok(false); 3]);
+        assert_eq!(locks.map(|lock| lock.exists()), [true, true, false]);
+        // A journal's writer waits too, and then says why it has no lock.
+        let refused = acquire(&closed.join("any.lock"), "n", Duration::from_millis(20));
+        let refused = refused.map_err(|error| match error {
+            OpenError::Io(error) => error.kind(),
+            OpenError::InUse(pid) => panic!("in use by {pid}"),
+        });
+        assert_eq!(refused, Err(io::ErrorKind::PermissionDenied));
     }
 }
