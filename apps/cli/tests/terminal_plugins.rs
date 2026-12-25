@@ -11,11 +11,17 @@
 
 mod common;
 
+use std::env;
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
+use std::thread;
 
 use common::json::Json;
-use common::shell::{assert_rows, keys, text, wait_exit, wait_for, Probe, Step, PRODUCT, VERSION};
+use common::shell::{
+    assert_rows, keys, post, text, wait_exit, wait_for, Probe, Step, PRODUCT, VERSION,
+};
 
 fn composer() -> Step {
     wait_for("composer", &format!("{PRODUCT} v{VERSION}"))
@@ -218,4 +224,57 @@ fn a_prune_asks_at_a_terminal() {
         installed.sort_unstable();
         assert_eq!(installed, case["installedAfter"].strings(), "{name}");
     }
+}
+
+/// Ctrl+C while `plugin marketplace add` waits for a silent server ends it and its git, and
+/// leaves neither a half checkout nor a record.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_ends_a_clone_and_leaves_nothing() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // The harness asks for /asked and gets its answer once git waits for one too.
+    let server = thread::spawn(move || {
+        let (mut harness, mut git): (Option<TcpStream>, Option<TcpStream>) = (None, None);
+        while harness.is_none() || git.is_none() {
+            let mut reader = BufReader::new(listener.accept().unwrap().0);
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let which = match first.contains("/asked") {
+                true => &mut harness,
+                false => &mut git,
+            };
+            *which = Some(reader.into_inner());
+        }
+        let answer = b"HTTP/1.1 204 No Content
+Connection: close
+
+";
+        harness.unwrap().write_all(answer).unwrap();
+        // Until git's side of the connection is gone.
+        let _ = git.unwrap().read_to_end(&mut Vec::new());
+    });
+    let probe = Probe::new();
+    let workspace = probe.dir("workspace");
+    probe.seed_profile(&[&workspace]);
+    let path = env::var("PATH").unwrap();
+    let args = [
+        "plugin",
+        "marketplace",
+        "add",
+        &format!("http://127.0.0.1:{port}/acme/tools.git"),
+    ];
+    let steps = [
+        post("asked", &format!("http://127.0.0.1:{port}/asked")),
+        keys("stop", &["Ctrl+C"]),
+        wait_exit("after"),
+    ];
+    let extra = [("PATH", path), ("GIT_CONFIG_NOSYSTEM", "1".to_owned())];
+    let capture = probe.launch_with(&args, &workspace, (120, 40), &steps, &extra);
+    assert_eq!(capture.exit_code(), 130);
+    server.join().unwrap();
+    let plugins = probe.dir("profile").join("plugins");
+    assert!(!plugins.join("known_marketplaces.json").exists());
+    let markets = fs::read_dir(plugins.join("marketplaces")).unwrap();
+    assert_eq!(markets.count(), 0);
 }
