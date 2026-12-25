@@ -7,9 +7,9 @@
  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
  "evidenceId": "1e67210c-ce43-531b-9656-e5f3b33b9a8d",
  "conditions": [
-  "Offline in a command sandbox, print runs of the pinned binary through the probe harness (b2.py) with the drivers f10_34_cases.py, f10_34_edges.py, f10_34_deps.py, f10_34_json.py, f10_34_scopes.py, f10_34_order.py, f10_34_load.py and f10_34_more.py, then built by f10_34_fixture.py. Each case has a fresh home, profile and workspace under one run folder, a trusted workspace, a dummy key, and both proxy variables on a dead loopback port. No file of the user's home is read and no request leaves 127.0.0.1.",
-  "A case is seeded with the files `contributions.market` overlaid with its `seed`: no earlier launch writes them. Their form is what the binary's own `plugin marketplace add` and `plugin install` wrote in a discovery run, with fixed times. `expect.changed` names every file and empty folder that differs after the command; null is one that is gone. Only profile/settings.json, profile/plugins/ and ws/ are compared.",
-  "In the texts, {ws} is the workspace, {profile} the profile folder, {/} the separator after them, and {now} the time in milliseconds that .orphaned_at holds.",
+  "Offline in a command sandbox, print runs of the pinned binary through the probe harness (b2.py) with the drivers f10_34_cases.py, f10_34_edges.py, f10_34_deps.py, f10_34_json.py, f10_34_scopes.py, f10_34_order.py, f10_34_load.py, f10_34_more.py, f10_34_review.py and f10_34_last.py, then built by f10_34_fixture.py. Each case has a fresh home, profile and workspace under one run folder, a trusted workspace, a dummy key, and both proxy variables on a dead loopback port. No file of the user's home is read and no request leaves 127.0.0.1.",
+  "A case is seeded with the files `contributions.market` overlaid with its `seed`: no earlier launch writes them. Their form is what the binary's own `plugin marketplace add` and `plugin install` wrote in a discovery run, with fixed times. `expect.changed` names every file and empty folder that differs after the command; null is one that is gone. `readOnly` names files that were read-only during the command, and `inUse` files another process held open without sharing their deletion. Only profile/settings.json, profile/plugins/ and ws/ are compared.",
+  "In the texts, {ws} is the workspace, {profile} the profile folder, {/} the separator after them, `{ws, small drive letter}` and `{ws, slashes}` the workspace with a lower-case drive letter and with forward slashes, and {now} the time in milliseconds that .orphaned_at holds.",
   "No managed settings were used, so nothing was replaced by an organization: the set-aside cases seed the keys the reference reads, `.set-aside/{holder}/{plugin}` in the `pluginConfigs` of profile/settings.json (read from the reference's source, not produced by it). The secrets beside them, `pluginSecrets` in the secure storage, are not seeded and not recorded."
  ],
  "contributions": {
@@ -353,6 +353,140 @@
    },
    "expect": {
     "stdoutUtf8": "No options or secrets are set aside for p-alone@c10-market.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "changed": {}
+   }
+  },
+  {
+   "name": "review/r-read-only",
+   "argv": [
+    "plugin",
+    "restore-set-aside",
+    "p-alone@c10-market"
+   ],
+   "seed": {
+    "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}{/}market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"p-alone@c10-market\": true\n  },\n  \"pluginConfigs\": {\n    \"p-alone@c10-market\": {\n      \"options\": {\n        \"b\": \"now\",\n        \"c\": \"now\"\n      }\n    },\n    \".set-aside/first/p-alone@c10-market\": {\n      \"options\": {\n        \"a\": \"old1\",\n        \"b\": \"old1\",\n        \"d\": \"old1\"\n      }\n    },\n    \".set-aside/second/p-alone@c10-market\": {\n      \"options\": {\n        \"a\": \"old2\",\n        \"e\": \"old2\"\n      }\n    },\n    \".set-aside/first/p-other@c10-market\": {\n      \"options\": {\n        \"a\": \"keep\"\n      }\n    }\n  }\n}",
+    "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"p-alone@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profile}{/}plugins{/}cache{/}c10-market{/}p-alone{/}1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"2026-12-01T00:00:00.000Z\",\n        \"lastUpdated\": \"2026-12-01T00:00:00.000Z\"\n      }\n    ]\n  }\n}",
+    "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}{/}market\"\n    },\n    \"installLocation\": \"{ws}{/}market\",\n    \"lastUpdated\": \"2026-12-01T00:00:00.000Z\"\n  }\n}",
+    "profile/plugins/cache/c10-market/p-alone/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"p-alone\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"o\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"p-alone\",\n      \"source\": \"./plugins/p-alone\"\n    },\n    {\n      \"name\": \"p-other\",\n      \"source\": \"./plugins/p-other\"\n    },\n    {\n      \"name\": \"p-dep\",\n      \"source\": \"./plugins/p-dep\"\n    },\n    {\n      \"name\": \"p-main\",\n      \"source\": \"./plugins/p-main\"\n    },\n    {\n      \"name\": \"d1\",\n      \"source\": \"./plugins/d1\"\n    },\n    {\n      \"name\": \"d2\",\n      \"source\": \"./plugins/d2\"\n    },\n    {\n      \"name\": \"d3\",\n      \"source\": \"./plugins/d3\"\n    },\n    {\n      \"name\": \"d4\",\n      \"source\": \"./plugins/d4\"\n    },\n    {\n      \"name\": \"d5\",\n      \"source\": \"./plugins/d5\"\n    },\n    {\n      \"name\": \"d6\",\n      \"source\": \"./plugins/d6\"\n    }\n  ]\n}",
+    "ws/market/plugins/d1/.claude-plugin/plugin.json": "{\n  \"name\": \"d1\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d1/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d2/.claude-plugin/plugin.json": "{\n  \"name\": \"d2\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d2/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d3/.claude-plugin/plugin.json": "{\n  \"name\": \"d3\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d3/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d4/.claude-plugin/plugin.json": "{\n  \"name\": \"d4\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d4/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d5/.claude-plugin/plugin.json": "{\n  \"name\": \"d5\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d5/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d6/.claude-plugin/plugin.json": "{\n  \"name\": \"d6\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d6/commands/hi.md": "---\ndescription: hi\n---\nhi\n"
+   },
+   "readOnly": [
+    "profile/settings.json"
+   ],
+   "expect": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "Your user settings file could not be changed, so nothing was restored or discarded. Try again once it can be.\n",
+    "exitCode": 1,
+    "changed": {}
+   }
+  },
+  {
+   "name": "review/r-three-holders",
+   "argv": [
+    "plugin",
+    "restore-set-aside",
+    "p-alone@c10-market"
+   ],
+   "seed": {
+    "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}{/}market\"\n      }\n    }\n  },\n  \"pluginConfigs\": {\n    \"p-alone@c10-market\": {\n      \"options\": {\n        \"c\": \"now\",\n        \"b\": \"now\"\n      }\n    },\n    \".set-aside/2026-12-03T00-00-00Z.0123456789ab/p-alone@c10-market\": {\n      \"options\": {\n        \"e\": \"3\",\n        \"a\": \"3\",\n        \"b\": \"3\"\n      }\n    },\n    \".set-aside/2026-12-01T00-00-00Z.0123456789ab/p-alone@c10-market\": {\n      \"options\": {\n        \"a\": \"1\",\n        \"b\": \"1\",\n        \"c\": \"1\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-market\": {\n      \"options\": {\n        \"d\": \"2\",\n        \"a\": \"2\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-market/srv\": {\n      \"options\": {\n        \"s\": \"2\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-marketplace\": {\n      \"options\": {\n        \"s\": \"other\"\n      }\n    }\n  }\n}",
+    "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}{/}market\"\n    },\n    \"installLocation\": \"{ws}{/}market\",\n    \"lastUpdated\": \"2026-12-01T00:00:00.000Z\"\n  }\n}",
+    "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"o\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"p-alone\",\n      \"source\": \"./plugins/p-alone\"\n    },\n    {\n      \"name\": \"p-other\",\n      \"source\": \"./plugins/p-other\"\n    },\n    {\n      \"name\": \"p-dep\",\n      \"source\": \"./plugins/p-dep\"\n    },\n    {\n      \"name\": \"p-main\",\n      \"source\": \"./plugins/p-main\"\n    },\n    {\n      \"name\": \"d1\",\n      \"source\": \"./plugins/d1\"\n    },\n    {\n      \"name\": \"d2\",\n      \"source\": \"./plugins/d2\"\n    },\n    {\n      \"name\": \"d3\",\n      \"source\": \"./plugins/d3\"\n    },\n    {\n      \"name\": \"d4\",\n      \"source\": \"./plugins/d4\"\n    },\n    {\n      \"name\": \"d5\",\n      \"source\": \"./plugins/d5\"\n    },\n    {\n      \"name\": \"d6\",\n      \"source\": \"./plugins/d6\"\n    }\n  ]\n}",
+    "ws/market/plugins/d1/.claude-plugin/plugin.json": "{\n  \"name\": \"d1\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d1/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d2/.claude-plugin/plugin.json": "{\n  \"name\": \"d2\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d2/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d3/.claude-plugin/plugin.json": "{\n  \"name\": \"d3\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d3/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d4/.claude-plugin/plugin.json": "{\n  \"name\": \"d4\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d4/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d5/.claude-plugin/plugin.json": "{\n  \"name\": \"d5\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d5/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d6/.claude-plugin/plugin.json": "{\n  \"name\": \"d6\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d6/commands/hi.md": "---\ndescription: hi\n---\nhi\n"
+   },
+   "expect": {
+    "stdoutUtf8": "Restored the options and secrets set aside for p-alone@c10-market. Any plugin installed under that id can read them. What it saved in its data folder is not moved: `claude plugin list` says where that is.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "changed": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}{/}market\"\n      }\n    }\n  },\n  \"pluginConfigs\": {\n    \"p-alone@c10-market\": {\n      \"options\": {\n        \"c\": \"now\",\n        \"b\": \"now\",\n        \"a\": \"3\",\n        \"d\": \"2\",\n        \"e\": \"3\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-marketplace\": {\n      \"options\": {\n        \"s\": \"other\"\n      }\n    },\n    \"p-alone@c10-market/srv\": {\n      \"options\": {\n        \"s\": \"2\"\n      }\n    }\n  }\n}\n"
+    }
+   }
+  },
+  {
+   "name": "review/r-three-holders-discard",
+   "argv": [
+    "plugin",
+    "restore-set-aside",
+    "p-alone@c10-market",
+    "--discard"
+   ],
+   "seed": {
+    "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}{/}market\"\n      }\n    }\n  },\n  \"pluginConfigs\": {\n    \"p-alone@c10-market\": {\n      \"options\": {\n        \"c\": \"now\",\n        \"b\": \"now\"\n      }\n    },\n    \".set-aside/2026-12-03T00-00-00Z.0123456789ab/p-alone@c10-market\": {\n      \"options\": {\n        \"e\": \"3\",\n        \"a\": \"3\",\n        \"b\": \"3\"\n      }\n    },\n    \".set-aside/2026-12-01T00-00-00Z.0123456789ab/p-alone@c10-market\": {\n      \"options\": {\n        \"a\": \"1\",\n        \"b\": \"1\",\n        \"c\": \"1\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-market\": {\n      \"options\": {\n        \"d\": \"2\",\n        \"a\": \"2\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-market/srv\": {\n      \"options\": {\n        \"s\": \"2\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-marketplace\": {\n      \"options\": {\n        \"s\": \"other\"\n      }\n    }\n  }\n}",
+    "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}{/}market\"\n    },\n    \"installLocation\": \"{ws}{/}market\",\n    \"lastUpdated\": \"2026-12-01T00:00:00.000Z\"\n  }\n}",
+    "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"o\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"p-alone\",\n      \"source\": \"./plugins/p-alone\"\n    },\n    {\n      \"name\": \"p-other\",\n      \"source\": \"./plugins/p-other\"\n    },\n    {\n      \"name\": \"p-dep\",\n      \"source\": \"./plugins/p-dep\"\n    },\n    {\n      \"name\": \"p-main\",\n      \"source\": \"./plugins/p-main\"\n    },\n    {\n      \"name\": \"d1\",\n      \"source\": \"./plugins/d1\"\n    },\n    {\n      \"name\": \"d2\",\n      \"source\": \"./plugins/d2\"\n    },\n    {\n      \"name\": \"d3\",\n      \"source\": \"./plugins/d3\"\n    },\n    {\n      \"name\": \"d4\",\n      \"source\": \"./plugins/d4\"\n    },\n    {\n      \"name\": \"d5\",\n      \"source\": \"./plugins/d5\"\n    },\n    {\n      \"name\": \"d6\",\n      \"source\": \"./plugins/d6\"\n    }\n  ]\n}",
+    "ws/market/plugins/d1/.claude-plugin/plugin.json": "{\n  \"name\": \"d1\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d1/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d2/.claude-plugin/plugin.json": "{\n  \"name\": \"d2\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d2/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d3/.claude-plugin/plugin.json": "{\n  \"name\": \"d3\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d3/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d4/.claude-plugin/plugin.json": "{\n  \"name\": \"d4\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d4/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d5/.claude-plugin/plugin.json": "{\n  \"name\": \"d5\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d5/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d6/.claude-plugin/plugin.json": "{\n  \"name\": \"d6\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d6/commands/hi.md": "---\ndescription: hi\n---\nhi\n"
+   },
+   "expect": {
+    "stdoutUtf8": "Discarded the options and secrets set aside for p-alone@c10-market.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "changed": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}{/}market\"\n      }\n    }\n  },\n  \"pluginConfigs\": {\n    \"p-alone@c10-market\": {\n      \"options\": {\n        \"c\": \"now\",\n        \"b\": \"now\"\n      }\n    },\n    \".set-aside/2026-12-02T00-00-00Z.0123456789ab/p-alone@c10-marketplace\": {\n      \"options\": {\n        \"s\": \"other\"\n      }\n    }\n  }\n}\n"
+    }
+   }
+  },
+  {
+   "name": "last/r-operand-text",
+   "argv": [
+    "plugin",
+    "restore-set-aside",
+    "p\u001b[31mred\u0007@m"
+   ],
+   "seed": {
+    "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}{/}market\"\n      }\n    }\n  }\n}",
+    "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}{/}market\"\n    },\n    \"installLocation\": \"{ws}{/}market\",\n    \"lastUpdated\": \"2026-12-01T00:00:00.000Z\"\n  }\n}",
+    "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"o\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"p-alone\",\n      \"source\": \"./plugins/p-alone\"\n    },\n    {\n      \"name\": \"p-other\",\n      \"source\": \"./plugins/p-other\"\n    },\n    {\n      \"name\": \"p-dep\",\n      \"source\": \"./plugins/p-dep\"\n    },\n    {\n      \"name\": \"p-main\",\n      \"source\": \"./plugins/p-main\"\n    },\n    {\n      \"name\": \"d1\",\n      \"source\": \"./plugins/d1\"\n    },\n    {\n      \"name\": \"d2\",\n      \"source\": \"./plugins/d2\"\n    },\n    {\n      \"name\": \"d3\",\n      \"source\": \"./plugins/d3\"\n    },\n    {\n      \"name\": \"d4\",\n      \"source\": \"./plugins/d4\"\n    },\n    {\n      \"name\": \"d5\",\n      \"source\": \"./plugins/d5\"\n    },\n    {\n      \"name\": \"d6\",\n      \"source\": \"./plugins/d6\"\n    }\n  ]\n}",
+    "ws/market/plugins/d1/.claude-plugin/plugin.json": "{\n  \"name\": \"d1\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d1/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d2/.claude-plugin/plugin.json": "{\n  \"name\": \"d2\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d2/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d3/.claude-plugin/plugin.json": "{\n  \"name\": \"d3\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d3/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d4/.claude-plugin/plugin.json": "{\n  \"name\": \"d4\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d4/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d5/.claude-plugin/plugin.json": "{\n  \"name\": \"d5\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d5/commands/hi.md": "---\ndescription: hi\n---\nhi\n",
+    "ws/market/plugins/d6/.claude-plugin/plugin.json": "{\n  \"name\": \"d6\",\n  \"version\": \"1.0.0\"\n}",
+    "ws/market/plugins/d6/commands/hi.md": "---\ndescription: hi\n---\nhi\n"
+   },
+   "expect": {
+    "stdoutUtf8": "No options or secrets are set aside for pred @m.\n",
     "stderrUtf8": "",
     "exitCode": 0,
     "changed": {}

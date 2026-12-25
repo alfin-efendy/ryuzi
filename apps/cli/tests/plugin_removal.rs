@@ -32,6 +32,10 @@ fn fixture(name: &str) -> Value {
 /// The comparator's names in Ryuzi's.
 fn ryuzi(text: &str) -> String {
     text.replace("claude plugin", "ryuzi plugin")
+        .replace("claude update", "ryuzi update")
+        .replace("Claude Code", "Ryuzi")
+        .replace("your claude.ai account", "your hosted account")
+        .replace("Manage it on claude.ai", "Manage it in your hosted account")
         .replace(".claude-plugin", ".ryuzi-plugin")
         .replace(".claude/", ".ryuzi/")
         .replace(".claude{/}", ".ryuzi{/}")
@@ -45,7 +49,13 @@ fn placed(text: &str, dirs: &FreshDirs, json: bool) -> String {
         false => path.to_owned(),
     };
     let folder = |path: &Path| shown(&path.to_string_lossy());
+    let ws = dirs.workspace.to_string_lossy();
+    let small = format!("{}{}", ws[..1].to_lowercase(), &ws[1..]);
     ryuzi(text)
+        .replace("{ws, small drive letter}", &shown(&small))
+        .replace("{ws, slashes}", &ws.replace('\\', "/"))
+        // The recorded profile was in the home folder; this run's is beside it.
+        .replace(&shown("~\\profile"), &folder(dirs.dir("config")))
         .replace("{ws}", &folder(&dirs.workspace))
         .replace("{profile}", &folder(dirs.dir("config")))
         .replace("{/}", &shown(MAIN_SEPARATOR_STR))
@@ -110,6 +120,35 @@ fn found(dirs: &FreshDirs) -> Files {
     files
 }
 
+/// Leaves out why a file could not be written: each program has the system's words for it in its
+/// own form.
+fn without_detail(text: String) -> String {
+    let text = text.replace("EPERM: operation not permitted, open '", "");
+    let text = text.replace("installed_plugins.json'", "installed_plugins.json");
+    let text = text.replace(" could not be written: Access is denied. (os error 5)", "");
+    let (start, end) = ("the settings change failed (", "). It is still installed");
+    match (text.find(start), text.rfind(end)) {
+        (Some(from), Some(to)) => format!("{}{}", &text[..from + start.len()], &text[to..]),
+        _ => text,
+    }
+}
+
+/// Sets whether the file is read-only, as the recording had it.
+fn set_read_only(file: &Path, read_only: bool) {
+    let mut permissions = fs::metadata(file).unwrap().permissions();
+    permissions.set_readonly(read_only);
+    fs::set_permissions(file, permissions).unwrap();
+}
+
+/// Opens the file without sharing its deletion, as another program that uses it does.
+fn hold(file: &Path) -> fs::File {
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0x1 | 0x2);
+    options.open(file).unwrap()
+}
+
 /// Replays one case of `fixture` and says how it differs from the recording.
 fn replay(fixture: &Value, name: &str) -> Result<(), String> {
     let case = fixture["cases"]
@@ -131,6 +170,16 @@ fn replay(fixture: &Value, name: &str) -> Result<(), String> {
         fs::write(file, placed(text, &dirs, path.ends_with(".json"))).unwrap();
     }
 
+    let listed = |field: &str| -> Vec<std::path::PathBuf> {
+        let paths = case[field].as_array().into_iter().flatten();
+        paths
+            .map(|path| location(&dirs, &ryuzi(path.as_str().unwrap())))
+            .collect()
+    };
+    let read_only = listed("readOnly");
+    read_only.iter().for_each(|file| set_read_only(file, true));
+    let held: Vec<fs::File> = listed("inUse").iter().map(|file| hold(file)).collect();
+
     let argv: Vec<&str> = case["argv"]
         .as_array()
         .unwrap()
@@ -144,6 +193,8 @@ fn replay(fixture: &Value, name: &str) -> Result<(), String> {
         .stdin(Stdio::null())
         .output()
         .expect("run the packaged binary");
+    drop(held);
+    read_only.iter().for_each(|file| set_read_only(file, false));
 
     let expect = &case["expect"];
     let mut wrong = Vec::new();
@@ -157,11 +208,11 @@ fn replay(fixture: &Value, name: &str) -> Result<(), String> {
     for (stream, bytes) in [("stdoutUtf8", output.stdout), ("stderrUtf8", output.stderr)] {
         let text = expect[stream].as_str().unwrap();
         let expected = placed(text, &dirs, text.starts_with('{'));
-        check(
-            stream,
-            expected,
-            String::from_utf8_lossy(&bytes).into_owned(),
-        );
+        let actual = String::from_utf8_lossy(&bytes).into_owned();
+        match read_only.is_empty() {
+            true => check(stream, expected, actual),
+            false => check(stream, without_detail(expected), without_detail(actual)),
+        }
     }
     check(
         "exit status",
@@ -251,6 +302,12 @@ const SCOPES: &[&str] = &[
     "edge/u-market-unknown",
     "edge/u-no-cache",
     "r-uninstall",
+    "review/u-enabled-case",
+    "review/u-local-off",
+    "last/u-enabled-versions",
+    "last/u-two-versions",
+    "last/u-record-empty",
+    "last/u-record-managed",
 ];
 
 /// The spellings of the command, its options and the plugin's name.
@@ -276,6 +333,8 @@ const FORMS: &[&str] = &[
     "more/o-near-option",
     "more/o-end-of-options",
     "more/o-scope-first",
+    "last/o-joined-scope",
+    "last/u-case-at-no-scope",
 ];
 
 /// A plugin that is not installed, or not at the scope asked for.
@@ -315,6 +374,18 @@ const REFUSALS: &[&str] = &[
     "order/t-bare-enabled-not-installed",
     "load/m-bare-enabled-elsewhere",
     "load/m-not-in-market-not-installed",
+    "review/u-other-market",
+    "review/u-other-market-json",
+    "review/u-inline",
+    "review/u-inline-json",
+    "review/u-skills-dir",
+    "review/u-synced",
+    "review/u-builtin",
+    "review/t-other-local-user-ask-project",
+    "review/t-other-folders-ask-local",
+    "review/t-other-folders-ask-project",
+    "review/t-other-folders-project-first",
+    "last/u-operand-text",
 ];
 
 const JSON: &[&str] = &[
@@ -371,6 +442,48 @@ const DAMAGED: &[&str] = &[
     "edge/u-bad-project-settings",
     "scopes/b-project-broken-user-ask",
     "scopes/b-user-broken-project-ask",
+    "review/u-records-list",
+    "last/u-enabled-twice",
+    "last/u-enabled-list",
+    "last/u-settings-list",
+];
+
+/// Two plugins whose names make one data folder.
+const SHARED_DATA: &[&str] = &[
+    "review/u-shared-data",
+    "review/u-shared-data-json",
+    "review/u-shared-data-case",
+];
+
+/// Install records that a newer version wrote.
+const NEWER_RECORDS: &[&str] = &[
+    "review/u-version-3",
+    "review/u-other-record-unknown",
+    "last/u-records-unknown-two",
+    "last/u-records-unknown-four",
+    "last/u-record-object",
+    "last/u-record-no-path",
+];
+
+/// A file that cannot be written or deleted.
+const UNCHANGEABLE: &[&str] = &[
+    "review/u-read-only",
+    "review/u-read-only-json",
+    "review/u-read-only-options",
+    "review/u-local-read-only-off",
+    "review/u-broken-options",
+    "review/u-data-in-use",
+    "review/u-data-in-use-json",
+    "last/u-off-read-only-json",
+    "last/u-records-read-only",
+    "last/u-records-read-only-json",
+];
+
+/// A record that spells the workspace another way.
+const RESPELLED: &[&str] = &[
+    "review/u-drive-letter",
+    "review/u-forward-slashes",
+    "last/u-both-spellings",
 ];
 
 const PRUNE_DRY_RUN: &[&str] = &[
@@ -379,6 +492,8 @@ const PRUNE_DRY_RUN: &[&str] = &[
     "p-local",
     "p-two-dry",
     "scopes/v-unknown",
+    "last/p-version-text",
+    "last/p-version-long",
 ];
 
 const PRUNE_YES: &[&str] = &[
@@ -388,7 +503,25 @@ const PRUNE_YES: &[&str] = &[
     "p-two",
     "deps/p-transitive-orphans",
     "load/m-two-orphan-scopes",
+    "review/o-joined-flags",
 ];
+
+/// As `SHARED_DATA`; pruned together, they leave no data folder.
+const PRUNE_SHARED_DATA: &[&str] = &[
+    "review/p-shared-data",
+    "review/p-shared-data-other-folder",
+    "review/p-both-share-data",
+];
+
+const PRUNE_NEWER_RECORDS: &[&str] = &["review/p-version-3", "review/p-other-record-unknown"];
+
+const PRUNE_UNCHANGEABLE: &[&str] = &[
+    "review/p-read-only",
+    "last/p-records-read-only",
+    "last/p-data-in-use",
+];
+
+const PRUNE_RESPELLED: &[&str] = &["review/p-drive-letter"];
 
 const PRUNE_PIPED: &[&str] = &["p-refused"];
 
@@ -438,6 +571,8 @@ const PRUNE_SKIPPED: &[&str] = &[
     "scopes/b-prune-broken",
     "load/m-corrupt-manifest",
     "more/o-prune-option",
+    "review/o-flag-value",
+    "last/o-joined-unknown",
 ];
 
 const RESTORE_NOTHING: &[&str] = &[
@@ -447,6 +582,7 @@ const RESTORE_NOTHING: &[&str] = &[
     "r-bare",
     "r-project-file",
     "edge/r-other-only",
+    "last/r-operand-text",
 ];
 
 const RESTORE_RESTORES: &[&str] = &[
@@ -455,14 +591,20 @@ const RESTORE_RESTORES: &[&str] = &[
     "edge/r-server-key",
     "more/r-servers",
     "more/r-holders-only",
+    "review/r-three-holders",
 ];
 
-const RESTORE_DISCARDS: &[&str] = &["r-discard", "more/o-discard-first"];
+const RESTORE_DISCARDS: &[&str] = &[
+    "r-discard",
+    "more/o-discard-first",
+    "review/r-three-holders-discard",
+];
 
 const RESTORE_REFUSES: &[&str] = &[
     "edge/r-noarg",
     "edge/r-bad-settings",
     "more/o-restore-option",
+    "review/r-read-only",
 ];
 
 #[test]
@@ -493,6 +635,33 @@ fn uninstall_warns_and_prunes_by_the_dependencies() {
 #[test]
 fn uninstall_keeps_the_plugin_when_its_settings_do_not_read() {
     replay_all(UNINSTALL, DAMAGED);
+}
+
+#[test]
+fn a_removal_keeps_a_data_folder_another_plugin_uses() {
+    replay_all(UNINSTALL, SHARED_DATA);
+    replay_all(PRUNE, PRUNE_SHARED_DATA);
+}
+
+#[test]
+fn a_removal_leaves_the_records_of_a_newer_version_alone() {
+    replay_all(UNINSTALL, NEWER_RECORDS);
+    replay_all(PRUNE, PRUNE_NEWER_RECORDS);
+}
+
+/// Recorded on Windows, where a read-only file and one in use stop a change.
+#[test]
+#[cfg(windows)]
+fn a_removal_says_what_a_file_that_cannot_be_changed_stops() {
+    replay_all(UNINSTALL, UNCHANGEABLE);
+    replay_all(PRUNE, PRUNE_UNCHANGEABLE);
+}
+
+#[test]
+#[cfg(windows)]
+fn a_removal_finds_the_workspace_in_another_spelling() {
+    replay_all(UNINSTALL, RESPELLED);
+    replay_all(PRUNE, PRUNE_RESPELLED);
 }
 
 #[test]
@@ -546,7 +715,18 @@ fn every_recorded_case_is_replayed() {
     let lists: [(&str, &[&[&str]]); 3] = [
         (
             UNINSTALL,
-            &[SCOPES, FORMS, REFUSALS, JSON, DEPENDENCIES, DAMAGED],
+            &[
+                SCOPES,
+                FORMS,
+                REFUSALS,
+                JSON,
+                DEPENDENCIES,
+                DAMAGED,
+                SHARED_DATA,
+                NEWER_RECORDS,
+                UNCHANGEABLE,
+                RESPELLED,
+            ],
         ),
         (
             PRUNE,
@@ -556,6 +736,10 @@ fn every_recorded_case_is_replayed() {
                 PRUNE_PIPED,
                 PRUNE_NEEDED,
                 PRUNE_SKIPPED,
+                PRUNE_SHARED_DATA,
+                PRUNE_NEWER_RECORDS,
+                PRUNE_UNCHANGEABLE,
+                PRUNE_RESPELLED,
             ],
         ),
         (
