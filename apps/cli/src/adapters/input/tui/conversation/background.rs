@@ -767,7 +767,8 @@ impl Agents {
         let main = if viewing { glyphs().circle } else { "●" };
         rows.push_str(&format!("\n\n{} {main} main", pointer(0)));
         // Titles are cut for the widest status of the rows drawn, the word of a stopped or a
-        // failed one left out of it (subagent-row-ends-120x40.json, two-rows-run-1;
+        // failed one left out of it, or for the row's own whole status where that is wider
+        // (subagent-row-ends-120x40.json, two-rows-run-1 and two-rows-failed-run-1;
         // chunk-7efwbsvy.js, `slt` and `axe`).
         let statuses: Vec<(&tools::Background, String)> = (self.visible())
             .map(|task| (task, self.row_status(task)))
@@ -814,8 +815,7 @@ impl Agents {
             }
             let mut left = format!("{} {icon} {kind}  ", pointer(index + 1));
             // A long title is cut before the status (`axe`), a cell apart.
-            let word = wrap::cells(&status) - wrap::cells(after_word(&status));
-            let taken = wrap::cells(&left) + word + widest + 2;
+            let taken = wrap::cells(&left) + widest.max(wrap::cells(&status)) + 2;
             left.push_str(&decoration(&title, width.saturating_sub(taken + 1)));
             let pad = width.saturating_sub(wrap::cells(&left) + wrap::cells(&status) + 2);
             rows.push_str(&format!("\n{left}{}{status}", " ".repeat(pad)));

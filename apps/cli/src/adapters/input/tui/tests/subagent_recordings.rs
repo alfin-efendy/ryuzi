@@ -2413,6 +2413,34 @@ fn subagent_footer_rows_cut_their_titles_for_the_widest_status() {
     drop(bravo);
 }
 
+/// F12 R8: a row that failed without a reply is narrower than the running row's time and count,
+/// its word included, so its title is cut where that row's is.
+#[test]
+fn subagent_footer_row_that_failed_without_a_reply_is_cut_as_the_running_one() {
+    let run = RowEnds::new("two-rows-failed-run-1");
+    let mut provider = row_provider(1200, vec![run.main(0), run.main(1), vec![]]);
+    let alpha = provider.hold_prompt(ROW_ALPHA);
+    let failure = TurnError::Answered(Box::new(Answer {
+        status: 403,
+        message: "BOOM_ROW".into(),
+        ..Answer::default()
+    }));
+    provider.fail_prompt("CHILD_BETA: read note.txt, then report.", failure);
+    let mut boot = Boot::default();
+    let (mut shell, _record, _open) = row_shell(&mut boot, provider);
+    shell.enter("Run the sub-agents.");
+    shell.wait(|s| !s.conversation.busy() && shows(s, "failed · "));
+    alpha.send(row_call()).unwrap();
+    shell.wait(|s| shows(s, "tokens"));
+    // As old as the recording's, whose time has two digits.
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    shell.conversation.age_viewed_agent(Duration::from_secs(11));
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "failed", &[37, 38, 39]);
+}
+
 /// The calls of a group that returned are counted with the one that runs, and a Read before the
 /// reply keeps its own row (the recording's second launch).
 #[test]
