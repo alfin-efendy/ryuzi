@@ -491,7 +491,8 @@ fn a_named_call_and_a_script_path_show_their_rows() {
         let case = Case::new(name);
         let mut steps = submit("run", "Run it.").to_vec();
         steps.extend([
-            wait_for("done", "NOTIFIED-FIFTY-THREE"),
+            wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+            wait_for("done", "? for shortcuts"),
             press("verbose", "Ctrl+O"),
             press("verbose-off", "Ctrl+O"),
         ]);
@@ -509,7 +510,8 @@ fn a_named_call_and_a_script_path_show_their_rows() {
 fn a_thrown_error_shows_the_failure_rows() {
     let case = Case::new("t-throw");
     let mut steps = submit("run", "Run it.").to_vec();
-    steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+    steps.push(wait_for("notified", "NOTIFIED-FIFTY-THREE"));
+    steps.push(wait_for("done", "? for shortcuts"));
     let capture = case.launch(steps, |_| {});
     case.assert_rows(&capture, "done", 4..15);
     case.assert_rows(&capture, "done", 33..40);
@@ -569,7 +571,8 @@ fn a_call_that_cannot_run_shows_its_error_under_its_row() {
 fn a_run_of_two_phases_counts_its_agents() {
     let case = Case::new("t-phases");
     let mut steps = submit("run", "Run it.").to_vec();
-    steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+    steps.push(wait_for("notified", "NOTIFIED-FIFTY-THREE"));
+    steps.push(wait_for("done", "? for shortcuts"));
     let capture = case.launch(steps, |_| {});
     case.assert_screen(&capture, "done");
     assert_eq!(case.agent_requests().len(), 2);
@@ -752,7 +755,8 @@ fn a_review_runs_the_script_only_after_yes() {
         steps.extend([
             checkpoint(sleep("waiting", 1500)),
             press("accept", "Enter"),
-            wait_for("done", "NOTIFIED-FIFTY-THREE"),
+            wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+            wait_for("done", "? for shortcuts"),
         ]);
         let mut before = None;
         let capture = case.launch(steps, |label| {
@@ -853,7 +857,8 @@ fn a_named_review_saves_the_rule_for_its_name() {
     steps.extend([
         press("down-1", "Down"),
         press("saved", "Enter"),
-        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+        wait_for("done", "? for shortcuts"),
     ]);
     steps.extend(submit("second", "Run it again."));
     steps.push(wait_for("second", "NOTIFIED-AGAIN"));
@@ -922,7 +927,8 @@ fn the_reviewed_script_runs_though_its_file_changed() {
     steps.extend([
         checkpoint(sleep("changing", 500)),
         press("accept", "Enter"),
-        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+        wait_for("done", "? for shortcuts"),
     ]);
     let capture = case.launch(steps, |label| {
         if label == "changing" {
@@ -950,7 +956,8 @@ fn tab_adds_words_to_a_reviews_answer() {
         press("tab", "Tab"),
         text("words", "mind the gap"),
         press("accept", "Enter"),
-        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+        wait_for("done", "? for shortcuts"),
     ]);
     let capture = case.launch(steps, |_| {});
     case.assert_dialog(&capture, "tab");
@@ -998,7 +1005,8 @@ fn ctrl_g_edits_the_reviewed_script() {
         press("edit", "Ctrl+G"),
         wait_for("edited", "Edited in the editor"),
         press("accept", "Enter"),
-        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+        wait_for("done", "? for shortcuts"),
     ]);
     let variables = [("VISUAL", editor.display().to_string())];
     let capture = case.launch_with(steps, &variables, &mut |_| {});
@@ -1038,7 +1046,8 @@ fn a_workflow_agents_question_names_its_workflow() {
     steps.extend([
         checkpoint(wait_for("ask", "Do you want to create out53.txt?")),
         press("accept", "Enter"),
-        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+        wait_for("done", "? for shortcuts"),
     ]);
     let mut before = None;
     let capture = case.launch(steps, |label| {
@@ -1075,7 +1084,8 @@ fn a_refused_or_unanswered_agent_question_writes_nothing() {
         let mut steps = submit("run", "Run it.").to_vec();
         steps.push(wait_for("ask", "Do you want to create out53.txt?"));
         steps.extend(answer);
-        steps.push(wait_for("done", "NOTIFIED-FIFTY-THREE"));
+        steps.push(wait_for("notified", "NOTIFIED-FIFTY-THREE"));
+        steps.push(wait_for("done", "? for shortcuts"));
         let capture = case.launch(steps, |_| {});
         case.assert_screen(&capture, "ask");
         case.assert_screen(&capture, "done");
@@ -1121,7 +1131,8 @@ fn a_refused_or_unanswered_agent_question_writes_nothing() {
 fn a_workflow_agent_asks_under_the_sessions_mode() {
     let case = Case::new("w-accept-edits");
     let mut steps = submit("run", "Run it.").to_vec();
-    steps.push(wait_for_within("done", "NOTIFIED-FIFTY-THREE", 30_000));
+    steps.push(wait_for_within("notified", "NOTIFIED-FIFTY-THREE", 30_000));
+    steps.push(wait_for("done", "✻ Worked for"));
     let capture = case.launch(steps, |_| {});
     case.assert_screen(&capture, "done");
     let written = fs::read_to_string(case.ws.join("out53.txt")).unwrap();
@@ -1132,7 +1143,8 @@ fn a_workflow_agent_asks_under_the_sessions_mode() {
     steps.extend([
         wait_for("ask", "Do you want to create out53.txt?"),
         press("accept", "Enter"),
-        wait_for("done", "NOTIFIED-FIFTY-THREE"),
+        wait_for("notified", "NOTIFIED-FIFTY-THREE"),
+        wait_for("done", "✻ Worked for"),
     ]);
     let capture = case.launch(steps, |_| {});
     case.assert_screen(&capture, "ask");
