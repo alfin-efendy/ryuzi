@@ -1,6 +1,6 @@
 {
   "case": "subagent-row-ends-120x40",
-  "evidenceId": "tip-row-recordings: driver/tr_cases.py, cases failed (run-1), stopped (run-2), resume-called, resume-nocall, resume-unnamed, resume-named, named-ended and two-rows (run-1); driver/rv_cases.py, cases two-rows-second and two-rows-failed (run-1); tip-t-agent-rows: driver/ar_cases.py, cases stopped-busy (run-2), stopped-view, stopped-launch, view-stopped and view-escape (run-1); driver/rvw_cases.py, cases view-other-x, stopped-interrupt and stopped-clear (run-2), stopped-lasts, stopped-view-lasts, failed-lasts, view-escape-busy, two-lasts, two-clear, taskstop-x and stopped-clear (run-1), pin 22c67de30d21ccd5",
+  "evidenceId": "tip-row-recordings: driver/tr_cases.py, cases failed (run-1), stopped (run-2), resume-called, resume-nocall, resume-unnamed, resume-named, named-ended and two-rows (run-1); driver/rv_cases.py, cases two-rows-second and two-rows-failed (run-1); tip-t-agent-rows: driver/ar_cases.py, cases stopped-busy (run-2), stopped-view, stopped-launch, view-stopped and view-escape (run-1); driver/rvw_cases.py, cases view-other-x, stopped-interrupt, stopped-clear and stopped-exit (run-2), stopped-lasts, stopped-view-lasts, failed-lasts, view-escape-busy, two-lasts, two-clear, taskstop-x and stopped-clear (run-1), pin 22c67de30d21ccd5",
   "family": "F12",
   "status": "characterized",
   "platform": "Windows",
@@ -19,7 +19,7 @@
     "PATH contains only Windows system directories. The HTTP and HTTPS proxies point to an unused loopback endpoint.",
     "The mock (the routing mock of f12-57) keeps one queue for the main conversation and one for each sub-agent or teammate, chosen by a marker (CHILD_ALPHA, CHILD_BETA, MATE_ALPHA) in the request's first message. A status entry is answered with that HTTP status; heldMs is how long the reply waited."
   ],
-  "summary": "A background sub-agent's footer row keeps the arrow and tokens of its last reply when it failed or was stopped: 'failed · 5s · ↓ 1.2k tokens', 'stopped · 6s · ↓ 1.2k tokens'. A resumed one shows the earlier run's arrow and tokens, and its time from the first launch, until its first new reply; a text-only reply leaves the arrow '↓' of an earlier run that called. A sub-agent with a name reads 'idle' once it completed. With two rows, both titles are cut as for the widest of the rows' time, count and queued messages, the words 'stopped ·' and 'failed ·' not counted, so a stopped row's own title is cut shorter and the other's stays. x on a row stops its sub-agent, whose row stays as 'stopped' with 'x to clear', also when another sub-agent starts, until x again or for 30 s, counted again once a view of it closed; with a Turn running, the notification waits for that Turn's end. In a view x is a letter for the composer with the pointer on the viewed sub-agent's row, on main or on none, and stops or clears another one's row. Escape first drops the list's pointer; the next one stops a running sub-agent, whose view stays, and closes the view of an ended one. A stopped or failed row that is narrower than that widest, its word included, keeps its title as long as the other row's.",
+  "summary": "A background sub-agent's footer row keeps the arrow and tokens of its last reply when it failed or was stopped: 'failed · 5s · ↓ 1.2k tokens', 'stopped · 6s · ↓ 1.2k tokens'. A resumed one shows the earlier run's arrow and tokens, and its time from the first launch, until its first new reply; a text-only reply leaves the arrow '↓' of an earlier run that called. A sub-agent with a name reads 'idle' once it completed. With two rows, both titles are cut as for the widest of the rows' time, count and queued messages, the words 'stopped ·' and 'failed ·' not counted, so a stopped row's own title is cut shorter and the other's stays. x on a row stops its sub-agent, whose row stays as 'stopped' with 'x to clear', also when another sub-agent starts, until x again or for 30 s, counted again once a view of it closed; with a Turn running, the notification waits for that Turn's end, and when the program is left before it, the reopened Session tells of the sub-agent as unfinished. In a view x is a letter for the composer with the pointer on the viewed sub-agent's row, on main or on none, and stops or clears another one's row. Escape first drops the list's pointer; the next one stops a running sub-agent, whose view stays, and closes the view of an ended one. A stopped or failed row that is narrower than that widest, its word included, keeps its title as long as the other row's.",
   "launches": [
     {
       "label": "failed-run-1",
@@ -6105,6 +6105,213 @@
             "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
             "38": "  ● main",
             "39": "  ◯ general-purpose  Worker Alpha{pad56}stopped · 26s · ↓ 1.2k tokens"
+          }
+        }
+      ]
+    },
+    {
+      "label": "stopped-exit-run-2",
+      "case": "stopped-exit",
+      "note": "The program is left with /exit after x, while the main conversation's Turn runs, and the Session goes on in a new launch with --continue. No request of the first launch holds a notification. The request of What now? holds one, before the prompt, with the status stopped and the summary the row reopened shows; no other request follows.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 150000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "stopped",
+          "atMs": 43434,
+          "input": "Down, Down, x; the sub-agent's reply after its Read is held, and so is the main conversation's next reply",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "✽ Precipitating… (38s · ↓ 5 tokens)",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Alpha{pad56}stopped · 29s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "reopened",
+          "atMs": 4655,
+          "input": "Escape, then /exit and Enter; --continue in a new launch, whose time this is",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Background agent \"Worker Alpha\" didn't finish before the previous session ended",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "next",
+          "atMs": 10107,
+          "input": "What now? and Enter",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Background agent \"Worker Alpha\" didn't finish before the previous session ended",
+            "13": "❯ What now?",
+            "15": "● MAIN_TAIL_1",
+            "17": "✻ Baked for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
           }
         }
       ]
