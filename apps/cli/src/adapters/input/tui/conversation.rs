@@ -1714,8 +1714,9 @@ impl Conversation {
                                 waits,
                             );
                             if let Waiting::Job(scheduled) = &mut pending {
-                                scheduled.row =
-                                    scheduled.row - start + super::rewind::COMPACTED_HEAD;
+                                let row = scheduled.row - start + super::rewind::COMPACTED_HEAD;
+                                self.move_tick(scheduled.row, row);
+                                scheduled.row = row;
                             }
                             self.reprint = true;
                         } else {

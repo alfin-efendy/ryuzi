@@ -454,7 +454,11 @@ pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> usize {
         Some(_) => words = 1,
         None => {}
     }
-    let replied = |entry: &Transcript| matches!(entry, Transcript::Reply { .. });
+    // A quiet /loop tick's reply is folded under the tick after it.
+    let replied = |entry: &Transcript| match entry {
+        Transcript::Folded(entry) => matches!(**entry, Transcript::Reply { .. }),
+        entry => matches!(entry, Transcript::Reply { .. }),
+    };
     let at = if words > 0 {
         let mut replies = (0..entries.len()).rev().filter(|&at| replied(&entries[at]));
         replies.nth(words - 1)

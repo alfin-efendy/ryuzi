@@ -163,6 +163,13 @@ impl Conversation {
         }
     }
 
+    /// The row of the last tick, if it is the entry `from`, is now the entry `to`.
+    pub(super) fn move_tick(&mut self, from: usize, to: usize) {
+        if let Some(tick) = self.tick.as_mut().filter(|tick| tick.at == from) {
+            tick.at = to;
+        }
+    }
+
     /// Folds the last tick's entries away when nothing but that tick came since its row: the
     /// ticks now folded and when the first of them ran.
     fn fold(&mut self, transcript: &mut [Entry]) -> Option<(usize, String)> {

@@ -1228,6 +1228,55 @@ fn a_due_job_keeps_its_row_under_a_classic_compaction() {
     }
 }
 
+/// A wake-up's row that a classic compaction moves is still the one a quiet tick folds.
+#[test]
+fn a_quiet_tick_folds_the_one_before_it_after_a_classic_compaction() {
+    let scratch = Scratch::new("scheduled-compact-tick");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    let settings = r#"{"autoCompactWindow":100000}"#;
+    std::fs::write(project.join("settings.json"), settings).unwrap();
+    let mut boot = Boot::default();
+    let summary = "<summary>Short.</summary>";
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic()
+            .turns(
+                ["One.", "Two.", summary, "Quiet.", summary, "Again."]
+                    .map(text)
+                    .into(),
+            )
+            .shared(),
+        Policy::default(),
+        None,
+        Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        },
+        vec![],
+        true,
+    );
+    shell.composer.set_renderer(Renderer::Classic);
+    shell.prompt("First.");
+    shell.prompt("Second.");
+    for prompt in ["x".repeat(400_000), "Check.".into()] {
+        let mut tick = job(&prompt, 0.0);
+        tick.wake_up = Some(true);
+        plant(&record, tick);
+        shell.tick(Instant::now());
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+    assert_eq!(record.provider.requests().len(), 6);
+    let rows = rows_with(&shell, "Ryuzi resuming /loop wakeup");
+    assert!(
+        matches!(rows[..], [Entry::Row(row)] if row.contains("1 no-op tick since")),
+        "{rows:?}"
+    );
+    let screen = shell.screen();
+    let replies = screen.iter().filter(|row| row.starts_with("● "));
+    assert_eq!(replies.collect::<Vec<_>>(), ["● Again."], "{screen:#?}");
+}
+
 /// Esc during the compaction that goes before a job's prompt ends that run: the interruption is
 /// shown, nothing comes back to the composer, since the user typed nothing, and the prompt is not
 /// sent later.
