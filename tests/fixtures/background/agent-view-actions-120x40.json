@@ -1,0 +1,2711 @@
+{
+ "case": "agent-view-actions-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "f12-91/empty/run-1; f12-91/ends/run-1; f12-91/idle/run-1; f12-91/busy/run-1; f12-91/tool/run-2; f12-91/attached/run-1; f12-91/attached-busy/run-1; f12-91/reply/run-1; f12-91/stopped/run-1; f12-91/peek-keys/run-1; f12-91/remove/run-1; f12-91/heading/run-1; f12-91/dirty/run-1; f12-91/commits/run-1",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (inbox conhost) with WT_SESSION set, launched by the comparator harness (driver/b2.py, driver/f12_91_actions.py). driver/f12_91_fixture.py writes this file.",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "One case at a time, each in a fresh home, profile, AppData and temporary directory under {run}, with a trusted workspace {ws}: a git repository with one commit and no remote in changes and commits, else no git repository. Onboarding done, one approved dummy key, user settings theme auto, ANTHROPIC_MODEL claude-opus-5-5.",
+  "The shells start with `--permission-mode default`, shell-tool with `--allowedTools Bash` too. The Sessions are launched before the view with piped `--bg --permission-mode default <NAME>_PROMPT`, those of changes and commits with `-w <name>` too. DONE, STOPPED and COMMITS are answered and then stopped with `stop`, IDLE and RUNNING are answered, ASK is answered with a Bash call `mkdir open-marker` whose permission question stays open, and BUSY's reply is held.",
+  "The files and the commit in the worktrees were written by the driver, not by a tool.",
+  "After each case every Session was stopped and the service ended; no process was left and no address but the loopback was contacted."
+ ],
+ "provider": {
+  "tool": "pymock.py",
+  "reply": "ok",
+  "queue": "The scripted replies go to the requests for claude-opus-5-5 in order; every other request is answered ok, the Sessions' labels among them."
+ },
+ "comparatorEnvironment": {
+  "HOME": "{run}",
+  "USERPROFILE": "{run}",
+  "APPDATA": "{run}\\AppData\\Roaming",
+  "LOCALAPPDATA": "{run}\\AppData\\Local",
+  "TEMP": "{run}\\temp",
+  "TMP": "{run}\\temp",
+  "CLAUDE_CONFIG_DIR": "{run}\\profile",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:9",
+  "HTTP_PROXY": "http://127.0.0.1:9",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "NO_COLOR": "1",
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_MODEL": "claude-opus-5-5",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "summary": "Leaving a Session for the agent view with Left, and Space and Ctrl+X there. Left with an empty composer opens the view with the Session in it, before any prompt too; with a draft it moves the cursor. Space opens a box in the composer's place whose text is the Session's next prompt. Ctrl+X stops a running Session at once and removes a stopped one when it is pressed again within two seconds; commits on no remote are kept and named first, uncommitted files are not.",
+ "launches": [
+  {
+   "n": 1,
+   "label": "shell-empty",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "note": "A shell that got no prompt: Left within a draft (draft-left, draft-typed), then with an empty composer (left), Enter (returned), Left (left-2), Escape (escaped) and a first prompt.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "✳ Claude Code",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{rule120}",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "draft",
+     "rows": {
+      "37": "❯ abc",
+      "39": "  ⏸ manual mode on"
+     }
+    },
+    {
+     "label": "draft-left",
+     "rows": {}
+    },
+    {
+     "label": "draft-typed",
+     "rows": {
+      "37": "❯ abXc"
+     }
+    },
+    {
+     "label": "cleared",
+     "rows": {
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "left",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and ends it",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "9": "❯ ✻ current session  ws                                                                                               2s",
+      "11": "  Working",
+      "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "35": "",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "returned",
+     "title": "current session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "7": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "14": "",
+      "15": "",
+      "33": "",
+      "34": "",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "left-2",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "9": "❯ ✻ current session  ws                                                                                               6s",
+      "11": "  Working",
+      "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "35": "",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "escaped",
+     "title": "current session",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "7": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "14": "",
+      "15": "",
+      "33": "",
+      "34": "",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "first",
+     "title": "✳ Claude Code",
+     "rows": {
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_REPLY",
+      "10": "✻ Crunched for 0s · done 11:49 PM"
+     }
+    },
+    {
+     "label": "after",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ ✻ current session  FIRST_REPLY                                                                                     19s",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "label": "shell-ends",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "note": "A shell that got no prompt: Left, then Ctrl+C twice in the view. The profile has no job afterwards.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "✳ Claude Code",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{rule120}",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "left",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and ends it",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "9": "❯ ✻ current session  ws                                                                                               2s",
+      "11": "  Working",
+      "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "35": "",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "exit-1-shown",
+     "rows": {
+      "9": "❯ ✻ current session  ws                                                                                               3s",
+      "39": "  Press Ctrl-C again to exit"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "7": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "14": "",
+      "15": "",
+      "33": "",
+      "34": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "label": "shell-idle",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "note": "A shell after a Turn: Left (moving-N, one every 60 ms), Enter, a second prompt, Left, Escape, Left, a draft and two Ctrl+C.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "✳ Claude Code",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{rule120}",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "first",
+     "rows": {
+      "6": "❯ FIRST_PROMPT",
+      "8": "● FIRST_REPLY",
+      "10": "✻ Sautéed for 0s · done 11:48 PM"
+     }
+    },
+    {
+     "label": "moving-1",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "9": "❯ ✻ FIRST_PROMPT  FIRST_REPLY                                                                                         0s",
+      "10": "",
+      "11": "  Working",
+      "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "35": "",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "moving-2",
+     "rows": {}
+    },
+    {
+     "label": "moving-3",
+     "rows": {}
+    },
+    {
+     "label": "moving-4",
+     "rows": {}
+    },
+    {
+     "label": "moving-5",
+     "rows": {}
+    },
+    {
+     "label": "moving-6",
+     "rows": {}
+    },
+    {
+     "label": "moving-7",
+     "rows": {}
+    },
+    {
+     "label": "moving-8",
+     "rows": {}
+    },
+    {
+     "label": "left",
+     "rows": {
+      "9": "❯ ✻ FIRST_PROMPT  FIRST_REPLY                                                                                         2s"
+     }
+    },
+    {
+     "label": "left-later",
+     "rows": {}
+    },
+    {
+     "label": "returned",
+     "title": "FIRST_PROMPT",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "6": "❯ FIRST_PROMPT",
+      "7": "",
+      "8": "● FIRST_REPLY",
+      "9": "",
+      "10": "✻ Sautéed for 0s · done 11:48 PM",
+      "11": "",
+      "12": "",
+      "14": "",
+      "15": "",
+      "33": "",
+      "34": "",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "second",
+     "title": "✳ ok",
+     "rows": {
+      "12": "❯ SECOND_PROMPT",
+      "14": "● SECOND_REPLY",
+      "16": "✻ Sautéed for 0s · done 11:48 PM",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"
+     }
+    },
+    {
+     "label": "left-2",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ ✻ ok            SECOND_REPLY                                                                                       17s",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "16": "",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "escaped",
+     "title": "ok",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "6": "❯ FIRST_PROMPT",
+      "7": "",
+      "8": "● FIRST_REPLY",
+      "10": "✻ Sautéed for 0s · done 11:48 PM",
+      "11": "",
+      "12": "❯ SECOND_PROMPT",
+      "14": "● SECOND_REPLY",
+      "15": "",
+      "16": "✻ Sautéed for 0s · done 11:48 PM",
+      "18": "※ recap: ok (turn off recaps in /config)",
+      "33": "",
+      "34": "",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "left-3",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ ✻ ok            SECOND_REPLY                                                                                       26s",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "16": "",
+      "18": "",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "draft",
+     "rows": {
+      "7": "  Working",
+      "8": "  ✻ ok            SECOND_REPLY                                                                                       29s",
+      "10": "",
+      "11": "",
+      "12": "",
+      "14": "",
+      "15": "",
+      "33": "  ❯ /help                            command · Show help and available commands",
+      "34": "    /hooks                           command · View hook configurations for tool events",
+      "37": "❯ h",
+      "39": ""
+     }
+    },
+    {
+     "label": "draft-gone",
+     "rows": {
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ ✻ ok            SECOND_REPLY                                                                                       30s",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "7": "",
+      "8": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "14": "",
+      "15": "",
+      "33": "",
+      "34": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "label": "shell-busy",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "note": "Left while the reply to BUSY_PROMPT is held, and Enter back into the Session, which asks for it again.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "✳ Claude Code",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{rule120}",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "running",
+     "title": "◐ Claude Code",
+     "rows": {
+      "6": "❯ BUSY_PROMPT",
+      "34": "✻ Perambulating…",
+      "35": "",
+      "39": "  ⏸ manual mode on · esc to interrupt"
+     }
+    },
+    {
+     "label": "left",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ · BUSY_PROMPT   (idle — send a prompt to start)                                                                     2s",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "returned",
+     "title": "◐ Claude Code",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "6": "❯ BUSY_PROMPT",
+      "7": "",
+      "8": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "14": "",
+      "15": "",
+      "33": "",
+      "34": "✢ Dilly-dallying…",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents · esc to interrupt"
+     }
+    },
+    {
+     "label": "ended",
+     "title": "✳ ok",
+     "rows": {
+      "8": "● BUSY_REPLY",
+      "10": "✻ Sautéed for 12s · done 11:51 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "34": "",
+      "35": "",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ ✻ ok            BUSY_REPLY                                                                                         18s",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "label": "shell-tool",
+   "argv": [
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash"
+   ],
+   "note": "Left while a Bash call runs (left); the view comes once the call has ended (moved).",
+   "steps": [
+    {
+     "label": "start",
+     "title": "✳ Claude Code",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{rule120}",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "running",
+     "title": "◐ Claude Code",
+     "rows": {
+      "6": "❯ TOOL_PROMPT",
+      "8": "  Waiting a while · 7s",
+      "9": "  ⎿  $ ping -n 13 127.0.0.1 > nul (7s)",
+      "10": "     (ctrl+b to run in background)",
+      "34": "✢ Meandering… (8s · ↓ 5 tokens)",
+      "35": "",
+      "39": "  ⏸ manual mode on · esc to interrupt"
+     }
+    },
+    {
+     "label": "left",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "9": "❯ ✻ TOOL_PROMPT   ws                                                                                                  0s",
+      "10": "",
+      "11": "  Working",
+      "12": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "moved",
+     "title": "claude agents",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "9": "",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ ✻ ok            TOOL_REPLY                                                                                          4s"
+     }
+    },
+    {
+     "label": "returned",
+     "title": "ok",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "6": "❯ TOOL_PROMPT",
+      "7": "",
+      "8": "  Ran 1 shell command",
+      "10": "∷ Backgrounding after the current tool finishes…",
+      "11": "",
+      "12": "● TOOL_REPLY",
+      "14": "✻ Brewed for 0s · done 12:05 AM",
+      "15": "",
+      "16": "※ recap: MORE_REPLY (turn off recaps in /config)",
+      "33": "",
+      "34": "",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "after",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running",
+      "6": "",
+      "7": "  Needs input",
+      "8": "  Sessions that have a question or need your decision land here",
+      "10": "  Working",
+      "11": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "12": "❯ ✻ ok            TOOL_REPLY                                                                                         13s",
+      "14": "  Completed",
+      "15": "  Finished sessions wait here for you to review",
+      "16": "",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "label": "attached",
+   "argv": [
+    "attach",
+    "{idle}"
+   ],
+   "note": "`attach` to an idle Session: a draft with Left in it, Left, Enter, Left and Escape, which ends the program.",
+   "steps": [
+    {
+     "label": "attached",
+     "title": "{comparator}",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ IDLE_PROMPT",
+      "8": "● IDLE_REPLY",
+      "10": "✻ Churned for 0s · done 11:56 PM",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "draft",
+     "rows": {
+      "37": "❯ abc",
+      "39": "  ⏸ manual mode on"
+     }
+    },
+    {
+     "label": "draft-left",
+     "rows": {}
+    },
+    {
+     "label": "draft-typed",
+     "rows": {
+      "35": "",
+      "37": "❯ abXc"
+     }
+    },
+    {
+     "label": "cleared",
+     "rows": {
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "left",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            IDLE_REPLY                                                                                         16s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "returned",
+     "title": "ok",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "6": "❯ IDLE_PROMPT",
+      "8": "● IDLE_REPLY",
+      "9": "",
+      "10": "✻ Churned for 0s · done 11:56 PM",
+      "12": "※ recap: ok (turn off recaps in /config)",
+      "13": "",
+      "33": "",
+      "34": "",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "left-2",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ ok            IDLE_REPLY                                                                                         22s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "escaped",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "12": "",
+      "13": "",
+      "33": "",
+      "34": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    },
+    {
+     "label": "after",
+     "rows": {}
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "label": "attached-busy",
+   "argv": [
+    "attach",
+    "{busy}"
+   ],
+   "note": "`attach` to a Session whose reply is held: Left, and the reply's arrival in the view.",
+   "steps": [
+    {
+     "label": "attached",
+     "title": "◐ Claude Code",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "6": "❯ BUSY_PROMPT",
+      "34": "✢ Unfurling…",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{rule120}",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ← for agents · esc to interrupt"
+     }
+    },
+    {
+     "label": "left",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "10": "❯ ✻ BUSY_PROMPT   starting…                                                                                           9s",
+      "12": "  Completed",
+      "13": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "35": "",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "10": "❯ ✻ ok            BUSY_REPLY                                                                                         28s"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "12": "",
+      "13": "",
+      "33": "",
+      "34": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "label": "reply",
+   "argv": [
+    "agents"
+   ],
+   "note": "Space on the waiting Session, a text and Enter, which a question does not take, Escape, Space again; Space on the busy one and a reply; Space on the idle one, a draft, Escape, Space and the reply.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input · 2 working · 1 completed",
+      "5": "  Needs input",
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                     7s",
+      "8": "  Working",
+      "9": "  · BUSY_PROMPT   starting…                                                                                           4s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         10s",
+      "12": "  Completed",
+      "13": "  ∙ ok            stopped                                                                                             3s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to see more · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "ask-peek",
+     "rows": {
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    11s",
+      "9": "  · BUSY_PROMPT   starting…                                                                                           8s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         14s",
+      "33": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "34": "│ approve Bash: mkdir open-marker                                                                                      │",
+      "35": "│   waiting 11s                                                                                                        │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ enter to open and answer                                                                                           │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "ask-typed",
+     "rows": {
+      "32": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "33": "│ approve Bash: mkdir open-marker                                                                                      │",
+      "34": "│   waiting 12s                                                                                                        │",
+      "35": "│                                                                                                                      │",
+      "36": "│ ❯ no                                                                                                                 │",
+      "37": "│ esc then enter to open and answer                                                                                    │",
+      "39": "  esc to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "ask-enter",
+     "rows": {
+      "9": "  ✻ BUSY_PROMPT   starting…                                                                                           8s",
+      "34": "│   waiting 14s                                                                                                        │"
+     }
+    },
+    {
+     "label": "ask-esc",
+     "rows": {
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    16s",
+      "9": "  ✻ BUSY_PROMPT   starting…                                                                                          12s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         19s",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to see more · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "ask-again",
+     "rows": {
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    17s",
+      "9": "  ✻ BUSY_PROMPT   starting…                                                                                          14s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         20s",
+      "32": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "33": "│ approve Bash: mkdir open-marker                                                                                      │",
+      "34": "│   waiting 17s                                                                                                        │",
+      "35": "│                                                                                                                      │",
+      "36": "│ ❯ no                                                                                                                 │",
+      "37": "│ esc then enter to open and answer                                                                                    │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  esc to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "ask-cleared",
+     "rows": {
+      "9": "  ✶ BUSY_PROMPT   starting…                                                                                          14s",
+      "32": "",
+      "33": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "34": "│ approve Bash: mkdir open-marker                                                                                      │",
+      "35": "│   waiting 19s                                                                                                        │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ enter to open and answer                                                                                           │",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "ask-space",
+     "rows": {
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    21s",
+      "9": "  ✶ BUSY_PROMPT   starting…                                                                                          17s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         24s",
+      "33": "",
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to see more · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-working",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    22s",
+      "8": "❯ Working",
+      "9": "  ✶ BUSY_PROMPT   starting…                                                                                          19s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         25s",
+      "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-busy",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    24s",
+      "8": "  Working",
+      "9": "❯ ✶ BUSY_PROMPT   starting…                                                                                          20s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         27s",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "busy-peek",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    25s",
+      "9": "❯ ✶ BUSY_PROMPT   starting…                                                                                          21s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         28s",
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│ starting…                                                                                                            │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "busy-typed",
+     "rows": {
+      "37": "│ ❯ BUSY_ANSWER                                                                                                        │",
+      "39": "  enter to send · esc to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "busy-sent",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    28s",
+      "9": "❯ · BUSY_PROMPT   BUSY_ANSWER                                                                                        24s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         31s",
+      "35": "│ BUSY_ANSWER                                                                                                          │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "busy-closed",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    31s",
+      "9": "❯ · BUSY_PROMPT   BUSY_ANSWER                                                                                        28s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         34s",
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-idle",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    33s",
+      "9": "  · BUSY_PROMPT   BUSY_ANSWER                                                                                        29s",
+      "10": "❯ ✻ ok            IDLE_REPLY                                                                                         36s"
+     }
+    },
+    {
+     "label": "idle-peek",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    34s",
+      "9": "  · BUSY_PROMPT   BUSY_ANSWER                                                                                        31s",
+      "10": "❯ ✻ ok            IDLE_REPLY                                                                                         37s",
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│ IDLE_REPLY                                                                                                           │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "idle-typed",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    37s",
+      "9": "  · BUSY_PROMPT   BUSY_ANSWER                                                                                        33s",
+      "10": "❯ ✻ ok            IDLE_REPLY                                                                                         40s",
+      "37": "│ ❯ IDLE_ANSWER                                                                                                        │",
+      "39": "  enter to send · esc to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "idle-esc",
+     "rows": {
+      "9": "  · BUSY_PROMPT   BUSY_ANSWER                                                                                        34s",
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "idle-kept",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    39s",
+      "9": "  · BUSY_PROMPT   BUSY_ANSWER                                                                                        35s",
+      "10": "❯ ✻ ok            IDLE_REPLY                                                                                         41s",
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│ IDLE_REPLY                                                                                                           │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ IDLE_ANSWER                                                                                                        │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to send · esc to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "idle-sent",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    40s",
+      "9": "❯ ✻ ok            IDLE_AGAIN                                                                                         43s",
+      "10": "  ✶ BUSY_PROMPT   BUSY_ANSWER                                                                                        37s",
+      "35": "│ IDLE_AGAIN                                                                                                           │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "idle-answered",
+     "rows": {}
+    },
+    {
+     "label": "idle-closed",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    45s",
+      "9": "❯ ✻ ok            IDLE_AGAIN                                                                                         48s",
+      "10": "  ✶ BUSY_PROMPT   BUSY_ANSWER                                                                                        42s",
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "12": "",
+      "13": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 9,
+   "label": "space-on-heading",
+   "argv": [
+    "agents"
+   ],
+   "note": "Space with a heading selected (done-peek) does nothing; the text typed then is a task for a new Session.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input · 2 working · 1 completed",
+      "5": "  Needs input",
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    51s",
+      "8": "  Working",
+      "9": "  ✻ BUSY_PROMPT   MORE_1                                                                                             47s",
+      "10": "  ✻ ok            IDLE_AGAIN                                                                                         54s",
+      "12": "  Completed",
+      "13": "  ∙ ok            stopped                                                                                             3s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to see more · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "down-1",
+     "rows": {
+      "5": "❯ Needs input",
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    54s",
+      "9": "  ✻ BUSY_PROMPT   MORE_1                                                                                             50s",
+      "10": "  ✻ ok            IDLE_AGAIN                                                                                         57s",
+      "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+     }
+    },
+    {
+     "label": "done-peek",
+     "rows": {}
+    },
+    {
+     "label": "done-typed",
+     "rows": {
+      "5": "  Needs input",
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    56s",
+      "9": "  ✻ BUSY_PROMPT   MORE_1                                                                                             53s",
+      "10": "  ✻ ok            IDLE_AGAIN                                                                                         59s",
+      "37": "❯ DONE_ANSWER",
+      "39": "  enter to create · esc×2 to clear · ctrl+f to find"
+     }
+    },
+    {
+     "label": "done-sent",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 awaiting input · 3 working · 1 completed",
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    58s",
+      "9": "❯ ✻ DONE_ANSWER   DONE_ANSWER                                                                                         0s",
+      "10": "  ✻ BUSY_PROMPT   MORE_1                                                                                             55s",
+      "11": "  ✻ ok            IDLE_AGAIN                                                                                          1m",
+      "12": "",
+      "13": "  Completed",
+      "14": "  ∙ ok            stopped                                                                                             3s",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "done-later",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                     1m",
+      "9": "❯ ✻ DONE_ANSWER   MORE_2                                                                                              2s",
+      "10": "  ✻ BUSY_PROMPT   MORE_1                                                                                             56s"
+     }
+    },
+    {
+     "label": "done-closed",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "11": "",
+      "13": "",
+      "14": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    },
+    {
+     "label": "after",
+     "rows": {}
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "label": "reply-stopped",
+   "argv": [
+    "agents"
+   ],
+   "note": "Space on a stopped Session and a reply (sending-N, one every 250 ms).",
+   "steps": [
+    {
+     "label": "start",
+     "title": "claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working · 1 completed",
+      "5": "  Working",
+      "6": "❯ ✻ ok            IDLE_REPLY                                                                                          4s",
+      "8": "  Completed",
+      "9": "  ∙ ok            stopped                                                                                             4s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-heading",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                          7s",
+      "8": "❯ Completed",
+      "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-done",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                          8s",
+      "8": "  Completed",
+      "9": "❯ ∙ ok            stopped                                                                                             4s",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "done-peek",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                         10s",
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│ stopped                                                                                                              │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to resume · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "done-typed",
+     "rows": {
+      "37": "│ ❯ DONE_ANSWER                                                                                                        │",
+      "39": "  enter to send · esc to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "sending-1",
+     "rows": {
+      "3": " ▝▝   ▝▝   2 working",
+      "6": "❯ ✶ ok            DONE_ANSWER                                                                                        18s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         12s",
+      "8": "",
+      "9": "",
+      "35": "│ DONE_ANSWER                                                                                                          │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "sending-2",
+     "rows": {}
+    },
+    {
+     "label": "sending-3",
+     "rows": {
+      "6": "❯ · ok            DONE_ANSWER                                                                                        18s"
+     }
+    },
+    {
+     "label": "sending-4",
+     "rows": {}
+    },
+    {
+     "label": "sending-5",
+     "rows": {
+      "6": "❯ ✻ ok            DONE_ANSWER                                                                                        19s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         13s"
+     }
+    },
+    {
+     "label": "sending-6",
+     "rows": {
+      "6": "❯ ✶ ok            DONE_ANSWER                                                                                        19s"
+     }
+    },
+    {
+     "label": "sending-7",
+     "rows": {}
+    },
+    {
+     "label": "sending-8",
+     "rows": {
+      "6": "❯ · ok            DONE_ANSWER                                                                                        19s"
+     }
+    },
+    {
+     "label": "done-answered",
+     "rows": {
+      "6": "❯ · ok            DONE_AGAIN                                                                                         20s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         15s",
+      "35": "│ DONE_AGAIN                                                                                                           │"
+     }
+    },
+    {
+     "label": "done-closed",
+     "rows": {
+      "6": "❯ · ok            DONE_AGAIN                                                                                         25s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         19s",
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "7": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 11,
+   "label": "reply-keys",
+   "argv": [
+    "agents"
+   ],
+   "note": "Down, Up, Ctrl+X and Escape with the box open, Space on the empty box, Enter on it, Left back, and Ctrl+C in it.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working · 1 completed",
+      "5": "  Working",
+      "6": "❯ ✻ ok            IDLE_REPLY                                                                                          4s",
+      "8": "  Completed",
+      "9": "  ∙ ok            stopped                                                                                             4s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "peek",
+     "rows": {
+      "6": "❯ ✻ ok            IDLE_REPLY                                                                                          7s",
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│ IDLE_REPLY                                                                                                           │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "down",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                          8s",
+      "9": "❯ ∙ ok            stopped                                                                                             4s",
+      "35": "│ stopped                                                                                                              │",
+      "39": "  enter to resume · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "up",
+     "rows": {
+      "6": "❯ ✻ ok            IDLE_REPLY                                                                                          9s",
+      "9": "  ∙ ok            stopped                                                                                             4s",
+      "35": "│ IDLE_REPLY                                                                                                           │",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "ctrl-x",
+     "rows": {
+      "3": " ▝▝   ▝▝   2 completed",
+      "5": "  Completed",
+      "6": "❯ ∙ ok            stopped                                                                                            11s",
+      "7": "  ∙ ok            stopped                                                                                             4s",
+      "8": "",
+      "9": "",
+      "35": "│ stopped                                                                                                              │",
+      "39": "  enter to resume · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "esc",
+     "rows": {
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "peek-2",
+     "rows": {
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│ stopped                                                                                                              │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to resume · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "space",
+     "rows": {
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "peek-3",
+     "rows": {
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│ stopped                                                                                                              │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to resume · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "enter",
+     "title": "✳ ok",
+     "rows": {
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "",
+      "6": "❯ IDLE_PROMPT",
+      "7": "",
+      "8": "● IDLE_REPLY",
+      "10": "✻ Baked for 0s · done 11:59 PM",
+      "34": "",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─",
+      "37": "❯",
+      "38": "{rule120}",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "left",
+     "title": "claude agents",
+     "rows": {
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working · 1 completed",
+      "5": "  Working",
+      "6": "❯ ✻ ok                                                                                                               24s",
+      "8": "  Completed",
+      "9": "  ∙ ok            stopped                                                                                             4s",
+      "10": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "39": "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "peek-4",
+     "rows": {
+      "6": "❯ ✻ ok                                                                                                               27s",
+      "34": "╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
+      "35": "│                                                                                                                      │",
+      "36": "│                                                                                                                      │",
+      "37": "│ ❯ reply                                                                                                              │",
+      "38": "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  enter to open · space to close · ctrl+x to remove"
+     }
+    },
+    {
+     "label": "ctrl-c",
+     "rows": {
+      "6": "❯ ✻ ok                                                                                                               28s",
+      "34": "",
+      "35": "",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  Press Ctrl-C again to exit · 1 agent will keep running"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 12,
+   "label": "remove",
+   "argv": [
+    "agents"
+   ],
+   "note": "Ctrl+X on a stopped Session, given up with Escape (done-esc), with Up (done-up) and by the time (done-3-later); done-removed is Ctrl+X five seconds later, which only asks again.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input · 2 working · 1 completed",
+      "5": "  Needs input",
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    10s",
+      "8": "  Working",
+      "9": "  ✻ BUSY_PROMPT   starting…                                                                                           5s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         13s",
+      "12": "  Completed",
+      "13": "  ∙ ok            stopped                                                                                             4s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to see more · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-done",
+     "rows": {
+      "5": "❯ Needs input",
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    14s",
+      "9": "  ✻ BUSY_PROMPT   starting…                                                                                           9s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         17s",
+      "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-done-2",
+     "rows": {
+      "5": "  Needs input",
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    15s",
+      "9": "  ✻ BUSY_PROMPT   starting…                                                                                          10s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         19s",
+      "13": "❯ ∙ ok            stopped                                                                                             4s",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "done-1",
+     "rows": {
+      "6": "  ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    16s",
+      "9": "  ✶ BUSY_PROMPT   starting…                                                                                          12s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         20s",
+      "13": "❯ ∙ ok            ctrl+x again to remove                                                                              4s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "done-esc",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "12": "",
+      "13": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    },
+    {
+     "label": "done-2",
+     "rows": {}
+    },
+    {
+     "label": "done-up",
+     "rows": {}
+    },
+    {
+     "label": "done-down",
+     "rows": {}
+    },
+    {
+     "label": "done-3",
+     "rows": {}
+    },
+    {
+     "label": "done-3-later",
+     "rows": {}
+    },
+    {
+     "label": "done-removed",
+     "rows": {}
+    },
+    {
+     "label": "down",
+     "rows": {}
+    },
+    {
+     "label": "heading",
+     "rows": {}
+    },
+    {
+     "label": "ask",
+     "rows": {}
+    },
+    {
+     "label": "after",
+     "rows": {}
+    }
+   ]
+  },
+  {
+   "n": 13,
+   "label": "remove-running",
+   "argv": [
+    "agents"
+   ],
+   "note": "Ctrl+X on a waiting, a busy and an idle Session: each is stopped at once. Later steps confirm.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "1 awaiting input · claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 awaiting input · 2 working · 1 completed",
+      "5": "  Needs input",
+      "6": "❯ ✻ ASK_PROMPT    approve Bash: mkdir open-marker                                                                    43s",
+      "8": "  Working",
+      "9": "  ✶ BUSY_PROMPT   starting…                                                                                          38s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         46s",
+      "12": "  Completed",
+      "13": "  ∙ ok            stopped                                                                                             4s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to see more · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "ask-1",
+     "title": "claude agents",
+     "rows": {
+      "3": " ▝▝   ▝▝   2 working · 2 completed",
+      "6": "❯ ∙ ASK_PROMPT    stopped · ctrl+x again to remove                                                                   45s",
+      "9": "  ✻ BUSY_PROMPT   starting…                                                                                          40s",
+      "10": "  ✻ ok            IDLE_REPLY                                                                                         49s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "ask-1-later",
+     "rows": {
+      "5": "  Working",
+      "6": "  ✶ BUSY_PROMPT   starting…                                                                                          42s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         51s",
+      "8": "",
+      "9": "  Completed",
+      "10": "❯ ∙ ASK_PROMPT    stopped                                                                                            45s",
+      "11": "  ∙ ok            stopped                                                                                             4s",
+      "12": "",
+      "13": "",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "ask-removed",
+     "rows": {
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                         47s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         55s"
+     }
+    },
+    {
+     "label": "next-1",
+     "rows": {
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                         48s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         56s",
+      "10": "❯ ∙ ASK_PROMPT    ctrl+x again to remove                                                                             45s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "next-1-later",
+     "rows": {
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                         50s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                         58s",
+      "10": "❯ ∙ ASK_PROMPT    stopped                                                                                            45s",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "next-removed",
+     "rows": {
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                         54s",
+      "7": "  ✻ ok            IDLE_REPLY                                                                                          1m"
+     }
+    },
+    {
+     "label": "last-1",
+     "rows": {
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                         55s",
+      "10": "❯ ∙ ASK_PROMPT    ctrl+x again to remove                                                                             45s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "last-esc",
+     "rows": {
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                         56s",
+      "10": "❯ ∙ ASK_PROMPT    stopped                                                                                            45s",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "last-2",
+     "rows": {
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                         59s",
+      "10": "❯ ∙ ASK_PROMPT    ctrl+x again to remove                                                                             45s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "last-removed",
+     "rows": {
+      "3": " ▝▝   ▝▝   2 working · 1 completed",
+      "6": "  ✻ BUSY_PROMPT   BUSY_REPLY                                                                                          1m",
+      "10": "❯ ∙ ok            stopped                                                                                             4s",
+      "11": "",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "7": "",
+      "9": "",
+      "10": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 14,
+   "label": "remove-section",
+   "argv": [
+    "agents"
+   ],
+   "note": "Ctrl+X on the Completed heading, given up with Escape, and confirmed.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working · 2 completed",
+      "5": "  Working",
+      "6": "❯ ✻ ok            IDLE_REPLY                                                                                          4s",
+      "8": "  Completed",
+      "9": "  ∙ ok            stopped                                                                                             3s",
+      "10": "  ∙ ok            stopped                                                                                             4s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "to-completed",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                          7s",
+      "8": "❯ Completed",
+      "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+     }
+    },
+    {
+     "label": "all-1",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                          8s",
+      "9": "  ∙ ok            ctrl+x again to remove                                                                              3s",
+      "10": "  ∙ ok            ctrl+x again to remove                                                                              4s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "all-esc",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                         10s",
+      "9": "  ∙ ok            stopped                                                                                             3s",
+      "10": "  ∙ ok            stopped                                                                                             4s",
+      "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+     }
+    },
+    {
+     "label": "all-2",
+     "rows": {
+      "6": "  ✻ ok            IDLE_REPLY                                                                                         11s",
+      "9": "  ∙ ok            ctrl+x again to remove                                                                              3s",
+      "10": "  ∙ ok            ctrl+x again to remove                                                                              4s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "all-removed",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 working",
+      "6": "❯ ✻ ok            IDLE_REPLY                                                                                         13s",
+      "8": "",
+      "9": "",
+      "10": "",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 15,
+   "label": "changes-running",
+   "argv": [
+    "agents"
+   ],
+   "note": "Ctrl+X on a running Session whose worktree has an uncommitted file, which stops it, and again three seconds later, which only asks again.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 working · 1 completed",
+      "5": "  Working",
+      "6": "❯ ✻ ok            RUNNING_REPLY                                                                                       6s",
+      "8": "  Completed",
+      "9": "  ∙ ok            stopped                                                                                             6s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to open · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "running-1",
+     "rows": {
+      "3": " ▝▝   ▝▝   2 completed",
+      "6": "❯ ∙ ok            stopped · ctrl+x again to remove                                                                    9s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "running-1-later",
+     "rows": {
+      "5": "  Completed",
+      "6": "❯ ∙ ok            stopped                                                                                             9s",
+      "7": "  ∙ ok            stopped                                                                                             6s",
+      "8": "",
+      "9": "",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "running-2",
+     "rows": {}
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "7": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 16,
+   "label": "changes-stopped",
+   "argv": [
+    "agents"
+   ],
+   "note": "Ctrl+X twice on that Session, which is the first of Completed: its worktree with the file and its branch are deleted without a word.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   2 completed",
+      "5": "  Completed",
+      "6": "❯ ∙ ok            stopped                                                                                             9s",
+      "7": "  ∙ ok            stopped                                                                                             6s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "stopped-1",
+     "rows": {
+      "6": "❯ ∙ ok            ctrl+x again to remove                                                                              9s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "stopped-2",
+     "rows": {
+      "3": " ▝▝   ▝▝   1 completed",
+      "6": "❯ ∙ ok            stopped                                                                                             6s",
+      "7": "",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 17,
+   "label": "commits",
+   "argv": [
+    "agents"
+   ],
+   "note": "Ctrl+X twice on a stopped Session whose worktree has a commit that is on no remote: it is kept.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 completed",
+      "5": "  Completed",
+      "6": "❯ ∙ ok            stopped                                                                                             5s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "first-1",
+     "rows": {
+      "6": "❯ ∙ ok            ctrl+x again to remove                                                                              5s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "first-2",
+     "rows": {
+      "6": "❯ ∙ ok            not removed · 2 unpushed commits on “worktree-commits” — ctrl+x again discards them                 5s",
+      "39": "  2 unpushed commits on “worktree-commits”: 7f71e95 “add work” and 1 more. Push them, or press ctrl+x again to discard …"
+     }
+    },
+    {
+     "label": "down",
+     "rows": {
+      "5": "❯ Completed",
+      "6": "  ∙ ok            not removed · 2 unpushed commits on “worktree-commits” — ctrl+x again discards them                 5s",
+      "39": "  enter to collapse · ctrl+x to remove all · ? for shortcuts"
+     }
+    },
+    {
+     "label": "up",
+     "rows": {
+      "5": "  Completed",
+      "6": "❯ ∙ ok            not removed · 2 unpushed commits on “worktree-commits” — ctrl+x again discards them                 5s",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  },
+  {
+   "n": 18,
+   "label": "commits-discarded",
+   "argv": [
+    "agents"
+   ],
+   "note": "The next view: Ctrl+X twice, kept again, and twice more, discarded.",
+   "steps": [
+    {
+     "label": "start",
+     "title": "claude agents",
+     "rows": {
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws",
+      "3": " ▝▝   ▝▝   1 completed",
+      "5": "  Completed",
+      "6": "❯ ∙ ok            stopped                                                                                             5s",
+      "36": "{rule120}",
+      "37": "❯ describe a task for a new session",
+      "38": "{rule120}",
+      "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+     }
+    },
+    {
+     "label": "again-1",
+     "rows": {
+      "6": "❯ ∙ ok            ctrl+x again to remove                                                                              5s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "again-2",
+     "rows": {
+      "6": "❯ ∙ ok            not removed · 2 unpushed commits on “worktree-commits” — ctrl+x again discards them                 5s",
+      "39": "  2 unpushed commits on “worktree-commits”: 7f71e95 “add work” and 1 more. Push them, or press ctrl+x again to discard …"
+     }
+    },
+    {
+     "label": "third-1",
+     "rows": {
+      "6": "❯ ∙ ok            ctrl+x again to remove                                                                              5s",
+      "39": "  ctrl+x to confirm"
+     }
+    },
+    {
+     "label": "third-2",
+     "rows": {
+      "3": " ▝▝   ▝▝   nothing running",
+      "5": "  Needs input",
+      "6": "  Sessions that have a question or need your decision land here",
+      "8": "  Working",
+      "9": "  Sessions at work, even after you exit. New ones default to a git worktree",
+      "11": "  Completed",
+      "12": "  Finished sessions wait here for you to review",
+      "33": "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in",
+      "34": "  the sections above so you know when it needs you.",
+      "39": "  Session removed and its worktree deleted: “{ws}\\.c…"
+     }
+    },
+    {
+     "label": "after",
+     "title": "",
+     "rows": {
+      "1": "",
+      "2": "",
+      "3": "",
+      "5": "",
+      "6": "",
+      "8": "",
+      "9": "",
+      "11": "",
+      "12": "",
+      "33": "",
+      "34": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     }
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "ends": [
+   {
+    "label": "shell-empty",
+    "exit": "by the harness"
+   },
+   {
+    "label": "shell-ends",
+    "exitCode": 0
+   },
+   {
+    "label": "shell-idle",
+    "exitCode": 0
+   },
+   {
+    "label": "shell-busy",
+    "exit": "by the harness"
+   },
+   {
+    "label": "shell-tool",
+    "exit": "by the harness"
+   },
+   {
+    "label": "attached",
+    "exitCode": 0
+   },
+   {
+    "label": "attached-busy",
+    "exitCode": 0
+   },
+   {
+    "label": "reply",
+    "exitCode": 0
+   },
+   {
+    "label": "space-on-heading",
+    "exitCode": 0
+   },
+   {
+    "label": "reply-stopped",
+    "exitCode": 0
+   },
+   {
+    "label": "reply-keys",
+    "exitCode": 0
+   },
+   {
+    "label": "remove",
+    "exitCode": 0
+   },
+   {
+    "label": "remove-running",
+    "exitCode": 0
+   },
+   {
+    "label": "remove-section",
+    "exitCode": 0
+   },
+   {
+    "label": "changes-running",
+    "exitCode": 0
+   },
+   {
+    "label": "changes-stopped",
+    "exitCode": 0
+   },
+   {
+    "label": "commits",
+    "exitCode": 0
+   },
+   {
+    "label": "commits-discarded",
+    "exitCode": 0
+   }
+  ],
+  "left": {
+   "shell": "The conversation goes on as a background Session in the same terminal, whose view names it `current session` until a prompt or a name says more. The banner says so. Enter and Escape both open the Session again.",
+   "ends": "A Session that got no prompt and was not opened since ends with the view: the banner says `ctrl+c twice exits and ends it`, the exit hint does not count it, and its job is removed.",
+   "turn": "A running reply is given up and asked for again by the background Session. A running tool call is waited for: `Backgrounding after the current tool finishes…`; its result goes with the conversation and no request is repeated.",
+   "attached": "The terminal goes to the view without a banner and the Session runs on. Escape in that view ends the program with code 0."
+  },
+  "reply": {
+   "requests": [
+    [
+     "user: IDLE_PROMPT",
+     "assistant: IDLE_REPLY",
+     "user: IDLE_ANSWER"
+    ],
+    [
+     "user: BUSY_PROMPT",
+     "assistant: BUSY_REPLY",
+     "user: BUSY_ANSWER"
+    ]
+   ],
+   "stopped": [
+    [
+     "user: DONE_PROMPT",
+     "assistant: DONE_REPLY",
+     "user: DONE_ANSWER"
+    ]
+   ],
+   "jobChanges": {
+    "reply": [
+     {
+      "job": "{idle}",
+      "changed": {
+       "state": "working",
+       "detail": "starting…",
+       "tempo": "active",
+       "needs": null
+      }
+     },
+     {
+      "job": "{idle}",
+      "changed": {
+       "detail": "IDLE_REPLY",
+       "tempo": "idle"
+      }
+     },
+     {
+      "job": "{busy}",
+      "changed": {
+       "state": "working",
+       "detail": "starting…",
+       "tempo": "active",
+       "needs": null
+      }
+     },
+     {
+      "job": "{busy}",
+      "changed": {
+       "detail": "BUSY_ANSWER"
+      }
+     },
+     {
+      "job": "{idle}",
+      "changed": {
+       "detail": "IDLE_ANSWER",
+       "tempo": "active"
+      }
+     },
+     {
+      "job": "{idle}",
+      "changed": {
+       "detail": "IDLE_AGAIN",
+       "tempo": "idle"
+      }
+     },
+     {
+      "job": "{busy}",
+      "changed": {
+       "detail": "BUSY_REPLY",
+       "tempo": "idle"
+      }
+     },
+     {
+      "job": "{busy}",
+      "changed": {
+       "detail": "BUSY_ANSWER",
+       "tempo": "active"
+      }
+     },
+     {
+      "job": "{busy}",
+      "changed": {
+       "detail": "MORE_1",
+       "tempo": "idle"
+      }
+     },
+     {
+      "job": "{idle}",
+      "changed": {
+       "state": "stopped",
+       "detail": "stopped"
+      }
+     },
+     {
+      "job": "{busy}",
+      "changed": {
+       "state": "stopped",
+       "detail": "stopped"
+      }
+     }
+    ],
+    "reply-stopped": [
+     {
+      "job": "{done}",
+      "changed": {
+       "state": "working",
+       "detail": "starting…",
+       "tempo": "active",
+       "needs": null
+      }
+     },
+     {
+      "job": "{done}",
+      "changed": {
+       "detail": "DONE_REPLY",
+       "tempo": "idle"
+      }
+     },
+     {
+      "job": "{done}",
+      "changed": {
+       "state": "stopped",
+       "detail": "stopped"
+      }
+     },
+     {
+      "job": "{done}",
+      "changed": {
+       "state": "starting",
+       "detail": "DONE_ANSWER",
+       "tempo": "active"
+      }
+     },
+     {
+      "job": "{done}",
+      "changed": {
+       "state": "running",
+       "tempo": "idle"
+      }
+     },
+     {
+      "job": "{done}",
+      "changed": {
+       "state": "working",
+       "detail": "DONE_AGAIN"
+      }
+     },
+     {
+      "job": "{done}",
+      "changed": {
+       "state": "stopped",
+       "detail": "stopped"
+      }
+     }
+    ]
+   },
+   "rules": "A reply is one prompt of the person's, at once when the Session is idle, after the running Turn when it is busy; a stopped Session is woken with it and keeps its conversation. The row shows the reply until the Session says something else. The box stays open, and a draft in it is kept with its Session when it closes. A permission question takes no text: it is answered in the Session."
+  },
+  "remove": {
+   "armed": "The question stands for two seconds after the key, and any other key gives it up. Escape does only that. A running Session is stopped by the first key and stays listed.",
+   "changes": {
+    "before": {
+     "worktrees": {
+      "running": [
+       ".git",
+       "base.txt",
+       "dirty.txt"
+      ],
+      "stopped": [
+       ".git",
+       "base.txt",
+       "dirty.txt"
+      ]
+     },
+     "branches": [
+      "main",
+      "worktree-running",
+      "worktree-stopped"
+     ],
+     "jobs": [
+      "{running}",
+      "{stopped}"
+     ]
+    },
+    "running": {
+     "worktrees": {
+      "running": [
+       ".git",
+       "base.txt",
+       "dirty.txt"
+      ],
+      "stopped": [
+       ".git",
+       "base.txt",
+       "dirty.txt"
+      ]
+     },
+     "branches": [
+      "main",
+      "worktree-running",
+      "worktree-stopped"
+     ],
+     "jobs": [
+      "{running}",
+      "{stopped}"
+     ]
+    },
+    "stopped": {
+     "worktrees": {
+      "stopped": [
+       ".git",
+       "base.txt",
+       "dirty.txt"
+      ]
+     },
+     "branches": [
+      "main",
+      "worktree-stopped"
+     ],
+     "jobs": [
+      "{stopped}"
+     ]
+    }
+   },
+   "commits": {
+    "before": {
+     "worktrees": {
+      "commits": [
+       ".git",
+       "base.txt",
+       "work.txt"
+      ]
+     },
+     "branches": [
+      "main",
+      "worktree-commits"
+     ],
+     "jobs": [
+      "{commits}"
+     ]
+    },
+    "kept": {
+     "worktrees": {
+      "commits": [
+       ".git",
+       "base.txt",
+       "work.txt"
+      ]
+     },
+     "branches": [
+      "main",
+      "worktree-commits"
+     ],
+     "jobs": [
+      "{commits}"
+     ]
+    },
+    "after": {
+     "worktrees": {},
+     "branches": [
+      "main"
+     ],
+     "jobs": []
+    }
+   }
+  }
+ },
+ "identity": {
+  "undecided": {
+   "product": "The comparator's name and version in row 1, its name in the title, and its Model display names in row 2 and in the opened Session."
+  }
+ },
+ "normalizations": [
+  "{run} is the run's folder and {ws} its workspace; the screen shows the workspace as ~\\ws. {comparator} is the path of its program. {done}, {idle}, {ask} and the other names in braces are the Sessions' short ids; {shell} is the one of a Session that a shell became, {new} one dispatched in the view.",
+  "Rows start at 0. The first step of a launch lists every non-blank row; each later step lists the rows that changed since the step before it, a blanked row as an empty string. {ruleN} is a row of N box-drawing horizontal lines. Trailing spaces are dropped. A step names the title when it changed. Ages, clock times, spinner marks and the word of a Turn's completion row are observations.",
+  "The commit id in the commits launches is an observation.",
+  "expected.reply lists the messages of the Sessions' requests that hold the replies, without the reminders the program adds, and each change of a job's record seen every 50 ms."
+ ],
+ "coverage": "One run of each case is kept; an earlier run of shell-tool was given up at a warning before the shell. Not measured: Left with a queued prompt or a panel open, two shells that leave at once, a reply that fails, `/stop` as a reply, a reply of several lines, a question of AskUserQuestion, a removal that fails, a locked worktree, a worktree of two jobs, commits next to uncommitted files, a detached HEAD, `disableAgentView`, `leftArrowOpensAgents: false` and other sizes."
+}
