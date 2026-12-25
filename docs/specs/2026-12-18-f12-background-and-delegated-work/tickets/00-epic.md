@@ -124,6 +124,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 7 | 58 Expand named workflow commands into prompts | story | 45, 53 | M | medium | review |
 | 7 | 73 Stop a workflow run from its row with x | story | 53, 59 | S | medium | review |
 | 7 | 74 Show a running sub-agent's spinner and progress summary in the shell | story | 06, 72 | M | high | review |
+| 7 | 86 List all running work at exit and offer to move it | story | 20, 33, 80 | M | high | review |
 | 8 | 55 Run the bundled deep-research workflow by name | story | 51, 58 | M | high | review |
 
 8 waves; at most 20 tickets to build at the same time.
@@ -167,7 +168,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R33 | 13 |
 | R34 | 13, 79 |
 | R35 | 14 |
-| R36 | 15, 60, 61, 62, 82 |
+| R36 | 15, 60, 61, 62, 82, 86 |
 | R37 | 36 |
 | R39 | 16, 63 |
 | R40 | 16, 17, 63, 64, 75 |
@@ -203,7 +204,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R70 | 31 |
 | R71 | 32 |
 | R72 | 37 |
-| R73 | 33, 84 |
+| R73 | 33, 84, 86 |
 | R74 | 34, 85 |
 | R75 | 35 |
 | R78 | 26, 83 |
