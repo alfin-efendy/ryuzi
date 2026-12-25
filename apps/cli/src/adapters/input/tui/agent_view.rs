@@ -541,8 +541,11 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     let listed = view.listed();
     // The sections with their descriptions and the introduction, while there is little to list.
     let guide = view.draft.is_empty() && (listed.is_empty() || view.alone());
-    let selection = view.selection().filter(|_| view.draft.is_empty());
-    let mark = |selected: bool| if selected { "❯ " } else { "  " };
+    let selection = view.selection();
+    let mark = |selected: bool| match selected && view.draft.is_empty() {
+        true => "❯ ",
+        false => "  ",
+    };
     let names = (listed.iter()).map(|row| wrap::cells(&row.name)).max();
     let names = names.unwrap_or_default().max(12).min(40.max(width / 3));
     let frame = spinner_frame(
@@ -1562,7 +1565,8 @@ mod tests {
         }
     }
 
-    /// On a screen too short for the list, the rows above the selected one make room for it.
+    /// On a screen too short for the list, the rows above the selected one make room for it, with
+    /// a draft too.
     #[test]
     fn a_short_screen_scrolls_to_the_selected_session() {
         let mut view = view();
@@ -1581,6 +1585,10 @@ mod tests {
             marked(&view);
         }
         assert!(marked(&view)[3].starts_with("❯ ∙ ok"));
+        // A draft hides the mark and leaves the list where it is.
+        view.draft.insert("d");
+        let rows = screen(&view, 120, 14, 10, Instant::now());
+        assert!(rows[8].starts_with("  ∙ ok"), "{rows:#?}");
     }
 
     /// A Session that waits for an answer to a permission question offers to see more, one that
