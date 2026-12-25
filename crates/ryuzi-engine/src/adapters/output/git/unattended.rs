@@ -6,6 +6,8 @@ use std::env;
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -56,6 +58,8 @@ pub(in crate::adapters::output) enum Unfinished {
     TimedOut(String),
     /// It was ended because `stopped` said so.
     Stopped,
+    /// It was ended because it wrote more to stdout than [`run_capped`] lets it.
+    Overflowed,
     /// It could not be started or waited for.
     Failed(io::Error),
 }
@@ -64,8 +68,28 @@ pub(in crate::adapters::output) enum Unfinished {
 /// programs, are ended when it has not finished after `limit` or `stopped` says so, and none of
 /// them goes on asking a console that nobody sees.
 pub(in crate::adapters::output) fn run(
+    command: Command,
+    limit: Duration,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Output, Unfinished> {
+    run_to_end(command, limit, None, stopped)
+}
+
+/// Runs `command` as [`run`] does, also ends it once it wrote more than `most` bytes to stdout, and
+/// ends what it left running when it is done.
+pub(in crate::adapters::output) fn run_capped(
+    command: Command,
+    limit: Duration,
+    most: usize,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Output, Unfinished> {
+    run_to_end(command, limit, Some(most), stopped)
+}
+
+fn run_to_end(
     mut command: Command,
     limit: Duration,
+    most: Option<usize>,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Output, Unfinished> {
     // A job on Windows, a process group elsewhere.
@@ -86,8 +110,20 @@ pub(in crate::adapters::output) fn run(
         let _ = child.wait();
         return Err(Unfinished::Failed(io::Error::other(error)));
     }
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+    #[cfg(unix)]
+    let group = child.id() as libc::pid_t;
+    let end = || {
+        #[cfg(windows)]
+        job.end();
+        #[cfg(unix)]
+        // SAFETY: process_group(0) made the child's PID its own group ID.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    };
+    let overflowed = Arc::new(AtomicBool::new(false));
+    let stdout = drain(child.stdout.take(), most, overflowed.clone());
+    let stderr = drain(child.stderr.take(), None, Arc::default());
     let deadline = Instant::now() + limit;
     let status = loop {
         let status = child.try_wait().map_err(Unfinished::Failed)?;
@@ -95,39 +131,56 @@ pub(in crate::adapters::output) fn run(
             break status;
         }
         let stop = stopped();
-        if !stop && Instant::now() < deadline {
+        let over = overflowed.load(Ordering::SeqCst);
+        if !stop && !over && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
             continue;
         }
-        #[cfg(windows)]
-        job.end();
-        #[cfg(unix)]
-        // SAFETY: process_group(0) made the child's PID its own group ID.
-        unsafe {
-            libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
-        }
+        end();
         let _ = child.kill();
         let _ = child.wait();
-        return Err(match stop {
-            true => Unfinished::Stopped,
-            false => Unfinished::TimedOut(
+        return Err(match (stop, over) {
+            (true, _) => Unfinished::Stopped,
+            (false, true) => Unfinished::Overflowed,
+            (false, false) => Unfinished::TimedOut(
                 String::from_utf8_lossy(&stderr.join().unwrap_or_default()).into_owned(),
             ),
         });
     };
+    if most.is_some() {
+        end();
+    }
+    let stdout = stdout.join().unwrap_or_default();
+    if overflowed.load(Ordering::SeqCst) {
+        return Err(Unfinished::Overflowed);
+    }
     Ok(Output {
         status,
-        stdout: stdout.join().unwrap_or_default(),
+        stdout,
         stderr: stderr.join().unwrap_or_default(),
     })
 }
 
-/// Reads `pipe` to its end on a thread of its own, so that git never waits on a full pipe.
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
+/// Reads `pipe` to its end on a thread of its own, so that git never waits on a full pipe. Past
+/// `most` bytes it sets `overflowed` and keeps nothing more.
+fn drain<R: Read + Send + 'static>(
+    pipe: Option<R>,
+    most: Option<usize>,
+    overflowed: Arc<AtomicBool>,
+) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
+        let Some(mut pipe) = pipe else {
+            return bytes;
+        };
+        let Some(most) = most else {
             let _ = pipe.read_to_end(&mut bytes);
+            return bytes;
+        };
+        let _ = pipe.by_ref().take(most as u64 + 1).read_to_end(&mut bytes);
+        if bytes.len() > most {
+            overflowed.store(true, Ordering::SeqCst);
+            let _ = io::copy(&mut pipe, &mut io::sink());
         }
         bytes
     })

@@ -667,7 +667,8 @@ const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.
 /// (`coordinating`) cannot run `/batch`, so its prompt says so instead
 /// (fixtures/background/coordinator-print.json, coord-batch-slash). Where `/loop` is offered,
 /// `loops` says whether RYUZI_LOOP_PERSISTENT holds, and it is sent the same way
-/// (fixtures/background/loop-print.json).
+/// (fixtures/background/loop-print.json), with the tasks of the user's loop.md where it names
+/// none (loop-lifetime-print.json).
 fn command(
     prompt: &str,
     cwd: Option<&Path>,
@@ -679,7 +680,7 @@ fn command(
         return Message::ExpandedPrompt {
             line: prompt.to_owned(),
             metadata: output_commands::tags(looping::NAME, args),
-            body: looping::expansion(args, persistent),
+            body: looping::expansion(args, persistent, || output_commands::loop_tasks(cwd)),
         };
     }
     match batch::invoked(prompt).filter(|_| commands) {
@@ -1428,7 +1429,12 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             }
             if let Some(fired) = actions.due_wakeup(process::now_ms() as i64) {
                 let persistent = tools::judged(&actions.judgement()).persistent_loops;
-                let prompt = looping::tick(&fired.prompt, persistent).unwrap_or(fired.prompt);
+                let places = actions.places();
+                drop(actions);
+                let tasks = || output_commands::loop_tasks(places.root());
+                let history = run.session.chat.history();
+                let prompt = looping::tick(&fired.prompt, persistent, tasks, history)
+                    .unwrap_or(fired.prompt);
                 break Further::Woken(prompt);
             }
             if !awaited(&actions) {

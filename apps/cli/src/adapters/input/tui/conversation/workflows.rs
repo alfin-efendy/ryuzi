@@ -15,8 +15,9 @@ use crate::domain::orchestration::Switches;
 #[cfg(test)]
 mod tests;
 
-/// How long a run's row stays under the composer after it ended (chunk-s8tbmrxs.js `yW`).
-const KEPT: Duration = Duration::from_secs(30);
+/// How long a run's row stays under the composer after it ended, and a sub-agent's once it was
+/// stopped (chunk-s8tbmrxs.js `yW`).
+pub(super) const KEPT: Duration = Duration::from_secs(30);
 /// What a call's row says of a run that left the list, or that an earlier process launched
 /// (chunk-cjkrppb5.js).
 const VIEW_RUNS: &str = "/workflows to view dynamic workflow runs";

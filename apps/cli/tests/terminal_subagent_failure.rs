@@ -441,7 +441,9 @@ fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
         keys("after-down-2", &["Down"]),
         keys("after-enter", &["Enter"]),
         wait_for("sub-done", "SUB_DOWN done"),
+        // The first Escape drops the list's pointer, the second leaves the ended one's view.
         keys("key-esc", &["Escape"]),
+        keys("key-esc-2", &["Escape"]),
         wait_for("main-done", "DOWN_DONE"),
     ];
     steps.push(terminate("end"));
@@ -481,6 +483,81 @@ fn the_history_variable_takes_the_origin_row_out_of_a_sub_agents_view() {
             }
         }
     }
+}
+
+/// F12 R8: the stop of a lone sub-agent with `x` is told of once: at once, where no Turn, no other
+/// task and no key after it keeps the shell looking (stopped-run-2), and not again in the reopened
+/// Session, which draws that Turn and lists no sub-agent
+/// (fixtures/background/subagent-row-ends-120x40.json).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_stop_of_a_lone_sub_agent_is_told_of_once() {
+    use common::mock::text_script;
+
+    const TOLD: &str = "● Agent \"Worker Alpha\" was stopped by user";
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let input = r#"{"description":"Worker Alpha","prompt":"Say ALPHA.","run_in_background":true}"#;
+    let never = probe.dir("gate").join("never");
+    let scripts = [
+        (
+            "@match Start it.\n@unless toolu_ag".to_owned(),
+            tool_use_script("msg_call", "toolu_ag", "Agent", input),
+        ),
+        (
+            "@match toolu_ag\n@unless task-notification".to_owned(),
+            text_script("msg_launched", "LAUNCHED"),
+        ),
+        (
+            format!("@unless Start it.\n@hold {}", never.display()),
+            text_script("msg_sub", "ALPHA"),
+        ),
+        (
+            "@match task-notification".to_owned(),
+            text_script("msg_told", "STOP_TOLD"),
+        ),
+        (
+            "@match And now?".to_owned(),
+            text_script("msg_next", "NOT_AGAIN"),
+        ),
+    ];
+    let mock = queued_mock(&probe, &scripts);
+    let env = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let launch = |more: &[&str], mut steps: Vec<_>, last: &str| {
+        steps.extend(exit_when_idle());
+        let argv = [&["--model", "claude-opus-5-5"], more].concat();
+        let capture = probe.launch_with(&argv, &ws, (120, 40), &steps, &env);
+        let rows = capture.screen(last)["rows"].strings();
+        let told = rows.iter().filter(|row| row.trim_end() == TOLD);
+        assert_eq!(told.count(), 1, "{rows:#?}");
+        rows
+    };
+    let stop = vec![
+        wait_for("composer", "claude-opus-5-5"),
+        text("prompt", "Start it."),
+        keys("submit", &["Enter"]),
+        wait_for("ended", "Waiting for 1 background agent"),
+        keys("down", &["Down", "Down"]),
+        wait_for("selected", "x to stop"),
+        text("stop", "x"),
+        wait_for_within("told", "STOP_TOLD", 10_000),
+    ];
+    launch(&[], stop, "told");
+    let reopen = vec![
+        wait_for("reopened", "STOP_TOLD"),
+        text("prompt", "And now?"),
+        keys("submit", &["Enter"]),
+        wait_for("answered", "NOT_AGAIN"),
+    ];
+    let rows = launch(&["--continue"], reopen, "answered");
+    assert!(!rows.iter().any(|row| row.contains("● main")), "{rows:#?}");
+
+    let requests = mock.finish();
+    let last = requests.last().expect("a request")["bodyUtf8"].str();
+    assert!(last.contains("And now?"), "{last}");
+    assert_eq!(last.matches("was stopped by user").count(), 1, "{last}");
 }
 
 /// F12 R8: the view of a running background sub-agent draws its reply and its Bash call between

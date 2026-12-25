@@ -144,14 +144,18 @@ impl Conversation {
         if let Some(images) = &images {
             self.chat.note_prompt_context(images.clone());
         }
-        let submitted = self
-            .chat
-            .submit_message(submission.request.clone(), &mentioned);
+        let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
+        if let Some(notice) = &self.job_reports.passed {
+            request = behind(notice.clone(), request);
+            recorded = behind(notice.clone(), recorded);
+        }
+        let submitted = self.chat.submit_message(request, &mentioned);
         if let (Err(_), Some(images)) = (&submitted, &images) {
             self.chat.withdraw_prompt_context(images);
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
+                let passed = self.job_reports.passed.take();
                 let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()
@@ -191,13 +195,14 @@ impl Conversation {
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
-                    (submission.recorded, mode, true),
+                    (recorded, mode, true),
                     attached,
                     hooks,
                     now,
                 );
                 running.asked_title = asked_title;
                 running.unasked_title = unasked_title;
+                running.passed = passed;
                 running.invocation = invocation;
                 running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
@@ -234,7 +239,9 @@ impl Conversation {
     /// it, and the row under it says why, as a notice after a Cron job's row does; a background
     /// command's notification leaves only its row ([`Conversation::notify`]).
     pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
-        let running = self.running.take();
+        let mut running = self.running.take();
+        let passed = running.as_mut().and_then(|running| running.passed.take());
+        self.job_reports.untold(passed);
         let scheduled = running.as_ref().is_some_and(|running| running.scheduled);
         // A prompt that was not sent names no Session.
         if running.as_ref().is_some_and(|running| running.asked_title) {
@@ -296,11 +303,16 @@ impl Conversation {
         let Some((actions, _)) = &self.actions else {
             return false;
         };
-        let batch = match actions.try_lock() {
-            Ok(mut actions) => actions.notification_batch(),
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification_batch(),
+        let mut actions = match actions.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
+        for stopped in self.agents.untold.drain(..) {
+            actions.tell_stop(stopped);
+        }
+        let batch = actions.notification_batch();
+        drop(actions);
         if batch.is_empty() {
             return self.notify_team(now, transcript);
         }
@@ -1093,7 +1105,7 @@ impl Conversation {
             || saved
                 .iter()
                 .any(|m| !tools::plan::is_reminder(m) && !tools::plan::is_exit(m))
-            || running.received > 0
+            || running.progress.written
             || !running.block.is_empty()
             || !running.reply.is_empty()
         {
@@ -1101,6 +1113,7 @@ impl Conversation {
             return None;
         }
         self.chat.fail();
+        self.job_reports.untold(running.passed);
         // The prompt goes back to the composer, so it no longer waits for a title.
         self.titles.withdraw();
         // stop_turn acknowledged the prompt and fenced further worker writes.
@@ -1215,6 +1228,7 @@ pub(super) fn start(
     Running {
         asked_title: false,
         unasked_title: None,
+        passed: None,
         stopping: None,
         delivered: false,
         before_command: None,
@@ -1233,7 +1247,7 @@ pub(super) fn start(
         fixed_now: None,
         look: super::spinner::Look::default(),
         redrawn: now,
-        received: 0,
+        progress: Progress::default(),
         block: String::new(),
         reply: String::new(),
         waiting: None,

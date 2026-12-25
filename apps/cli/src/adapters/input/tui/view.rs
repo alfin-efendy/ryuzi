@@ -7,6 +7,7 @@ mod laid;
 mod results;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -810,8 +811,10 @@ pub enum Entry {
     Cut(String),
     /// A message another Session sent, under the name it gives: its first line, drawn dim, and
     /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
-    /// chunk-9pcrr9y5.js `q`; read from the source and not measured). A teammate's message has a
-    /// `summary`: it is drawn as its row alone, and only the screen-reader mode reads its body.
+    /// chunk-9pcrr9y5.js `q`; read from the source and not measured). A teammate's message, and the
+    /// lead's to a teammate, has a `summary`: its row says only who sent it, and the detailed
+    /// transcript shows the summary after the name
+    /// (fixtures/background/teammate-view-tools-120x40.json, mate-turns-run-1).
     PeerMessage {
         name: String,
         summary: Option<String>,
@@ -1081,11 +1084,15 @@ impl Entry {
                 name,
                 summary: Some(_),
                 ..
-            } => wrapped_at_words(
+            } if !verbose => wrapped_at_words(
                 &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
                 width,
             ),
-            Entry::PeerMessage { name, body, .. } if verbose => {
+            Entry::PeerMessage {
+                name,
+                summary,
+                body,
+            } if verbose => {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
@@ -1095,7 +1102,8 @@ impl Entry {
                 };
                 let (body, _, soft) =
                     markdown::layout(&body, column, prose, false, code, markdown::Tables::Fitted);
-                let mut laid = Laid::from(vec![format!("@ {name}❯")]);
+                let summary = summary.as_deref().unwrap_or_default();
+                let mut laid = wrapped_at_words(format!("@ {name}❯ {summary}").trim_end(), width);
                 // The body's rows start after their two cells, as a reply's do.
                 laid.copying.append(soft, laid.rows.len(), 2);
                 laid.rows
@@ -1784,6 +1792,8 @@ fn ended_echo(entry: &Entry, width: usize) -> Option<(Laid, Vec<Role>)> {
 thread_local! {
     #[cfg(test)]
     pub(super) static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    #[cfg(test)]
+    pub(super) static REPLY_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Each shell renders on its own thread and refreshes this when it opens a Session.
     static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     // Keep only Edit results visible in the last frame drawn by this shell.
@@ -2052,6 +2062,9 @@ pub(super) struct ScrollAnchor {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Frame<'a> {
     pub workspace: &'a str,
+    /// The rows over the header, which only a teammate's view has and its detailed transcript
+    /// leaves out.
+    pub(super) head: Option<Laid>,
     pub message: Option<&'static str>,
     pub transcript: &'a [Entry],
     pub draft: DraftView,
@@ -2609,7 +2622,62 @@ pub(super) struct Above {
 /// The last fullscreen layout. Scroll, selection and hover only change which cells of it
 /// are visible or highlighted. Streaming can replace an entry without changing the count.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct LayoutCache(RefCell<Option<CachedLayout>>);
+pub(super) struct LayoutCache {
+    last: RefCell<Option<CachedLayout>>,
+    replies: RefCell<LaidReplies>,
+}
+
+/// A reply's rows, their marks and what a selection copies of them.
+type ReplyRows = (Vec<String>, Vec<Vec<Marked>>, Copying);
+
+/// The rows of the last layout's replies by their text. A new entry has the whole transcript
+/// laid out again, and the Markdown of its replies takes most of that time.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct LaidReplies {
+    /// What the rows depend on besides the text.
+    inputs: Option<(usize, usize, bool, markdown::Code)>,
+    rows: HashMap<String, ReplyRows>,
+    /// Those of the layout before, which the running one takes from.
+    before: HashMap<String, ReplyRows>,
+}
+
+impl LaidReplies {
+    fn start(&mut self) {
+        self.before = std::mem::take(&mut self.rows);
+    }
+
+    fn rows(
+        &mut self,
+        text: &str,
+        width: usize,
+        prose: usize,
+        struck: bool,
+        code: markdown::Code,
+    ) -> ReplyRows {
+        let inputs = Some((width, prose, struck, code));
+        if self.inputs != inputs {
+            *self = Self {
+                inputs,
+                ..Self::default()
+            };
+        }
+        if let Some(rows) = self.rows.get(text) {
+            return rows.clone();
+        }
+        let rows = self.before.remove(text).unwrap_or_else(|| {
+            #[cfg(test)]
+            REPLY_LAYOUTS.set(REPLY_LAYOUTS.get() + 1);
+            markdown::layout(text, width, prose, struck, code, markdown::Tables::Fitted)
+        });
+        self.rows.insert(text.to_owned(), rows.clone());
+        rows
+    }
+
+    /// What the transcript no longer shows is let go.
+    fn end(&mut self) {
+        self.before = HashMap::new();
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct CachedLayout {
@@ -2624,6 +2692,7 @@ struct LayoutInputs {
     prose: Option<usize>,
     reveal: bool,
     workspace: String,
+    head: Option<Laid>,
     model: Option<String>,
     message: Option<&'static str>,
     info: Option<String>,
@@ -2645,7 +2714,8 @@ struct LayoutInputs {
 }
 
 impl Frame<'_> {
-    /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
+    /// The rows above the composer: a blank row, the header, under what a teammate's view has over
+    /// it (fixtures/background/teammate-view-tools-120x40.json), a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
     /// group after one; the rows of submitted lines and each entry's exclusive end.
     fn above(&self, width: usize) -> Rc<Above> {
@@ -2658,6 +2728,7 @@ impl Frame<'_> {
             prose: MAX_PROSE_WIDTH.get(),
             reveal,
             workspace: self.workspace.into(),
+            head: self.head.clone(),
             model: self.model.clone(),
             message: self.message,
             info: self.info.clone(),
@@ -2682,13 +2753,15 @@ impl Frame<'_> {
             spinner: self.spinner.is_some(),
             tip: self.tip.is_some(),
         };
-        if let Some(last) = cache.0.borrow().as_ref() {
+        if let Some(last) = cache.last.borrow().as_ref() {
             if last.inputs == inputs && last.entries == self.transcript {
                 return Rc::clone(&last.above);
             }
         }
+        cache.replies.borrow_mut().start();
         let above = Rc::new(self.above_with(width, reveal, false));
-        cache.0.replace(Some(CachedLayout {
+        cache.replies.borrow_mut().end();
+        cache.last.replace(Some(CachedLayout {
             entries: self.transcript.to_vec(),
             inputs,
             above: Rc::clone(&above),
@@ -2701,10 +2774,15 @@ impl Frame<'_> {
         #[cfg(test)]
         LAYOUTS.set(LAYOUTS.get() + 1);
         let mut above = vec![String::new()];
+        let mut copying = Copying::default();
+        if let Some(head) = self.head.as_ref().filter(|_| !self.detailed) {
+            copying.append(head.copying.clone(), above.len(), 0);
+            above.extend(head.iter().cloned());
+            above.push(String::new());
+        }
         let header = header(width, self.workspace, self.model.as_deref());
-        let mut roles: Vec<Role> = std::iter::once(Role::Plain)
-            .chain((0..header.len()).map(Role::Header))
-            .collect();
+        let mut roles = vec![Role::Plain; above.len()];
+        roles.extend((0..header.len()).map(Role::Header));
         above.extend(header);
         above.push(String::new());
         if let Some(message) = self.message {
@@ -2718,7 +2796,6 @@ impl Frame<'_> {
             self.detailed,
             width,
         ));
-        let mut copying = Copying::default();
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
@@ -2862,14 +2939,17 @@ impl Frame<'_> {
                         theme: (!self.plain_code).then(|| self.colours.theme_name()),
                         level: self.colours.level,
                     };
-                    let (rows, mut row_marks, soft) = markdown::layout(
-                        text,
-                        width,
-                        prose,
-                        self.colours.struck,
-                        code,
-                        markdown::Tables::Fitted,
-                    );
+                    let struck = self.colours.struck;
+                    let (rows, mut row_marks, soft) = match self.layout {
+                        Some(cache) => {
+                            let mut replies = cache.replies.borrow_mut();
+                            replies.rows(text, width, prose, struck, code)
+                        }
+                        None => {
+                            let tables = markdown::Tables::Fitted;
+                            markdown::layout(text, width, prose, struck, code, tables)
+                        }
+                    };
                     // The reply's rows start after its two cells.
                     copying.append(soft, above.len(), 2);
                     if revealed.is_some() {
@@ -2939,11 +3019,15 @@ impl Frame<'_> {
                             laid.insert_blank(laid.rows.len() - errors);
                         }
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
-                        if matches!(entry, Entry::PeerMessage { summary: None, .. }) {
-                            match verbose {
-                                true => entry_roles[0] = Role::Sender,
-                                false => entry_roles.fill(Role::Received),
+                        match entry {
+                            Entry::PeerMessage { .. } if verbose => {
+                                entry_roles.fill(Role::Plain);
+                                entry_roles[0] = Role::Sender;
                             }
+                            Entry::PeerMessage { summary: None, .. } => {
+                                entry_roles.fill(Role::Received);
+                            }
+                            _ => {}
                         }
                         (laid, entry_roles)
                     });

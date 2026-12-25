@@ -458,6 +458,18 @@ impl Shell<'_> {
             if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
                 return Vec::new();
             }
+            // A press at the idle prompt that cancels the pending wake-up keeps the draft and does
+            // not count toward the exit (fixtures/background/loop-lifetime-120x40.json, ctrl-c and
+            // ctrl-c-draft). Background agents are stopped by the same press (chunk-7efwbsvy.js;
+            // not measured).
+            if !panel
+                && !self.conversation.detailed()
+                && !self.conversation.busy()
+                && self.cancel_wake_up(now)
+                && !self.conversation.agents_running()
+            {
+                return Vec::new();
+            }
             // A press that stops the background agents says how to exit
             // (fixtures/background/second-interrupt-120x40.json).
             let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
@@ -868,9 +880,8 @@ impl Shell<'_> {
         effects
     }
 
-    /// Cancels the pending wake-up of a dynamic /loop and says so, as an Esc that stops a Turn
-    /// or finds the prompt idle does; a Ctrl+C that stops a Turn comes as that Esc. Whether there
-    /// was a wake-up.
+    /// Cancels the pending wake-up of a dynamic /loop and says so, as an Esc or a Ctrl+C that
+    /// stops a Turn or finds the prompt idle does. Whether there was a wake-up.
     fn cancel_wake_up(&mut self, now: Instant) -> bool {
         let cancelled = self.conversation.cancel_wake_ups();
         if cancelled {
@@ -1955,10 +1966,12 @@ impl Shell<'_> {
             .submit_command(invocation, metadata, body, now, &mut self.transcript);
     }
 
-    /// The bundled /loop, whose instruction its arguments alone choose
-    /// (fixtures/background/loop-120x40.json).
+    /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
+    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json).
     fn run_loop(&mut self, invocation: Invocation, now: Instant) {
-        let body = looping::expansion(&invocation.args, self.conversation.persistent_loops());
+        let persistent = self.conversation.persistent_loops();
+        let tasks = || self.conversation.loop_tasks();
+        let body = looping::expansion(&invocation.args, persistent, tasks);
         let metadata = commands::tags(looping::NAME, &invocation.args);
         self.begin_submission();
         self.conversation
@@ -2541,6 +2554,7 @@ impl Shell<'_> {
             }
             self.conversation.note_restarted();
             self.conversation.note_mode(Instant::now());
+            self.conversation.note_wake_up(Instant::now());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -3250,30 +3264,20 @@ impl Shell<'_> {
             }
         }
         // The cells a selection leaves out of these rows are those their glyphs and indents say,
-        // in a waiting prompt too. A teammate's view, set below, names its own.
+        // in a waiting prompt too.
         if let Some(rows) = &mut group {
             rows.copying.gutters.clear();
         }
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
+        let mut agent_head = None;
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
-        let teammate = self.conversation.viewed_teammate();
-        if let (Some(task), Some(member)) = (agent, teammate) {
-            agent_hint = Some(format!(
-                "Message @{}…",
-                conversation::web_permission_text(&member.name, false)
-            ));
-            tip = None;
-            spinner = (!member.idle).then(|| {
-                let elapsed = conversation::duration(task.shell.started.elapsed());
-                format!("✽ Working… ({elapsed})")
-            });
-            group = Some(conversation::teammate_view(member, width));
-        } else if let Some(task) = agent {
+        if let Some(task) = agent {
             if let Some(child) = &task.launched {
-                let kind = conversation::web_permission_text(&child.kind, false);
-                agent_hint = Some(format!("Message @{kind}…"));
+                let name = self.conversation.viewed_name().unwrap_or(&child.kind);
+                let name = conversation::web_permission_text(name, false);
+                agent_hint = Some(format!("Message @{name}…"));
                 let rows = self.conversation.agent_spinner(Instant::now());
                 (spinner, tip) = rows.map_or((None, None), |(row, tip)| (Some(row), tip));
                 let detailed = self.conversation.detailed();
@@ -3283,12 +3287,13 @@ impl Shell<'_> {
                     .agent_running(Instant::now(), width, verbose);
                 let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
                 let entries = self.conversation.agent_entries(counted);
+                agent_head = self.conversation.teammate_head(width);
                 // The classic renderer prints its own transcript above the frame, so the view
                 // is drawn under it, but for the detailed one, which replaces all of it.
                 if self.composer.classic && !detailed {
-                    let mut rows = view::Laid::default();
-                    for (index, entry) in entries.iter().enumerate() {
-                        if index > 0 {
+                    let mut rows = agent_head.take().unwrap_or_default();
+                    for entry in entries {
+                        if !rows.is_empty() {
                             rows.push(String::new());
                         }
                         rows.append(entry.laid(width, verbose, true));
@@ -3331,8 +3336,8 @@ impl Shell<'_> {
         }
         // What a running Turn shows of tools and files passes the filter the transcript's
         // entries pass ([`printable`]).
-        if let Some(group) = &mut group {
-            group.rows.iter_mut().for_each(printable::row);
+        for rows in [&mut group, &mut agent_head].into_iter().flatten() {
+            rows.rows.iter_mut().for_each(printable::row);
         }
         for text in [&mut spinner, &mut tip].into_iter().flatten() {
             printable::row(text);
@@ -3406,15 +3411,18 @@ impl Shell<'_> {
                 footer.push_str(selection::COPY_HINT);
             }
         }
+        // A sub-agent its call named is titled as a teammate is
+        // (fixtures/background/subagent-row-ends-120x40.json, resume-named-run-1).
         shown.draft.agent = agent.map(|task| {
-            let title = match teammate {
-                Some(member) => format!("@{}", member.name),
+            let title = match self.conversation.viewed_name() {
+                Some(name) => format!("@{name}"),
                 None => task.shell.description.clone(),
             };
             conversation::web_permission_text(&title, false).into_owned()
         });
         let frame = Frame {
             workspace: &self.shown,
+            head: agent_head,
             message,
             transcript: if agent.is_some() {
                 viewed_entries

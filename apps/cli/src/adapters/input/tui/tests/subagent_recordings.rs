@@ -1797,20 +1797,7 @@ impl Viewed {
 
     /// The content blocks of the recording's reply `index`.
     fn reply(&self, index: usize) -> Vec<Content> {
-        let blocks = &self.fixture["launches"][self.launch]["queue"][index]["content"];
-        (blocks.as_array().unwrap().iter())
-            .map(|block| match block["type"].as_str().unwrap() {
-                "text" => Content::Text(block["text"].as_str().unwrap().into()),
-                _ => {
-                    let input = block["input"].to_string().replace("{ws}", r"D:\\p\\ws");
-                    tool_call(
-                        block["id"].as_str().unwrap(),
-                        block["name"].as_str().unwrap(),
-                        serde_json::from_str(&input).unwrap(),
-                    )
-                }
-            })
-            .collect()
+        replied(&self.fixture["launches"][self.launch]["queue"][index]["content"])
     }
 
     /// Asserts that `screen` shows in `rows` what the recording's step `label` shows in them.
@@ -1863,11 +1850,29 @@ fn footer_row(row: &str) -> (String, String) {
     )
 }
 
-/// A recorded row with its `{padN}` as spaces.
+/// The content blocks of a recorded reply, `{ws}` being the test's workspace.
+fn replied(blocks: &Value) -> Vec<Content> {
+    (blocks.as_array().unwrap().iter())
+        .map(|block| match block["type"].as_str().unwrap() {
+            "text" => Content::Text(block["text"].as_str().unwrap().into()),
+            _ => {
+                let input = block["input"].to_string().replace("{ws}", r"D:\\p\\ws");
+                tool_call(
+                    block["id"].as_str().unwrap(),
+                    block["name"].as_str().unwrap(),
+                    serde_json::from_str(&input).unwrap(),
+                )
+            }
+        })
+        .collect()
+}
+
+/// A recorded row with its `{padN}` as spaces and its `{ruleN}` as a rule.
 fn expanded(row: &str) -> String {
-    let pad = regex::Regex::new(r"\{pad(\d+)\}").unwrap();
-    pad.replace_all(row, |found: &regex::Captures<'_>| {
-        " ".repeat(found[1].parse().unwrap())
+    let run = regex::Regex::new(r"\{(pad|rule)(\d+)\}").unwrap();
+    run.replace_all(row, |found: &regex::Captures<'_>| {
+        let cell = if &found[1] == "pad" { " " } else { "─" };
+        cell.repeat(found[2].parse().unwrap())
     })
     .into_owned()
 }
@@ -1989,6 +1994,8 @@ fn view_activity(journal: Option<&Path>) {
         &[6, 7, 9, 10, 11, 12, 13, 14, 15, 16],
     );
     shell.key(Key::CtrlO);
+    shell.key(Key::Esc);
+    assert!(shows(&shell, "From main"), "{:#?}", shell.screen());
     shell.key(Key::Esc);
     assert!(!shows(&shell, "From main"), "{:#?}", shell.screen());
 }
@@ -2156,6 +2163,7 @@ fn subagent_progress_summary_takes_the_description_in_the_footer() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(record.provider.requests().len(), 6);
     shell.key(Key::Esc);
+    shell.key(Key::Esc);
     shell.conversation.reset_session();
     shell.tick(Instant::now());
     assert_eq!(shell.conversation.kept_agent_views(), 0);
@@ -2308,18 +2316,35 @@ fn subagent_footer_row_draws_an_up_arrow_for_a_sub_agent_that_made_no_call() {
     );
 }
 
-/// A launch of fixtures/background/subagent-row-ends-120x40.json, replayed. Its sub-agents' calls
-/// are commands the test holds, where the recording's are Reads.
+/// A launch of fixtures/background/subagent-row-ends-120x40.json, replayed. Unless a test takes
+/// them from the recording ([`RowEnds::child`]), its sub-agents' calls are commands the test holds,
+/// where the recording's are Reads.
 struct RowEnds {
     launch: Value,
 }
 
 impl RowEnds {
     fn new(label: &str) -> Self {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../../../../../tests/fixtures/background/subagent-row-ends-120x40.json"
-        ))
-        .unwrap();
+        Self::of(
+            include_str!(
+                "../../../../../../../tests/fixtures/background/subagent-row-ends-120x40.json"
+            ),
+            label,
+        )
+    }
+
+    /// A launch of teammate-view-tools-120x40.json, whose teammate is alpha.
+    fn mate(label: &str) -> Self {
+        Self::of(
+            include_str!(
+                "../../../../../../../tests/fixtures/background/teammate-view-tools-120x40.json"
+            ),
+            label,
+        )
+    }
+
+    fn of(fixture: &str, label: &str) -> Self {
+        let fixture: Value = serde_json::from_str(fixture).unwrap();
         let launch = (fixture["launches"].as_array().unwrap().iter())
             .find(|launch| launch["label"] == label)
             .unwrap()
@@ -2329,21 +2354,21 @@ impl RowEnds {
 
     /// The content blocks of the main conversation's reply `index`.
     fn main(&self, index: usize) -> Vec<Content> {
-        let blocks = &self.launch["queue"]["main"][index]["content"];
-        (blocks.as_array().unwrap().iter())
-            .map(|block| match block["type"].as_str().unwrap() {
-                "text" => Content::Text(block["text"].as_str().unwrap().into()),
-                _ => tool_call(
-                    block["id"].as_str().unwrap(),
-                    block["name"].as_str().unwrap(),
-                    block["input"].clone(),
-                ),
-            })
-            .collect()
+        self.reply("main", index)
+    }
+
+    /// The content blocks of reply `index` of the sub-agent whose prompt starts with `marker`.
+    fn child(&self, marker: &str, index: usize) -> Vec<Content> {
+        self.reply(marker, index)
+    }
+
+    fn reply(&self, queue: &str, index: usize) -> Vec<Content> {
+        replied(&self.launch["queue"][queue][index]["content"])
     }
 
     /// Asserts that each of `rows` of `screen` is the recording's step `label` one, but for the
-    /// seconds of a time and the blanks that a time's width moves, and ends at the same column.
+    /// comparator's name, the seconds of a time and the blanks that a time's width moves, and ends
+    /// at the same column.
     #[track_caller]
     fn compare(&self, screen: &[String], label: &str, rows: &[usize]) {
         let step = (self.launch["steps"].as_array().unwrap().iter())
@@ -2360,7 +2385,8 @@ impl RowEnds {
             )
         };
         for &row in rows {
-            let recorded = expanded(step["rows"][row.to_string()].as_str().unwrap());
+            let recorded = step["rows"][row.to_string()].as_str().unwrap_or("");
+            let recorded = expanded(recorded).replace("Claude", "Ryuzi");
             assert_eq!(
                 shown(&screen[row]),
                 shown(&recorded),
@@ -2368,6 +2394,43 @@ impl RowEnds {
             );
         }
     }
+
+    /// Asserts that `rows` of a view on `screen` are the recording's step `label` ones as
+    /// [`Viewed::compare`] compares them, with the status of its spinner row and the footer row
+    /// of its agent.
+    #[track_caller]
+    fn compare_view(&self, screen: &[String], label: &str, rows: impl Iterator<Item = usize>) {
+        let step = (self.launch["steps"].as_array().unwrap().iter())
+            .find(|step| step["label"] == label)
+            .unwrap();
+        let recorded: Vec<String> = (0..=39)
+            .map(|row: usize| expanded(step["rows"][row.to_string()].as_str().unwrap_or("")))
+            .map(|row| row.replace("Claude", "Ryuzi").replace("{ws}", r"D:\p\ws"))
+            .collect();
+        let running = label.starts_with("running");
+        for row in rows {
+            assert_eq!(
+                observed(screen[row].trim_end(), running),
+                observed(&recorded[row], running),
+                "{label} row {row}: {screen:#?}"
+            );
+        }
+        assert_eq!(
+            spinner_status(screen),
+            spinner_status(&recorded),
+            "{label}: {screen:#?}"
+        );
+        if !label.contains("detail") || label.ends_with("close") {
+            self.compare(screen, label, &[33, 34, 35, 36, 38, 39]);
+        }
+    }
+}
+
+/// What the spinner row on `screen`, if there is one, says after its verb, but for the seconds.
+fn spinner_status(screen: &[String]) -> Option<String> {
+    let row = regex::Regex::new(r"^\S \S+… \(\d+s(.*)\)$").unwrap();
+    let status = screen.iter().find_map(|text| row.captures(text))?;
+    Some(status[1].to_owned())
 }
 
 const ROW_ALPHA: &str = "CHILD_ALPHA: read note.txt, then report.";
@@ -2397,12 +2460,21 @@ fn row_provider(input: u64, turns: Vec<Vec<Content>>) -> Recording {
 
 /// A shell whose background sub-agents' commands each wait for the returned sender.
 fn row_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord, Sender<()>) {
+    row_shell_with(boot, provider, false)
+}
+
+/// [`row_shell`] with agent teams on or off, whose teammates' commands wait too.
+fn row_shell_with(
+    boot: &mut Boot,
+    provider: Recording,
+    teams: bool,
+) -> (Shell<'_>, ToolRecord, Sender<()>) {
     let launch = permission::Launch {
         allow: vec![Rule::parse("Bash(*)").unwrap()],
         ..Default::default()
     };
     let policy = Policy::new(&launch, &[], true);
-    let (mut shell, record) = agent_shell_with(boot, provider, policy, false);
+    let (mut shell, record) = agent_shell_with(boot, provider, policy, teams);
     let (open, gate) = std::sync::mpsc::channel();
     let gate = Arc::new(Mutex::new(gate));
     let (ran, files) = (record.ran.clone(), record.files.clone());
@@ -2457,18 +2529,487 @@ fn subagent_footer_row_keeps_its_tokens_once_failed() {
     run.compare(&shell.screen(), "selected", &[39]);
 }
 
-/// F12 R8: the row of a sub-agent stopped after a reply keeps the tokens of that reply. The
-/// stop chord stands for the recording's `x`, which in Ryuzi leaves no row.
+/// F12 R8: `x` on the row of a running sub-agent stops it: the row stays, with the tokens of its
+/// last reply, and a Turn of its own tells the main conversation.
 #[test]
 fn subagent_footer_row_keeps_its_tokens_once_stopped() {
     let run = RowEnds::new("stopped-run-2");
     let mut boot = Boot::default();
-    let (mut shell, _record, _open) = row_after_a_call(&mut boot, &run, None);
-    // The chord asks once before it stops.
-    let now = Instant::now();
-    stop_chord(&mut shell, now);
-    stop_chord(&mut shell, now);
-    run.compare(&shell.screen(), "escape", &[39]);
+    let (mut shell, record, _open) = row_after_a_call(&mut boot, &run, None);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "selected", &[36, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "stopped", &[36, 38, 39]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    run.compare(&shell.screen(), "stopped", &[15, 16, 36, 38, 39]);
+    let requests = record.provider.requests();
+    let Some(Message::User(notice)) = requests[3].messages.last() else {
+        panic!("{:?}", requests[3].messages.last());
+    };
+    for told in [
+        "<tool-use-id>toolu_ag</tool-use-id>",
+        "<status>killed</status>",
+        "<summary>Agent \"Worker Alpha\" was stopped by user</summary>",
+    ] {
+        assert!(notice.contains(told), "{told}: {notice}");
+    }
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape", &[38, 39]);
+}
+
+/// The shell whose one sub-agent of `run` made the recording's Read and waits for its next
+/// reply, which the returned sender gives.
+fn row_after_a_read<'a>(
+    boot: &'a mut Boot,
+    run: &RowEnds,
+    mut provider: Recording,
+) -> (Shell<'a>, ToolRecord, Sender<Vec<Content>>) {
+    let first = provider.hold_prompt(ROW_ALPHA);
+    let next = provider.hold_prompt("toolu_a1");
+    let (mut shell, record, _open) = row_shell(boot, provider);
+    let note = Path::new(r"D:\p\ws\note.txt");
+    put_file(&record.files, note, b"alpha\nbeta\n");
+    shell.enter("Start the work.");
+    first.send(run.child("CHILD_ALPHA", 0)).unwrap();
+    shell.wait(|s| shows(s, "tokens") && record.provider.requests().len() == 4);
+    (shell, record, next)
+}
+
+/// F12 R8: the row of a stopped sub-agent opens its view, which ends with the interruption, and
+/// `x` on it takes it away (stopped-view-run-1).
+#[test]
+fn subagent_row_stopped_with_x_opens_its_view_until_x_clears_it() {
+    let run = RowEnds::new("stopped-view-run-1");
+    let turns = vec![run.main(0), run.main(1), vec![], vec![], run.main(2)];
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, row_provider(1200, turns));
+    shell.wait(|s| !s.conversation.busy());
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    run.compare(&shell.screen(), "stopped", &[15, 17, 36, 38, 39]);
+    shell.key(Key::Enter);
+    let view = [6, 7, 8, 9, 10, 11, 12, 34, 36, 38, 39];
+    run.compare(&shell.screen(), "view", &view);
+    shell.key(Key::CtrlO);
+    run.compare(&shell.screen(), "detail", &[6, 7, 10, 11, 12, 13]);
+    shell.key(Key::CtrlO);
+    run.compare(&shell.screen(), "detail-close", &view);
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape", &view);
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape-2", &[15, 17, 38, 39]);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "again-down", &[36, 38, 39]);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "again-selected", &[15, 17, 36, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "cleared", &[15, 17, 36, 38]);
+    assert_eq!(shell.conversation.kept_agent_views(), 0);
+}
+
+/// F12 R8: Escape in the view of a running sub-agent first drops the list's pointer, then stops
+/// the sub-agent as `x` on its row does, then closes the view (view-escape-run-1). With the view
+/// open `x` is a letter for the composer, whose draft Escape leaves (view-stopped-run-1).
+#[test]
+fn subagent_view_of_a_running_sub_agent_takes_escape_in_steps() {
+    for label in ["view-escape-run-1", "view-stopped-run-1"] {
+        let run = RowEnds::new(label);
+        let turns = vec![run.main(0), run.main(1), vec![], vec![], run.main(2)];
+        let provider = row_provider(1200, turns);
+        let mut boot = Boot::default();
+        let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+        shell.wait(|s| !s.conversation.busy());
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            shell.key(key);
+        }
+        let view = [6, 7, 8, 9, 10, 11, 33, 34, 36, 38, 39];
+        run.compare(&shell.screen(), "view", &view);
+        let typed = label == "view-stopped-run-1";
+        let (first, last) = match typed {
+            true => ("typed", "escape-2"),
+            false => ("escape", "escape-3"),
+        };
+        shell.key(if typed { Key::Char('x') } else { Key::Esc });
+        run.compare(&shell.screen(), first, &view);
+        assert_eq!(shell.conversation.agent_count(), 1, "{label}");
+        shell.key(Key::Esc);
+        assert_eq!(shell.conversation.agent_count(), 0, "{label}");
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+        let stopped = if typed { "escape" } else { "escape-2" };
+        run.compare(&shell.screen(), stopped, &view);
+        shell.key(Key::Esc);
+        run.compare(&shell.screen(), last, &[15, 17, 34, 38, 39]);
+        assert_eq!(shell.composer.draft().text(), if typed { "x" } else { "" });
+    }
+}
+
+/// The shell whose two sub-agents of `run` each made the recording's Read and wait for their next
+/// replies, with no Turn running.
+fn two_rows_after_a_read<'a>(
+    boot: &'a mut Boot,
+    run: &RowEnds,
+) -> (Shell<'a>, ToolRecord, [Sender<Vec<Content>>; 2]) {
+    let mut turns = vec![run.main(0), run.main(1)];
+    turns.extend(vec![vec![]; 4]);
+    turns.extend([run.main(2), run.main(3)]);
+    let mut provider = row_provider(1200, turns);
+    let children = ["CHILD_ALPHA", "CHILD_BETA"];
+    let first = children
+        .map(|child| provider.hold_prompt(&format!("{child}: read note.txt, then report.")));
+    let next = ["toolu_a1", "toolu_b1"].map(|call| provider.hold_prompt(call));
+    let (mut shell, record, _open) = row_shell(boot, provider);
+    let note = Path::new(r"D:\p\ws\note.txt");
+    put_file(&record.files, note, b"alpha\nbeta\n");
+    shell.enter("Start the work.");
+    for (child, first) in children.into_iter().zip(first) {
+        first.send(run.child(child, 0)).unwrap();
+    }
+    shell.wait(|s| {
+        let rows = s.screen();
+        let counted = rows.iter().filter(|row| row.ends_with("tokens")).count();
+        !s.conversation.busy() && record.provider.requests().len() == 6 && counted == 2
+    });
+    (shell, record, next)
+}
+
+/// F12 R8: with a sub-agent's view open, `x` stops the other one the pointer is on and then clears
+/// its row, and is a letter for the composer on the viewed one's own row and on `main`
+/// (view-other-x-run-2).
+#[test]
+fn subagent_view_leaves_x_to_the_row_of_another_sub_agent() {
+    let run = RowEnds::new("view-other-x-run-2");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = two_rows_after_a_read(&mut boot, &run);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "view", &[33, 37, 38, 39]);
+    shell.key(Key::Down);
+    let screen = shell.screen();
+    run.compare(&screen, "beta", &[33, 37, 38, 39]);
+    // The recorded row goes on with ` · ctrl+x ctrl+k to stop all agents`.
+    assert_eq!(screen[35], "  enter to view · x to stop");
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "beta-x", &[33, 35, 37, 38, 39]);
+    assert_eq!(shell.conversation.agent_count(), 1);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    for (key, step) in [
+        (Key::Char('x'), "beta-x-2"),
+        (Key::Char('x'), "own-x"),
+        (Key::Backspace, "erased"),
+        (Key::Down, "again-main"),
+        (Key::Char('x'), "main-x"),
+    ] {
+        shell.key(key);
+        run.compare(&shell.screen(), step, &[34, 36, 38, 39]);
+    }
+    assert_eq!(shell.conversation.agent_count(), 1);
+}
+
+/// F12 R8: `x` on a stopped sub-agent's row takes it away and leaves the pointer on the row above,
+/// `main` for the first one, and nowhere with no row left (two-clear-run-1).
+#[test]
+fn subagent_row_cleared_with_x_leaves_the_pointer_on_the_row_above() {
+    let run = RowEnds::new("two-clear-run-1");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = two_rows_after_a_read(&mut boot, &run);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "alpha", &[37, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "alpha-x", &[35, 37, 38, 39]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "alpha-x-2", &[36, 38, 39]);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "beta", &[36, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "beta-x", &[36, 38, 39]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 8);
+    shell.key(Key::Char('x'));
+    assert!(!shows(&shell, "● main"), "{:#?}", shell.screen());
+    shell.key(Key::Char('x'));
+    assert_eq!(shell.composer.draft().text(), "x");
+}
+
+/// F12 R8: the row of a stopped sub-agent goes by itself 30 s after the stop (stopped-lasts-run-1).
+/// Its open view holds it, and it goes 30 s after that closed (stopped-view-lasts-run-1).
+#[test]
+fn subagent_row_stopped_with_x_goes_after_thirty_seconds() {
+    for (label, viewed) in [
+        ("stopped-lasts-run-1", false),
+        ("stopped-view-lasts-run-1", true),
+    ] {
+        let run = RowEnds::new(label);
+        let turns = vec![run.main(0), run.main(1), vec![], vec![], run.main(2)];
+        let provider = row_provider(1200, turns);
+        let mut boot = Boot::default();
+        let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+        shell.wait(|s| !s.conversation.busy());
+        for key in [Key::Down, Key::Down, Key::Char('x')] {
+            shell.key(key);
+        }
+        let mut since = Instant::now();
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+        if viewed {
+            shell.key(Key::Enter);
+            since += Duration::from_secs(40);
+            shell.tick(since);
+            run.compare(&shell.screen(), "view-40", &[9, 11, 34, 36, 38, 39]);
+            shell.key(Key::Esc);
+            shell.key(Key::Esc);
+            run.compare(&shell.screen(), "escape-2", &[15, 17, 38, 39]);
+        }
+        let gone = since + Duration::from_secs(30);
+        let wake = shell.conversation.deadline(Instant::now());
+        let early = Duration::from_secs(1);
+        assert!(
+            wake.is_some_and(|wake| wake <= gone && wake > gone - early),
+            "{label}"
+        );
+        shell.tick(gone - early);
+        run.compare(&shell.screen(), "kept", &[15, 17, 38, 39]);
+        assert!(shell.tick(gone), "{label}: nothing to draw");
+        run.compare(&shell.screen(), "gone", &[15, 17, 36, 37, 38]);
+        assert_eq!(shell.conversation.kept_agent_views(), 0, "{label}");
+        assert!(shell.conversation.agent_tasks().is_empty(), "{label}");
+    }
+}
+
+/// F12 R8: a stopped row that goes by itself under the pointer leaves it on `main` while another
+/// sub-agent has a row (two-lasts-run-1).
+#[test]
+fn subagent_row_that_goes_by_itself_leaves_the_pointer_on_main() {
+    let run = RowEnds::new("two-lasts-run-1");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = two_rows_after_a_read(&mut boot, &run);
+    for key in [Key::Down, Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    let gone = Instant::now() + Duration::from_secs(30);
+    run.compare(&shell.screen(), "beta-x", &[35, 37, 38, 39]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    shell.tick(gone - Duration::from_secs(1));
+    run.compare(&shell.screen(), "kept", &[35, 37, 39]);
+    shell.tick(gone);
+    run.compare(&shell.screen(), "gone", &[36, 38]);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "next", &[36, 38]);
+}
+
+/// F12 R8: `x` while a Turn runs stops the sub-agent at once, and that Turn's end sends the
+/// notification (stopped-busy-run-2).
+#[test]
+fn subagent_row_stopped_with_x_during_a_turn_is_told_after_it() {
+    let run = RowEnds::new("stopped-busy-run-2");
+    let turns = vec![run.main(0), vec![], vec![], vec![], run.main(2)];
+    let mut provider = row_provider(1200, turns);
+    let launched = provider.hold_prompt("toolu_ag");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    run.compare(&shell.screen(), "running", &[36, 38, 39]);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "selected", &[36, 38, 39]);
+    shell.key(Key::Char('x'));
+    assert!(shell.conversation.busy());
+    run.compare(&shell.screen(), "stopped", &[11, 13, 15, 36, 38, 39]);
+    launched.send(run.main(1)).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    run.compare(&shell.screen(), "turn-ended", &[11, 15, 17, 36, 38, 39]);
+}
+
+/// How often each request so far says that the person stopped a sub-agent.
+fn told_stops(record: &ToolRecord) -> Vec<usize> {
+    let requests = record.provider.requests();
+    let texts = requests.iter().map(|sent| format!("{:?}", sent.messages));
+    texts
+        .map(|text| text.matches("was stopped by user").count())
+        .collect()
+}
+
+/// The row over the agents' while a Turn runs, once a key was pressed on them. With a stopped one
+/// the recordings' ends with `↓ to resume subagent`.
+const BUSY_ROW: &str = "  ⏸ manual mode on · esc to interrupt · ↓ to manage";
+
+/// F12 R8: Escape in the view of a running sub-agent takes the same steps while a Turn runs, which
+/// the one after them interrupts. The stop is told of once, after it (view-escape-busy-run-1,
+/// where a Read that returned shows as running in the view until the stop, and the call's row
+/// says how to manage the sub-agent from its launch on; Ryuzi's rows are those of the other
+/// launches).
+#[test]
+fn subagent_view_takes_escape_in_steps_while_a_turn_runs() {
+    let run = RowEnds::new("view-escape-busy-run-1");
+    let turns = vec![run.main(0), vec![], vec![], vec![], run.main(2)];
+    let mut provider = row_provider(1200, turns);
+    let _launched = provider.hold_prompt("toolu_ag");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "view", &[6, 7, 34, 36, 38]);
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape", &[6, 7, 34, 36, 38]);
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape-2", &[6, 7, 9, 11, 34, 36, 38]);
+    shell.key(Key::Esc);
+    let screen = shell.screen();
+    run.compare(&screen, "escape-3", &[8, 38]);
+    assert_eq!(screen[36], BUSY_ROW);
+    assert!(shell.conversation.busy());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    run.compare(&shell.screen(), "escape-4", &[8, 9, 11, 13, 15, 38]);
+    assert_eq!(told_stops(&record), [0, 0, 0, 0, 1]);
+}
+
+/// F12 R8: the stop of a sub-agent with `x` is told of once, also when the Turn that ran is
+/// interrupted: right after it, and not again with the next prompt (stopped-interrupt-run-2).
+#[test]
+fn subagent_row_stopped_with_x_is_told_once_after_an_interrupted_turn() {
+    let run = RowEnds::new("stopped-interrupt-run-2");
+    let turns = vec![
+        run.main(0),
+        vec![],
+        vec![],
+        vec![],
+        run.main(2),
+        run.main(3),
+    ];
+    let mut provider = row_provider(1200, turns);
+    let _launched = provider.hold_prompt("toolu_ag");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "stopped", &[36, 38, 39]);
+    shell.key(Key::Esc);
+    let screen = shell.screen();
+    run.compare(&screen, "escape", &[38, 39]);
+    assert_eq!(screen[36], BUSY_ROW);
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    run.compare(&shell.screen(), "escape-2", &[11, 13, 15, 38, 39]);
+    shell.prompt("What now?");
+    run.compare(&shell.screen(), "next", &[11, 13, 15, 19, 21]);
+    assert_eq!(told_stops(&record), [0, 0, 0, 0, 1, 1]);
+}
+
+/// F12 R8: `/clear` does not come before the notice of a sub-agent stopped with `x`. While the
+/// Turn runs it is refused, where the recorded one waits (stopped-clear-run-2); after it the
+/// conversation left is told of the stop, and the new one of nothing.
+#[test]
+fn subagent_row_stopped_with_x_is_told_before_a_clear() {
+    let run = RowEnds::new("stopped-clear-run-2");
+    let turns = vec![
+        run.main(0),
+        vec![],
+        vec![],
+        vec![],
+        run.main(2),
+        run.main(3),
+    ];
+    let mut provider = row_provider(1200, turns);
+    let launched = provider.hold_prompt("toolu_ag");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    for key in [Key::Down, Key::Down, Key::Char('x'), Key::Esc] {
+        shell.key(key);
+    }
+    let clears = |effects: Vec<Effect>| effects.iter().any(|e| matches!(e, Effect::Clear(_)));
+    assert!(!clears(shell.enter("/clear")));
+    launched.send(run.main(1)).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    assert!(clears(shell.enter("/clear")));
+    shell.conversation.reset_session();
+    shell.prompt("What now?");
+    assert_eq!(told_stops(&record), [0, 0, 0, 0, 1, 0]);
+}
+
+/// F12 R8: `x` on the row of a sub-agent the Model's TaskStop has just stopped, which reads as
+/// running until that Turn lets go, tells of no stop by the person. The row is a stopped one then,
+/// as the recorded one is at once, and `x` clears it (taskstop-x-run-1).
+#[test]
+fn subagent_row_of_one_the_model_stopped_tells_of_no_stop_by_the_person() {
+    let run = RowEnds::new("taskstop-x-run-1");
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        run.main(5),
+    ];
+    let mut provider = row_provider(1200, turns);
+    let stop = provider.hold_prompt("Stop it.");
+    let after = provider.hold_prompt("toolu_stop");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    shell.wait(|s| !s.conversation.busy());
+    let launch = result(
+        follow_up(&record.provider.requests(), "toolu_ag"),
+        "toolu_ag",
+    );
+    let id = launch
+        .lines()
+        .find_map(|line| line.strip_prefix("agentId: "));
+    let input = serde_json::json!({"task_id": id.unwrap()});
+    stop.send(vec![tool_call("toolu_stop", "TaskStop", input)])
+        .unwrap();
+    shell.enter("Stop it.");
+    shell.wait(|_| record.provider.requests().len() == 6);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "alpha", &[36, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "alpha-x", &[36, 37, 38, 39]);
+    after.send(run.main(4)).unwrap();
+    shell.wait(|s| !s.conversation.busy());
+    // What was still untold would start a Turn of its own here.
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.busy(), "{:#?}", shell.screen());
+    shell.prompt("What now?");
+    assert_eq!(told_stops(&record), [0; 7]);
+}
+
+/// F12 R8: a stopped sub-agent's row keeps its place when another sub-agent starts
+/// (stopped-launch-run-1).
+#[test]
+fn subagent_row_stopped_with_x_stays_when_another_sub_agent_starts() {
+    let run = RowEnds::new("stopped-launch-run-1");
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        vec![],
+        vec![],
+        run.main(2),
+        run.main(3),
+        vec![],
+    ];
+    let mut provider = row_provider(1200, turns);
+    let beta = provider.hold_prompt("CHILD_BETA: read note.txt, then report.");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    shell.wait(|s| !s.conversation.busy());
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    run.compare(&shell.screen(), "launched", &[35, 37, 38, 39]);
+    drop(beta);
+}
+
+/// The seconds of the time `row` counts.
+fn seconds(row: &str) -> u64 {
+    let time = regex::Regex::new(r"\b(\d+)s\b").unwrap();
+    time.captures(row).unwrap()[1].parse().unwrap()
 }
 
 /// What a resumed run's first request ends with.
@@ -2568,7 +3109,8 @@ fn subagent_footer_row_of_a_resumed_sub_agent_that_ended_keeps_its_arrow_and_tim
 }
 
 /// F12 R8: a sub-agent given a name has it on its row in place of its type, keeps its count when
-/// resumed, its view's spinner row included, and reads `idle` once it ended.
+/// resumed, its view's spinner row included, and reads `idle` once it ended. That spinner row
+/// counts the resumed run's own time, where the footer row goes on from the launch.
 #[test]
 fn subagent_footer_row_of_a_named_sub_agent_shows_its_name_and_idle() {
     let run = RowEnds::new("resume-named-run-1");
@@ -2596,14 +3138,60 @@ fn subagent_footer_row_of_a_named_sub_agent_shows_its_name_and_idle() {
     first.send(row_call()).unwrap();
     shell.wait(|s| shows(s, "↓ 4.0k tokens"));
     run.compare(&shell.screen(), "first-running", &[39]);
+    let steps = run.launch["steps"].as_array().unwrap();
+    let resumed_before = steps.iter().find(|step| step["label"] == "resumed-before");
+    let recorded = &resumed_before.unwrap()["rows"];
+    let recorded = [30, 39].map(|row: usize| recorded[row.to_string()].as_str().unwrap());
+    let earlier = seconds(recorded[1]) - seconds(recorded[0]);
+    assert_eq!(earlier, 9);
     open.send(()).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 8);
     shell.wait(|s| shows(s, "↑ 4.0k tokens)"));
-    run.compare(&shell.screen(), "resumed-before", &[39]);
+    shell
+        .conversation
+        .age_viewed_agent(Duration::from_secs(earlier));
+    let screen = shell.screen();
+    run.compare(&screen, "resumed-before", &[39]);
+    let spinner = (screen.iter().find(|row| row.ends_with("↑ 4.0k tokens)"))).unwrap();
+    assert!(
+        seconds(&screen[39]) >= seconds(spinner) + earlier,
+        "{screen:#?}"
+    );
     resumed.send(text("ALPHA_REPORT_2")).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 9);
     shell.wait(|s| shows(s, "idle"));
     run.compare(&shell.screen(), "resumed-ended", &[39]);
+}
+
+/// F12 R8: the view of a sub-agent given a name goes by it, in its title and in the composer's
+/// hint, while the sub-agent runs and once it ended.
+#[test]
+fn subagent_view_of_a_named_sub_agent_goes_by_its_name() {
+    for (label, step, replies) in [
+        ("resume-named-run-1", "first-running", 3),
+        ("named-ended-run-1", "ended", 2),
+    ] {
+        let run = RowEnds::new(label);
+        let mut turns: Vec<_> = (0..replies).map(|index| run.main(index)).collect();
+        turns.extend([vec![], run.main(replies)]);
+        let mut provider = row_provider(4000, turns);
+        let first = provider.hold_prompt(ROW_ALPHA);
+        let mut boot = Boot::default();
+        let (mut shell, record, _open) = row_shell(&mut boot, provider);
+        shell.enter("Start the work.");
+        let sent = replies + 1;
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == sent);
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            shell.key(key);
+        }
+        run.compare(&shell.screen(), step, &[6, 7, 33, 34, 35, 36, 38]);
+        if step == "ended" {
+            first.send(run.child("CHILD_ALPHA", 0)).unwrap();
+            shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == sent + 1);
+            let rows = [6, 7, 8, 9, 10, 33, 34, 35, 36, 38, 39];
+            run.compare(&shell.screen(), step, &rows);
+        }
+    }
 }
 
 /// F12 R8: two rows with titles too long for them: each title is cut for the widest status that
@@ -2621,12 +3209,12 @@ fn subagent_footer_rows_cut_their_titles_for_the_widest_status() {
     alpha.send(row_call()).unwrap();
     shell.wait(|s| shows(s, "tokens"));
     run.compare(&shell.screen(), "running", &[37, 38, 39]);
-    // The stop chord stops both, where the recording's `x` stops the first: the first row is the
-    // recording's, its title cut shorter by the word before its status.
-    let now = Instant::now();
-    stop_chord(&mut shell, now);
-    stop_chord(&mut shell, now);
-    run.compare(&shell.screen(), "escape", &[38]);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "stopped", &[35, 37, 38]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    run.compare(&shell.screen(), "stopped", &[16, 17, 35, 37, 38]);
     drop(bravo);
 }
 
@@ -2654,7 +3242,8 @@ fn subagent_footer_row_that_failed_without_a_reply_is_cut_as_the_running_one() {
         shell.key(key);
     }
     shell.conversation.age_viewed_agent(Duration::from_secs(11));
-    shell.key(Key::Esc);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
     run.compare(&shell.screen(), "failed", &[37, 38, 39]);
 }
 
@@ -2718,7 +3307,8 @@ fn subagent_view_activity_is_dropped_with_the_row() {
         let mut boot = Boot::default();
         let (mut shell, record, release, open) = viewing(&mut boot, &viewed, None);
         if !watched {
-            shell.key(Key::Esc);
+            shell.key(Key::Up);
+            shell.key(Key::Enter);
         }
         assert_eq!(shell.conversation.kept_agent_views(), 1);
         release.send(viewed.reply(2)).unwrap();
@@ -2730,6 +3320,7 @@ fn subagent_view_activity_is_dropped_with_the_row() {
             "watched: {watched}"
         );
         if watched {
+            shell.key(Key::Esc);
             assert!(shows(&shell, "SUB_VIEW done"), "{:#?}", shell.screen());
             shell.key(Key::Esc);
             assert_eq!(shell.conversation.kept_agent_views(), 0);

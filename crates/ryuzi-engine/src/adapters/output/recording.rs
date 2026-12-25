@@ -10,6 +10,12 @@ use crate::application::retry::Interrupt;
 use crate::domain::action::Content;
 use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 
+/// One part of a scripted reply: what the Client is sent of it, or what the stream reports.
+pub enum Piece {
+    Delta(Delta),
+    Event(Event),
+}
+
 pub struct Recording {
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -30,7 +36,7 @@ pub struct Recording {
     replies: Option<Vec<String>>,
     /// The parts of the reply in place of the pieces and the block's end, and the failure the
     /// message ends with, if any.
-    script: Option<Vec<Delta>>,
+    script: Option<Vec<Piece>>,
     /// The content of each reply in turn, in place of the pieces: a reply with a tool use stops
     /// for tool use.
     turns: Option<Vec<Vec<Content>>>,
@@ -106,12 +112,21 @@ impl Recording {
     /// The Provider streams `deltas`, each sent only when released through the returned sender,
     /// then ends the message, released the same way, failing with `failure` when there is one.
     pub fn scripted(
-        mut self,
+        self,
         deltas: Vec<Delta>,
         failure: Option<TurnError>,
     ) -> (Recording, Sender<()>) {
+        self.streaming(deltas.into_iter().map(Piece::Delta).collect(), failure)
+    }
+
+    /// As [`Recording::scripted`], with the events a stream reports among its deltas.
+    pub fn streaming(
+        mut self,
+        script: Vec<Piece>,
+        failure: Option<TurnError>,
+    ) -> (Recording, Sender<()>) {
         let (release, gate) = mpsc::channel();
-        self.script = Some(deltas);
+        self.script = Some(script);
         self.failure = Mutex::new(failure);
         self.gate = Mutex::new(Some(gate));
         (self, release)
@@ -129,7 +144,8 @@ impl Recording {
         self
     }
 
-    /// Hold an isolated request independently of concurrent requests.
+    /// Hold the request with `prompt`, or the one that carries the result of the call of that ID,
+    /// independently of concurrent requests.
     pub fn hold_prompt(&mut self, prompt: &str) -> Sender<Vec<Content>> {
         let (send, replies) = mpsc::channel();
         self.held.get_mut().unwrap().insert(prompt.into(), replies);
@@ -243,17 +259,18 @@ impl Provider for Recording {
         if let Some(error) = asked.and_then(|asked| self.failing.lock().unwrap().remove(asked)) {
             return Err(error);
         }
-        let held = match request.messages.last() {
-            Some(crate::domain::session::Message::User(prompt)) => {
-                self.held.lock().unwrap().remove(prompt)
-            }
-            // A fork's directive ends the message that answers the call that started it.
+        // A fork's directive ends the message that answers the call that started it.
+        let directive = match request.messages.last() {
             Some(crate::domain::session::Message::UserBlocks(blocks)) => match blocks.last() {
-                Some(Content::Text(text)) => (text.rsplit_once("Directive: "))
-                    .and_then(|(_, task)| self.held.lock().unwrap().remove(task)),
+                Some(Content::Text(text)) => text.rsplit_once("Directive: ").map(|(_, task)| task),
                 _ => None,
             },
             _ => None,
+        };
+        let held = {
+            let mut held = self.held.lock().unwrap();
+            let asked = asked.and_then(|asked| held.remove(asked));
+            asked.or_else(|| directive.and_then(|task| held.remove(task)))
         };
         let slot = self.turns.as_ref().map(|turns| {
             let mut taken = self.taken.lock().unwrap();
@@ -329,10 +346,15 @@ impl Provider for Recording {
             let mut text = String::new();
             for part in script {
                 self.wait();
-                if let Delta::Text(piece) = part {
-                    text.push_str(piece);
+                match part {
+                    Piece::Event(part) => event(part.clone()),
+                    Piece::Delta(part) => {
+                        if let Delta::Text(piece) = part {
+                            text.push_str(piece);
+                        }
+                        delta(part.clone());
+                    }
                 }
-                delta(part.clone());
             }
             self.wait();
             return match self.failure.lock().unwrap().take() {

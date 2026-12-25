@@ -1236,8 +1236,8 @@ fn the_plugin_forms_say_why_they_change_nothing() {
     );
 }
 
-/// A copy that a fresh install replaces loses the files the plugin no longer has, and a linked
-/// folder in the plugin is copied as a folder.
+/// A copy that a fresh install replaces loses the files the plugin no longer has, and a folder of
+/// the marketplace that the plugin links to is copied as a folder.
 #[test]
 fn an_install_replaces_a_stale_copy_whole() {
     let dirs = FreshDirs::new();
@@ -1257,7 +1257,7 @@ fn an_install_replaces_a_stale_copy_whole() {
         .join("c10-market")
         .join("plugins")
         .join("c10-plugin");
-    let linked = dirs.workspace.join("linked-agents");
+    let linked = dirs.workspace.join("c10-market").join("linked-agents");
     fs::create_dir(&linked).unwrap();
     fs::write(
         linked.join("helper.md"),
@@ -1511,6 +1511,9 @@ fn an_install_refuses_an_entry_outside_the_marketplace() {
             r#"[{"name": "c10-plugin", "source": "./plugins/./c10-plugin"}]"#,
             outside,
         ),
+        // plugin-marketplace-entry-paths-print.json, sf-colon.
+        #[cfg(windows)]
+        (r#"[{"name": "c10-plugin", "source": "./a:b"}]"#, outside),
     ];
     for (entries, reason) in cases {
         let dirs = FreshDirs::new();
@@ -1601,7 +1604,6 @@ fn an_install_names_an_entry_folder_it_cannot_read() {
     let cases = [
         ("./plugins/nope", missing, r"\plugins\nope", ""),
         ("./plugins/nope/", missing, r"\plugins\nope\", ""),
-        ("./a:b", missing, r"\a:b", ""),
         (
             "./plugins/c10-plugin/commands/hello.md",
             "ENOTDIR: not a directory, scandir '",

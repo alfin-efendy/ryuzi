@@ -17,7 +17,7 @@ use serde_json::{json, Map, Value};
 use super::fetch::{allowed, delete, is_on, Fetch, Fetched, Fresh};
 use super::{
     decoded, engine, known_marketplaces, manifest_path, no_profile, plugins_dir, refusal, remove,
-    write_json, Refusal,
+    seeds, write_json, Refusal,
 };
 use crate::adapters::output::settings::{self, Unloadable};
 use crate::adapters::output::{instructions, process, profile};
@@ -35,9 +35,11 @@ pub struct Add<'a> {
     pub scope: &'a str,
     /// `--sparse`: the folders to check out, or none for all.
     pub sparse: &'a [String],
-    /// `--from-link`: the source must be one an install link may name, and nothing that is added
-    /// already changes.
+    /// `--from-link`: the source must be one an install link may name.
     pub from_link: bool,
+    /// Nothing that is added already changes: for an install link, and for `plugin install
+    /// --marketplace`.
+    pub only_new: bool,
 }
 
 /// What `plugin marketplace add` did.
@@ -60,8 +62,8 @@ pub enum Added {
         scope: Scope,
         ignored: Option<(PathBuf, Unloadable)>,
     },
-    /// The marketplace of this name is already added from the source an install link names;
-    /// nothing changed.
+    /// The marketplace of this name is already added from the source, for an add that changes
+    /// nothing that is added; nothing changed.
     Linked(String),
 }
 
@@ -156,17 +158,21 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
     let declaring = settings::scope_file(scope, workspace).ok_or_else(no_profile)?;
     let declare = |name: &str| declare(&declaring, name, &source);
     let known = known_marketplaces(&known_file(&folder))?;
-    if add.from_link {
+    if add.only_new {
         if let Some(name) = market_source::known_as(&known, &source) {
             return Ok(Added::Linked(name));
         }
     }
     let local = market_source::is_local(&source);
     if !local {
+        // Its copy is in the marketplaces folder, or in a seed folder.
         let there = known.iter().find(|(name, entry)| {
             entry.get("source").is_some_and(|known| *known == source)
                 && name::is_plain_folder(name)
-                && folder.join("marketplaces").join(name).exists()
+                && match seeded(entry) {
+                    Some(seed) => seed.join("marketplaces").join(name).exists(),
+                    None => folder.join("marketplaces").join(name).exists(),
+                }
         });
         if let Some((name, _)) = there {
             return Ok(Added::Again {
@@ -220,7 +226,7 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
         return Err(Refusal::NotAFolder(name));
     }
     let before = known.get(&name).and_then(|entry| entry.get("source"));
-    if add.from_link {
+    if add.only_new {
         if let Some(before) = before {
             return Err(Refusal::NameTaken {
                 same_address: market_source::same_address(before, &source),
@@ -252,7 +258,9 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
                     name,
                 });
             }
-            if !fresh.is_named(&name) {
+            // `plugin install --marketplace` does not say it
+            // (fixtures/extensions/plugin-install-options-print.json, market-github).
+            if !fresh.is_named(&name) && (add.from_link || !add.only_new) {
                 fetch
                     .progress
                     .push("Cleaning up old marketplace cache…".into());
@@ -339,7 +347,11 @@ fn declared_elsewhere(workspace: &Path, name: &str, source: &Value) -> bool {
 /// The marketplace that the settings of `workspace` list from another source than `source` under
 /// `name`, or under a name that would share its folder, with that source
 /// (fixtures/extensions/plugin-marketplace-edges-print.json, link-*).
-fn listed_elsewhere(workspace: &Path, name: &str, source: &Value) -> Option<(String, String)> {
+pub(super) fn listed_elsewhere(
+    workspace: &Path,
+    name: &str,
+    source: &Value,
+) -> Option<(String, String)> {
     let mut listed = Map::new();
     for scope in [Scope::User, Scope::Project, Scope::Local] {
         let file = settings::scope_file(scope, workspace);
@@ -407,10 +419,16 @@ pub struct Listed {
     pub install_location: Value,
 }
 
-/// The added marketplaces, in the order of `known_marketplaces.json`.
+/// The added marketplaces, in the order of `known_marketplaces.json`, without those at a relative
+/// place, which a relative seed folder leaves there
+/// (fixtures/extensions/plugin-cache-variables-print.json, seed-relative).
 pub fn list() -> Result<Vec<Listed>, Refusal> {
     let known = known_marketplaces(&known_file(&folder()?))?;
-    let listed = known.into_iter().map(|(name, entry)| {
+    let placed = known.into_iter().filter(|(_, entry)| {
+        let place = entry.get("installLocation").and_then(Value::as_str);
+        place.is_none_or(|place| Path::new(place).is_absolute())
+    });
+    let listed = placed.map(|(name, entry)| {
         let mut source = entry.get("source").cloned().unwrap_or_default();
         let url = source.get("url").and_then(Value::as_str).map(masked);
         if let Some(url) = url {
@@ -452,10 +470,35 @@ pub fn update(name: &str, stop: &Interrupt) -> Result<Updated, Refusal> {
     })
 }
 
+/// How long after a refresh an install does without one, in milliseconds.
+const RECENT_MS: u64 = 30_000;
+
+/// Refreshes the marketplace `name` before a plugin is installed from it, unless that was done just
+/// now; `None` for one that is not refreshed by itself: a folder or a file, one of a seed folder,
+/// one that is not added, and any with `RYUZI_DISABLE_NONESSENTIAL_TRAFFIC`
+/// (fixtures/extensions/plugin-install-edges-print.json, refresh-*).
+pub fn refresh_first(name: &str, stop: &Interrupt) -> Option<Result<(), Refusal>> {
+    let known = known_marketplaces(&known_file(&folder().ok()?)).ok()?;
+    let entry = known.get(name)?;
+    let left_alone = seeded(entry).is_some() || market_source::is_local(entry.get("source")?);
+    if left_alone || is_on("RYUZI_DISABLE_NONESSENTIAL_TRAFFIC") {
+        return None;
+    }
+    let now = process::now_ms();
+    let recent = process::iso_time(now.saturating_sub(RECENT_MS))..=process::iso_time(now);
+    let last = entry.get("lastUpdated").and_then(Value::as_str);
+    if last.is_some_and(|last| recent.contains(&last.to_owned())) {
+        return Some(Ok(()));
+    }
+    Some(update(name, stop).map(|_| ()))
+}
+
 /// What refreshing every marketplace came to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllUpdated {
     pub updated: usize,
+    /// The marketplaces of a seed folder, which nothing refreshes.
+    pub skipped: usize,
     /// The marketplaces that could not be refreshed.
     pub failed: Vec<String>,
 }
@@ -470,6 +513,10 @@ pub fn update_all(stop: &Interrupt) -> Result<Option<AllUpdated>, Refusal> {
     }
     let mut all = AllUpdated::default();
     for (name, entry) in &known {
+        if seeded(entry).is_some() {
+            all.skipped += 1;
+            continue;
+        }
         match refresh(&folder, name, entry, false, stop) {
             Ok(_) => all.updated += 1,
             Err(Refusal::Interrupted) => return Err(Refusal::Interrupted),
@@ -477,6 +524,12 @@ pub fn update_all(stop: &Interrupt) -> Result<Option<AllUpdated>, Refusal> {
         }
     }
     Ok(Some(all))
+}
+
+/// The seed folder that the marketplace of the record `entry` is in, if it is in one.
+fn seeded(entry: &Value) -> Option<PathBuf> {
+    let place = entry.get("installLocation")?.as_str()?;
+    seeds::holding(Path::new(place))
 }
 
 /// Refreshes the marketplace `name`, whose record is `entry`: a fetched one is fetched again
@@ -492,6 +545,9 @@ fn refresh(
     probe: bool,
     stop: &Interrupt,
 ) -> Result<Updated, Refusal> {
+    if let Some(seed) = seeded(entry) {
+        return Err(Refusal::Seeded(seed, name.to_owned()));
+    }
     let source = entry.get("source").cloned().unwrap_or_default();
     let mut updated = Updated {
         progress: Vec::new(),
@@ -586,8 +642,12 @@ pub fn remove(workspace: &Path, name: &str, scope: Option<&str>) -> Result<Remov
         .map(|scope| Scope::parse(scope).ok_or_else(|| Refusal::UnknownScope(scope.to_owned())))
         .transpose()?;
     let folder = folder()?;
-    if !known_marketplaces(&known_file(&folder))?.contains_key(name) {
+    let known = known_marketplaces(&known_file(&folder))?;
+    let Some(entry) = known.get(name) else {
         return Err(Refusal::NotAdded(name.to_owned()));
+    };
+    if let Some(seed) = seeded(entry).filter(|_| scope.is_none()) {
+        return Err(Refusal::SeededStays(seed, name.to_owned()));
     }
     let mut files = Vec::new();
     for scope in [Scope::User, Scope::Project, Scope::Local] {

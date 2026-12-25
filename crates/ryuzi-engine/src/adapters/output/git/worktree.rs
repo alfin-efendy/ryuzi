@@ -658,7 +658,7 @@ impl Git {
         match unattended::run(self.fetch_command(branch), limit, stopped) {
             Ok(output) => said(output),
             Err(Unfinished::Failed(error)) => Err(error.to_string()),
-            Err(Unfinished::TimedOut(_) | Unfinished::Stopped) => Err(format!(
+            Err(_) => Err(format!(
                 "git fetch did not finish in {} seconds",
                 limit.as_secs()
             )),

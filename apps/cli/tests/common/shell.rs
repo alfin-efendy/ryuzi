@@ -56,6 +56,10 @@ pub const DUMMY_KEY: &str = "sk-ant-api03-p02-dummy-key-0000-NOT-REAL-abcdefghij
 /// The milliseconds without output after which the harness takes a step's snapshot.
 const QUIET_MS: u64 = 150;
 
+/// The same while the program wrote nothing since the step's input: under load its answer can take
+/// longer than [`QUIET_MS`] to start.
+const UNANSWERED_MS: u64 = 500;
+
 /// A launch step for the harness, as a JSON object.
 #[derive(Clone)]
 pub struct Step(String);
@@ -109,6 +113,16 @@ pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
         r#"{{"label": {}, "waitFor": {}, "timeoutMs": {timeout_ms}, "required": true}}"#,
         quote(label),
         quote(text)
+    ))
+}
+
+/// Waits until one of `texts` is visible, then lets the output settle.
+pub fn wait_for_any(label: &str, texts: &[&str]) -> Step {
+    let texts: Vec<String> = texts.iter().map(|text| quote(text)).collect();
+    Step(format!(
+        r#"{{"label": {}, "waitFor": [{}], "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        texts.join(", ")
     ))
 }
 
@@ -967,7 +981,7 @@ impl Probe {
             r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd},
 "inheritEnv": ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "OS"{names}],
 "env": {{{env}}}, "size": {{"columns": {columns}, "rows": {rows}}}, "scrollback": 5000,
-"replies": "none", "settle": {{"quietMs": {QUIET_MS}}}, "fastAfterExit": true,
+"replies": "none", "settle": {{"quietMs": {QUIET_MS}, "unansweredMs": {UNANSWERED_MS}}}, "fastAfterExit": true,
 "steps": [{steps}]}}"#,
             executable = quote(executable),
             args = args.join(", "),
@@ -1180,9 +1194,9 @@ impl Capture {
         }
     }
 
-    /// The last input writes with their harness times, the last output's time and how the
-    /// program ended: what tells a harness that stalled between two writes from a program that
-    /// did not act on them.
+    /// The last input writes with their harness times, the last output's time, how the program
+    /// ended and the screen before that: what tells a harness that stalled between two writes
+    /// from a program that did not act on them.
     fn last_writes(&self) -> String {
         let writes: Vec<String> = self
             .inputs
@@ -1199,10 +1213,21 @@ impl Capture {
             .collect();
         let writes = &writes[writes.len().saturating_sub(4)..];
         let output = self.output_times().last().copied().unwrap_or(-1);
+        // The last record is the cleanup's.
+        let steps = self
+            .records
+            .split_last()
+            .map_or(&[][..], |(_, steps)| steps);
+        let screen = steps.last().map_or_else(Vec::new, |record| {
+            let mut rows = record["screen"]["rows"].strings();
+            rows.retain(|row| !row.trim().is_empty());
+            rows
+        });
         format!(
-            "last writes: {}; last output at {output} ms; exit: {:?}",
+            "last writes: {}; last output at {output} ms; exit: {:?}; screen:\n{}",
             writes.join(", "),
-            self.result["exit"]
+            self.result["exit"],
+            screen.join("\n")
         )
     }
 

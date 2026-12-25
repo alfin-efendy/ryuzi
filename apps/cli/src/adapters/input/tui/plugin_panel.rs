@@ -84,7 +84,7 @@ impl Panel {
         name: &str,
         read: fn(&Path) -> Result<T, Refusal>,
     ) -> Option<T> {
-        let file = profile.join("plugins").join(name);
+        let file = plugins::plugins_dir(profile).join(name);
         match file.metadata() {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
             Err(error) => self.errors.push(error.to_string()),
@@ -151,15 +151,19 @@ impl Panel {
                 self.errors.push(corrupt());
                 continue;
             }
-            // As in plugin install, a user record applies everywhere and a
-            // project record only at the exact recorded projectPath.
+            // As in plugin install, a user record applies everywhere, and a project's or a local
+            // one only at the exact recorded projectPath.
             let mut here = false;
             for record in records {
                 let scope = record.get("scope").and_then(Value::as_str);
                 let path = record.get("projectPath").and_then(Value::as_str);
                 match (scope, path) {
                     (Some(s), _) if s == Scope::User.name() => here = true,
-                    (Some(s), Some(path)) if s == Scope::Project.name() => here |= path == project,
+                    (Some(s), Some(path))
+                        if s == Scope::Project.name() || s == Scope::Local.name() =>
+                    {
+                        here |= path == project
+                    }
                     _ => self.errors.push(corrupt()),
                 }
             }

@@ -37,6 +37,7 @@ use crate::application::tools::messaging::{Own, Peers};
 use crate::domain::cross_session::{self, Inbound, PeerSession};
 use crate::domain::peer::Unsent;
 use crate::domain::permission::Mode;
+use crate::domain::wakeup::Pending;
 use crate::domain::{background, peer};
 
 pub use removal::{remove, Rm};
@@ -796,6 +797,46 @@ pub fn record_mode(job: &str, session_id: &str, mode: Mode) -> io::Result<()> {
 fn sealed(session_id: &str, said: &str) -> io::Result<String> {
     let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
     Ok(Keys::load(&profile)?.seal(session_id, said))
+}
+
+/// The file of a job's folder that keeps the pending wake-up of its Session's loop.
+const PENDING_WAKE_UP: &str = ".pending-wakeup";
+
+/// Keeps `pending`, the wake-up a loop of the Session `session_id` waits for, in the folder of its
+/// job `job`, or takes away the one kept there. The Session's own process writes this; a missing
+/// or unrelated job is left untouched.
+pub fn keep_wake_up(job: &str, session_id: &str, pending: Option<&Pending>) -> io::Result<()> {
+    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
+    let owned = (profile.job_record(job)).is_some_and(|record| record["sessionId"] == session_id);
+    if !owned {
+        return Err(io::Error::other("missing job, or another Session's"));
+    }
+    let path = profile.job(job).join(PENDING_WAKE_UP);
+    match pending {
+        Some(pending) => write_json(
+            &path,
+            &serde_json::json!({
+                "toolUseId": pending.call,
+                "scheduledFor": pending.at,
+                "chainStartedAt": pending.began,
+            }),
+        ),
+        None => fs::remove_file(path).or_else(|error| match error.kind() {
+            io::ErrorKind::NotFound => Ok(()),
+            _ => Err(error),
+        }),
+    }
+}
+
+/// The wake-up the folder of the job `job` keeps.
+pub fn kept_wake_up(job: &str) -> Option<Pending> {
+    let path = Profile::current()?.job(job).join(PENDING_WAKE_UP);
+    let record = read_record(&path, 1024)?;
+    Some(Pending {
+        call: record["toolUseId"].as_str()?.to_owned(),
+        at: record["scheduledFor"].as_i64()?,
+        began: record["chainStartedAt"].as_i64()?,
+    })
 }
 
 /// Rewrites the record of the job `job` of the Session `session_id` as `change` leaves it at
