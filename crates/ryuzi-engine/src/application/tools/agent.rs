@@ -2670,7 +2670,6 @@ fn isolate<E: Effects>(
 /// fork has the context of the conversation it goes on from, so it is told of its worktree after
 /// its directive (agent-shell-offer-120x40.json, fork-worktree).
 fn enter<E: Effects>(actions: &mut Actions<E>, child: &mut Child, folder: &Path) {
-    let git = actions.effects.git_status(folder);
     if actions.agents.live.is_some() {
         actions.agents.worktree_root = Some(folder.to_path_buf());
     }
@@ -2691,6 +2690,7 @@ fn enter<E: Effects>(actions: &mut Actions<E>, child: &mut Child, folder: &Path)
         messages.push(Message::System(worktree::fork_moved_in(folder, &from)));
         return;
     }
+    let git = actions.effects.git_status(folder);
     let context = (*child.context).clone();
     let lines = worktree::IN_WORKTREE_LINES;
     child.context = Arc::new(context.in_worktree(folder, lines, git.as_ref()));
