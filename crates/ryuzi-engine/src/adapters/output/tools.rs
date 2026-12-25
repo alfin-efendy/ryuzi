@@ -2583,6 +2583,7 @@ mod tests {
             timeout: Duration::from_secs(60),
             interactive: None,
         };
+        let started = Instant::now();
         let watched = watch(shell.timeout);
         let task = local.start_monitor(&shell, "session", &watched).unwrap();
         let mut events = Vec::new();
@@ -2593,15 +2594,24 @@ mod tests {
             (events.len() >= 3).then_some(())
         });
         assert!(local.stop_task(&task.id));
-        assert!(events.len() <= 20, "{}", events.len());
+        wait_for_writers(&local);
+        // Ten events at once, then one every two seconds.
+        let most = 11 + started.elapsed().as_secs() as usize / 2;
+        assert!(events.len() <= most, "{} of {most}", events.len());
         for event in &events {
             assert!(event.starts_with("y\ny\n") && event.ends_with("\n...(truncated)"));
             assert!(event.len() <= 3_015, "{}", event.len());
         }
         assert!(fs::metadata(&task.file).unwrap().len() > 3_015 * 10);
 
-        shell.command = "head -c 300000 /dev/zero | tr '\\0' e >&2; sleep 30";
+        shell.command = "head -c 300000 /dev/zero | tr '\\0' e >&2; touch written; sleep 30";
         let watched = watch(shell.timeout);
+        // The stop drains what its threads read from the command for a while only: let them
+        // read all of it first. Each of them, and the keeper, holds the watch until it ends.
+        let held = watched.clone();
+        local.after_settled = Some(Box::new(move |_| {
+            until(|| (Arc::strong_count(&held) == 2).then_some(()));
+        }));
         let task = local.start_monitor(&shell, "session", &watched).unwrap();
         // Four whole parts are in the file while the command runs; the rest of the line, less
         // than a part, waits for the line's end, which here is the stop.
@@ -2613,7 +2623,9 @@ mod tests {
         assert!(written.starts_with(b"[stderr] eee"));
         assert_eq!(written.len(), parts);
         assert!(written[9..].iter().all(|byte| *byte == b'e'));
+        until(|| scratch.0.join("written").exists().then_some(()));
         assert!(local.stop_task(&task.id));
+        wait_for_writers(&local);
         let whole = fs::read(&task.file).unwrap();
         assert_eq!(whole.len(), 9 + 300_000 + "\n[killed]\n".len());
         assert!(whole[9..300_009].iter().all(|byte| *byte == b'e'));
