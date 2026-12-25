@@ -372,6 +372,12 @@ fn saved_in(effects: &mut (impl Effects + ?Sized), path: &Path) -> Option<Saved>
 
 /// Whether a link stands in the place of the durable file `path` or of its folder.
 fn linked(effects: &(impl Effects + ?Sized), path: &Path) -> bool {
+    linked_folder(effects, path) || !effects.missing_or_regular_file(path)
+}
+
+/// Whether a link stands in the place of the folder of the durable file `path`. Another shell may
+/// make that folder at any moment: first comes whether it is missing, then where it leads.
+fn linked_folder(effects: &(impl Effects + ?Sized), path: &Path) -> bool {
     let real = |path: &Path| {
         let resolved = effects.resolved(path);
         resolved.unwrap_or_else(|| path.to_path_buf())
@@ -379,11 +385,9 @@ fn linked(effects: &(impl Effects + ?Sized), path: &Path) -> bool {
     let (Some(folder), Some(root)) = (path.parent(), path.ancestors().nth(FILE.len())) else {
         return true;
     };
-    let plain = match effects.exists(folder) {
-        true => same_path(&real(folder), &real(root).join(FILE[0])),
-        false => effects.missing_or_regular_file(folder),
-    };
-    !plain || !effects.missing_or_regular_file(path)
+    let plain = effects.missing_or_regular_file(folder)
+        || effects.exists(folder) && same_path(&real(folder), &real(root).join(FILE[0]));
+    !plain
 }
 
 /// Whether this process holds the Workspace's lock on scheduled jobs, taken now if it is free:
@@ -472,15 +476,12 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Held from the read of the durable file to its replacement, so that no change of another
-    /// shell or of this process is lost. Only a new job makes the folder of a file that is not
-    /// there (`new`), and what stands in the place of the lock and is no file is not touched.
+    /// shell or of this process is lost. Only a new job makes a folder that is missing (`new`).
     fn file_change(&mut self, new: bool) -> FileChange {
         let own = FILE_CHANGE.lock().unwrap_or_else(PoisonError::into_inner);
         let file = self.tasks_file().filter(|file| {
-            let lock = file.with_extension("json.lock");
-            (new || self.effects.exists(file))
-                && !linked(&self.effects, file)
-                && self.effects.missing_or_regular_file(&lock)
+            let there = || file.parent().is_some_and(|dir| self.effects.exists(dir));
+            (new || there()) && !linked_folder(&self.effects, file)
         });
         (file.and_then(|file| self.effects.lock_change(&file)), own)
     }
@@ -2281,22 +2282,25 @@ mod tests {
             };
             std::fs::write(root.join("ran"), "").unwrap();
             let _ = std::io::stdin().read_line(&mut String::new());
-            save_jobs(&root, 20);
+            save_jobs(&root, 2);
         }
 
         /// Two shells that change the file at the same moment lose nothing of each other's: each
-        /// waits for the other's change (the reference's do not, chunk-y73b3xje.js `NAd`).
+        /// waits for the other's change (the reference's do not, chunk-y73b3xje.js `NAd`). The
+        /// moment at which one of them makes the folder comes once in each of many Workspaces.
         #[test]
         fn jobs_that_two_processes_save_at_once_are_all_kept() {
-            let scratch = Scratch::new("scheduled-two-writers");
-            let mut other = other_shell("a_shell_that_saves_jobs", &scratch.0);
-            drop(other.0.stdin.take());
-            save_jobs(&scratch.0, 20);
-            assert!(other.0.wait().unwrap().success());
-            let folder = scratch.0.join(FILE[0]);
-            let kept = read_tasks(std::fs::read(folder.join(FILE[1])).ok()).unwrap();
-            assert_eq!(kept.tasks.len(), 40);
-            assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+            for round in 0..20 {
+                let scratch = Scratch::new(&format!("scheduled-two-writers-{round}"));
+                let mut other = other_shell("a_shell_that_saves_jobs", &scratch.0);
+                drop(other.0.stdin.take());
+                save_jobs(&scratch.0, 2);
+                assert!(other.0.wait().unwrap().success());
+                let folder = scratch.0.join(FILE[0]);
+                let kept = read_tasks(std::fs::read(folder.join(FILE[1])).ok()).unwrap();
+                assert_eq!(kept.tasks.len(), 4, "round {round}");
+                assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+            }
         }
 
         /// A folder in the place of the lock of a change, which a repository may carry, is not

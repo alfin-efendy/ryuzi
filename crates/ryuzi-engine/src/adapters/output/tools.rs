@@ -1083,7 +1083,11 @@ impl Effects for Local {
 
     fn lock_change(&mut self, path: &Path) -> Option<Box<dyn std::any::Any>> {
         fs::create_dir_all(path.parent()?).ok()?;
-        let lock = super::profile::Lock::take(path, |lock| fs::File::create_new(lock));
+        let lock = super::profile::Lock::take(path, |lock| match fs::symlink_metadata(lock) {
+            // A link or a folder in the lock's place never goes, so it is not waited for.
+            Ok(there) if !there.is_file() => Err(io::ErrorKind::InvalidInput.into()),
+            _ => fs::File::create_new(lock),
+        });
         Some(Box::new(lock.ok()?))
     }
 
