@@ -103,6 +103,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 5 | 68 Apply agent view options to dispatched Sessions | story | 05, 67 | M | high | review |
 | 5 | 69 Bound the print shutdown wait for a team | story | 27 | M | high | review |
 | 5 | 70 Select teammate mode and parse a teammate launch | story | 27 | S | high | review |
+| 5 | 77 Give a sub-agent the tools of its servers | story | 76 | M | high | review |
 | 6 | 20 /background, /stop and /daemon in the shell | story | 40, 66 | M | high | review |
 | 6 | 23 rm removes a background Session and bgIsolation chooses its folder | story | 25, 40, 65 | M | high | review |
 | 6 | 53 Review and follow a Workflow call in the shell | story | 43, 44, 46 | M | high | review |
@@ -117,7 +118,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 7 | 74 Show a running sub-agent's spinner and progress summary in the shell | story | 06, 72 | M | high | review |
 | 8 | 55 Run the bundled deep-research workflow by name | story | 51, 58 | M | high | review |
 
-8 waves; at most 18 tickets to build at the same time.
+8 waves; at most 19 tickets to build at the same time.
 
 ## Coverage
 
@@ -136,7 +137,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R11 | 03 |
 | R12 | 04 |
 | R13 | 36 |
-| R14 | 05, 76 |
+| R14 | 05, 76, 77 |
 | R15 | 05 |
 | R16 | 08 |
 | R17 | 37 |
