@@ -161,8 +161,7 @@ fn files(dirs: &FreshDirs) -> Vec<(PathBuf, String)> {
 
 /// Writes the directory marketplace of the project-install recording into `workspace/folder`.
 fn market(dirs: &FreshDirs, folder: &str) {
-    let fixture =
-        common::fixture("extensions/plugin-marketplace-project-install-bytes-print.json");
+    let fixture = common::fixture("extensions/plugin-marketplace-project-install-bytes-print.json");
     let Json::Object(files) = &fixture["contributions"]["market"] else {
         panic!("no market")
     };
@@ -584,7 +583,10 @@ fn every_case_of_the_rewrites_recording_matches() {
             assert_known(&dirs, r"{ws}\market", r"{ws}\market");
             let known = state(&dirs.dir("config").join("plugins/known_marketplaces.json"));
             if files["mtimeChanged"].bool() {
-                assert!(known.unwrap().1 <= after.1, "{name}: the record comes first");
+                assert!(
+                    known.unwrap().1 <= after.1,
+                    "{name}: the record comes first"
+                );
             }
             continue;
         }
@@ -750,7 +752,10 @@ fn every_case_of_the_basic_refusals_recording_matches() {
             let line = stdout.strip_suffix('\n').unwrap();
             let recorded = &launches[1]["stdout"];
             assert_omitted(line, recorded, 0);
-            assert_eq!(at(line, &recorded["alreadyInstalled"], 0), "already installed");
+            assert_eq!(
+                at(line, &recorded["alreadyInstalled"], 0),
+                "already installed"
+            );
             assert_eq!(files(&dirs), before);
             let after: Vec<_> = before.iter().map(|(path, _)| state(path)).collect();
             assert_eq!(after, times, "{name}: a file was written again");
@@ -786,7 +791,9 @@ fn every_case_of_the_basic_refusals_recording_matches() {
         if name == "basic-no-market-dir" {
             assert!(!dirs.workspace.join(".ryuzi").exists());
             assert!(!known.exists());
-            assert!(common::entries_of(&dirs.dir("config").join("plugins/marketplaces")).is_empty());
+            assert!(
+                common::entries_of(&dirs.dir("config").join("plugins/marketplaces")).is_empty()
+            );
             assert!(dirs.dir("config").join("plugins/marketplaces").is_dir());
         }
     }
@@ -850,7 +857,10 @@ fn every_case_of_the_repeated_writes_recording_matches() {
             None => {
                 let recorded = &expect["stdout"];
                 assert_omitted(line, recorded, 0);
-                assert_eq!(at(line, &recorded["alreadyInstalled"], 0), "already installed");
+                assert_eq!(
+                    at(line, &recorded["alreadyInstalled"], 0),
+                    "already installed"
+                );
             }
         }
         let files = &expect["files"];
@@ -874,8 +884,16 @@ fn every_case_of_the_repeated_writes_recording_matches() {
                 "{name}: {key}"
             );
             let root = |bytes: &[u8]| keys(&Json::parse(std::str::from_utf8(bytes).unwrap()));
-            assert_eq!(root(&before.0), expected["rootKeysBefore"].strings(), "{name}");
-            assert_eq!(root(&after.0), expected["rootKeysAfter"].strings(), "{name}");
+            assert_eq!(
+                root(&before.0),
+                expected["rootKeysBefore"].strings(),
+                "{name}"
+            );
+            assert_eq!(
+                root(&after.0),
+                expected["rootKeysAfter"].strings(),
+                "{name}"
+            );
             if expected.get("record").is_some() {
                 assert_installed(&dirs, "user");
             }
@@ -946,7 +964,10 @@ fn every_case_of_the_key_order_recording_matches() {
             assert_eq!(at(line, &scope["offset"], 0), scope["text"].str());
         }
         let written = fs::read_to_string(file).unwrap();
-        assert!(written.ends_with("}\n") && !written.contains('\r'), "{name}");
+        assert!(
+            written.ends_with("}\n") && !written.contains('\r'),
+            "{name}"
+        );
         assert!(written.starts_with("{\n  \""), "{name}: two spaces");
         let value = json_of(file);
         assert_order(&value, &files["after"], name);
@@ -971,9 +992,9 @@ fn every_case_of_the_key_order_recording_matches() {
 
 /// The recorded `value`, following `as in {file}#/cases/0/launches/1/scopeProject`.
 fn referred_value(value: &Json, project_install: &Json) -> Json {
-    assert!(value
-        .str()
-        .ends_with("plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/scopeProject"));
+    assert!(value.str().ends_with(
+        "plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/scopeProject"
+    ));
     project_install["cases"][0]["launches"][1]["scopeProject"].clone()
 }
 
