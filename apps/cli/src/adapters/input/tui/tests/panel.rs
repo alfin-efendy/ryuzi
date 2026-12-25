@@ -1402,10 +1402,16 @@ fn classic_compaction_keeps_the_last_message_of_an_interrupted_turn() {
     assert_eq!(rewind::kept_from(&entries, &silent), entries.len());
 }
 
-/// The later Turns are cut from the history by the journal. When it cannot be read, the screen
-/// keeps them, as the next request does.
+/// The later Turns are cut from the history by the journal. When it cannot be read, or keeps
+/// nothing, the screen keeps them, as the next request does.
 #[test]
 fn classic_rewind_without_its_journal_keeps_the_later_turns() {
+    for saved in [true, false] {
+        without_its_journal(saved);
+    }
+}
+
+fn without_its_journal(saved: bool) {
     let scratch = Scratch::new("compact-unread");
     let mut boot = Boot::default();
     let turns = [
@@ -1416,23 +1422,40 @@ fn classic_rewind_without_its_journal_keeps_the_later_turns() {
         text("Four"),
     ];
     let path = rewind_path(&scratch.0);
-    let (mut shell, record) = journal_shell(&mut boot, turns.into(), allow_bash(), None, &path);
+    let (mut shell, record) = match saved {
+        true => journal_shell(&mut boot, turns.into(), allow_bash(), None, &path),
+        false => tool_shell(&mut boot, turns.into(), allow_bash(), None),
+    };
+    if !saved {
+        let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
+        shell
+            .conversation
+            .open_journal(recorder, &Reopened::default());
+    }
     shell.composer.set_renderer(Renderer::Classic);
     for line in ["Alpha", "Bravo", "/compact", "Charlie"] {
         shell.prompt(line);
     }
-    std::fs::write(&path, "").unwrap();
+    if saved {
+        std::fs::write(&path, "").unwrap();
+    }
     shell.enter("/rewind");
     for key in [Key::Home, Key::Enter, Key::Enter, Key::Esc, Key::Esc] {
         shell.key(key);
     }
-    assert_eq!(shell.composer.draft().text(), "");
+    assert_eq!(shell.composer.draft().text(), "", "{saved}");
     let screen = shell.screen();
-    assert!(screen.iter().any(|r| r == "● Three"), "{screen:#?}");
+    assert!(
+        screen.iter().any(|r| r == "● Three"),
+        "{saved}: {screen:#?}"
+    );
     shell.prompt("Delta");
     let requests = record.provider.requests();
     let messages = &requests.last().unwrap().messages;
-    assert!(messages.contains(&user("Charlie")), "{messages:#?}");
+    assert!(
+        messages.contains(&user("Charlie")),
+        "{saved}: {messages:#?}"
+    );
 }
 
 /// A rewind summary after a compaction leaves the compaction's banner alone at the top, and

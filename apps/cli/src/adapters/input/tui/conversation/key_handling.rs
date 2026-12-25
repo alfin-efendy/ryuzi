@@ -138,7 +138,9 @@ impl Conversation {
                             }
                         }
                         if conversation {
-                            stands = compacted && journal.checkpoints().len() <= index;
+                            stands = compacted
+                                && at + 1 == self.points.len()
+                                && journal.checkpoints().len() <= index;
                             branch = journal.rewind(index);
                         }
                     }
