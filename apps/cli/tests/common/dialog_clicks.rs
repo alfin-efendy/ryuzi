@@ -3,8 +3,7 @@
 //! it did there. One launch a dialog; a dialog that a gesture leaves open takes the next one.
 //!
 //! Ryuzi's Model picker lists its own Models and no 'Default', so a recorded Model's row stands for
-//! the row of a Model in Ryuzi's list. Ryuzi's exit dialog has no 'Move to background and exit' and
-//! draws Exit one row lower.
+//! the row of a Model in Ryuzi's list.
 //!
 //! The questions of /permissions are replayed from
 //! fixtures/terminal/permissions-answer-clicks-120x40.json the same way.
@@ -16,8 +15,8 @@ use crate::common;
 use crate::common::json::Json;
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use crate::common::shell::{
-    exit_by_ctrl_c_twice, keys, quick, raw, row, sleep, text, wait_for, wait_gone, Capture, Probe,
-    Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, keys, quick, raw, row, sleep, text, wait_exit, wait_for, wait_gone,
+    Capture, Probe, Step, PRODUCT, VERSION,
 };
 use crate::mouse::{queued, report};
 
@@ -659,6 +658,8 @@ pub fn exit() {
     let gesture = run.label("click");
     let report = run.report("e-1", EXIT);
     run.steps.push(raw(&gesture, &report));
+    // Without it the harness ends a shell that takes longer than the last step.
+    run.steps.push(wait_exit("exited"));
     let env = environment(&mock);
     let capture = run.launch(&probe, &[], &workspace, &env, false);
     let transcript = capture.transcript();
