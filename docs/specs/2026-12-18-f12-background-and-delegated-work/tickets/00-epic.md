@@ -127,6 +127,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 7 | 86 List all running work at exit and offer to move it | story | 20, 33, 80 | M | high | review |
 | 8 | 55 Run the bundled deep-research workflow by name | story | 51, 58 | M | high | review |
 | 8 | 87 Hand over what the person set in the shell | story | 20, 86 | M | high | review |
+| 8 | 88 Stop, pause and save a run from the workflow panel | story | 32, 73 | M | medium | review |
 
 8 waves; at most 20 tickets to build at the same time.
 
@@ -203,7 +204,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R68 | 31 |
 | R69 | 37 |
 | R70 | 31 |
-| R71 | 32 |
+| R71 | 32, 88 |
 | R72 | 37 |
 | R73 | 33, 84, 86 |
 | R74 | 34, 85 |
