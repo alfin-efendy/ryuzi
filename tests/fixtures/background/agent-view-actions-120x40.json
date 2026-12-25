@@ -1726,7 +1726,7 @@
    "argv": [
     "agents"
    ],
-   "note": "Ctrl+X on a stopped Session, given up with Escape (done-esc), with Up (done-up) and by the time (done-3-later); done-removed is Ctrl+X five seconds later, which only asks again.",
+   "note": "Ctrl+X on a stopped Session, which asks. Its two seconds had passed at done-esc, so Escape left the view, and the later steps meet no program.",
    "steps": [
     {
      "label": "start",
@@ -1847,7 +1847,7 @@
    "argv": [
     "agents"
    ],
-   "note": "Ctrl+X on a waiting, a busy and an idle Session: each is stopped at once. Later steps confirm.",
+   "note": "Ctrl+X on a waiting Session, which stops it. Within two seconds a second Ctrl+X removes it (last-removed); one after that only asks again (next-1, last-1), and Escape gives it up.",
    "steps": [
     {
      "label": "start",
