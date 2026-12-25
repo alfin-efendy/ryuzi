@@ -102,6 +102,9 @@ pub enum Event {
     },
     /// What keeps a configured hook from running, told once, and what a Stop hook blocked with.
     Notice(String),
+    /// A request of the conversation was refused for a picture and went again without it: the
+    /// notice a person reads, after the reply.
+    PicturesRemoved(String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(String, Vec<String>),
     /// A TaskStop call ended this background command; with the background commands still
@@ -1213,6 +1216,9 @@ fn run<E: Effects>(
                 if metered && matches!(part, Part::FollowUp(_)) {
                     unmetered = true;
                     ended.set();
+                } else if part == Part::PicturesRemoved {
+                    let notice = turn::failure::pictures_removed(!print);
+                    let _ = send.send(Event::PicturesRemoved(notice.to_owned()));
                 } else {
                     let _ = send.send(Event::Part(part));
                 }

@@ -324,6 +324,8 @@ pub enum Event {
     /// A request failed before any response content and is sent again after this wait (ADR
     /// 0040).
     Retry(Retrying),
+    /// A request refused for a picture went again without it and got this reply.
+    PicturesRemoved,
     /// One event of the stream as the Provider sent it, for print mode's partial messages.
     Streamed(Box<Streamed>),
 }

@@ -536,6 +536,11 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         ctx.written.stop_hook_error();
                     }
                 }
+                driver::Event::PicturesRemoved(notice) => {
+                    if let Some(ctx) = &self.tool_context {
+                        ctx.written.pictures_removed(&notice);
+                    }
+                }
                 driver::Event::Requesting if std::mem::take(&mut requested) => {}
                 // Print mode asks nobody.
                 driver::Event::Ask(_, _, reply)

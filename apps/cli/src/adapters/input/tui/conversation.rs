@@ -908,7 +908,8 @@ impl Event {
             | driver::Event::Hook(_) => return None,
             driver::Event::StopBlock(text)
             | driver::Event::StopCapped(text)
-            | driver::Event::Reminded(text) => Event::Notice(text),
+            | driver::Event::Reminded(text)
+            | driver::Event::PicturesRemoved(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(

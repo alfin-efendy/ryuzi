@@ -816,10 +816,20 @@ fn fitting(
     let removed = || removed.lock().unwrap_or_else(|p| p.into_inner());
     removed().apply(&mut request.messages);
     let (mut listed, mut latest) = (0, 0);
+    // Whether a picture was replaced by another rule than the listed paths, which the
+    // reference tells apart in a notice of its own.
+    let mut otherwise = false;
     loop {
         let answer = match provider.stream(request, key, delta, event, interrupt) {
             Err(TurnError::Answered(answer)) if !interrupt.is_set() => answer,
-            result => return result,
+            result => {
+                if result.is_ok() {
+                    for _ in [listed > 0, otherwise].iter().filter(|told| **told) {
+                        event(Event::PicturesRemoved);
+                    }
+                }
+                return result;
+            }
         };
         let replaced = answer.status == 400 && {
             let mut removed = removed();
@@ -833,16 +843,19 @@ fn fitting(
                 listed += 1;
                 true
             } else {
-                image::dimension_limit(&answer.message).is_some_and(|(limit, reason)| {
-                    removed.over(messages, limit, reason)
-                        || pointed.listed.is_none()
-                            && (pointed.named.as_ref().is_some_and(|named| {
-                                removed.these(messages, std::slice::from_ref(named), reason)
-                            }) || latest < image::LATEST_REPLACEMENTS && {
-                                latest += 1;
-                                removed.latest(messages, reason)
-                            })
-                })
+                let replaced =
+                    image::dimension_limit(&answer.message).is_some_and(|(limit, reason)| {
+                        removed.over(messages, limit, reason)
+                            || pointed.listed.is_none()
+                                && (pointed.named.as_ref().is_some_and(|named| {
+                                    removed.these(messages, std::slice::from_ref(named), reason)
+                                }) || latest < image::LATEST_REPLACEMENTS && {
+                                    latest += 1;
+                                    removed.latest(messages, reason)
+                                })
+                    });
+                otherwise |= replaced;
+                replaced
             }
         };
         if !replaced {

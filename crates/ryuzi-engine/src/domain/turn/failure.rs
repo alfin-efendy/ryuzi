@@ -159,6 +159,21 @@ fn many_images(message: &str, compact: bool) -> String {
     }
 }
 
+/// The comparator's notice for a request that went again without a picture: the shell, when
+/// `shell` is set, names the keys that edit the message (chunk-apeq4vjx.js, `lue` and `Vxe`).
+pub fn pictures_removed(shell: bool) -> &'static str {
+    match shell {
+        true => {
+            "API Error: an image in the conversation could not be processed and was removed. \
+             Double press esc to edit your message, or re-read the file if you still need it."
+        }
+        false => {
+            "API Error: an image in the conversation could not be processed and was removed. \
+             Re-read the file with a different approach if you still need it."
+        }
+    }
+}
+
 /// Only show a numeric wait. A raw header can contain arbitrary provider text.
 pub fn opencode_wait(answer: &Answer) -> Option<u64> {
     if answer.status != 429 || answer.gateway.as_deref() != Some("opencode.ai") {

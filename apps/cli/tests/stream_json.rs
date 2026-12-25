@@ -5821,3 +5821,156 @@ fn no_ui_invalidate_in_json_or_text_output() {
         }
     }
 }
+
+/// A loopback Messages API that refuses every request carrying a picture's bytes for a picture
+/// over a many-image limit of 10 pixels, asks to Read `pic.png` of `dirs`' workspace when a
+/// request with tools holds no result yet, and answers "Seen." otherwise. Returns its base URL
+/// and the bodies of the requests it received. Its thread ends with the test's process.
+fn refusing_pictures(dirs: &FreshDirs) -> (String, mpsc::Receiver<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let path = dirs.workspace.join("pic.png");
+    // A PNG's signature and an IHDR chunk that says 100 by 100.
+    fs::write(
+        &path,
+        b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x64\0\0\0\x64\x08\x06\0\0\0",
+    )
+    .unwrap();
+    let input = format!(r#"{{"file_path":{}}}"#, quote(&path.to_string_lossy()));
+    let (received, requests) = mpsc::channel();
+    thread::spawn(move || {
+        use std::io::Read as _;
+        for socket in listener.incoming() {
+            let mut reader = BufReader::new(socket.unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+            }
+            let mut body = vec![0; length];
+            if reader.read_exact(&mut body).is_err() {
+                continue;
+            }
+            let body = String::from_utf8_lossy(&body).into_owned();
+            let refused = body.contains(r#""type":"base64""#);
+            let read = body.contains(r#""tools":"#) && !body.contains(r#""tool_result""#);
+            let _ = received.send(body);
+            let event = |name: &str, data: String| format!("event: {name}\ndata: {data}\n\n");
+            let (status, kind, answer) = if refused {
+                let message =
+                    "messages.2.content.0.tool_result.content.0.image.source.base64.data: \
+                               At least one of the image dimensions exceed max allowed size for \
+                               many-image requests: 10 pixels";
+                let answer = format!(
+                    r#"{{"type":"error","error":{{"type":"invalid_request_error","message":{}}}}}"#,
+                    quote(message)
+                );
+                ("400 Bad Request", "application/json", answer)
+            } else {
+                let (block, delta, stop) = match read {
+                    true => (
+                        r#"{"type":"tool_use","id":"toolu_1","name":"Read","input":{}}"#,
+                        format!(
+                            r#"{{"type":"input_json_delta","partial_json":{}}}"#,
+                            quote(&input)
+                        ),
+                        "tool_use",
+                    ),
+                    false => (
+                        r#"{"type":"text","text":""}"#,
+                        r#"{"type":"text_delta","text":"Seen."}"#.to_owned(),
+                        "end_turn",
+                    ),
+                };
+                let answer = [
+                    event(
+                        "message_start",
+                        r#"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":12,"output_tokens":1}}}"#.to_owned(),
+                    ),
+                    event(
+                        "content_block_start",
+                        format!(r#"{{"type":"content_block_start","index":0,"content_block":{block}}}"#),
+                    ),
+                    event(
+                        "content_block_delta",
+                        format!(r#"{{"type":"content_block_delta","index":0,"delta":{delta}}}"#),
+                    ),
+                    event(
+                        "content_block_stop",
+                        r#"{"type":"content_block_stop","index":0}"#.to_owned(),
+                    ),
+                    event(
+                        "message_delta",
+                        format!(r#"{{"type":"message_delta","delta":{{"stop_reason":"{stop}"}},"usage":{{"output_tokens":5}}}}"#),
+                    ),
+                    event("message_stop", r#"{"type":"message_stop"}"#.to_owned()),
+                ]
+                .concat();
+                ("200 OK", "text/event-stream", answer)
+            };
+            let socket = reader.get_mut();
+            let _ = write!(
+                socket,
+                "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\n\
+                 connection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    (base, requests)
+}
+
+/// The notice print mode writes once a request went again without a picture (chunk-apeq4vjx.js,
+/// `lue` and `Vxe`, the wording of a run that is not interactive).
+const PICTURE_REMOVED: &str = "API Error: an image in the conversation could not be processed and \
+                               was removed. Re-read the file with a different approach if you \
+                               still need it.";
+
+/// One stream-json print run of `argv` in `dirs` against `base`: its records.
+fn picture_run(dirs: &FreshDirs, base: &str, argv: &[&str]) -> Vec<Json> {
+    let format = ["--output-format", "stream-json", "--verbose"];
+    let argv: Vec<&str> = argv.iter().copied().chain(format).collect();
+    let mut command = command(dirs, &argv);
+    command.env("ANTHROPIC_BASE_URL", base);
+    let output = feed(&mut command, "");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    records(&stdout)
+}
+
+/// The text of each assistant record's first block; empty for a tool use.
+fn replies(records: &[Json]) -> Vec<&str> {
+    records
+        .iter()
+        .filter(|record| record["type"].str() == "assistant")
+        .map(|record| {
+            let block = &record["message"]["content"].array()[0];
+            block.get("text").map_or("", Json::str)
+        })
+        .collect()
+}
+
+/// A request refused for a picture over the many-image limit goes again without it, and
+/// stream-json then has the reference's notice as a synthetic assistant record after the reply,
+/// which stays the run's result (chunk-apeq4vjx.js, `lue`; from the source, not recorded).
+#[test]
+fn a_request_sent_again_without_a_picture_writes_the_notice_record() {
+    let dirs = FreshDirs::new();
+    let (base, _requests) = refusing_pictures(&dirs);
+    let records = picture_run(&dirs, &base, &["-p", "Look at pic.png."]);
+    assert_eq!(replies(&records), ["", "Seen.", PICTURE_REMOVED]);
+    let notice = records
+        .iter()
+        .rfind(|record| record["type"].str() == "assistant")
+        .unwrap();
+    assert_eq!(notice["error"].str(), "invalid_request");
+    assert!(matches!(notice["is_api_error_message"], Json::Bool(true)));
+    assert_eq!(records.last().unwrap()["result"].str(), "Seen.");
+}

@@ -340,6 +340,7 @@ fn name(event: &Event) -> String {
         Event::Running(id) => format!("Running({id})"),
         Event::Answered { id, .. } => format!("Answered({id})"),
         Event::Notice(text) => format!("Notice({text})"),
+        Event::PicturesRemoved(text) => format!("PicturesRemoved({text})"),
         Event::Loaded(..) => "Loaded".into(),
         Event::Stopped(_) => "Stopped".into(),
         Event::Began(began) => format!("Began({})", began.task.id),
@@ -3140,6 +3141,9 @@ fn a_picture_over_the_many_image_limit_is_replaced_and_the_sub_agents_request_se
         );
         assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
         assert_eq!(*refusing.refused.lock().unwrap(), 1);
+        // The sub-agent's picture: the main conversation is told nothing.
+        let told = seen.iter().any(|e| e.starts_with("PicturesRemoved"));
+        assert!(!told, "{seen:?}");
         let requests = inner.requests();
         assert_eq!(requests.len(), 5);
         for sent in &requests[2..4] {
@@ -3454,6 +3458,62 @@ fn listed_pictures_are_replaced_twice_and_never_the_latest_ones() {
         matches!(&reply, Err(TurnError::Answered(answer)) if answer.status == 400),
         "{reply:?}"
     );
+}
+
+/// Once a request of the conversation went again without a picture, the client is told with the
+/// reference's notice, worded for it: the shell names the key that edits the message
+/// (chunk-apeq4vjx.js, `lue` and `Vxe`). It comes after the reply, once; a later request that
+/// nothing is refused in tells nothing, and neither does one that still fails.
+#[test]
+fn a_request_sent_again_without_a_picture_tells_the_client_once() {
+    let told = |seen: &[String]| -> Vec<String> {
+        let notices = seen.iter().filter(|e| e.starts_with("PicturesRemoved"));
+        notices.cloned().collect()
+    };
+    for print in [true, false] {
+        for always in [false, true] {
+            let inner = provider(vec![
+                vec![read("wide", "wide.png")],
+                vec![text("Seen.")],
+                vec![text("Still seen.")],
+            ]);
+            let refusing = Arc::new(RefusesWideImages {
+                inner: inner.clone(),
+                always,
+                refused: Mutex::default(),
+            });
+            let mut chat = signed_in_to(refusing.clone());
+            let actions = bash_actions(Pictures::default(), print);
+            let mut handle = Handle::new(environment());
+            let first = turn_of(&mut chat, "look", Some((actions.clone(), None)), None);
+            let submitted = handle.submit(first);
+            let (seen, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+            if always {
+                assert!(result.is_err());
+                assert_eq!(told(&seen), [""; 0], "{seen:?}");
+                continue;
+            }
+            let way = match print {
+                true => "Re-read the file with a different approach if you still need it.",
+                false => {
+                    "Double press esc to edit your message, or re-read the file if you still \
+                     need it."
+                }
+            };
+            let notice = format!(
+                "PicturesRemoved(API Error: an image in the conversation could not be processed \
+                 and was removed. {way})"
+            );
+            assert_eq!(told(&seen), std::slice::from_ref(&notice), "{seen:?}");
+            let reply = seen.iter().rposition(|e| e == "Delta").unwrap();
+            assert_eq!(seen.iter().position(|e| *e == notice), Some(reply + 1));
+            chat.finish_with(result.unwrap().expect("a Turn with Actions").messages);
+            let second = turn_of(&mut chat, "again", Some((actions, None)), None);
+            let submitted = handle.submit(second);
+            let (seen, _) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+            assert_eq!(told(&seen), [""; 0], "{seen:?}");
+        }
+    }
 }
 
 /// Effects whose command waits as [`Ran`]'s does and then ends as interrupted when its Cancel was
