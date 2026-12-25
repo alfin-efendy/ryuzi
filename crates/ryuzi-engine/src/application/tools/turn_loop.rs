@@ -1031,11 +1031,12 @@ pub fn run_with_hooks<E: Effects>(
                 };
                 if call.name.starts_with("mcp__") {
                     tool_record = match &report {
-                        Report::Mcp { grant, blocks, .. } => Some(ToolRecord::Mcp(
-                            Some(*grant),
-                            blocks.clone().map(Value::Array),
-                        )),
-                        Report::Denied => Some(ToolRecord::Mcp(None, None)),
+                        Report::Mcp {
+                            grant,
+                            record,
+                            blocks,
+                        } => Some(ToolRecord::Mcp(Some(*grant), record.clone(), *blocks)),
+                        Report::Denied => Some(ToolRecord::Mcp(None, None, false)),
                         _ => None,
                     };
                 }

@@ -1667,7 +1667,7 @@ fn mcp_large_result_print() {
         json!(format!("{start}{}{end}", path.display()).replace("{preview}", &saved[..2000]));
     fields(sent, &wanted);
     let recorded = journal_result(&run, &wanted["tool_use_id"]);
-    assert_eq!(recorded["content"][0]["text"], sent["content"]);
+    assert_eq!(recorded["content"], sent["content"]);
 }
 
 #[test]
@@ -2152,9 +2152,8 @@ fn mcp_image_result_over_the_limit_print() {
     assert_eq!(fs::read(source).unwrap(), wide);
 }
 
-/// Runs a stdio case of the large results' fixtures and checks it against its recording: the
-/// text the Model got, masked, where the words around the recorded facts are Ryuzi's own.
-fn result_case(case: &Value) -> String {
+/// Runs a stdio case of the large results' fixtures.
+fn result_run(case: &Value) -> ToolRun {
     let tool = mcp_result::tool(case);
     let peer = &list_changed_fixture()["peer"];
     let script = json!({
@@ -2167,7 +2166,13 @@ fn result_case(case: &Value) -> String {
     });
     let call = json!({"type":"tool_use","id":mcp_result::id(case),
         "name":case["peerCall"]["tool"],"input":case["peerCall"]["input"]});
-    let run = replay_stdio(case, "probe", &script, &[call], "Done.");
+    replay_stdio(case, "probe", &script, &[call], "Done.")
+}
+
+/// Runs a case as [`result_run`] does and checks it against its recording: the text the Model
+/// got, masked, where the words around the recorded facts are Ryuzi's own.
+fn result_case(case: &Value) -> String {
+    let run = result_run(case);
     let name = &case["name"];
     assert_eq!(run.stderr(), case["stderrUtf8"], "{name}");
     assert_eq!(json!(run.code()), case["exitCode"], "{name}");
@@ -2316,6 +2321,67 @@ fn mcp_result_with_a_picture_within_the_limit_print() {
 #[test]
 fn mcp_result_with_a_picture_over_the_limit_is_cut_print() {
     result_cases(&RESULT_PICTURE_OVER);
+}
+
+/// A text over the token limit beside bytes that are no picture is saved whole, as every result
+/// whose blocks are all texts is: at a small limit and at the default one the Model gets a text
+/// that names the file, and the file holds all that the server sent
+/// (mcp-result-limit-print.json, rules.whenOver.default; mcp-image-result-blocks-print.json,
+/// x-not-picture).
+#[test]
+fn mcp_result_beside_bytes_that_are_no_picture_is_saved_whole() {
+    for (limit, characters) in [(Some("11"), 1_000), (None, 400_000)] {
+        let mut case = blocks_case("x-not-picture");
+        let text = "y".repeat(characters);
+        case["peerResult"]["content"][0]["text"] = json!(text);
+        case["environment"] = json!({"MAX_MCP_OUTPUT_TOKENS":limit});
+        let run = blocks_run(&case);
+        let sent = blocks_sent(&run, &case);
+        let files: Vec<_> = run.dirs.entries("config").into_iter().collect();
+        let saved: Vec<_> = files
+            .iter()
+            .filter(|file| file.contains("/tool-results/") && !file.ends_with('/'))
+            .filter(|file| !file.ends_with(".png"))
+            .map(|file| run.dirs.dir("config").join(file))
+            .collect();
+        assert_eq!(saved.len(), 1, "{characters}: {files:?}");
+        let kept: Value = serde_json::from_str(&fs::read_to_string(&saved[0]).unwrap()).unwrap();
+        let first = kept[0]["text"].as_str().unwrap();
+        assert!(first == text, "{characters}: {} characters", first.len());
+        assert_eq!(kept.as_array().unwrap().len(), 4, "{characters}");
+        let name = saved[0].file_name().unwrap().to_str().unwrap();
+        let told = sent["content"].as_str().unwrap_or_default();
+        assert!(told.contains(name), "{characters}: the Model got {told:?}");
+    }
+}
+
+/// What the request `body` holds as the result of the case's call.
+fn result_sent(body: &Value, case: &Value) -> Value {
+    let id = json!(mcp_result::id(case));
+    let messages = body["messages"].as_array().unwrap().iter();
+    let mut blocks = messages.filter_map(|m| m["content"].as_array()).flatten();
+    let result = blocks.find(|b| b["type"] == "tool_result" && b["tool_use_id"] == id);
+    result.unwrap()["content"].clone()
+}
+
+/// The stream-json record of a result has the form of the journal's, for each way a result
+/// reaches the Model: as it is, as a preview, as the name of its file and as an error.
+#[test]
+fn mcp_result_record_in_stream_json_has_the_recorded_form() {
+    for name in ["a-small", "p-50001", "a-count-over", "c-error-huge"] {
+        let mut case = mcp_result::named("stdio", &[name]).remove(0);
+        let argv = case["argv"].as_array_mut().unwrap();
+        *argv.last_mut().unwrap() = json!("stream-json");
+        argv.push(json!("--verbose"));
+        let run = result_run(&case);
+        let mut records = lines(run.stdout()).into_iter();
+        let user = records.find(|r| r["type"] == "user" && r.get("tool_use_result").is_some());
+        let user = user.unwrap_or_else(|| panic!("{name}: {}", run.stderr()));
+        let content = &user["message"]["content"][0]["content"];
+        let got = result_sent(&body(&run, run.requests.len() - 1), &case);
+        let config = run.dirs.dir("config");
+        mcp_result::check_record(&case, content, &user["tool_use_result"], &got, config);
+    }
 }
 
 /// Every stdio case of the three fixtures is one of the groups above.

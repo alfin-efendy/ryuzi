@@ -32,7 +32,9 @@ pub enum ToolRecord<'a> {
         source: Source,
         no_output_expected: bool,
     },
-    Mcp(Option<Grant>, Option<serde_json::Value>),
+    /// A tool server's call: its grant, its tool use result, and whether that is the blocks the
+    /// Model got, which the result in the message then holds too.
+    Mcp(Option<Grant>, Option<serde_json::Value>, bool),
     Task {
         task: serde_json::Value,
         result: serde_json::Value,
@@ -731,9 +733,9 @@ impl Recorder {
                 protect_input(None, &mut result, &self.mask);
                 ToolRecord::Task { task, result }
             }
-            ToolRecord::Mcp(grant, Some(mut content)) => {
+            ToolRecord::Mcp(grant, Some(mut content), blocks) => {
                 protect_input(None, &mut content, &self.mask);
-                ToolRecord::Mcp(grant, Some(content))
+                ToolRecord::Mcp(grant, Some(content), blocks)
             }
             ToolRecord::Stop(mut value) => {
                 protect_input(None, &mut value, &self.mask);
