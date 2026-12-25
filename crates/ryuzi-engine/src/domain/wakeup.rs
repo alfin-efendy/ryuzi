@@ -3,11 +3,13 @@
 //! chunk-3cxhyny5.js `P`; what a process does with the wake-up of a Session it takes over,
 //! loop-lifetime-120x40.json.
 
-use super::action::Content;
+use super::action::{Content, Outcome};
 use super::session::Message;
 
 const SHORTEST: i64 = 60;
 const LONGEST: i64 = 3600;
+/// How far ahead a kept wake-up can be, in milliseconds: beyond the longest wait by a margin.
+const FARTHEST: i64 = 2 * LONGEST * 1000;
 /// How long before a prompt cache ends a wake-up it can still serve runs, in milliseconds.
 const CACHE_LEAD: i64 = 15_000;
 /// How long the Provider keeps a prompt cache, in milliseconds.
@@ -79,15 +81,23 @@ pub enum TakenOver {
 
 impl Pending {
     /// What becomes of the wake-up at `now` in the Session of the conversation `history`: nothing
-    /// unless the last ScheduleWakeup call that was answered set it, nor once the Model was told
-    /// that its time passed (chunk-66kjg17e.js `pt`).
+    /// unless the last ScheduleWakeup call that succeeded set it, nor once the Model was told
+    /// that its time passed (chunk-66kjg17e.js `pt`), nor with times that no call can have set.
     pub fn taken_over(&self, history: &[Message], now: i64) -> Option<TakenOver> {
-        let answered = |id: &str| {
-            history.iter().any(|message| match message {
-                Message::UserBlocks(blocks) => blocks.iter().any(
-                    |block| matches!(block, Content::ToolResult(result) if result.tool_use_id == id),
-                ),
-                _ => false,
+        if self.at <= 0 || self.at > now + FARTHEST || self.began < 0 {
+            return None;
+        }
+        // Of queued prompts that went out together, each is one of these blocks.
+        let blocks = || {
+            history.iter().flat_map(|message| match message {
+                Message::UserBlocks(blocks) => blocks.as_slice(),
+                _ => &[],
+            })
+        };
+        let succeeded = |id: &str| {
+            blocks().any(|block| {
+                matches!(block, Content::ToolResult(result) if result.tool_use_id == id
+                    && matches!(result.outcome, Outcome::Ran(None | Some(false))))
             })
         };
         let calls = history.iter().rev().flat_map(|message| match message {
@@ -99,7 +109,7 @@ impl Pending {
             _ => None,
         });
         let call = calls
-            .find(|call| call.name == "ScheduleWakeup" && answered(&call.id))
+            .find(|call| call.name == "ScheduleWakeup" && succeeded(&call.id))
             .filter(|call| call.id == self.call)?;
         let prompt = call.input.get("prompt")?.as_str()?;
         if self.at > now {
@@ -108,7 +118,8 @@ impl Pending {
         let named = format!("<task-id>{}</task-id>", self.call);
         let told = history.iter().any(|message| {
             matches!(message, Message::ExpandedPrompt { metadata, .. } if metadata.contains(&named))
-        });
+        }) || blocks()
+            .any(|block| matches!(block, Content::Text(text) if text.contains(&named)));
         (!told).then_some(TakenOver::Past)
     }
 }
@@ -142,6 +153,7 @@ pub fn due(now: i64, seconds: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::action::{ToolResult, ToolUse};
 
     /// wakeup-print.json, calls: the rounded value is kept within 60 and 3600, both ends of
     /// which stand as asked, and only a value the bounds moved is told as clamped (59.6 rounds
@@ -185,30 +197,38 @@ mod tests {
         assert_eq!(Chain::at(Some(ended), end + 60_001), Ok(end + 60_001));
     }
 
-    /// loop-lifetime-120x40.json, job-pending and job-due, and chunk-66kjg17e.js `pt`: a wake-up
-    /// ahead is pending again, one whose time passed is told once, and one that is not of the last
-    /// answered call is left alone.
-    #[test]
-    fn only_the_wake_up_of_the_last_answered_call_is_taken_over() {
-        use crate::domain::action::{ToolResult, ToolUse};
-        let set = |id: &str, prompt: &str| {
-            let input = serde_json::json!({"delaySeconds": 60, "reason": "r", "prompt": prompt});
-            Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
-                id: id.into(),
-                name: "ScheduleWakeup".into(),
-                input: input.as_object().unwrap().clone(),
-            })])
-        };
-        let answer = |id: &str| {
-            let result = ToolResult::ran(id, "Next wakeup", None);
-            Message::UserBlocks(vec![Content::ToolResult(result)])
-        };
+    /// A ScheduleWakeup call for `prompt`.
+    fn set(id: &str, prompt: &str) -> Message {
+        let input = serde_json::json!({"delaySeconds": 60, "reason": "r", "prompt": prompt});
+        Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
+            id: id.into(),
+            name: "ScheduleWakeup".into(),
+            input: input.as_object().unwrap().clone(),
+        })])
+    }
+
+    fn answer(id: &str) -> Message {
+        let result = ToolResult::ran(id, "Next wakeup", None);
+        Message::UserBlocks(vec![Content::ToolResult(result)])
+    }
+
+    /// A conversation in which the call `b` took the place of `a`, and the wake-up it set.
+    fn set_twice() -> (Pending, Vec<Message>) {
         let pending = Pending {
             call: "b".into(),
             at: 1_000,
             began: 7,
         };
-        let mut history = vec![set("a", "one"), answer("a"), set("b", "two"), answer("b")];
+        let history = vec![set("a", "one"), answer("a"), set("b", "two"), answer("b")];
+        (pending, history)
+    }
+
+    /// loop-lifetime-120x40.json, job-pending and job-due, and chunk-66kjg17e.js `pt`: a wake-up
+    /// ahead is pending again, one whose time passed is told once, and one that is not of the last
+    /// successful call is left alone.
+    #[test]
+    fn only_the_wake_up_of_the_last_successful_call_is_taken_over() {
+        let (pending, mut history) = set_twice();
         let ahead = Some(TakenOver::Ahead("two".into()));
         assert_eq!(pending.taken_over(&history, 999), ahead);
         assert_eq!(pending.taken_over(&history, 1_000), Some(TakenOver::Past));
@@ -225,6 +245,64 @@ mod tests {
         assert_eq!(pending.taken_over(&history, 1_000), None);
         history.push(answer("c"));
         assert_eq!(pending.taken_over(&history, 999), None);
+    }
+
+    /// loop-lifetime-120x40.json, job-failed-call: a later call that failed, was refused or whose
+    /// outcome is unknown set nothing, so the wake-up before it is still the pending one.
+    #[test]
+    fn a_later_call_without_success_leaves_the_wake_up_pending() {
+        let (pending, history) = set_twice();
+        for result in [
+            ToolResult::ran("c", "No reason.", Some(true)),
+            ToolResult::not_run("c", "Denied."),
+            ToolResult::unknown("c"),
+        ] {
+            let mut history = history.clone();
+            history.push(set("c", "three"));
+            history.push(Message::UserBlocks(vec![Content::ToolResult(result)]));
+            let ahead = Some(TakenOver::Ahead("two".into()));
+            assert_eq!(pending.taken_over(&history, 999), ahead);
+        }
+    }
+
+    /// The file is not the Session's alone to write: times that no call can have set are of no
+    /// wake-up (chunk-66kjg17e.js `pt`, which allows two hours after the call).
+    #[test]
+    fn a_kept_wake_up_with_impossible_times_is_left_alone() {
+        let (pending, history) = set_twice();
+        let now = 1_000;
+        let kept = |at, began| {
+            let pending = Pending {
+                at,
+                began,
+                ..pending.clone()
+            };
+            pending.taken_over(&history, now)
+        };
+        let ahead = Some(TakenOver::Ahead("two".into()));
+        assert_eq!(kept(now + 7_200_000, 0), ahead);
+        for (at, began) in [
+            (now + 7_200_001, 7),
+            (i64::MAX, 7),
+            (0, 7),
+            (i64::MIN, 7),
+            (2_000, -1),
+            (2_000, i64::MIN),
+        ] {
+            assert_eq!(kept(at, began), None, "{at} {began}");
+        }
+    }
+
+    /// Queued prompts that go out together are one message of blocks: the note on a passed
+    /// wake-up before them was told all the same.
+    #[test]
+    fn a_passed_wake_up_told_with_queued_prompts_is_not_told_again() {
+        let (pending, mut history) = set_twice();
+        assert_eq!(pending.taken_over(&history, 1_000), Some(TakenOver::Past));
+        let told = "<task-notification><task-id>b</task-id></task-notification>";
+        let blocks = [told, "Go on.", "And on."].map(|text| Content::Text(text.into()));
+        history.push(Message::UserBlocks(blocks.to_vec()));
+        assert_eq!(pending.taken_over(&history, 1_000), None);
     }
 
     /// A wake-up runs at a whole minute (wakeup-print.json, calls, asked 29 seconds into a

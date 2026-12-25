@@ -493,6 +493,12 @@ fn a_tick_the_user_answered_is_not_folded() {
     assert_eq!(requests[5].messages.last(), Some(&user(TICK)));
 }
 
+/// Whether `screen` says that the pending wake-up is cancelled.
+fn cancelled(screen: &[String]) -> bool {
+    let mut rows = screen.iter();
+    rows.any(|row| row.trim() == "Pending wakeup cancelled")
+}
+
 /// loop-120x40.json, tty-esc: Esc on an empty composer cancels the pending wake-up and says so.
 #[test]
 fn escape_cancels_the_pending_wake_up() {
@@ -500,10 +506,6 @@ fn escape_cancels_the_pending_wake_up() {
     let turns = vec![pace("a", TICK, None), text("Scheduled.")];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.prompt("Watch the build.");
-    let cancelled = |screen: &[String]| {
-        let mut rows = screen.iter();
-        rows.any(|row| row.trim() == "Pending wakeup cancelled")
-    };
     // Esc that leaves shell mode is the composer's alone (chunk-7efwbsvy.js `isEscapeTaken`).
     shell.key(Key::Char('!'));
     shell.key(Key::Esc);
@@ -705,21 +707,32 @@ fn a_due_loop_command_is_expanded_and_echoed() {
 /// taken once it is there.
 #[test]
 fn a_due_loop_over_loop_md_follows_the_file() {
+    follow_loop_md("changing", 5);
+    let profile = crate::adapters::output::profile::data_dir().unwrap();
+    std::fs::remove_file(profile.join("loop.md")).unwrap();
+}
+
+/// loop-lifetime-print.json, shrinking: a file cut down to the part before its own `---` is given
+/// anew too.
+#[test]
+fn a_due_loop_over_a_shortened_loop_md_is_given_what_is_left() {
+    follow_loop_md("shrinking", 2);
+}
+
+/// Runs the `ticks` wake-ups of the recorded print case `name` and holds each against its request.
+fn follow_loop_md(name: &str, ticks: usize) {
     let recorded: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../../tests/fixtures/background/loop-lifetime-print.json"
     ))
     .unwrap();
     let cases = recorded["cases"].as_array().unwrap();
-    let case = cases
-        .iter()
-        .find(|case| case["name"] == "changing")
-        .unwrap();
+    let case = cases.iter().find(|case| case["name"] == name).unwrap();
     let replies = case["scriptedReplies"].as_array().unwrap();
     let turns = replies.iter().map(|reply| match &reply["toolUse"] {
         serde_json::Value::Null => text(reply["text"].as_str().unwrap()),
         call => wake(call["id"].as_str().unwrap(), call["input"].clone()),
     });
-    let scratch = Scratch::new("loop-md-changing");
+    let scratch = Scratch::new(&format!("loop-md-{name}"));
     let workspace = scratch.0.join("ws");
     let profile = crate::adapters::output::profile::data_dir().unwrap();
     let place = |name: &str| match name.strip_prefix(r"{profile}\") {
@@ -749,7 +762,7 @@ fn a_due_loop_over_loop_md_follows_the_file() {
 
     let requests = case["observed"]["requests"].as_array().unwrap();
     let changes = case["fileChanges"].as_array().unwrap();
-    let mut ticks = 0;
+    let mut seen = 0;
     for request in requests.iter().skip(2).step_by(2) {
         let n = request["n"].as_u64().unwrap();
         for change in changes
@@ -769,6 +782,8 @@ fn a_due_loop_over_loop_md_follows_the_file() {
             ("WORKSPACE-TASK", "WORKSPACE-TASK: tidy the notes."),
             ("CHANGED-TASK", "CHANGED-TASK: water the plants."),
             ("PROFILE-TASK", "PROFILE-TASK: sort the photos."),
+            ("FIRST-TASK", "FIRST-TASK: tidy the notes."),
+            ("SECOND-TASK", "SECOND-TASK: water the plants."),
         ] {
             let given = tasks.is_some_and(|tasks| tasks.iter().any(|task| task == word));
             assert_eq!(sent.contains(task), given, "{n}: {sent}");
@@ -782,10 +797,9 @@ fn a_due_loop_over_loop_md_follows_the_file() {
         let referred = sent.starts_with("# The tasks of this loop, unchanged");
         assert_eq!(referred, tasks.is_none() && !alone, "{n}: {sent}");
         assert!(sent.contains("<<loop.md-dynamic>>"), "{n}: {sent}");
-        ticks += 1;
+        seen += 1;
     }
-    std::fs::remove_file(place(r"{profile}\loop.md")).unwrap();
-    assert_eq!(ticks, 5);
+    assert_eq!(seen, ticks);
 }
 
 /// A job that comes due while a summary is being written waits for its end, and then runs once.

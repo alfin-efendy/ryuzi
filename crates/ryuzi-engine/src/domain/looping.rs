@@ -91,7 +91,9 @@ impl Tasks {
             }
             _ => None,
         });
-        given.is_some_and(|text| text.starts_with(&self.given()))
+        // Only how to go on may follow them: what a longer file had after these is a change.
+        let rest = given.and_then(|text| text.strip_prefix(&self.given()));
+        rest.is_some_and(|rest| [AFTER_FILE_DYNAMIC, AFTER_FILE_CRON].contains(&rest.trim_start()))
     }
 }
 
@@ -635,5 +637,24 @@ mod tests {
         let fixed = tick(FILE_CRON, false, file("one"), &[]).unwrap();
         has(&fixed, &["\n\none\n\n", "Cron job"]);
         assert!(!fixed.contains("ScheduleWakeup"), "{fixed}");
+    }
+
+    /// loop-lifetime-print.json, shrinking: a file cut down to what it began with holds other
+    /// tasks than before, also where the part left ends before a `---` of its own.
+    #[test]
+    fn a_file_cut_down_to_its_first_tasks_is_given_again() {
+        let run = |text: &str, history: &[Message]| {
+            tick(FILE_DYNAMIC, false, file(text), history).unwrap()
+        };
+        let both = run("one\n\n---\n\ntwo", &[]);
+        has(&both, &["two"]);
+        let history = [Message::User(both)];
+        let first = run("one", &history);
+        has(&first, &["\n\none\n\n"]);
+        assert!(!first.contains("earlier run"), "{first}");
+        // The Cron job's run and the paced one stand for the same tasks.
+        let history = [Message::User(first)];
+        let fixed = tick(FILE_CRON, false, file("one"), &history).unwrap();
+        assert!(!fixed.contains("\n\none\n\n"), "{fixed}");
     }
 }
