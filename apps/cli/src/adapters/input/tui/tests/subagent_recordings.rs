@@ -1,11 +1,12 @@
 //! Interactive Agent replays, including the foreground runner in isolation.
 
 use super::*;
-use crate::application::tools::agent::{Pace, Summaries};
+use crate::application::tools::agent::{Defaults, Fork, Pace, Summaries, Switches};
 use crate::application::tools::{self, search};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
+mod shell_offer;
 mod teammates;
 mod wraps;
 
@@ -88,8 +89,29 @@ impl Effects for Offline {
     }
 }
 
+/// What a test sets for a shell with the Agent tool.
+#[derive(Default)]
+struct Setup {
+    policy: Policy,
+    switches: Switches,
+    defaults: Defaults,
+    /// The Providers beside the one the conversation goes to.
+    others: Vec<Arc<Recording>>,
+}
+
+/// A shell whose Agent calls run within their Turn: with the fork type off, a call with
+/// run_in_background false waits for its sub-agent.
 fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'_>, ToolRecord) {
-    agent_shell_with(boot, provider, policy, false)
+    let switches = Switches {
+        fork: Fork::Off,
+        ..Switches::default()
+    };
+    let setup = Setup {
+        policy,
+        switches,
+        ..Setup::default()
+    };
+    agent_shell_from(boot, provider, setup)
 }
 
 /// [`agent_shell`] with agent teams on or off.
@@ -99,6 +121,19 @@ fn agent_shell_with(
     policy: Policy,
     teams: bool,
 ) -> (Shell<'_>, ToolRecord) {
+    let switches = Switches {
+        teams,
+        ..Switches::default()
+    };
+    let setup = Setup {
+        policy,
+        switches,
+        ..Setup::default()
+    };
+    agent_shell_from(boot, provider, setup)
+}
+
+fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shell<'_>, ToolRecord) {
     let ran = Arc::default();
     let files = Files::default();
     let effects: Box<dyn Effects + Send> = Box::new(Offline {
@@ -106,13 +141,10 @@ fn agent_shell_with(
         files: files.clone(),
         gate: None,
     });
-    let mut actions = Actions::new(policy, read_places(), effects)
+    let mut actions = Actions::new(setup.policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    let switches = tools::agent::Switches {
-        teams,
-        ..Default::default()
-    };
-    actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
+    actions.enable_agents_with(&Default::default(), Vec::new(), None, setup.switches);
+    actions.set_subagent_defaults(setup.defaults);
     let record = ToolRecord {
         provider: provider.shared(),
         judgement: actions.judgement(),
@@ -122,12 +154,12 @@ fn agent_shell_with(
         ended: Default::default(),
     };
     let saved = record.rules.clone();
-    let conversation = talk(chat(std::slice::from_ref(&record.provider)))
-        .0
-        .with_actions(
-            Arc::new(Mutex::new(actions)),
-            Box::new(move |rule| saved.lock().unwrap().push(rule.text())),
-        );
+    let mut providers = vec![record.provider.clone()];
+    providers.extend(setup.others);
+    let conversation = talk(chat(&providers)).0.with_actions(
+        Arc::new(Mutex::new(actions)),
+        Box::new(move |rule| saved.lock().unwrap().push(rule.text())),
+    );
     let mut shell = shell(boot, conversation);
     shell.login_recording("anthropic");
     shell.transcript.clear();
@@ -182,7 +214,23 @@ fn background_shell_with(
     provider: Recording,
     teams: bool,
 ) -> (Shell<'_>, ToolRecord) {
-    let (mut shell, record) = agent_shell_with(boot, provider, Policy::default(), teams);
+    let switches = Switches {
+        teams,
+        ..Switches::default()
+    };
+    let setup = Setup {
+        switches,
+        ..Setup::default()
+    };
+    background_shell_from(boot, provider, setup)
+}
+
+fn background_shell_from(
+    boot: &mut Boot,
+    provider: Recording,
+    setup: Setup,
+) -> (Shell<'_>, ToolRecord) {
+    let (mut shell, record) = agent_shell_from(boot, provider, setup);
     let ran = record.ran.clone();
     let files = record.files.clone();
     shell.conversation.background_agents(move || {

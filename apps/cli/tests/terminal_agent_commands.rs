@@ -4,7 +4,8 @@
 //! what /tasks opens (bashes-command-120x40.json, subagent-tasks-120x40.json), and /list-agents
 //! lists the Session and its sub-agents, beside ListAgents and SendMessage
 //! (list-agents-command-120x40.json, list-agents-and-send-message-120x40.json). A background
-//! sub-agent launches one of its own and waits for its end (nested-agents-120x40.json).
+//! sub-agent launches one of its own and waits for its end (nested-agents-120x40.json), and one
+//! with isolation works in a worktree of its own (agent-shell-offer-120x40.json).
 
 #![cfg(windows)]
 
@@ -13,12 +14,14 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, observe_text, post, text, tree, wait_for, wait_for_within, Capture,
-    Probe,
+    exit_by_ctrl_c_twice, forward, keys, observe_text, post, text, tree, wait_for, wait_for_within,
+    Capture, Probe,
 };
 use serde_json::{json, Value};
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -2588,4 +2591,288 @@ fn a_background_sub_agents_family_goes_out_as_the_comparators_model_id() {
         .map(|body| &body["model"])
         .collect();
     assert_eq!(sent, [&json!("claude-sonnet-5-5")]);
+}
+
+/// The folder that holds git, from this process's PATH.
+fn git_folder() -> PathBuf {
+    let path = env::var_os("PATH").expect("PATH");
+    env::split_paths(&path)
+        .find(|folder| folder.join("git.exe").is_file())
+        .expect("git on PATH")
+}
+
+/// What git prints in `dir`, with a probe-local home and no system configuration.
+fn git(probe: &Probe, dir: &Path, args: &[&str]) -> String {
+    let output = Command::new(git_folder().join("git.exe"))
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", &probe.home)
+        .env("USERPROFILE", &probe.home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("run git");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?}: {stderr}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// What only a fork's requests hold: Ryuzi's directive of a fork.
+const FORK: &str = "You are a fork of the conversation above:";
+/// The call that starts the isolated sub-agent or fork, and its calls.
+const ISOLATED: &str = "toolu_isolated";
+const LOOKED: &str = "toolu_look";
+const WROTE: &str = "toolu_write";
+/// Typed while git makes the worktree.
+const DRAFT: &str = "typed while the worktree is made";
+
+/// What a recorded case of agent-shell-offer-120x40.json comes to in the shell.
+struct Isolated {
+    case: Json,
+    probe: Probe,
+    ws: PathBuf,
+    capture: Capture,
+    /// The requests of the main conversation and those of the sub-agent or fork.
+    main: Vec<Value>,
+    child: Vec<Value>,
+}
+
+impl Isolated {
+    /// Runs the recorded case `name`, whose sub-agent `marker` tells from the main conversation:
+    /// it looks at its checkout, makes a file when `writes`, and reports. A hook of the
+    /// repository holds the new worktree until the test has read the screen on which the person's
+    /// draft shows: the main conversation's reply, which the draft follows, waits for the hook
+    /// to have started, and the hook for the test, at most a minute.
+    fn run(name: &str, marker: &str, writes: bool) -> Isolated {
+        let fixture = common::fixture("background/agent-shell-offer-120x40.json");
+        let mut launches = fixture["launches"].array().iter();
+        let case = launches.find(|case| case["case"].str() == name).unwrap();
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        fs::write(ws.join("README.md"), "probe\n").unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            &["add", "-A"],
+            &["commit", "-q", "-m", "first"],
+        ] {
+            git(&probe, &ws, args);
+        }
+        let gate = probe.dir("gate");
+        let [making, shown, late] = ["making", "shown", "late"].map(|name| gate.join(name));
+        let [m, s, l] = [&making, &shown, &late].map(|path| forward(path));
+        let hook = format!(
+            "#!/bin/sh\n: > '{m}'\nn=0\nwhile [ ! -e '{s}' ]; do\n  n=$((n+1))\n  \
+             if [ $n -gt 600 ]; then : > '{l}'; exit 0; fi\n  sleep 0.1\ndone\n"
+        );
+        fs::write(ws.join(".git/hooks/post-checkout"), hook).unwrap();
+
+        let shell = |id: &str, command: &str| {
+            let input = json!({"command": command, "description": "Use the checkout"});
+            tool_use_script(&format!("msg_{id}"), id, "Bash", &input.to_string())
+        };
+        let said = |text: &str| text_script(&format!("msg_{text}"), text);
+        let call = case["agentCall"]["input"].to_text();
+        let call = tool_use_script("msg_call", ISOLATED, "Agent", &call);
+        let look = shell(LOOKED, "pwd && git worktree list --porcelain");
+        let (run, note) = ("Delegate it.", "<task-notification>");
+        let mut queue = vec![
+            routed(&[], &[marker, run], None, said("HELLO_DONE")),
+            routed(&[run], &[marker, ISOLATED], None, call),
+            routed(
+                &[ISOLATED],
+                &[marker, note],
+                Some(&making),
+                said("LAUNCHED_DONE"),
+            ),
+            routed(&[note], &[marker], None, said("MAIN_AFTER")),
+            routed(&[marker], &[LOOKED], None, look),
+        ];
+        let last = if writes {
+            let write = shell(WROTE, "echo made > made.txt");
+            queue.push(routed(&[marker, LOOKED], &[WROTE], None, write));
+            WROTE
+        } else {
+            LOOKED
+        };
+        queue.push(routed(&[marker, last], &[], None, said("CHILD_REPORT")));
+        let args = queued_replies(&probe, &queue);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+        let mut steps = vec![
+            wait_for("composer", MODEL),
+            text("type-hello", "Say hello."),
+            keys("submit-hello", &["Enter"]),
+            wait_for("hello", "HELLO_DONE"),
+            text("type-run", run),
+            keys("submit-run", &["Enter"]),
+            wait_for("launched", "LAUNCHED_DONE"),
+            text("type-draft", DRAFT),
+            wait_for("draft", DRAFT),
+            wait_for_within("ended", "MAIN_AFTER", 60_000),
+            keys("clear", &["Backspace"; DRAFT.len()]),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let system = r"C:\Windows\System32;C:\Windows";
+        let path = format!("{system};{}", git_folder().display());
+        let capture = probe.launch_observed(
+            &["--model", MODEL, "--allowedTools", "Bash"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("PATH", path),
+                ("GIT_CONFIG_NOSYSTEM", "1".into()),
+                ("GIT_ALLOW_PROTOCOL", "file".into()),
+            ],
+            |record| {
+                if record["label"].str() == "draft" {
+                    fs::write(&shown, "").unwrap();
+                }
+            },
+        );
+        let requests = mock.finish();
+        assert_eq!(capture.exit_code(), 0);
+        for label in ["launched", "draft", "ended"] {
+            assert!(capture.waited(label), "{label}");
+        }
+        // The hook saw the draft's screen in time: no key waited for git.
+        assert!(making.exists() && !late.exists());
+        let of_child = |body: &Value| body.to_string().contains(marker);
+        let (child, main) = requests.iter().map(body).partition(of_child);
+        Isolated {
+            case: case.clone(),
+            probe,
+            ws,
+            capture,
+            main,
+            child,
+        }
+    }
+
+    /// The recorded text as Ryuzi's: its folders and lock reason (ADR 0005, ADR 0087), this
+    /// run's folders, the `id` of its sub-agent and the repository's commit.
+    fn ours(&self, recorded: &str, id: &str) -> String {
+        let ws = forward(&self.ws);
+        let (drive, rest) = ws.split_once(':').unwrap();
+        let head = git(&self.probe, &self.ws, &["rev-parse", "HEAD"]);
+        recorded
+            .replace(".claude", ".ryuzi")
+            .replace("claude agent ", "ryuzi agent ")
+            .replace("{ws}", &self.ws.display().to_string())
+            .replace("{wsSlash}", &ws)
+            .replace("{wsPosix}", &format!("/{}{rest}", drive.to_lowercase()))
+            .replace("{agentId}", id)
+            .replace("{head}", head.trim())
+    }
+
+    /// Checks the sub-agent's checkout, its end and what is left of its worktree against the
+    /// recording; the sub-agent's ID.
+    fn check(&self) -> String {
+        let note = last_user_blocks(self.main.last().unwrap()).join("\n");
+        let id = task_id(&note);
+        // It worked in its own checkout, locked while it ran.
+        let mut results = self.case["results"].array().iter();
+        let look = results.find(|result| result["toolUseId"].str().ends_with("look"));
+        let look = self.ours(look.unwrap()["content"].str(), &id);
+        let looked = result_text(self.child.last().unwrap(), LOOKED);
+        let (before, _) = look.split_once("{pid}").unwrap();
+        assert!(looked.starts_with(before), "{looked}\nrecorded:\n{look}");
+        // The notice names the worktree that was kept, and no other.
+        let recorded = self.ours(self.case["notices"][0]["text"].str(), &id);
+        let named = |text: &str| {
+            let (from, to) = (text.find("<worktree>")?, text.find("</worktree>")?);
+            Some(text[from..to].to_owned())
+        };
+        assert_eq!(named(&note), named(&recorded), "{note}");
+        assert!(note.contains("<result>CHILD_REPORT</result>"));
+        // No row of the screen names it.
+        let screen = self.capture.screen("ended")["rows"].strings();
+        let shown = |part: &str| screen.iter().any(|row| row.contains(part));
+        assert!(!shown("worktree-agent-") && !shown(".ryuzi"), "{screen:#?}");
+        // What git lists after the exit: the worktree unlocked, or nothing of it.
+        let lines = |args: &[&str]| -> Vec<String> {
+            let text = git(&self.probe, &self.ws, args);
+            let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+            lines.map(str::to_owned).collect()
+        };
+        let expected = |key: &str| -> Vec<String> {
+            let recorded = self.case["gitAfterExit"][key].strings();
+            recorded.iter().map(|line| self.ours(line, &id)).collect()
+        };
+        let listed = lines(&["worktree", "list", "--porcelain"]);
+        assert_eq!(listed, expected("worktreeList"));
+        let branches = lines(&["branch", "--format", "%(refname:short)"]);
+        assert_eq!(branches, expected("branches"));
+        id
+    }
+
+    /// The folder of the worktree made for the sub-agent `id`.
+    fn folder(&self, id: &str) -> PathBuf {
+        let folders = self.ws.join(".ryuzi").join("worktrees");
+        folders.join(format!("agent-{id}"))
+    }
+}
+
+/// F12 R61 in the shell (agent-shell-offer-120x40.json, worktree-changed): a background
+/// sub-agent with isolation worktree works in a worktree of its own, which stays with its branch
+/// when it changed a file, and the notice names both. The shell shows what the person types while
+/// git makes the worktree.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_isolated_sub_agents_changed_worktree_is_kept_and_named() {
+    let run = Isolated::run("worktree-changed", CHILD, true);
+    let id = run.check();
+    let made = fs::read_to_string(run.folder(&id).join("made.txt")).unwrap();
+    assert_eq!(made.trim(), "made");
+    assert!(!run.ws.join("made.txt").exists());
+}
+
+/// As above for a sub-agent that changed nothing (worktree-clean): its worktree and its branch
+/// are gone, and the notice names none.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_isolated_sub_agents_unchanged_worktree_is_removed() {
+    let run = Isolated::run("worktree-clean", CHILD, false);
+    let id = run.check();
+    assert!(!run.folder(&id).exists());
+}
+
+/// A fork in a worktree of its own (fork-worktree): it has the conversation's request, a note
+/// after its directive names the folder that conversation works in and its own, and an
+/// environment update moves it there.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_fork_works_in_a_worktree_of_its_own() {
+    let run = Isolated::run("fork-worktree", FORK, true);
+    let id = run.check();
+    let folder = run.folder(&id);
+    assert!(folder.join("made.txt").is_file() && !run.ws.join("made.txt").exists());
+    let (asked, first) = (&run.main[1], &run.child[0]);
+    assert_eq!(first["system"], asked["system"]);
+    assert_eq!(tool_names(first), tool_names(asked));
+    let messages = first["messages"].as_array().unwrap();
+    let at = messages.iter().rposition(|m| m["role"] == "user").unwrap();
+    let told = texts(&messages[at]);
+    let task = run.case["agentCall"]["input"]["prompt"].str();
+    assert_eq!(told.len(), 2, "{told:#?}");
+    assert!(told[0].ends_with(&format!("Directive: {task}")));
+    let folders = [&run.ws, &folder].map(|folder| folder.display().to_string());
+    for folder in &folders {
+        assert!(told[1].contains(folder), "{}", told[1]);
+    }
+    let update = texts(&messages[at + 1]).join("\n");
+    let recorded = run.case["fork"]["environmentUpdate"].strings();
+    for line in recorded
+        .iter()
+        .filter(|line| !line.starts_with("{guidance"))
+    {
+        let line = run.ours(line, &id);
+        assert!(
+            update.lines().any(|shown| shown == line),
+            "{line}: {update}"
+        );
+    }
 }

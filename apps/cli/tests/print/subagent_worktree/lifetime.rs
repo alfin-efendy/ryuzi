@@ -2,10 +2,12 @@
 //! repository's private Git environment.
 use super::*;
 use ryuzi_engine::adapters::output::tools::Local;
+use ryuzi_engine::application::client::ClientCapabilities;
+use ryuzi_engine::application::tools::agent::{Fork, Switches};
 use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, TurnRequest};
 use ryuzi_engine::domain::action::{Content, ToolUse};
-use ryuzi_engine::domain::permission::Places;
-use ryuzi_engine::domain::session::Message;
+use ryuzi_engine::domain::permission::{Mode, Places};
+use ryuzi_engine::domain::session::{Entrypoint, Message};
 use ryuzi_engine::domain::turn::{Reply, Timeline, TurnError};
 use std::time::Instant;
 
@@ -111,7 +113,6 @@ fn simultaneous_workers_keep_their_own_places_and_locks() {
         |root, parent| {
             parent.enable_agents(&Default::default(), Vec::new(), None);
             fs::write(root.join("README.md"), "parent only").unwrap();
-            tools::judged(&parent.judgement()).background_agents = true;
             let mut calls = vec![agent("a", true), agent("b", true)];
             turn(parent, &Cancel::default(), |_| {
                 Ok(reply(std::mem::take(&mut calls)))
@@ -245,7 +246,6 @@ fn a_running_command_keeps_the_checkout_intact() {
             {
                 let shared = parent.judgement();
                 let mut judged = tools::judged(&shared);
-                judged.background_agents = true;
                 judged.policy.mode = ryuzi_engine::domain::permission::Mode::BypassPermissions;
             }
             let mut calls = vec![agent("a", true)];
@@ -436,6 +436,125 @@ fn a_child_leaves_the_sessions_entered_worktree_alone() {
             })
             .unwrap();
             assert!(entered.exists() && !lock.exists());
+        },
+    );
+}
+
+/// The content of the first tool result of a request's last message.
+fn answered(messages: &[Message]) -> &str {
+    let Some(Message::UserBlocks(blocks)) = messages.last() else {
+        panic!("no result: {messages:?}")
+    };
+    let Some(Content::ToolResult(result)) = blocks.first() else {
+        panic!("no result: {blocks:?}")
+    };
+    &result.content
+}
+
+fn read_readme(id: &str) -> Content {
+    call(id, "Read", json!({"file_path":"README.md"}))
+}
+
+/// In the shell with RYUZI_FORK_SUBAGENT false a call can wait for its isolated sub-agent
+/// (agent-shell-offer-120x40.json, offer-false): that works in its own checkout too, while the
+/// Session's policy holds for it as it changes, and the Session is back in its folder after.
+#[test]
+fn a_shells_waiting_call_runs_its_child_in_its_own_checkout() {
+    checkout(
+        "a_shells_waiting_call_runs_its_child_in_its_own_checkout",
+        |root, parent| {
+            *parent = Actions::new(Default::default(), parent.places(), local())
+                .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+            let switches = Switches {
+                fork: Fork::Off,
+                ..Switches::default()
+            };
+            parent.enable_agents_with(&Default::default(), Vec::new(), None, switches);
+            fs::write(root.join("README.md"), "parent only").unwrap();
+            let live = parent.judgement();
+            let mut main = vec![agent("a", false)];
+            let mut folder = None;
+            let mut step = 0;
+            turn(parent, &Cancel::default(), |request| {
+                let TurnRequest::Isolated(request, Some(child), _) = request else {
+                    return Ok(reply(std::mem::take(&mut main)));
+                };
+                step += 1;
+                let path = root
+                    .join(".ryuzi/worktrees")
+                    .join(format!("agent-{}", child.id));
+                assert!(path.is_dir());
+                Ok(reply(match step {
+                    1 => {
+                        tools::judged(&live).policy.mode = Mode::AcceptEdits;
+                        vec![read_readme("r")]
+                    }
+                    2 => {
+                        assert_eq!(answered(&request.messages), "1\tprobe\n2\t");
+                        let made = json!({"file_path":"made.txt","content":"made"});
+                        folder = Some(path);
+                        vec![call("w", "Write", made)]
+                    }
+                    _ => vec![],
+                }))
+            })
+            .unwrap();
+            let folder = folder.expect("the child's folder");
+            assert_eq!(fs::read_to_string(folder.join("made.txt")).unwrap(), "made");
+            assert!(!root.join("made.txt").exists());
+            let mut own = vec![read_readme("own")];
+            let mut seen = String::new();
+            turn(parent, &Cancel::default(), |request| {
+                if let (TurnRequest::Conversation(messages, ..), true) = (request, own.is_empty()) {
+                    seen = answered(messages).to_owned();
+                }
+                Ok(reply(std::mem::take(&mut own)))
+            })
+            .unwrap();
+            assert_eq!(seen, "1\tparent only");
+            assert_eq!(tools::judged(&live).policy.mode, Mode::AcceptEdits);
+        },
+    );
+}
+
+/// A background sub-agent whose own call waited for an isolated sub-agent goes on in its folder,
+/// not in the checkout that is gone.
+#[test]
+fn a_worker_leaves_its_childs_checkout_with_it() {
+    checkout(
+        "a_worker_leaves_its_childs_checkout_with_it",
+        |_, parent| {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            let task = json!({"description":"Work","prompt":"Check","run_in_background":true});
+            let mut calls = vec![call("a", "Agent", task)];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let mut own = None;
+            let mut steps = vec![vec![], vec![read_readme("r")], vec![agent("b", false)]];
+            let mut seen = Vec::new();
+            let end = worker
+                .run_agent(
+                    &cancel,
+                    &mut |request, child, _| {
+                        let id = &child.unwrap().id;
+                        if own.get_or_insert_with(|| id.clone()) != id {
+                            return Ok(reply(vec![]));
+                        }
+                        if steps.len() < 3 {
+                            seen.push(answered(&request.messages).to_owned());
+                        }
+                        Ok(reply(steps.pop().unwrap()))
+                    },
+                    &mut |_, _| Ok(()),
+                    &mut |_, _| Answer::Yes,
+                    &mut |_, _, _| None,
+                )
+                .unwrap();
+            assert_eq!(end.code, 0);
+            assert_eq!(seen[1], "1\tprobe\n2\t", "{seen:?}");
         },
     );
 }

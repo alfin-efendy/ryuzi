@@ -495,6 +495,30 @@ pub fn moved_in(to: &Path, from: &Path, first: bool) -> String {
     text
 }
 
+/// What follows the directive of a fork in a worktree of its own at `folder`, whose conversation
+/// works in `from`: Ryuzi's words for the facts of the comparator's note (ADR 0025;
+/// fixtures/background/agent-shell-offer-120x40.json, fork-worktree).
+pub fn fork_note(folder: &Path, from: &Path) -> String {
+    let (folder, from) = (folder.display(), from.display());
+    format!(
+        "The conversation above works in {from}. You work in a git worktree of your own, {folder}: \
+         a separate checkout of the same repository. A path of the conversation names a file in \
+         {from}; use the file at the same place in your worktree instead. Read a file again \
+         before you edit it, since the conversation may have changed its own copy. What you \
+         change stays in your worktree and leaves {from} as it is."
+    )
+}
+
+/// The environment update that moves a fork from `from` into its worktree at `folder`: the
+/// comparator's lines with Ryuzi's guidance for working in one (fork-worktree there).
+pub fn fork_moved_in(folder: &Path, from: &Path) -> String {
+    format!(
+        "{}\n - Additional working directories added:\n  - {}",
+        moved_in(folder, from, true),
+        folder.display()
+    )
+}
+
 /// A sub-agent's EnterWorktree without `path`: the comparator's first sentence, then Ryuzi's
 /// words (fixtures/background/subagent-worktree-print.json, child-enter and plain-child-enter).
 /// The comparator goes on to point at a `path` switch or an Agent `cwd`, which its own sub-agents

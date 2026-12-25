@@ -44,19 +44,11 @@ pub(in crate::application) use progress::{BOUNDS, TIMEOUT};
 mod resume;
 pub(super) use resume::{run_within, Kept};
 
-/// subagent-run-120x40, expected.toolDefinitions.Agent. The captures
-/// give property types and enums but only lengths for prose.
-pub(super) const SHELL: ToolSpec = ToolSpec {
-    name: "Agent",
-    description: "Start an independent background agent for a self-contained task. Give it all the context it needs. Use general-purpose unless a listed agent fits better. The call returns a task ID immediately. Wait for its completion notification before relying on the result. Agents follow this session's permissions. Model and effort overrides, fork and isolation are unsupported.",
-    schema: r#"{"type":"object","properties":{"description":{"type":"string","description":"Short name for the background task"},"prompt":{"type":"string","description":"The complete task for the agent"},"subagent_type":{"type":"string","description":"Listed agent type, default general-purpose"},"model":{"type":"string","enum":["sonnet","opus","haiku","fable"]},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"]},"isolation":{"type":"string","enum":["worktree","remote"]}},"required":["description","prompt"],"additionalProperties":false}"#,
-};
-
-// The parts of the Agent tool's description in print mode, Ryuzi's own words (ADR 0025, ADR
-// 0079). Which parts a Session's description has follows its recorded description
-// (fixtures/background/subagent-types-print.json, agentTool): it names fork while the fork type
-// is offered, says that every sub-agent runs in the background while RYUZI_FORK_SUBAGENT is set,
-// and says that subagent_type is required without a general-purpose type.
+// The parts of the Agent tool's description, Ryuzi's own words (ADR 0025, ADR 0079). Which parts a
+// Session's description has follows its recorded description (fixtures/background/
+// subagent-types-print.json, agentTool; agent-shell-offer-120x40.json, offer): it names fork while
+// the fork type is offered, says that every sub-agent runs in the background while they do
+// ([`Fork`]), and says that subagent_type is required without a general-purpose type.
 macro_rules! intro {
     () => {
         "Starts a sub-agent: a separate conversation with the same Model that works on one task with its own tools and gives back one final answer. The sub-agent sees nothing of this conversation, only the prompt you write, so put everything it needs into the prompt: the goal, what you already know or have ruled out, the files or names to start from, and the form of the answer you want back. Use it for work of many steps whose intermediate output you do not need here, such as a search across many files or a question with several places to look. Do the work yourself when it is a few tool calls or when you already know where to look."
@@ -138,18 +130,33 @@ pub(super) const SPEC: ToolSpec = ToolSpec {
     description: concat!(intro!(), general!(), waits!(), fork!()),
     schema: schema!(background!()),
 };
-/// With RYUZI_FORK_SUBAGENT false: no fork (subagent-types-print.json, fork-off).
+/// With RYUZI_FORK_SUBAGENT false: no fork (subagent-types-print.json, fork-off;
+/// agent-shell-offer-120x40.json, offer-false).
 const WITHOUT_FORK: ToolSpec = ToolSpec {
     description: concat!(intro!(), general!(), waits!()),
     ..SPEC
 };
-/// With RYUZI_FORK_SUBAGENT true: no run_in_background, and every sub-agent runs in the
-/// background (subagent-types-print.json, fork-set).
+/// With RYUZI_FORK_SUBAGENT true, and in the shell without it: no run_in_background, and every
+/// sub-agent runs in the background (subagent-types-print.json, fork-set;
+/// agent-shell-offer-120x40.json, offer-unset and offer-true).
 const APART: ToolSpec = ToolSpec {
     name: "Agent",
     description: concat!(intro!(), general!(), apart!(), fork!()),
     schema: schema!(""),
 };
+/// As [`APART`] where the fork type is not described, with a general-purpose type and without one:
+/// beside a deny rule for it (agent-shell-offer-120x40.json, offer-denied) or an agent file of its
+/// name.
+const APART_WITHOUT_FORK: [ToolSpec; 2] = [
+    ToolSpec {
+        description: concat!(intro!(), general!(), apart!()),
+        ..APART
+    },
+    ToolSpec {
+        description: concat!(intro!(), required!(), ".", apart!()),
+        ..APART
+    },
+];
 /// What a teammate and its sub-agents are offered: every sub-agent runs within its call, with
 /// neither a name nor run_in_background (chunk-apeq4vjx.js, the note "only synchronous
 /// subagents").
@@ -312,9 +319,16 @@ Unless the directive says otherwise:
 
 Directive: ";
 /// Why a fork with isolation "remote" was refused: the comparator's first sentence
-/// (subagent-types-print.json, fork-remote), then Ryuzi's own words, as this build makes no
-/// worktree.
+/// (subagent-types-print.json and agent-shell-offer-120x40.json, fork-remote), then Ryuzi's own
+/// words, as print mode gives a fork no worktree.
 const FORK_REMOTE: &str = "Fork cannot use isolation: \"remote\" \u{2014} a remote session cannot inherit the conversation context. Call Agent again without isolation, or give a listed agent type.";
+/// Why a fork's own call of the fork type was refused: the comparator's first sentence, then
+/// Ryuzi's own words (agent-shell-offer-120x40.json, fork-nested).
+const FORK_IN_FORK: &str = "Fork is not available inside a forked worker. You are that worker: do the task yourself, with your own tools.";
+/// Whether the Agent `call` names the fork type.
+pub fn names_fork(call: &ToolUse) -> bool {
+    (call.text("subagent_type")).is_some_and(|given| normalized(given) == FORK)
+}
 /// The refusal of a call without subagent_type when there is no general-purpose type
 /// (subagent-types-print.json, disable-builtin-default), before its list of types.
 const REQUIRED_TYPE: &str =
@@ -323,7 +337,7 @@ const REQUIRED_TYPE: &str =
 /// How the fork type is offered: `RYUZI_FORK_SUBAGENT` (the comparator's
 /// `CLAUDE_CODE_FORK_SUBAGENT`, ADR 0004) unset offers it, true offers it and launches every
 /// sub-agent in the background, and false leaves it out (subagent-types-print.json, fork-unset,
-/// fork-set and fork-off).
+/// fork-set and fork-off). In the shell unset is as true (agent-shell-offer-120x40.json).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Fork {
     #[default]
@@ -536,8 +550,11 @@ pub struct Runner {
     file_agents: Vec<Agent>,
     /// The built-in types the switches leave, in list order.
     built_ins: Vec<BuiltIn>,
-    /// How the fork type is offered, `Off` in the shell, whose description says it has none.
+    /// How the fork type is offered, `Off` beside an agent file of its name.
     fork: Fork,
+    /// Whether every sub-agent of the main conversation runs in the background, whatever its call
+    /// asks: the fork switch set to [`Fork::Apart`], as the shell takes it when it is unset.
+    apart: bool,
     /// Whether every sub-agent runs in the foreground: RYUZI_DISABLE_BACKGROUND_TASKS in print
     /// mode.
     pub(super) foreground: bool,
@@ -1233,8 +1250,9 @@ impl<E: Effects> Actions<E> {
     }
 
     /// As [`Actions::enable_agents`], with the built-in types and the Agent tool the `switches`
-    /// give. The shell keeps every built-in type and has no fork type
-    /// (subagent-types-shell-120x40.json).
+    /// give. The shell keeps every built-in type (subagent-types-shell-120x40.json), and with the
+    /// fork switch unset it launches every sub-agent in the background
+    /// (agent-shell-offer-120x40.json, offer-unset and foreground-unset).
     pub fn enable_agents_with(
         &mut self,
         context: &Context,
@@ -1258,10 +1276,12 @@ impl<E: Effects> Actions<E> {
                 !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
             })
             .collect();
-        let fork = match shell || switches.coordinator {
-            true => Fork::Off,
-            false => switches.fork,
+        let fork = match switches.fork {
+            _ if switches.coordinator => Fork::Off,
+            Fork::Offered if shell => Fork::Apart,
+            fork => fork,
         };
+        let apart = fork == Fork::Apart;
         let fork = match agents.iter().any(|agent| normalized(&agent.name) == FORK) {
             true => Fork::Off,
             false => fork,
@@ -1276,27 +1296,27 @@ impl<E: Effects> Actions<E> {
             judged.agent_list = list(&agents, &built_ins, &judged.policy);
             let general = find(&agents, &built_ins, GENERAL).is_ok();
             // Beside a deny rule for the fork type the tool does not describe it
-            // (workflow-agent-types-print.json, agent-fork).
-            let told = match denied::rule(&judged.policy, FORK) {
-                Some(_) if fork == Fork::Offered => Fork::Off,
-                _ => fork,
-            };
-            judged.agent_spec = match (general, told) {
-                (true, Fork::Offered) => None,
-                (true, Fork::Off) => Some(WITHOUT_FORK),
-                (true, Fork::Apart) => Some(APART),
-                (false, Fork::Offered) => Some(REQUIRED[0]),
-                (false, Fork::Off) => Some(REQUIRED[1]),
-                (false, Fork::Apart) => Some(REQUIRED[2]),
+            // (workflow-agent-types-print.json, agent-fork; agent-shell-offer-120x40.json,
+            // offer-denied).
+            let told = fork != Fork::Off && denied::rule(&judged.policy, FORK).is_none();
+            judged.agent_spec = match (general, told, apart) {
+                (true, true, false) => None,
+                (true, false, false) => Some(WITHOUT_FORK),
+                (true, true, true) => Some(APART),
+                (true, false, true) => Some(APART_WITHOUT_FORK[0]),
+                (false, true, false) => Some(REQUIRED[0]),
+                (false, false, false) => Some(REQUIRED[1]),
+                (false, true, true) => Some(REQUIRED[2]),
+                (false, false, true) => Some(APART_WITHOUT_FORK[1]),
             };
             if foreground {
                 judged.no_background = true;
                 judged.agent_spec = Some(
                     FOREGROUND[match (general, told) {
-                        (true, Fork::Off) => 1,
-                        (true, _) => 0,
-                        (false, Fork::Off) => 3,
-                        (false, _) => 2,
+                        (true, true) => 0,
+                        (true, false) => 1,
+                        (false, true) => 2,
+                        (false, false) => 3,
                     }],
                 );
             }
@@ -1314,6 +1334,7 @@ impl<E: Effects> Actions<E> {
             file_agents: agents,
             built_ins,
             fork,
+            apart,
             foreground,
             max_turns,
             stats: Stats::default(),
@@ -2002,7 +2023,7 @@ fn prepare<E: Effects>(
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
     let policy = actions.judged().policy.clone();
     let given = call.text("subagent_type");
-    let forked = given.is_some_and(|given| normalized(given) == FORK) && runner.fork != Fork::Off;
+    let forked = names_fork(call) && runner.fork != Fork::Off;
     let kind = match given {
         _ if forked => match denied::rule(&policy, FORK) {
             Some(source) => return Err(denied::by_rule(FORK, source)),
@@ -2031,6 +2052,9 @@ fn prepare<E: Effects>(
         Some(Kind::BuiltIn(built_in)) => built_in.agent(),
         None => None,
     };
+    if forked && actions.judged().active_agent.as_deref() == Some(FORK) {
+        return Err(FORK_IN_FORK.to_owned());
+    }
     if forked && call.text("isolation") == Some("remote") {
         return Err(FORK_REMOTE.to_owned());
     }
@@ -2051,7 +2075,7 @@ fn prepare<E: Effects>(
         true => nesting::Place::outside_the_count(),
         false => nesting::place(actions)?,
     };
-    let apart = actions.agents.fork == Fork::Apart;
+    let apart = actions.agents.apart;
     let stats = &mut actions.agents.stats;
     stats.launched_at(place.depth);
     // With every sub-agent in the background, the call's run_in_background counts as left out
@@ -2107,6 +2131,7 @@ fn prepare<E: Effects>(
         );
         child.resumable = actions.agent_owner.is_none();
         child.continuable = continuable(actions);
+        child.isolated = isolated;
         child.tap = watched;
         return Ok(child);
     }
@@ -2577,10 +2602,11 @@ fn in_repository<E: Effects>(actions: &Actions<E>) -> bool {
 /// Whether the sub-agent runs in a worktree of its own, by the `isolation` its Agent call names
 /// or, without one, its definition (agent-options-print.json, m-isolation), before anything is
 /// counted (fixtures/background/subagent-worktree-print.json; subagent-members-print.json,
-/// listed and remote): in print mode isolation "worktree" in a git repository does, and so does
-/// "remote", which has no remote service to go to; "remote" elsewhere runs here, and "worktree"
-/// elsewhere is refused. The shell, whose Agent tool says it has no isolation, and a fork, whose
-/// isolation is not recorded, still refuse both in a repository.
+/// listed and remote; agent-shell-offer-120x40.json, the worktree cases): isolation "worktree" in
+/// a git repository does, and so does "remote", which has no remote service to go to; "remote"
+/// elsewhere runs here, and "worktree" elsewhere is refused. A fork's isolation is recorded in the
+/// shell alone (agent-shell-offer-120x40.json, fork-worktree): print mode still refuses it in a
+/// repository.
 fn isolation<E: Effects>(
     actions: &Actions<E>,
     isolation: Option<&str>,
@@ -2592,10 +2618,10 @@ fn isolation<E: Effects>(
     let repository = in_repository(actions);
     let print = actions.judged().entrypoint == Entrypoint::Print;
     match (repository, isolation) {
-        (true, _) if print && !forked => Ok(true),
-        (true, _) => Err(
+        (true, _) if print && forked => Err(
             "This build cannot create a worktree yet. Call Agent again without isolation.".into(),
         ),
+        (true, _) => Ok(true),
         (false, "worktree") => Err(NO_REPOSITORY.to_owned()),
         (false, _) => Ok(false),
     }
@@ -2634,18 +2660,30 @@ fn isolate<E: Effects>(
 }
 
 /// Moves `child`, which `actions` run, into the worktree at `folder` alone: the primary working
-/// directory of its judgement and of its context, with the worktree's guidance and git status.
+/// directory of its judgement and of its context, with the worktree's guidance and git status. A
+/// fork has the context of the conversation it goes on from, so it is told of its worktree after
+/// its directive (agent-shell-offer-120x40.json, fork-worktree).
 fn enter<E: Effects>(actions: &mut Actions<E>, child: &mut Child, folder: &Path) {
     let git = actions.effects.git_status(folder);
     if actions.agents.live.is_some() {
         actions.agents.worktree_root = Some(folder.to_path_buf());
     }
-    {
+    let from = {
         let mut judged = judged(&child.judgement);
         match judged.places.working.first_mut() {
-            Some(root) => *root = folder.to_path_buf(),
-            None => judged.places.working.push(folder.to_path_buf()),
+            Some(root) => std::mem::replace(root, folder.to_path_buf()),
+            None => {
+                judged.places.working.push(folder.to_path_buf());
+                PathBuf::new()
+            }
         }
+    };
+    if let Some((messages, _)) = &mut child.fork {
+        if let Some(Message::UserBlocks(directive)) = messages.last_mut() {
+            directive.push(Content::Text(worktree::fork_note(folder, &from)));
+        }
+        messages.push(Message::System(worktree::fork_moved_in(folder, &from)));
+        return;
     }
     let context = (*child.context).clone();
     let lines = worktree::IN_WORKTREE_LINES;
@@ -2792,7 +2830,10 @@ type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 
 /// Runs `child`, which the Agent call `call` started, to its end through the Turn loop, on the
 /// Actions with the child's judgement in the place of the main conversation's, and counts how it
-/// ended. `apart` says that it runs on its own worker.
+/// ended. `apart` says that it runs on its own worker. Within a call of the shell's main
+/// conversation it runs on the Session's own judgement, which the person edits meanwhile, with the
+/// child's tools; one with a checkout of its own keeps its own places and follows that judgement,
+/// as a background one does.
 /// The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
 /// replies ask for is told to `observe` as the reply arrives, before the call runs
 /// (fixtures/background/task-records-print.json, task_progress).
@@ -2826,7 +2867,8 @@ fn drive<E: Effects>(
         let judged = actions.judged();
         (judged.capabilities.permission_question, judged.entrypoint)
     };
-    let swap = entrypoint == Entrypoint::Shell && actions.agents.live.is_none();
+    let within = entrypoint == Entrypoint::Shell && actions.agents.live.is_none();
+    let (swap, follows) = (within && !child.isolated, within && child.isolated);
     let print = entrypoint == Entrypoint::Print;
     let observe = RefCell::new(observe);
     let prior = child.resumed.as_ref().map_or(0, |resumed| resumed.calls);
@@ -2836,6 +2878,12 @@ fn drive<E: Effects>(
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     } else {
         actions.judgement = child.judgement.clone();
+    }
+    if follows {
+        let own = judged(&child.judgement);
+        actions.agents.worktree_root = own.places.root().map(Path::to_path_buf);
+        judged(&parent).active_agent.clone_from(&own.active_agent);
+        actions.agents.live = Some(parent.clone());
     }
     let inventory = actions.judgement();
     if !apart {
@@ -3087,6 +3135,10 @@ fn drive<E: Effects>(
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     }
+    if follows {
+        actions.agents.live = None;
+        judged(&parent).active_agent = None;
+    }
     actions.judgement = parent;
     let own_reads = std::mem::replace(&mut actions.read, reads);
     actions.plan_profile = profile;
@@ -3230,8 +3282,9 @@ pub(super) fn run<E: Effects>(
 /// (fixtures/background/subagent-run-print.json, run-2). Otherwise, with true or without the
 /// member, it is launched in the background and the call answers at once (run-1 there;
 /// chunk-g998fret.js, `dr`), as every call is while RYUZI_FORK_SUBAGENT is set
-/// (subagent-types-print.json, fork-set). `history` is the conversation of the call so far, which
-/// a fork carries.
+/// (subagent-types-print.json, fork-set), and in the shell while it is unset too
+/// (agent-shell-offer-120x40.json, foreground-unset and foreground-false-running). `history` is
+/// the conversation of the call so far, which a fork carries.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_with_questions<E: Effects>(
     actions: &mut Actions<E>,
@@ -3303,8 +3356,7 @@ pub(super) fn run_with_questions<E: Effects>(
         && !by_teammate
         && (coordinated
             || nesting::headless(actions, call, &child).unwrap_or_else(|| {
-                actions.judged().background_agents
-                    || actions.agents.fork == Fork::Apart
+                actions.agents.apart
                     || child.background
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
@@ -3333,6 +3385,7 @@ pub(super) fn run_with_questions<E: Effects>(
         };
     }
     let apart = resume::apart(child.isolated, &child.context, &child.judgement);
+    let outer = actions.agents.worktree_root.clone();
     let made = match isolate(actions, &mut child) {
         Ok(made) => made,
         Err(reason) => {
@@ -3365,6 +3418,8 @@ pub(super) fn run_with_questions<E: Effects>(
         &mut run,
     );
     let kept = settle(actions, &child.turn.id, made, &mut ended);
+    // The conversation that waited goes on where it works.
+    actions.agents.worktree_root = outer;
     let ended = ended?;
     let status = match &ended {
         Ended::Failed(_) | Ended::Terminated(_) => Status::Failed,
@@ -4067,15 +4122,19 @@ mod tests {
         assert!(!port.unlocked);
     }
 
-    /// In a git repository print mode isolates both kinds; the shell, whose Agent tool has no
-    /// isolation, and a fork refuse them. Outside one, remote runs here and worktree is refused.
+    /// In a git repository both Clients isolate both kinds, and print mode refuses them for a
+    /// fork. Outside one, remote runs here and worktree is refused.
     #[test]
     fn isolation_follows_the_repository_and_the_client() {
         let cases = [
             (true, Entrypoint::Print, false, "worktree", Ok(true)),
             (true, Entrypoint::Print, false, "remote", Ok(true)),
             (true, Entrypoint::Print, true, "worktree", Err(())),
-            (true, Entrypoint::Shell, false, "worktree", Err(())),
+            (true, Entrypoint::Shell, false, "worktree", Ok(true)),
+            (true, Entrypoint::Shell, false, "remote", Ok(true)),
+            (true, Entrypoint::Shell, true, "worktree", Ok(true)),
+            (false, Entrypoint::Shell, true, "worktree", Err(())),
+            (false, Entrypoint::Shell, false, "remote", Ok(false)),
             (false, Entrypoint::Print, false, "worktree", Err(())),
             (false, Entrypoint::Print, false, "remote", Ok(false)),
         ];

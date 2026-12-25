@@ -221,6 +221,7 @@ impl Runner {
             file_agents: self.file_agents.clone(),
             built_ins: self.built_ins.clone(),
             fork: self.fork,
+            apart: self.apart,
             max_turns: self.max_turns,
             defaults: self.defaults.clone(),
             models: self.models.clone(),

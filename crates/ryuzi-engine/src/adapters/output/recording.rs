@@ -237,6 +237,12 @@ impl Provider for Recording {
             Some(crate::domain::session::Message::User(prompt)) => {
                 self.held.lock().unwrap().remove(prompt)
             }
+            // A fork's directive ends the message that answers the call that started it.
+            Some(crate::domain::session::Message::UserBlocks(blocks)) => match blocks.last() {
+                Some(Content::Text(text)) => (text.rsplit_once("Directive: "))
+                    .and_then(|(_, task)| self.held.lock().unwrap().remove(task)),
+                _ => None,
+            },
             _ => None,
         };
         let slot = self.turns.as_ref().map(|turns| {

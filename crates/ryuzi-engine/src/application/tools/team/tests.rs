@@ -2,7 +2,7 @@
 //! Provider cannot reach. Marked in the source as read, not measured: the idle timeout
 //! (chunk-azkw7jhh.js `it`, behind a flag that is off) and a failed Turn's notice.
 
-use super::super::agent::{self, Switches};
+use super::super::agent::{self, Fork, Switches};
 use super::super::messaging;
 use super::super::tests::{call, places, reply, Memory};
 use super::super::{Actions, Answer, ClientCapabilities, Entrypoint, Grant, Policy, TurnRequest};
@@ -316,15 +316,29 @@ fn a_cut_final_message_says_how_to_get_the_rest() {
 /// The main conversation's Actions in the shell with agent teams on or off and the agent types
 /// `agents`.
 fn lead(memory: &mut Memory, agents: Vec<Agent>, teams: bool) -> Actions<&mut Memory> {
+    let switches = Switches {
+        teams,
+        ..Switches::default()
+    };
+    lead_with(memory, agents, switches)
+}
+
+/// A lead of a team without the fork type, whose calls can wait for their sub-agents.
+fn waiting_lead(memory: &mut Memory) -> Actions<&mut Memory> {
+    let switches = Switches {
+        teams: true,
+        fork: Fork::Off,
+        ..Switches::default()
+    };
+    lead_with(memory, Vec::new(), switches)
+}
+
+fn lead_with(memory: &mut Memory, agents: Vec<Agent>, switches: Switches) -> Actions<&mut Memory> {
     let mut actions = Actions::new(Policy::default(), places(), memory)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let context = Context {
         environment: Some("# Environment".into()),
         ..Context::default()
-    };
-    let switches = Switches {
-        teams,
-        ..Switches::default()
     };
     actions.enable_agents_with(&context, agents, None, switches);
     actions
@@ -386,7 +400,6 @@ fn spawn_of(kind: &str) -> String {
 fn first_request(agents: Vec<Agent>, input: &str) -> Request {
     let (mut main, mut own) = (Memory::default(), Memory::default());
     let mut actions = lead(&mut main, agents, true);
-    actions.judged().background_agents = true;
     actions.judged().discovery.loaded.insert("TaskStop");
     let launched = launch(&mut actions, input, Vec::new());
     assert!(launched.starts_with(SPAWNED), "{launched}");
@@ -553,7 +566,7 @@ fn a_sub_agents_message_carries_its_own_id() {
     let head = |id: &str| format!("<teammate-message teammate_id=\"{id}\"");
     let rest = " summary=\"a note\">\nFROM_CHILD\n";
     let (mut main, mut own) = (Memory::default(), Memory::default());
-    let mut actions = lead(&mut main, Vec::new(), true);
+    let mut actions = waiting_lead(&mut main);
     launch(&mut actions, SPAWN, Vec::new());
     let team = actions.agents.team.clone();
 

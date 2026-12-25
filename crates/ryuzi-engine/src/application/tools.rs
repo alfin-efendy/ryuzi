@@ -1269,13 +1269,17 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(policy, places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-        actions.enable_agents(&Default::default(), Vec::new(), None);
+        // Without the fork type a call can wait for its sub-agent.
+        let switches = agent::Switches {
+            fork: agent::Fork::Off,
+            ..Default::default()
+        };
+        actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
         let agent = call(
             "a",
             "Agent",
             r#"{"description":"Check","prompt":"Check","run_in_background":false}"#,
         );
-        // The shell has no fork type, so its Agent tool is the description without it.
         assert!(actions
             .offered()
             .iter()

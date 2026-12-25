@@ -1036,14 +1036,16 @@ impl Conversation {
 
     /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as
     /// print mode's is, among the Session's Providers, on the Provider of the Turn's Model (spec
-    /// f12-background-and-delegated-work R12). Without it the Model went out as named, and a
+    /// f12-background-and-delegated-work R12), and one of another Provider is refused in the
+    /// shell's words. Without it the Model went out as named, and a
     /// Provider that does not serve it failed the sub-agent's first request (dogfood finding
     /// 2026-12-22 22:30: `sonnet` on OpenCode Go). No Turn holds the Actions here.
     pub(super) fn resolve_agent_models(&self, outgoing: &Outgoing) {
         let Some((shared, _)) = &self.actions else {
             return;
         };
-        let models = print::subagent_models(&self.chat, &outgoing.model());
+        let models =
+            print::subagent_models(&self.chat, &outgoing.model(), selection::sub_agent_refused);
         match shared.try_lock() {
             Ok(mut actions) => actions.resolve_subagent_models(models),
             Err(TryLockError::Poisoned(poisoned)) => {
@@ -1069,7 +1071,6 @@ impl Conversation {
         &mut self,
         effects: impl Fn() -> Box<dyn Effects + Send> + Send + Sync + 'static,
     ) {
-        tools::judged(&self.judgement).background_agents = true;
         let factory: AgentEffects = Arc::new(effects);
         // Each background agent starts at the call that launches it, beside the Turn, as the
         // comparator's does (fixtures/background/subagent-escape-120x40.json, run-1: its request
