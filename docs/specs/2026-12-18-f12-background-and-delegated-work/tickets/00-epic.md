@@ -131,6 +131,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 7 | 74 Show a running sub-agent's spinner and progress summary in the shell | story | 06, 72 | M | high | review |
 | 7 | 86 List all running work at exit and offer to move it | story | 20, 33, 80 | M | high | review |
 | 7 | 91 Leave for the agent view with ←, and reply or remove there | story | 18, 20, 23, 90 | M | high | review |
+| 7 | 96 Resume a stopped teammate and tell it what its work did | story | 27, 57, 69, 94 | M | high | review |
 | 8 | 55 Run the bundled deep-research workflow by name | story | 51, 58 | M | high | review |
 | 8 | 87 Hand over what the person set in the shell | story | 20, 86 | M | high | review |
 | 8 | 88 Stop, pause and save a run from the workflow panel | story | 32, 73 | M | medium | review |
@@ -160,7 +161,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R16 | 08 |
 | R17 | 37 |
 | R18 | 09, 93 |
-| R19 | 09, 56, 57, 94 |
+| R19 | 09, 56, 57, 94, 96 |
 | R20 | 10, 71, 95 |
 | R21 | 37 |
 | R22 | 06, 74 |
@@ -202,7 +203,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R59 | 22 |
 | R60 | 37 |
 | R61 | 26, 78 |
-| R62 | 27, 69, 70 |
+| R62 | 27, 69, 70, 96 |
 | R63 | 70 |
 | R64 | 28 |
 | R65 | 29 |
