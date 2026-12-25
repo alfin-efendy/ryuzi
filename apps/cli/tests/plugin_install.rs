@@ -271,6 +271,19 @@ fn a_command_may_not_name_a_folder_the_work_is_in() {
 }
 
 #[test]
+fn the_copy_of_a_plugin_holds_nothing_from_outside() {
+    let copies = [
+        "command-holds-cache",
+        "command-links",
+        "command-git",
+        "folder-links",
+        "folder-links-zip",
+        "fetched-links",
+    ];
+    replay::assert_cases(EDGES, copies.len(), |name| copies.contains(&name), deviate);
+}
+
+#[test]
 fn a_session_does_not_accept_a_command_for_a_person() {
     assert_edges("session-", 5);
 }

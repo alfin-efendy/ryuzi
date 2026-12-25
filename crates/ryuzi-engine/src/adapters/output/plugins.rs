@@ -14,6 +14,7 @@
 mod archive;
 mod bundles;
 mod command_source;
+mod copying;
 mod fetch;
 pub mod marketplaces;
 pub mod remove;
@@ -26,6 +27,7 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
 
 use serde_json::{json, Map, Value};
 
+use self::copying::Folder;
 use super::settings::{self, Unloadable};
 use super::{agents, commands, digest, instructions, process, profile};
 use crate::application::retry::Interrupt;
@@ -433,9 +435,9 @@ pub struct Market {
 /// What a marketplace's entries may name of its folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Holds {
-    /// The user's own folder: the plugins in it, and in those also what a link leads to.
+    /// The user's own folder, which its plugins load from.
     Own,
-    /// A fetched folder: only what is in it, wherever its links lead.
+    /// A fetched folder, whose manifest too may not lead out of it.
     Fetched,
     /// A downloaded file, which has no folder.
     Nothing,
@@ -485,11 +487,6 @@ impl Market {
             Holds::Own | Holds::Fetched => !root.exists() || stays_in(root, &self.location),
             Holds::Nothing => false,
         }
-    }
-
-    /// The folder that a copy of its files may not leave through a link, if there is one.
-    fn bound(&self) -> Option<&Path> {
-        (self.holds == Holds::Fetched).then_some(self.location.as_path())
     }
 
     /// Where a session loads the plugin `name` from.
@@ -962,10 +959,13 @@ pub fn install(workspace: &Path, asked: &Install, stop: &Interrupt) -> Result<In
                 return Err(Refusal::Command(unaccepted(&key, &source.command, &state)));
             }
             let made = command_source::produce(source, workspace, stop)?;
+            let place = place(&folder, &found.market, &found.name);
+            let copied = Folder::new(&made.folder, &made.folder, &place).map_err(refusal)?;
+            let digest = command_source::digest(&copied)?;
             Copied {
                 version: Some(match manifest_version(&made.folder) {
-                    Some(version) => format!("{version}-{}", made.digest),
-                    None => made.digest,
+                    Some(version) => format!("{version}-{digest}"),
+                    None => digest,
                 }),
                 root: made.folder,
                 commit: None,
@@ -985,8 +985,8 @@ pub fn install(workspace: &Path, asked: &Install, stop: &Interrupt) -> Result<In
         return Err(Refusal::Interrupted);
     }
     let bound = match origin.command {
-        Some(_) => None,
-        None => found.from.bound(),
+        Some(_) => &origin.root,
+        None => &found.from.location,
     };
     let cache = copy_to_cache(
         &folder,
@@ -1076,23 +1076,31 @@ fn manifest_version(root: &Path) -> Option<String> {
         .filter(|version| !version.is_empty())
 }
 
+/// The folder for the copies of the plugin `name` of `market`, in the cache of the `plugins` folder
+/// `folder`.
+fn place(folder: &Path, market: &str, name: &str) -> PathBuf {
+    let [market, name, _] = plugin::cache_folder(market, name, None);
+    folder.join("cache").join(market).join(name)
+}
+
 /// Copies the plugin in `root` to its place in the cache of the `plugins` folder `folder`: a folder,
-/// or a zip file with `RYUZI_PLUGIN_USE_ZIP_CACHE`. A link in it may not lead out of `bound`.
+/// or a zip file with `RYUZI_PLUGIN_USE_ZIP_CACHE`. Nothing in it comes from outside of `bound`.
 fn copy_to_cache(
     folder: &Path,
     root: &Path,
-    bound: Option<&Path>,
+    bound: &Path,
     market: &str,
     name: &str,
     version: Option<&str>,
 ) -> Result<PathBuf, Refusal> {
     let cache_root = folder.join("cache");
     let zip = zip_cache();
-    let [market, name, mut version] = plugin::cache_folder(market, name, version);
+    let place = place(folder, market, name);
+    let [_, _, mut version] = plugin::cache_folder(market, name, version);
     if zip {
         version += ".zip";
     }
-    let cache = cache_root.join(market).join(name).join(version);
+    let cache = place.join(version);
     if !inside(&cache, &cache_root) {
         return Err(Refusal::Io(format!(
             "{} is outside {}",
@@ -1100,9 +1108,18 @@ fn copy_to_cache(
             cache_root.display()
         )));
     }
-    let write = |staging: &Path| match zip {
-        true => archive::write(root, staging),
-        false => copy_tree(root, staging, bound, &mut Vec::new()),
+    let plugin = Folder::new(root, bound, &place).map_err(refusal)?;
+    let write = |staging: &Path| {
+        if !zip {
+            return plugin.copy(staging);
+        }
+        let files = staging.with_extension("files");
+        let _ = fs::remove_dir_all(&files);
+        let written = plugin
+            .copy(&files)
+            .and_then(|()| archive::write(&files, staging));
+        let _ = fs::remove_dir_all(&files);
+        written
     };
     replace(&cache, write).map_err(refusal)?;
     Ok(cache)
@@ -1135,7 +1152,7 @@ fn update_installed(folder: &Path, market: &str, workspace: &Path) {
         if !outdated || !name::is_id_part(name) {
             continue;
         }
-        let bound = found.bound();
+        let bound = &found.location;
         let copy = copy_to_cache(folder, &root, bound, market, name, version.as_deref());
         if let Ok(path) = copy {
             copies.push(NewCopy {
@@ -1311,48 +1328,6 @@ fn replace(to: &Path, write: impl Fn(&Path) -> io::Result<()>) -> io::Result<()>
     fs::rename(&staging, to)
 }
 
-/// Copies the folder `from` and everything in it but its `.git` to `to`, following links. `copying`
-/// holds the folders being copied, as their real paths: a link to one of them, which would copy
-/// without end, ends the install, and so does a link out of `bound`.
-fn copy_tree(
-    from: &Path,
-    to: &Path,
-    bound: Option<&Path>,
-    copying: &mut Vec<PathBuf>,
-) -> io::Result<()> {
-    let real = fs::canonicalize(from)?;
-    if copying.contains(&real) {
-        return Err(io::Error::other(format!(
-            "{} links to a folder it is in",
-            from.display()
-        )));
-    }
-    copying.push(real);
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let source = entry.path();
-        if copying.len() == 1 && entry.file_name() == ".git" {
-            continue;
-        }
-        let target = to.join(entry.file_name());
-        let linked = fs::symlink_metadata(&source)?.is_symlink();
-        if linked && bound.is_some_and(|bound| !stays_in(&source, bound)) {
-            return Err(io::Error::other(format!(
-                "{} links out of its marketplace",
-                source.display()
-            )));
-        }
-        if fs::metadata(&source)?.is_dir() {
-            copy_tree(&source, &target, bound, copying)?;
-        } else {
-            fs::copy(&source, &target)?;
-        }
-    }
-    copying.pop();
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1467,48 +1442,5 @@ mod tests {
         assert_eq!(folder_key(Path::new(r"D:\w\c10-plugin.zip")), "c10-plugin");
         assert!(within(Path::new(r"D:\W\Plugins\a"), Path::new(r"d:\w")));
         assert!(!within(Path::new(r"D:\wx\a"), Path::new(r"D:\w")));
-    }
-
-    /// Makes `link` a link to the folder `target`: a junction on Windows, which needs no
-    /// privilege, and a symbolic link elsewhere.
-    fn link_folder(target: &Path, link: &Path) {
-        #[cfg(windows)]
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(link)
-            .arg(target)
-            .output()
-            .is_ok_and(|output| output.status.success());
-        #[cfg(not(windows))]
-        let made = std::os::unix::fs::symlink(target, link).is_ok();
-        assert!(made, "no link at {}", link.display());
-    }
-
-    #[test]
-    fn a_link_to_a_folder_being_copied_ends_the_copy() {
-        let scratch = profile::tests::Scratch::new("copy-cycle");
-        let from = scratch.0.join("plugin");
-        fs::create_dir_all(from.join("inner")).unwrap();
-        fs::write(from.join("inner").join("a.md"), "a").unwrap();
-        let elsewhere = scratch.0.join("elsewhere");
-        fs::create_dir_all(&elsewhere).unwrap();
-        fs::write(elsewhere.join("b.md"), "b").unwrap();
-        link_folder(&elsewhere, &from.join("linked"));
-        let to = scratch.0.join("copy");
-        copy_tree(&from, &to, None, &mut Vec::new()).unwrap();
-        assert_eq!(
-            fs::read_to_string(to.join("inner").join("a.md")).unwrap(),
-            "a"
-        );
-        assert_eq!(
-            fs::read_to_string(to.join("linked").join("b.md")).unwrap(),
-            "b"
-        );
-        link_folder(&from, &from.join("inner").join("up"));
-        let error = copy_tree(&from, &scratch.0.join("again"), None, &mut Vec::new()).unwrap_err();
-        assert!(
-            error.to_string().ends_with("links to a folder it is in"),
-            "{error}"
-        );
     }
 }

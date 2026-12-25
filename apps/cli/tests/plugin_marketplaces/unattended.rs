@@ -236,10 +236,7 @@ fn assert_not_followed(linked: &str) {
         .path("profile/plugins/marketplaces/c10-market")
         .join(linked);
     let outside = run.dirs.harness().join("outside");
-    match inside.is_dir() {
-        true => fs::rename(&inside, &outside).unwrap(),
-        false => fs::create_dir(&outside).unwrap(),
-    }
+    fs::rename(&inside, &outside).unwrap();
     fs::write(outside.join("private.txt"), "s3cr3t-word").unwrap();
     let link = Command::new("cmd")
         .args(["/c", "mklink", "/J"])
@@ -266,9 +263,4 @@ fn a_manifest_outside_a_fetched_marketplace_is_not_read() {
 #[test]
 fn an_entry_that_leads_out_of_a_fetched_marketplace_is_not_installed() {
     assert_not_followed("plugins/c10-plugin");
-}
-
-#[test]
-fn a_plugin_that_links_out_of_a_fetched_marketplace_is_not_installed() {
-    assert_not_followed("plugins/c10-plugin/data");
 }

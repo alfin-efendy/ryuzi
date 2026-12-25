@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use ring::digest::{Context, SHA256};
 
+use super::copying::{Folder, Link};
 use super::{within, Refusal};
 use crate::adapters::output::git::unattended::{run_capped, Unfinished};
 use crate::adapters::output::profile;
@@ -27,8 +28,6 @@ const MOST_BYTES: u64 = 256 * 1024 * 1024;
 pub(super) struct Produced {
     /// The plugin's folder, with every link in its path followed.
     pub folder: PathBuf,
-    /// What the folder holds, as 12 hex digits.
-    pub digest: String,
     /// What the command said on stderr, if anything.
     pub said: Option<String>,
 }
@@ -71,13 +70,8 @@ pub(super) fn produce(
         let folder = folder.display().to_string();
         return Err(Refusal::Command(holds_the_work(&folder)));
     }
-    let digest = digest(&folder)?;
     let said = Some(excerpt(&stderr)).filter(|said| !said.is_empty());
-    Ok(Produced {
-        folder,
-        digest,
-        said,
-    })
+    Ok(Produced { folder, said })
 }
 
 /// `command` as the system's shell runs it, in the user's home folder.
@@ -187,31 +181,35 @@ fn code(error: &io::Error) -> &'static str {
     }
 }
 
-/// The files and links of a folder, each as its path.
+/// The files and links that the copy of a folder has: each file's path and size, and each link's
+/// path and the one it leads by.
 #[derive(Default)]
 struct Listing {
     files: Vec<(PathBuf, u64)>,
-    links: Vec<PathBuf>,
+    links: Vec<(PathBuf, PathBuf)>,
     entries: usize,
     bytes: u64,
 }
 
 impl Listing {
-    fn read(&mut self, folder: &Path, top: bool) -> Result<(), Refusal> {
+    fn read(&mut self, copied: &Folder, folder: &Path) -> Result<(), Refusal> {
         for entry in fs::read_dir(folder).map_err(super::refusal)? {
             let entry = entry.map_err(super::refusal)?;
             self.entries += 1;
             if self.entries > MOST_ENTRIES {
                 return Err(too_much(format!("has more than {MOST_ENTRIES} entries")));
             }
+            if copied.leaves_out(folder, &entry.file_name()) {
+                continue;
+            }
             let path = entry.path();
             let kind = entry.file_type().map_err(super::refusal)?;
             if kind.is_symlink() {
-                self.links.push(path);
-            } else if kind.is_dir() {
-                if !(top && entry.file_name() == ".git") {
-                    self.read(&path, false)?;
+                if let Link::Within(target) = copied.link(&path) {
+                    self.links.push((path, target));
                 }
+            } else if kind.is_dir() {
+                self.read(copied, &path)?;
             } else if kind.is_file() {
                 let size = entry.metadata().map_err(super::refusal)?.len();
                 self.bytes += size;
@@ -232,14 +230,15 @@ fn too_much(what: String) -> Refusal {
     )))
 }
 
-/// The first 12 hex digits of a SHA-256 of what `folder` holds: each file's path, size and bytes,
-/// and each link's path and target, without the top `.git`.
-fn digest(folder: &Path) -> Result<String, Refusal> {
+/// The first 12 hex digits of a SHA-256 of what the copy of `copied` holds: each file's path, size
+/// and bytes, and each link's path and target.
+pub(super) fn digest(copied: &Folder) -> Result<String, Refusal> {
+    let folder = copied.root();
     let mut listing = Listing::default();
-    listing.read(folder, true)?;
+    listing.read(copied, folder)?;
     let spelled = |path: &Path| -> Vec<u16> { path.to_string_lossy().encode_utf16().collect() };
     listing.files.sort_by_cached_key(|(path, _)| spelled(path));
-    listing.links.sort_by_cached_key(|path| spelled(path));
+    listing.links.sort_by_cached_key(|(path, _)| spelled(path));
     let relative = |path: &Path| {
         let path = path.strip_prefix(folder).unwrap_or(path).to_string_lossy();
         match cfg!(windows) {
@@ -264,8 +263,7 @@ fn digest(folder: &Path) -> Result<String, Refusal> {
         }
         hash.update(&vec![0; left as usize]);
     }
-    for path in &listing.links {
-        let target = fs::read_link(path).map_err(super::refusal)?;
+    for (path, target) in &listing.links {
         let target = target.to_string_lossy();
         hash.update(format!("l {}\0{}\0{target}", relative(path), target.len()).as_bytes());
     }
@@ -300,6 +298,7 @@ mod tests {
         let folder = &scratch.0;
         fs::create_dir_all(folder.join("commands")).unwrap();
         fs::write(folder.join("commands/hello.md"), "Hello.\n").unwrap();
+        let digest = |folder: &Path| digest(&Folder::new(folder, folder, folder).unwrap());
         let one = digest(folder).unwrap();
         assert_eq!(one.len(), 12);
         fs::create_dir(folder.join(".git")).unwrap();

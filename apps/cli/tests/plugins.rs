@@ -1236,8 +1236,8 @@ fn the_plugin_forms_say_why_they_change_nothing() {
     );
 }
 
-/// A copy that a fresh install replaces loses the files the plugin no longer has, and a linked
-/// folder in the plugin is copied as a folder.
+/// A copy that a fresh install replaces loses the files the plugin no longer has, and a folder of
+/// the marketplace that the plugin links to is copied as a folder.
 #[test]
 fn an_install_replaces_a_stale_copy_whole() {
     let dirs = FreshDirs::new();
@@ -1257,7 +1257,7 @@ fn an_install_replaces_a_stale_copy_whole() {
         .join("c10-market")
         .join("plugins")
         .join("c10-plugin");
-    let linked = dirs.workspace.join("linked-agents");
+    let linked = dirs.workspace.join("c10-market").join("linked-agents");
     fs::create_dir(&linked).unwrap();
     fs::write(
         linked.join("helper.md"),
