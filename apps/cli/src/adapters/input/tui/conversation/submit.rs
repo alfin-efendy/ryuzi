@@ -1267,6 +1267,13 @@ impl Conversation {
         reply.send(Ok(Vec::new())).unwrap();
     }
 
+    /// Takes the running Turn's events from the test in the worker's place.
+    pub(in super::super) fn feed(&mut self) -> Sender<driver::Event> {
+        let (send, events) = mpsc::channel();
+        self.running.as_mut().unwrap().events = events;
+        send
+    }
+
     pub(in super::super) fn history(&self) -> &[Message] {
         self.chat.history()
     }

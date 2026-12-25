@@ -819,6 +819,17 @@ pub enum Entry {
     Rows(Vec<String>),
     /// A successful tool call followed by its result. The outcome determines the bullet colour.
     SuccessfulCall(Vec<String>),
+    /// A call that is named and joins no group: TaskStop, EnterWorktree or ExitWorktree
+    /// (fixtures/terminal/own-tool-rows-120x40.json). Its row without the mark, what it came to or
+    /// its whole error, and `detail` where the detailed transcript shows more than `result`. The
+    /// rows under it leave `margin` cells free at the right edge.
+    OwnCall {
+        title: String,
+        result: Vec<String>,
+        detail: Option<Vec<String>>,
+        margin: usize,
+        failed: bool,
+    },
     FileError {
         rows: Vec<String>,
         path: String,
@@ -1160,6 +1171,18 @@ impl Entry {
                 }
                 laid
             }
+            Entry::OwnCall {
+                title,
+                result,
+                detail,
+                margin,
+                ..
+            } => {
+                let mut laid = call_rows("● ", title, width).selectable_call();
+                let result = detail.as_ref().filter(|_| verbose).unwrap_or(result);
+                laid.append(result_rows(result, width.saturating_sub(*margin)));
+                laid
+            }
             Entry::Shell { line, result } => {
                 let column = width.saturating_sub(ECHO_MARGIN);
                 let mut laid = Laid::wrapped(line, column, "! ", "  ").selectable();
@@ -1426,6 +1449,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
+        | Entry::OwnCall { .. }
         | Entry::Answered { .. } => roles.fill(Role::Calls),
         Entry::Refusal(_) | Entry::CallError { .. } => roles.fill(Role::Result),
         _ => {}
@@ -1524,6 +1548,10 @@ pub fn export(
             },
             Entry::Answered { row, result } => Entry::Answered {
                 row: redact(row),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
+            Entry::OwnCall { title, result, .. } => Entry::Answered {
+                row: redact(&format!("● {title}")),
                 result: result.iter().map(|row| redact(row)).collect(),
             },
             Entry::Reply { text, .. } => Entry::reply(redact(text)),

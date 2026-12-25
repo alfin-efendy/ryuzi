@@ -213,7 +213,7 @@ pub(super) fn lines(
                 None => call.clone(),
             };
             lines.push(format!("tool: {call}"));
-            lines.push((*state).to_owned());
+            lines.extend((!state.is_empty()).then(|| (*state).to_owned()));
         }
         (None, None) => lines.extend(
             frame
@@ -410,6 +410,20 @@ fn entry_lines(
                         .map(|line| line.trim().to_owned())
                         .filter(|line| !line.is_empty()),
                 )
+                .collect()
+        }
+        Entry::OwnCall {
+            title,
+            result,
+            detail,
+            failed,
+            ..
+        } => {
+            let whole = detailed || verbose;
+            let result = detail.as_ref().filter(|_| whole).unwrap_or(result);
+            let lines = result.iter().map(|line| line.trim().to_owned());
+            std::iter::once(format!("{} {}", label(*failed), own_title(title)))
+                .chain(lines.filter(|line| !line.is_empty()))
                 .collect()
         }
         // A message is its row until the detailed transcript reads who sent it, a teammate's
@@ -626,6 +640,13 @@ fn call(title: &str) -> String {
         Some((name, rest)) if !name.contains(' ') => format!("{name} ({rest}"),
         _ => title,
     }
+}
+
+/// The row of a call that is named and joins no group as it is read: a space before what it acts
+/// on, as before any call's, although its name has one too (own-tool-rows-120x40.json, the reader
+/// variants).
+pub(super) fn own_title(title: &str) -> String {
+    title.replacen('(', " (", 1)
 }
 
 /// A row of the running Turn: a reply's first row after the command's name, any other row

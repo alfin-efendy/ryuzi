@@ -79,6 +79,7 @@ mod mermaid;
 mod model_picker;
 mod option_clicks;
 mod orchestration;
+mod own_rows;
 mod panel;
 mod peer_messages;
 mod permission_recordings;
