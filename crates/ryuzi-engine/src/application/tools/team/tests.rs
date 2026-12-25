@@ -660,6 +660,27 @@ fn a_teammate_takes_its_name_before_a_sub_agent_does() {
     assert_eq!(machine.sent(), Vec::<String>::new());
 }
 
+/// A named call of the fork type starts a fork and no teammate, in every spelling that names the
+/// type (chunk-g998fret.js, the check before `spawnTeammate`; read from source, unmeasured). Where
+/// an agent file has taken its name, the call starts a teammate of that file's type.
+#[test]
+fn a_named_fork_joins_no_team_however_its_type_is_spelled() {
+    let file = vec![agent_type("fork", "Forks")];
+    for (agents, joins) in [(Vec::new(), false), (file, true)] {
+        for spelled in ["fork", "Fork", "FORK "] {
+            let mut memory = Memory::default();
+            let mut actions = lead(&mut memory, agents.clone(), true);
+            let launched = launch(&mut actions, &spawn_of(spelled), Vec::new());
+            assert_eq!(
+                launched.starts_with(SPAWNED),
+                joins,
+                "{spelled}: {launched}"
+            );
+            assert_eq!(actions.agents.team.is_empty(), !joins, "{spelled}");
+        }
+    }
+}
+
 /// The shell draws nothing for a send to the team (team-in-process-120x40.json, t-life `again`:
 /// the prompt, then the reply).
 #[test]

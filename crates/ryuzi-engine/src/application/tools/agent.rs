@@ -644,6 +644,11 @@ impl Runner {
         &self.file_agents
     }
 
+    /// Whether the Agent `call` asks for a fork: it names that type, and the type is offered.
+    fn forks(&self, call: &ToolUse) -> bool {
+        self.fork != Fork::Off && names_fork(call)
+    }
+
     pub fn discard_launches(&mut self) {
         while let Some(queued) = self.queued.pop_front() {
             queued.child.inbox.close();
@@ -2023,7 +2028,7 @@ fn prepare<E: Effects>(
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
     let policy = actions.judged().policy.clone();
     let given = call.text("subagent_type");
-    let forked = names_fork(call) && runner.fork != Fork::Off;
+    let forked = runner.forks(call);
     let kind = match given {
         _ if forked => match denied::rule(&policy, FORK) {
             Some(source) => return Err(denied::by_rule(FORK, source)),
@@ -3324,7 +3329,7 @@ pub(super) fn run_with_questions<E: Effects>(
     let teammate = named.filter(|_| {
         actions.agents.teaming
             && main
-            && call.text("subagent_type") != Some(FORK)
+            && !actions.agents.forks(call)
             && call.text("isolation").is_none()
             && call.text("cwd").is_none()
     });
