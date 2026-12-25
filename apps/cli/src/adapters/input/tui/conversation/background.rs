@@ -462,6 +462,9 @@ pub(super) struct Agents {
     handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
     /// The description of each agent launched since their launch rows were last drawn.
     launched: Vec<String>,
+    /// The Task ids of the agents whose calls wait for them, which may still go on in the
+    /// background.
+    awaited: Vec<String>,
     /// The progress summaries of each launched agent, by Task id, which its row then shows.
     summaries: HashMap<String, tools::agent::Summaries>,
     /// What each listed agent said and did so far, for its view, by Task id.
@@ -478,6 +481,7 @@ impl Default for Agents {
         Self {
             handed: None,
             launched: Vec::new(),
+            awaited: Vec::new(),
             summaries: HashMap::new(),
             said: HashMap::new(),
             counted: HashMap::new(),
@@ -520,6 +524,33 @@ impl AgentTask {
 }
 
 impl Agents {
+    /// The agents whose calls wait for them no longer: one that went on in the background is a
+    /// launched one from now on, and one that ended within its call leaves nothing but the rows
+    /// of that call (fixtures/background/agent-switches-120x40.json, auto-agent and auto-short).
+    /// The Turn holds the Actions, so the wait itself says so. Whether any left.
+    fn settle_awaited(&mut self) -> bool {
+        let count = self.active.len();
+        for id in std::mem::take(&mut self.awaited) {
+            let Some(at) = self.active.iter().position(|task| task.task.id == id) else {
+                continue;
+            };
+            let task = &self.active[at];
+            let wait = (task.launched.as_ref()).and_then(|agent| agent.awaited.as_ref());
+            if wait.is_some_and(tools::agent::Awaited::moved) {
+                let title = web_permission_text(&task.shell.description, false).into_owned();
+                self.launched.push(title);
+            } else if wait.is_some_and(tools::agent::Awaited::ended_within) {
+                self.active.remove(at);
+                self.cancels.remove(&id);
+                self.said.remove(&id);
+                self.known.retain(|known| known.id != id);
+            } else {
+                self.awaited.push(id);
+            }
+        }
+        count != self.active.len()
+    }
+
     /// Whose the open question is, as its title says it: a sub-agent's type, or the workflow of
     /// its agent (workflow-shell-120x40.json, w-yes).
     pub(super) fn asking_from(&self) -> Option<String> {
@@ -1242,6 +1273,8 @@ impl Conversation {
         let task_model = launched.and_then(|agent| agent.model.clone());
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
+        } else if launched.is_some_and(|agent| agent.awaited.is_some()) {
+            self.agents.awaited.push(id.clone());
         } else {
             let title = web_permission_text(&task.shell.description, false).into_owned();
             self.agents.launched.push(title);
@@ -1310,6 +1343,7 @@ impl Conversation {
     /// agents launched since they were last drawn say how to manage them, and a run of more than
     /// one becomes one row that names them all.
     pub(super) fn draw_launches(&mut self, transcript: &mut Vec<Entry>) {
+        self.agents.settle_awaited();
         let titles = std::mem::take(&mut self.agents.launched);
         let mut remaining = titles.len();
         let mut end = transcript.len();
@@ -1400,7 +1434,7 @@ impl Conversation {
         // The pointer stays on a teammate, whichever other row comes or goes.
         let mates = self.poll_mates(transcript);
         let on = self.agents.pointed();
-        let mut changed = false;
+        let mut changed = self.agents.settle_awaited();
         if let Some((shared, _)) = self
             .actions
             .as_ref()

@@ -6,6 +6,7 @@ use crate::application::tools::{self, search};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
+mod agent_switches;
 mod shell_offer;
 mod teammates;
 mod wraps;
@@ -95,6 +96,8 @@ struct Setup {
     policy: Policy,
     switches: Switches,
     defaults: Defaults,
+    /// The time by which a call waits for its sub-agent under the automatic switch.
+    pace: Option<Arc<dyn Pace>>,
     /// The Providers beside the one the conversation goes to.
     others: Vec<Arc<Recording>>,
 }
@@ -144,6 +147,9 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
     let mut actions = Actions::new(setup.policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     actions.enable_agents_with(&Default::default(), Vec::new(), None, setup.switches);
+    if let Some(pace) = setup.pace {
+        actions.pace_agent_moves(pace);
+    }
     actions.set_subagent_defaults(setup.defaults);
     let record = ToolRecord {
         provider: provider.shared(),
@@ -798,8 +804,14 @@ fn subagent_run() {
         let main = queue[1]["text"].as_str().unwrap();
         let turns = vec![queued(agent), text(child), text(main)];
         let mut boot = Boot::default();
-        let (mut shell, record) =
-            agent_shell(&mut boot, anthropic().turns(turns), Policy::default());
+        let setup = Setup {
+            switches: Switches {
+                fork: Fork::Off,
+                ..Switches::default()
+            },
+            ..Setup::default()
+        };
+        let (mut shell, record) = background_shell_from(&mut boot, anthropic().turns(turns), setup);
         let steps = &run["steps"];
         let steps_rx = shell.conversation.hold_steps();
         shell.enter(steps[3]["input"]["text"].as_str().unwrap());
@@ -826,12 +838,14 @@ fn subagent_run() {
         assert!(result(&requests[2], "toolu_sa_tr_1").contains(child));
         let screen = shell.screen();
         assert_eq!(screen[8], rows["8"]);
-        assert!(screen[9].ends_with(child));
+        // Its totals, and its report in the detailed transcript
+        // (agent-switches-120x40.json, disable-agent).
+        assert!(screen[9].starts_with("  ⎿ \u{a0}Done (0 tool uses · "));
         assert_eq!(screen[11], steps[8]["rows"]["11"]);
         shell.key(Key::CtrlO);
         let detailed = shell.screen();
         assert_eq!(detailed[8], rows["8"]);
-        assert_eq!(detailed[9], screen[9]);
+        assert!(detailed[9].ends_with(child));
         assert_eq!(detailed[11].trim(), agent["input"]["prompt"]);
         assert!(detailed[13].ends_with(&requests[1].model));
         shell.key(Key::CtrlO);

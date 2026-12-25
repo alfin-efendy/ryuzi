@@ -378,6 +378,11 @@ impl Running {
                     call.agent_calls = calls;
                 }
             }
+            Event::AgentDone(done) => {
+                if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
+                    call.done = Some(done);
+                }
+            }
             Event::Running(id) => {
                 let beside = |call: &&mut Call| call.id == id && grouped::is_task(&call.tool);
                 if let Some(call) = self.pending.iter_mut().find(beside) {
@@ -548,11 +553,13 @@ impl Running {
                     false => shown.into_owned(),
                 })
             } else {
-                call.result.take()
+                // One that went on in the background replied before, too.
+                call.result.take().filter(|_| call.done.is_some())
             };
             transcript.push(Entry::Agent {
                 managed: false,
                 row: format!("● {}", call.agent_title()),
+                done: call.done.take(),
                 result,
                 prompt,
                 label,
@@ -946,6 +953,8 @@ pub(super) struct Call {
     /// Prompt and time/model label for the detailed transcript.
     agent: Option<(String, String)>,
     agent_calls: Vec<String>,
+    /// What the sub-agent that ran within the call came to ([`Call::agent_done`]).
+    done: Option<String>,
     /// An Agent call of the fork type.
     forks: bool,
     pub(super) move_drawn: bool,
@@ -1083,6 +1092,7 @@ impl Call {
             result: None,
             agent: None,
             agent_calls: Vec::new(),
+            done: None,
             forks: false,
             move_drawn: false,
             move_pending: false,
@@ -1192,6 +1202,16 @@ impl Call {
         format!("{kind}({description})")
     }
 
+    /// The result a sub-agent that completed within its call shows under it
+    /// (fixtures/background/agent-switches-120x40.json, disable-agent).
+    pub(super) fn agent_done(done: &tools::agent::Progress) -> String {
+        let uses = done.tool_uses;
+        let noun = if uses == 1 { "tool use" } else { "tool uses" };
+        let tokens = super::workflows::thousands(done.tokens);
+        let time = duration(Duration::from_millis(done.duration_ms));
+        format!("Done ({uses} {noun} · {tokens} tokens · {time})")
+    }
+
     pub(super) fn agent_progress(block: &Content) -> Option<String> {
         let Content::ToolUse(call) = block else {
             return None;
@@ -1241,6 +1261,11 @@ impl Call {
         if self.tool == "Agent" && self.phase == Phase::Running {
             let mut rows = vec![format!("● {}", self.agent_title())];
             rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
+            // It stands until the next reply, also once the calls have ended
+            // (fixtures/background/agent-switches-120x40.json, auto-agent `before`).
+            if !self.agent_calls.is_empty() {
+                rows.push("     Running…".into());
+            }
             return rows.into();
         }
         // Its mark stays (fixtures/terminal/own-tool-rows-120x40.json, titles).

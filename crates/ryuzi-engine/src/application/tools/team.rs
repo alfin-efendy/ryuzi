@@ -318,6 +318,7 @@ impl Teammate {
                 handed_back: None,
                 resumed: None,
                 continued: None,
+                awaited: None,
             }),
             owner: None,
             mcp: None,

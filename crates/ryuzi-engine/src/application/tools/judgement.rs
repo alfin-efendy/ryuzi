@@ -54,9 +54,9 @@ pub struct Judgement {
     pub(super) agent_spec: Option<ToolSpec>,
     /// Workflow with the guidance the sub-agent variables give its agent() options.
     pub(super) workflow_spec: Option<ToolSpec>,
-    /// With RYUZI_DISABLE_BACKGROUND_TASKS in print mode: Bash is offered without
-    /// run_in_background, and a Bash call that names it is refused
-    /// (fixtures/background/bg-switch-disable-print.json, disable).
+    /// With RYUZI_DISABLE_BACKGROUND_TASKS: Bash is offered without run_in_background, and a Bash
+    /// call that names it is refused (fixtures/background/bg-switch-disable-print.json, disable;
+    /// agent-switches-120x40.json, offer-disable and disable-bash-bg).
     pub(super) no_background: bool,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
     /// (fixtures/background/subagent-custom-print.json, request 2).
@@ -166,6 +166,13 @@ impl Judgement {
 
     pub fn plan_path(&self) -> Option<&Path> {
         self.plan.file()
+    }
+
+    /// Whether a running command can move to the background: not with
+    /// RYUZI_DISABLE_BACKGROUND_TASKS (fixtures/background/agent-switches-120x40.json,
+    /// disable-bash-key).
+    pub fn moves_commands(&self) -> bool {
+        !self.no_background
     }
 
     pub fn shell_mode(&self) -> Mode {

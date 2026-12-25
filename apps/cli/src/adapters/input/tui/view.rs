@@ -879,10 +879,12 @@ pub enum Entry {
         worked: String,
         settled: bool,
     },
-    /// A foreground answer, or a launch when the agent was queued.
+    /// A foreground answer, or a launch when the agent was queued. `done` is what the answer's
+    /// row shows but in the detailed transcript, which shows the answer.
     Agent {
         managed: bool,
         row: String,
+        done: Option<String>,
         result: Option<String>,
         prompt: String,
         label: String,
@@ -999,9 +1001,13 @@ impl Entry {
                 ));
                 laid
             }
-            Entry::Agent { row, result, .. } => {
-                let text = result
-                    .as_deref()
+            Entry::Agent {
+                row, done, result, ..
+            } => {
+                let text = done
+                    .as_ref()
+                    .or(result.as_ref())
+                    .map(String::as_str)
                     .unwrap_or("Backgrounded agent (ctrl+o to expand)");
                 let mut laid = Laid::wrapped(row, width, "", "").selectable_call();
                 laid.append(result_rows(&[text.to_owned()], width));
@@ -5653,6 +5659,7 @@ pub(super) mod tests {
         let agent = Entry::Agent {
             managed: false,
             row: "● Agent(Worker)".into(),
+            done: None,
             result: None,
             prompt: "Look.".into(),
             label: "label".into(),

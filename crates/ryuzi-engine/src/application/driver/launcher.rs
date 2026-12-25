@@ -357,6 +357,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let outgoing = self.outgoing.clone();
         let session = self.session.clone();
         let child = id.clone();
+        let awaited = (task.launched.as_ref()).and_then(|launched| launched.awaited.clone());
         let worker = thread::spawn(move || {
             let id = child;
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
@@ -376,6 +377,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     let own = agent.filter(|turn| turn.id == id);
                     let timeout = stall.filter(|_| own.is_some());
                     let seeing_own = seen.as_ref().filter(|_| own.is_some());
+                    let waiting = awaited.as_ref().filter(|_| own.is_some());
                     let watch = summarizing
                         .as_ref()
                         .zip(own)
@@ -401,6 +403,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 (&replying, own, &streamed)
                             {
                                 replied(tokens(&part.usage));
+                            }
+                            if let Some(call) = waiting {
+                                call.part(&streamed);
                             }
                             if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
                                 let mut seen = lock(seen);
@@ -448,6 +453,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     if let Some(replied) = replied {
                         usage = std::mem::take(&mut usage) + replied.clone();
                     }
+                    if let (Some(call), Ok(reply)) = (waiting, &reply) {
+                        call.reply(&reply.text, &reply.content);
+                    }
                     reply
                 },
                 &mut |message, detail| match &mut transcript {
@@ -477,6 +485,13 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let mut end = end;
             if let Some(launched) = end.as_mut().and_then(|end| end.ended.launched.as_mut()) {
                 launched.usage = usage.clone();
+            }
+            // A call that waited for it to its end takes that up in its own Turn.
+            if let Some(call) = awaited {
+                let end = end.as_ref().filter(|_| !cancel.is_cancelled());
+                if call.done(end, &usage) {
+                    return;
+                }
             }
             // A stopped sub-agent ends with no notification, as when its stop removed it: also
             // when it was stopped while the main conversation's Turn held the Actions.

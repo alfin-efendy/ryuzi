@@ -15743,6 +15743,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
     let agent = |managed| view::Entry::Agent {
         managed,
         row: p(),
+        done: None,
         result: Some(p()),
         prompt: p(),
         label: p(),

@@ -22,7 +22,8 @@ pub enum Step<'a> {
     /// Under print mode's entrypoint: a foreground Agent call's sub-agent starts, without an end
     /// in its `launched`, or ended, with it; the call's Answered follows.
     Delegated(&'a Background),
-    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use.
+    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use. In the shell:
+    /// what a sub-agent that completed within its call came to; the call's Answered follows.
     Progress(&'a agent::Progress),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
@@ -33,6 +34,13 @@ pub enum Step<'a> {
     AgentStarted(&'a agent::Subagent),
     /// A call of the running foreground sub-agent ran or was refused.
     AgentAnswered(&'a ToolUse, &'a ToolResult, &'a Report),
+    /// The stream of the running foreground sub-agent reported this, when it runs on a thread of
+    /// its own ([`agent::Awaited`]).
+    AgentPart(&'a crate::domain::turn::Event),
+    /// Such a sub-agent replied: its text and its blocks.
+    AgentReply(&'a str, &'a [Content]),
+    /// Such a sub-agent ended within its call, having used this in all.
+    AgentSpent(&'a crate::domain::turn::Usage),
     /// The interactive Turn is ready to send its results. Take submitted
     /// prompts only here, after all the calls have been decided.
     TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),

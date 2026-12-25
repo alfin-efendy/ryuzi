@@ -35,7 +35,7 @@ fn recorded_result(case: &Value) -> &Value {
 }
 
 /// The recorded rows of the snapshot `label`.
-fn rows(case: &Value, label: &str) -> Vec<String> {
+pub(super) fn rows(case: &Value, label: &str) -> Vec<String> {
     let steps = case["steps"].as_array().unwrap();
     let step = steps.iter().find(|step| step["label"] == label).unwrap();
     let mut rows: Vec<(usize, String)> = (step["rows"].as_object().unwrap().iter())
@@ -46,7 +46,7 @@ fn rows(case: &Value, label: &str) -> Vec<String> {
 }
 
 /// The recorded row of `label` that starts with `start`, which the shell shows too.
-fn assert_row(shell: &Shell<'_>, case: &Value, label: &str, start: &str) {
+pub(super) fn assert_row(shell: &Shell<'_>, case: &Value, label: &str, start: &str) {
     let recorded = rows(case, label);
     let row = recorded.iter().find(|row| row.starts_with(start));
     let row = row.unwrap_or_else(|| panic!("{start:?} is in no recorded row: {recorded:#?}"));
@@ -83,7 +83,7 @@ fn delegating<'a>(
 }
 
 /// The Agent tool's description and input schema in `request`.
-fn offered(request: &Request) -> (String, Value) {
+pub(super) fn offered(request: &Request) -> (String, Value) {
     let tool = request.tools.iter().find(|tool| tool.name == "Agent");
     let tool = tool.expect("the Agent tool");
     (
@@ -93,7 +93,7 @@ fn offered(request: &Request) -> (String, Value) {
 }
 
 /// What a request's last message answers the call `id` with, and whether as an error.
-fn answer(requests: &[Request], id: &str) -> (String, bool) {
+pub(super) fn answer(requests: &[Request], id: &str) -> (String, bool) {
     let results = requests.iter().filter_map(|r| r.messages.last());
     let results = results.filter_map(|message| match message {
         Message::UserBlocks(blocks) => Some(blocks),

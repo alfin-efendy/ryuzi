@@ -889,6 +889,8 @@ pub(super) fn gerund(description: &str) -> String {
 enum Event {
     Delta(Delta),
     AgentReply(String, Vec<String>),
+    /// The sub-agent that ran within a call completed: its row's result.
+    AgentDone(String),
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
     Collect(Dialog),
@@ -980,6 +982,9 @@ impl Event {
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(id, files) => Event::Loaded(id, files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
+            driver::Event::Progress(done) if done.tool.is_none() => {
+                Event::AgentDone(Call::agent_done(&done))
+            }
             // The shell's Actions take up no end within a Turn and tell no start, and only print
             // mode tells a sub-agent's progress.
             driver::Event::Began(_)
@@ -2085,6 +2090,12 @@ impl Conversation {
     /// The permission mode the footer shows.
     pub fn mode(&self) -> Mode {
         tools::judged(&self.judgement).shell_mode()
+    }
+
+    /// Whether Ctrl+B is offered for a running command
+    /// (fixtures/background/agent-switches-120x40.json, disable-bash-key).
+    pub(super) fn moves_commands(&self) -> bool {
+        tools::judged(&self.judgement).moves_commands()
     }
 
     /// The folder a background Session works in, which EnterWorktree and ExitWorktree move.
@@ -3333,15 +3344,16 @@ impl Conversation {
                     call.rows(now, &running.cancel, width, batch, still, self.hosted)
                 };
                 let mut rows = rows_for(call, batch);
+                // The move shortcut belongs below the whole group, and is offered only where a
+                // command can move.
+                let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
                 if batch {
-                    // The move shortcut belongs below the whole group.
-                    let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
                     for next in writes {
                         rows.push(String::new());
                         rows.append(rows_for(next, false));
                     }
-                    rows.rows.extend(hint);
                 }
+                rows.rows.extend(hint.filter(|_| self.moves_commands()));
                 call.push_after(&mut rows, width);
                 rows
             });
