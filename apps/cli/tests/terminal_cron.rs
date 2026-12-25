@@ -21,7 +21,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, forward, keys, observe_text, row, sleep, text, tree, wait_exit, wait_for,
-    wait_for_within, Probe, Step, PRODUCT, VERSION,
+    wait_for_within, wait_gone, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use ryuzi_engine::domain::cron;
@@ -158,24 +158,35 @@ fn save_jobs(shell: &Shell, case: &Json) {
     fs::write(folder.join("scheduled_tasks.json"), seed.to_string()).unwrap();
 }
 
+/// Waits at most `timeout_ms` for a Turn's `reply`, and then for the end of that Turn, which can
+/// come a while after its reply: the snapshot `label` is of the idle shell.
+fn replied(label: &str, reply: &str, timeout_ms: u64) -> [Step; 2] {
+    [
+        wait_for_within(&format!("{label} reply"), reply, timeout_ms),
+        wait_gone(label, "Working…"),
+    ]
+}
+
 /// The steps up to the scheduling reply.
 fn schedule(reply: &str) -> Vec<Step> {
-    vec![
+    let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         sleep("start-idle", 1000),
         text("type", "Schedule it."),
         keys("submit", &["Enter"]),
-        wait_for("schedule", reply),
-    ]
+    ];
+    steps.extend(replied("schedule", reply, 20_000));
+    steps
 }
 
 /// The steps that ask for the list and wait for `reply`.
 fn list(reply: &str) -> Vec<Step> {
-    vec![
+    let mut steps = vec![
         text("type-list", "List the jobs."),
         keys("submit-list", &["Enter"]),
-        wait_for("list", reply),
-    ]
+    ];
+    steps.extend(replied("list", reply, 20_000));
+    steps
 }
 
 /// The recorded rows of step `label` between the prompt and the composer, with what a run
@@ -297,7 +308,7 @@ fn a_one_shot_job_runs_its_prompt_at_its_minute() {
     let shell = Shell::new(&queue(&case, &pinned));
     let wait = (at - process::now_ms() as i64).max(0) as u64 + 60_000;
     let mut steps = schedule("SCHEDULED-ONCE");
-    steps.push(wait_for_within("fired", "FIRE-WORD-REPLY", wait));
+    steps.extend(replied("fired", "FIRE-WORD-REPLY", wait));
     steps.extend(list("LISTED-AFTER-FIRE"));
     steps.extend(exit_by_ctrl_c_twice());
     // As the row of the creation shows it, which is before any midnight the wait crosses.
@@ -350,8 +361,8 @@ fn a_recurring_job_runs_at_each_match_and_stays_listed() {
     let case = recorded("fire-recurring");
     let shell = Shell::new(&queue(&case, ""));
     let mut steps = schedule("SCHEDULED-EVERY");
-    steps.push(wait_for_within("tick1", "TICK-ONE-REPLY", 100_000));
-    steps.push(wait_for_within("tick2", "TICK-TWO-REPLY", 100_000));
+    steps.extend(replied("tick1", "TICK-ONE-REPLY", 100_000));
+    steps.extend(replied("tick2", "TICK-TWO-REPLY", 100_000));
     steps.extend(list("LISTED-AFTER-TICKS"));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = shell.run(&steps);
@@ -418,11 +429,9 @@ fn a_recurring_job_of_an_earlier_session_runs_in_a_new_shell() {
     let case = durable("recurring");
     let shell = Shell::new(&queue(&case, ""));
     save_jobs(&shell, &case);
-    let mut steps = vec![
-        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        wait_for_within("tick1", "TICK-ONE-REPLY", 100_000),
-        wait_for_within("tick2", "TICK-TWO-REPLY", 100_000),
-    ];
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend(replied("tick1", "TICK-ONE-REPLY", 100_000));
+    steps.extend(replied("tick2", "TICK-TWO-REPLY", 100_000));
     steps.extend(list("LISTED-JOBS"));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = shell.run(&steps);
@@ -458,10 +467,8 @@ fn a_durable_job_runs_in_the_shell_after_the_one_that_made_it() {
     steps.extend(exit_by_ctrl_c_twice());
     let made = shell.run(&steps);
     assert!(times(made.screen("schedule")).0.is_empty());
-    let mut steps = vec![
-        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        wait_for_within("tick1", "TICK-ONE-REPLY", 100_000),
-    ];
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    steps.extend(replied("tick1", "TICK-ONE-REPLY", 100_000));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = shell.run(&steps);
     let screen = capture.screen("tick1");
@@ -504,8 +511,8 @@ fn a_repositorys_job_runs_only_once_its_folder_is_trusted() {
         keys("down", &["Down"]),
         wait_for("yes", "❯ Yes, I trust this folder"),
         keys("accept", &["Enter"]),
-        wait_for("start", "REPO-JOB-REPLY"),
     ];
+    steps.extend(replied("start", "REPO-JOB-REPLY", 20_000));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = shell.run_with(&edits, &steps);
     let screen = capture.screen("start");
