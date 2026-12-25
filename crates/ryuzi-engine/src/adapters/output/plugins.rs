@@ -20,6 +20,7 @@ pub mod marketplaces;
 pub mod remove;
 pub mod seeds;
 
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -29,7 +30,7 @@ use serde_json::{json, Map, Value};
 
 use self::copying::Folder;
 use super::settings::{self, Unloadable};
-use super::{agents, commands, digest, instructions, process, profile};
+use super::{agents, commands, digest, files, instructions, process, profile};
 use crate::application::retry::Interrupt;
 use crate::domain::agent;
 use crate::domain::command::{Command, Origin};
@@ -397,24 +398,37 @@ fn zip_cache() -> bool {
     fetch::is_on("RYUZI_PLUGIN_USE_ZIP_CACHE")
 }
 
-/// The copy that the install of the plugin `key` made, from its `records` in
-/// `installed_plugins.json`, if it is there: that of the narrowest scope that is `workspace`'s, else
-/// the first. One that is a zip file is unpacked for this session.
+/// The copy that a session in `workspace` loads of the plugin `key`: of its `records` in
+/// `installed_plugins.json`, the first whose copy is there of those that are managed, the user's,
+/// this project's or another folder's of its git repository
+/// (fixtures/extensions/plugin-install-edges-print.json, load-*). One that is a zip file is
+/// unpacked for this session.
 fn install_path(key: &str, records: &Value, workspace: &Path) -> Option<PathBuf> {
-    let records = records.as_array()?;
-    let of = |scope: Scope| {
-        let project = workspace.display().to_string();
-        records.iter().find(|record| is_of(record, scope, &project))
-    };
-    let record = [Scope::Local, Scope::Project, Scope::User]
-        .into_iter()
-        .find_map(of)
-        .or_else(|| records.first())?;
-    let path = PathBuf::from(record.get("installPath")?.as_str()?);
-    if path.is_file() && path.extension() == Some("zip".as_ref()) {
-        return archive::for_session(key, &path).ok();
-    }
-    Some(path).filter(|path| path.is_dir())
+    let records = records.as_array()?.iter();
+    let repository = LazyCell::new(|| files::common_directory(workspace));
+    let same =
+        |project: &Path| repository.is_some() && files::common_directory(project) == *repository;
+    let here = records.filter(|record| {
+        let text = |member: &str| record.get(member).and_then(Value::as_str);
+        is_here(record, workspace)
+            || text("scope") == Some("managed")
+            || text("projectPath").is_some_and(|project| same(Path::new(project)))
+    });
+    let mut copies = here.filter_map(|record| record.get("installPath")?.as_str());
+    copies.find_map(|path| {
+        let path = PathBuf::from(path);
+        if path.is_file() && path.extension() == Some("zip".as_ref()) {
+            return archive::for_session(key, &path).ok();
+        }
+        Some(path).filter(|path| path.is_dir())
+    })
+}
+
+/// Whether the install `record` is the user's, or of the project in `workspace`.
+fn is_here(record: &Value, workspace: &Path) -> bool {
+    let text = |member: &str| record.get(member).and_then(Value::as_str);
+    text("scope") == Some(Scope::User.name())
+        || text("projectPath").is_some_and(|project| Path::new(project) == workspace)
 }
 
 /// Whether the install `record` is of `scope`, and of the project at the path `project` when the
@@ -1203,10 +1217,8 @@ struct NewCopy {
 /// Whether `record` is of the user or of the project in `workspace`, and of another version than
 /// `wanted`.
 fn is_outdated(record: &Value, wanted: &str, workspace: &Path) -> bool {
-    let text = |key: &str| record.get(key).and_then(Value::as_str);
-    let here = text("scope") == Some(Scope::User.name())
-        || text("projectPath").is_some_and(|project| Path::new(project) == workspace);
-    here && text("version").is_some_and(|version| version != wanted)
+    let version = record.get("version").and_then(Value::as_str);
+    is_here(record, workspace) && version.is_some_and(|version| version != wanted)
 }
 
 /// The records of the profile's plugins folder `folder`, when they can be changed.

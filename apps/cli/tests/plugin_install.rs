@@ -297,3 +297,8 @@ fn json_says_that_an_accepted_command_changed() {
 fn a_session_does_not_accept_a_command_for_a_person() {
     assert_edges("session-", 5);
 }
+
+#[test]
+fn a_session_loads_the_first_install_that_is_of_its_workspace() {
+    assert_edges("load-", 12);
+}
