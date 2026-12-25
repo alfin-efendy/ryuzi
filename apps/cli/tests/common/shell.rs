@@ -56,6 +56,10 @@ pub const DUMMY_KEY: &str = "sk-ant-api03-p02-dummy-key-0000-NOT-REAL-abcdefghij
 /// The milliseconds without output after which the harness takes a step's snapshot.
 const QUIET_MS: u64 = 150;
 
+/// The same while the program wrote nothing since the step's input: under load its answer can take
+/// longer than [`QUIET_MS`] to start.
+const UNANSWERED_MS: u64 = 500;
+
 /// A launch step for the harness, as a JSON object.
 #[derive(Clone)]
 pub struct Step(String);
@@ -967,7 +971,7 @@ impl Probe {
             r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd},
 "inheritEnv": ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "OS"{names}],
 "env": {{{env}}}, "size": {{"columns": {columns}, "rows": {rows}}}, "scrollback": 5000,
-"replies": "none", "settle": {{"quietMs": {QUIET_MS}}}, "fastAfterExit": true,
+"replies": "none", "settle": {{"quietMs": {QUIET_MS}, "unansweredMs": {UNANSWERED_MS}}}, "fastAfterExit": true,
 "steps": [{steps}]}}"#,
             executable = quote(executable),
             args = args.join(", "),
