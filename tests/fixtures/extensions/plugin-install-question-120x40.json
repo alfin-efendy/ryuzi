@@ -1,0 +1,251 @@
+{
+ "case": "plugin-install-question-120x40",
+ "evidenceId": "2c0b5480-13e1-5657-9988-34b4dadc2327",
+ "family": "F10",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "ConPTY 120x40, WT_SESSION set",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline on 2026-12-25 through the probe harness. Fresh home, profile and workspace for each case, no request to a Provider, and nothing outside 127.0.0.1.",
+  "Seeded as the case command-piped of plugin-install-options-print.json is before its second launch: the folder marketplace c10-market, added, whose entry c10-plugin is installed by `echo %CD%\\made`, and the folder that names.",
+  "asked holds the rows with text while the question waits, after those after the answer and the exit; installedAfter is the plugins with an install record at the end. t-flag-yes asks nothing.",
+  "The JSON line of t-json-yes and t-json-no is wrapped at 120 columns by the terminal."
+ ],
+ "identity": {
+  "substitutions": {
+   "product": "claude becomes ryuzi in commands (ADR 0003)"
+  }
+ },
+ "coverage": "F10 f10-extensions-and-hooks R58: the question before plugin install runs a marketplace entry's command, at a terminal.",
+ "cases": [
+  {
+   "name": "t-yes",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "cursorAsked": {
+    "row": 3,
+    "col": 28
+   },
+   "answer": "y, Enter",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "✔ Installed plugin: c10-plugin@c10-market (scope: user)"
+   ],
+   "exitCode": 0,
+   "installedAfter": [
+    "c10-plugin@c10-market"
+   ]
+  },
+  {
+   "name": "t-no",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "cursorAsked": {
+    "row": 3,
+    "col": 28
+   },
+   "answer": "n, Enter",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] n",
+    "Aborted."
+   ],
+   "exitCode": 1,
+   "installedAfter": []
+  },
+  {
+   "name": "t-enter",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "cursorAsked": {
+    "row": 3,
+    "col": 28
+   },
+   "answer": "Enter",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]",
+    "Aborted."
+   ],
+   "exitCode": 1,
+   "installedAfter": []
+  },
+  {
+   "name": "t-ctrl-c",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "cursorAsked": {
+    "row": 3,
+    "col": 28
+   },
+   "answer": "Ctrl+C",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "exitCode": 130,
+   "installedAfter": []
+  },
+  {
+   "name": "t-json-yes",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--json"
+   ],
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "cursorAsked": {
+    "row": 3,
+    "col": 28
+   },
+   "answer": "y, Enter",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "{\"command\":\"install\",\"outcome\":\"ok\",\"plugin\":\"c10-plugin@c10-market\",\"pluginId\":\"c10-plugin@c10-market\",\"scope\":\"user\",\"",
+    "message\":\"Successfully installed plugin: c10-plugin@c10-market (scope: user)\"}"
+   ],
+   "exitCode": 0,
+   "installedAfter": [
+    "c10-plugin@c10-market"
+   ]
+  },
+  {
+   "name": "t-json-no",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--json"
+   ],
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "cursorAsked": {
+    "row": 3,
+    "col": 28
+   },
+   "answer": "n, Enter",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] n",
+    "{\"command\":\"install\",\"outcome\":\"failed\",\"plugin\":\"c10-plugin@c10-market\",\"scope\":\"user\",\"message\":\"Aborted.\",\"failureCod",
+    "e\":\"command_source_declined\",\"shownCommand\":{\"kind\":\"command_source\",\"pluginId\":\"c10-plugin@c10-market\",\"command\":\"echo",
+    "%CD%\\\\made\",\"mode\":\"copy\",\"catalogRevision\":\"sha256:f21eca52ab2162df57a361d4ed68321d807b7a8d0b2bba64040ea91488fd0586\",\"s",
+    "ha256\":\"98be1c1a40a9ac167ea845b144cf58b14d19937a27d0667e81129d6b3935ac25\"}}"
+   ],
+   "exitCode": 1,
+   "installedAfter": []
+  },
+  {
+   "name": "t-wrong-hash-yes",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--accept-command",
+    "0000000000000000000000000000000000000000000000000000000000000000"
+   ],
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "cursorAsked": {
+    "row": 3,
+    "col": 28
+   },
+   "answer": "y, Enter",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "✔ Installed plugin: c10-plugin@c10-market (scope: user)"
+   ],
+   "exitCode": 0,
+   "installedAfter": [
+    "c10-plugin@c10-market"
+   ]
+  },
+  {
+   "name": "t-flag-yes",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--yes"
+   ],
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "✔ Installed plugin: c10-plugin@c10-market (scope: user)"
+   ],
+   "exitCode": 0,
+   "installedAfter": [
+    "c10-plugin@c10-market"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,4373 @@
+{
+ "case": "plugin-cache-variables-print",
+ "evidenceId": "7b31bfe1-b10e-5dc4-a92f-46f5d169cf90",
+ "family": "F10",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline on 2026-12-25 through the probe harness, git 2.x of the machine. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each case has a fresh home, profile and workspace; its launches share them and start in {ws}, which is trusted. DISABLE_AUTOUPDATER=1.",
+  "PATH contains git's cmd folder, system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at 127.0.0.1:9, where nothing listens. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_CONFIG_NOSYSTEM=1 and an SSH stub (product-parity D38).",
+  "A remote is a bare repository in {home}/remotes/https or {home}/remotes/ssh. {home}/.gitconfig, git's global file, has insteadOf rules that turn https://github.com/, git@github.com:, https://git.example.test/ and git@git.example.test: into file: addresses of those folders, so the command lines are the ones a real address gets and nothing leaves the machine. It names no credential helper.",
+  "A case with allow lets git use that protocol too, for an address at 127.0.0.1 only. A case with ssh has a stand-in ssh.exe first on PATH that says and exits as given; with allow ssh it is git's ssh too. A case with web has a loopback server on {port}; its answers are given per path in order, the last one repeated, and \"silent\" accepts and says nothing for 40 seconds.",
+  "seed and before are what the driver did before the first launch and before that launch: write a file, write a zip file with the entries given, or commit a tree of contributions.trees to a remote's branch and tag.",
+  "expect.files holds every file the case left in the run folder but those of remotes/, temp/ and AppData/, without profile/.claude.json, its backups and the comparator's own bookkeeping (plugins/store, .in_use, .last_inuse_sweep); of a checkout's .git only the folder is named, in expect.folders. A zip file is given by its entries, as <file>!/<entry>. expect.git lists the clone, ls-remote, sparse-checkout and read-tree commands git traced and expect.requests what the loopback server was asked.",
+  "The commands of the marketplace entries ran: the installs had no sandbox. Each is an echo, rem, exit or ping 127.0.0.1 of cmd.exe.",
+  "No non-loopback endpoint was observed.",
+  "The print runs ask a mock Provider on 127.0.0.1, which answers \"ok\"; loaded is the plugins list of their init line without the comparator's built-in plugins, and expect.files leaves out what their Sessions wrote to the profile."
+ ],
+ "contributions": {
+  "trees": {
+   "tree-1": {
+    ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "README.md": "market 1.0.0\n",
+    "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+    "other/note.txt": "note\n"
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "cache-dir",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "{home}\\elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{ws}\\market\\plugins\\c10-plugin",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "cache-dir-tilde",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "~\\elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "cache-dir-tilde-slash",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "~/elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "cache-dir-relative",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "ws/elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "ws/elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "ws/elsewhere",
+     "ws/elsewhere/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "cache-dir-empty",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": ""
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "cache-dir-github",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "{home}\\elsewhere"
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list"
+     ],
+     "stdoutUtf8": "Configured marketplaces:\n\n  > anthropic-plugin-directory\n    Source: Built in (Anthropic Directory)\n\n  > c10-market\n    Source: GitHub (acme/tools)\n\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"gitCommitSha\": \"{commit}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\elsewhere\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "elsewhere/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "elsewhere/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "elsewhere/marketplaces/c10-market/other/note.txt": "note\n",
+     "elsewhere/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces",
+     "elsewhere/marketplaces/c10-market",
+     "elsewhere/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{home}\\elsewhere\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "cache-dir-uninstall",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "{home}\\elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "uninstall",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "√ Successfully uninstalled plugin: c10-plugin (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "remove",
+      "c10-market"
+     ],
+     "stdoutUtf8": "√ Successfully removed marketplace: c10-market\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {}\n}",
+     "elsewhere/known_marketplaces.json": "{}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.orphaned_at": "{millis}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {}\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "cache-dir-local",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "{home}\\elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: local)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     ".config/git/ignore": "**/.claude/settings.local.json\n",
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"local\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"projectPath\": \"{ws}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "ws/.claude/settings.local.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces"
+    ],
+    "git": []
+   }
+  },
+  {
+   "name": "zip-folder",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "1"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{ws}\\market\\plugins\\c10-plugin",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0.zip\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-folder-again",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "1"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is already installed (scope: user) — it loads in place from {ws}\\market\\plugins\\c10-plugin, so edits there take effect at the next session start or /reload-plugins\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--scope",
+      "local"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: local)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     ".config/git/ignore": "**/.claude/settings.local.json\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0.zip\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      },\n      {\n        \"scope\": \"local\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0.zip\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"projectPath\": \"{ws}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/.claude/settings.local.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ],
+    "git": []
+   }
+  },
+  {
+   "name": "zip-command",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "1"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{home}\\temp\\claude-plugin-session-{random}\\c10-plugin@c10-market-{random}",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0-569a21f0c917.zip\",\n        \"version\": \"1.0.0-569a21f0c917\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"sourceCommand\": \"echo %CD%\\\\made\",\n        \"sourceProducerPath\": \"{home}\\\\made\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917.zip!/commands/hello.md": "Hello.\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-command-again",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "1"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is already installed (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--scope",
+      "project"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: project)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0-569a21f0c917.zip\",\n        \"version\": \"1.0.0-569a21f0c917\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"sourceCommand\": \"echo %CD%\\\\made\",\n        \"sourceProducerPath\": \"{home}\\\\made\"\n      },\n      {\n        \"scope\": \"project\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0-569a21f0c917.zip\",\n        \"version\": \"1.0.0-569a21f0c917\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"projectPath\": \"{ws}\",\n        \"sourceCommand\": \"echo %CD%\\\\made\",\n        \"sourceProducerPath\": \"{home}\\\\made\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917.zip!/commands/hello.md": "Hello.\n",
+     "ws/.claude/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-github",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "1"
+   },
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{home}\\temp\\claude-plugin-session-{random}\\c10-plugin@c10-market-{random}",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0.zip\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"gitCommitSha\": \"{commit}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "zip-cache-dir",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "1",
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "{home}\\elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0.zip\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-uninstall",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "1"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "uninstall",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "√ Successfully uninstalled plugin: c10-plugin (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {},\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {}\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-zero",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "0"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-false",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "false"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-yes",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "yes"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0.zip\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0.zip!/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "zip-odd",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE": "x"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "seed-install",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Plugin \"c10-plugin\" not found in marketplace \"c10-market\". Your local copy may be out of date — try `claude plugin marketplace update c10-market`.\n",
+     "exitCode": 1
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-list",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list"
+     ],
+     "stdoutUtf8": "Configured marketplaces:\n\n  > anthropic-plugin-directory\n    Source: Built in (Anthropic Directory)\n\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": []
+   }
+  },
+  {
+   "name": "seed-hi-install",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-hi-list",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list",
+      "--json"
+     ],
+     "stdoutUtf8": "[\n  {\n    \"name\": \"c10-market\",\n    \"source\": \"github\",\n    \"repo\": \"acme/tools\",\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\"\n  }\n]\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-no-copy",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-no-market",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Plugin \"c10-plugin\" not found in marketplace \"c10-market\". Your local copy may be out of date — try `claude plugin marketplace update c10-market`.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": []
+   }
+  },
+  {
+   "name": "seed-two",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\first;{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "first/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "first/marketplaces/c10-market/README.md",
+      "market 3.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "first/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "first/cache/c10-market/c10-plugin/3.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "first/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "first/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "first/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "first/cache/c10-market/c10-plugin/3.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
+     "first/marketplaces/c10-market/README.md": "market 3.0.0\n",
+     "first/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "first/marketplaces/c10-market/other/note.txt": "note\n",
+     "first/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\3.0.0\",\n        \"version\": \"3.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\first\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/3.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-second-has",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\first;;{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "first/note.txt",
+      "x"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "first/note.txt": "x",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-remove",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "remove",
+      "c10-market"
+     ],
+     "stdoutUtf8": "",
+     "stderrUtf8": "× Failed to remove marketplace: Marketplace 'c10-market' is registered from the read-only seed directory ({home}\\seed) and will be re-registered on next startup. To stop using its plugins: claude plugin disable <plugin>@c10-market\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-update",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "update",
+      "c10-market"
+     ],
+     "stdoutUtf8": "Updating marketplace: c10-market...\n",
+     "stderrUtf8": "× Failed to update marketplace(s): Failed to refresh marketplace 'c10-market': Marketplace 'c10-market' is seed-managed ({home}\\seed) and its content is controlled by the seed image. To update: ask your admin to update the seed.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-add",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user settings\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-enabled",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    },
+    {
+     "write": [
+      "profile/settings.json",
+      "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{home}\\seed\\cache\\c10-market\\c10-plugin\\1.0.0",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {}\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-over-user",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 3.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/3.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/3.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 3.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "seed-missing",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+     "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Plugin \"c10-plugin\" not found in marketplace \"c10-market\". Your local copy may be out of date — try `claude plugin marketplace update c10-market`.\n",
+     "exitCode": 1
+    }
+   ],
+   "expect": {
+    "files": {},
+    "folders": []
+   }
+  },
+  {
+   "name": "bundle-none",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "zip": [
+      "ws/market/plugins/c10-plugin/srv.mcpb",
+      {
+       "manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+       "server.js": "// nothing\n"
+      }
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{ws}\\market\\plugins\\c10-plugin",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/server.js": "// nothing\n",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}",
+     "profile/plugins/mcpb/{sourceHash}.metadata.json": "{\n  \"source\": \"./srv.mcpb\",\n  \"contentHash\": \"{sha256}\",\n  \"extractedPath\": \"{profileDir}\\\\plugins\\\\mcpb\\\\{contentHash}\",\n  \"cachedAt\": \"{isoTime}\",\n  \"lastChecked\": \"{isoTime}\",\n  \"sourceIdentity\": \"{inode}:{size}:{mtimeMs}:{ctimeMs}\",\n  \"pluginIds\": [\n    \"c10-plugin@c10-market\"\n  ]\n}",
+     "profile/plugins/mcpb/{contentHash}/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/mcpb/{contentHash}/server.js": "// nothing\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/server.js": "// nothing\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "bundle-dir",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_MCPB_DIR": "{home}\\bundles"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "zip": [
+      "ws/market/plugins/c10-plugin/srv.mcpb",
+      {
+       "manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+       "server.js": "// nothing\n"
+      }
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{ws}\\market\\plugins\\c10-plugin",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "bundles/{sourceHash}.metadata.json": "{\n  \"source\": \"./srv.mcpb\",\n  \"contentHash\": \"{sha256}\",\n  \"extractedPath\": \"{home}\\\\bundles\\\\{contentHash}\",\n  \"cachedAt\": \"{isoTime}\",\n  \"lastChecked\": \"{isoTime}\",\n  \"sourceIdentity\": \"{inode}:{size}:{mtimeMs}:{ctimeMs}\",\n  \"pluginIds\": [\n    \"c10-plugin@c10-market\"\n  ]\n}",
+     "bundles/{contentHash}/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "bundles/{contentHash}/server.js": "// nothing\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/server.js": "// nothing\n",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/server.js": "// nothing\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "bundle-dir-relative",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_MCPB_DIR": "bundles"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "zip": [
+      "ws/market/plugins/c10-plugin/srv.mcpb",
+      {
+       "manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+       "server.js": "// nothing\n"
+      }
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{ws}\\market\\plugins\\c10-plugin",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/server.js": "// nothing\n",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}",
+     "profile/plugins/mcpb/{sourceHash}.metadata.json": "{\n  \"source\": \"./srv.mcpb\",\n  \"contentHash\": \"{sha256}\",\n  \"extractedPath\": \"{profileDir}\\\\plugins\\\\mcpb\\\\{contentHash}\",\n  \"cachedAt\": \"{isoTime}\",\n  \"lastChecked\": \"{isoTime}\",\n  \"sourceIdentity\": \"{inode}:{size}:{mtimeMs}:{ctimeMs}\",\n  \"pluginIds\": [\n    \"c10-plugin@c10-market\"\n  ]\n}",
+     "profile/plugins/mcpb/{contentHash}/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/mcpb/{contentHash}/server.js": "// nothing\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/server.js": "// nothing\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "bundle-cache-dir",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "{home}\\elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "zip": [
+      "ws/market/plugins/c10-plugin/srv.mcpb",
+      {
+       "manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+       "server.js": "// nothing\n"
+      }
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{ws}\\market\\plugins\\c10-plugin",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/server.js": "// nothing\n",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}",
+     "elsewhere/mcpb/{sourceHash}.metadata.json": "{\n  \"source\": \"./srv.mcpb\",\n  \"contentHash\": \"{sha256}\",\n  \"extractedPath\": \"{home}\\\\elsewhere\\\\mcpb\\\\{contentHash}\",\n  \"cachedAt\": \"{isoTime}\",\n  \"lastChecked\": \"{isoTime}\",\n  \"sourceIdentity\": \"{inode}:{size}:{mtimeMs}:{ctimeMs}\",\n  \"pluginIds\": [\n    \"c10-plugin@c10-market\"\n  ]\n}",
+     "elsewhere/mcpb/{contentHash}/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "elsewhere/mcpb/{contentHash}/server.js": "// nothing\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/server.js": "// nothing\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+    },
+    "folders": [
+     "elsewhere",
+     "elsewhere/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "bundle-install",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "zip": [
+      "ws/market/plugins/c10-plugin/srv.mcpb",
+      {
+       "manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+       "server.js": "// nothing\n"
+      }
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/server.js": "// nothing\n",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}",
+     "profile/plugins/mcpb/{sourceHash}.metadata.json": "{\n  \"source\": \"./srv.mcpb\",\n  \"contentHash\": \"{sha256}\",\n  \"extractedPath\": \"{profileDir}\\\\plugins\\\\mcpb\\\\{contentHash}\",\n  \"cachedAt\": \"{isoTime}\",\n  \"lastChecked\": \"{isoTime}\",\n  \"sourceIdentity\": \"{inode}:{size}:{mtimeMs}:{ctimeMs}\",\n  \"pluginIds\": [\n    \"c10-plugin@c10-market\"\n  ]\n}",
+     "profile/plugins/mcpb/{contentHash}/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/mcpb/{contentHash}/server.js": "// nothing\n",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/server.js": "// nothing\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "bundle-install-dir",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_MCPB_DIR": "{home}\\bundles"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "zip": [
+      "ws/market/plugins/c10-plugin/srv.mcpb",
+      {
+       "manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+       "server.js": "// nothing\n"
+      }
+     ]
+    },
+    {
+     "write": [
+      "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "bundles/{sourceHash}.metadata.json": "{\n  \"source\": \"./srv.mcpb\",\n  \"contentHash\": \"{sha256}\",\n  \"extractedPath\": \"{home}\\\\bundles\\\\{contentHash}\",\n  \"cachedAt\": \"{isoTime}\",\n  \"lastChecked\": \"{isoTime}\",\n  \"sourceIdentity\": \"{inode}:{size}:{mtimeMs}:{ctimeMs}\",\n  \"pluginIds\": [\n    \"c10-plugin@c10-market\"\n  ]\n}",
+     "bundles/{contentHash}/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "bundles/{contentHash}/server.js": "// nothing\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/srv.mcpb!/server.js": "// nothing\n",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}",
+     "ws/market/README.md": "market 1.0.0\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/market/other/note.txt": "note\n",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/manifest.json": "{\n  \"manifest_version\": \"0.2\",\n  \"name\": \"srv\",\n  \"version\": \"1.0.0\",\n  \"description\": \"d\",\n  \"author\": {\n    \"name\": \"Probe\"\n  },\n  \"server\": {\n    \"type\": \"node\",\n    \"entry_point\": \"server.js\",\n    \"mcp_config\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"${__dirname}/server.js\"\n      ]\n    }\n  }\n}",
+     "ws/market/plugins/c10-plugin/srv.mcpb!/server.js": "// nothing\n",
+     "ws/market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\",\n  \"mcpServers\": \"./srv.mcpb\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "seed-copy-other-version",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/0.5.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"0.5.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "profile/settings.json",
+      "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{home}\\seed\\cache\\c10-market\\c10-plugin\\0.5.0",
+       "source": "c10-plugin@c10-market",
+       "version": "0.5.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {}\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/0.5.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"0.5.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-copy-two-versions",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/0.5.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"0.5.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/0.6.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"0.6.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "profile/settings.json",
+      "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {}\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/0.5.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"0.5.0\"\n}",
+     "seed/cache/c10-market/c10-plugin/0.6.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"0.6.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-no-copy-enabled",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    },
+    {
+     "write": [
+      "profile/settings.json",
+      "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {}\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-installed-loads",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-update-all",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "update"
+     ],
+     "stdoutUtf8": "Updating marketplaces...1 marketplace skipped (nothing to refresh: declared in settings, managed, or not allowed)\nAnthropic Directory (built in) could not be refreshed and was skipped (see --debug)\nNo marketplaces needed updating\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-known-broken",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{broken"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "seed/known_marketplaces.json": "{broken",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": []
+   }
+  },
+  {
+   "name": "seed-other-kept",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "ws/other/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c11-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/other/README.md",
+      "market 2.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "ws/other/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"2.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "ws/other/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./other"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c11-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list",
+      "--json"
+     ],
+     "stdoutUtf8": "[\n  {\n    \"name\": \"c10-market\",\n    \"source\": \"github\",\n    \"repo\": \"acme/tools\",\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\"\n  },\n  {\n    \"name\": \"c11-market\",\n    \"source\": \"directory\",\n    \"path\": \"{ws}\\\\other\",\n    \"installLocation\": \"{ws}\\\\other\"\n  }\n]\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c11-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\other\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c11-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\other\"\n    },\n    \"installLocation\": \"{ws}\\\\other\",\n    \"lastUpdated\": \"{isoTime}\"\n  },\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "ws/other/README.md": "market 2.0.0\n",
+     "ws/other/.claude-plugin/marketplace.json": "{\n  \"name\": \"c11-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "ws/other/other/note.txt": "note\n",
+     "ws/other/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"2.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  },
+  {
+   "name": "seed-relative",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "../seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "list",
+      "--json"
+     ],
+     "stdoutUtf8": "[]\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"..\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "seed-cache-dir",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed",
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": "{home}\\elsewhere"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "elsewhere/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{home}\\\\elsewhere\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "elsewhere/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "elsewhere/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "elsewhere"
+    ]
+   }
+  },
+  {
+   "name": "seed-market",
+   "env": {
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": "{home}\\seed"
+   },
+   "seed": [
+    {
+     "write": [
+      "seed/marketplaces/c10-market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/README.md",
+      "market 1.0.0\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "seed/marketplaces/c10-market/other/note.txt",
+      "note\n"
+     ]
+    },
+    {
+     "write": [
+      "seed/known_marketplaces.json",
+      "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [],
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin",
+      "--marketplace",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Marketplace 'c10-market' is already added\nInstalling plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{home}\\\\seed\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\",\n    \"autoUpdate\": false\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"/elsewhere/marketplaces/c10-market\",\n    \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"\n  }\n}",
+     "seed/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "seed/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "seed/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "seed/marketplaces/c10-market/other/note.txt": "note\n",
+     "seed/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins"
+    ]
+   }
+  },
+  {
+   "name": "fetched-loads",
+   "seed": [
+    {
+     "commit": [
+      "remotes/https/acme/tools.git",
+      "tree-1"
+     ],
+     "branch": "main",
+     "tag": "v1"
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "acme/tools"
+     ],
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/acme/tools.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/acme/tools.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market"
+     ],
+     "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0\",\n        \"version\": \"1.0.0\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"gitCommitSha\": \"{commit}\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"acme/tools\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/marketplaces/c10-market/README.md": "market 1.0.0\n",
+     "profile/plugins/marketplaces/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-market/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces",
+     "profile/plugins/marketplaces/c10-market",
+     "profile/plugins/marketplaces/c10-market/.git"
+    ],
+    "git": [
+     "clone --depth 1 --no-recurse-submodules -- https://github.com/acme/tools.git '{profileDir}\\plugins\\marketplaces\\acme-tools..~{random}'"
+    ]
+   }
+  },
+  {
+   "name": "command-loads",
+   "seed": [
+    {
+     "write": [
+      "ws/market/.claude-plugin/marketplace.json",
+      "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/.claude-plugin/plugin.json",
+      "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+     ]
+    },
+    {
+     "write": [
+      "made/commands/hello.md",
+      "Hello.\n"
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "argv": [
+      "plugin",
+      "marketplace",
+      "add",
+      "./market"
+     ],
+     "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "plugin",
+      "install",
+      "c10-plugin@c10-market",
+      "--yes"
+     ],
+     "stdoutUtf8": "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:\n  echo %CD%\\made\n  (mode \"copy\": its output directory is copied into the plugin cache)\nInstalling plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+     "stderrUtf8": "",
+     "exitCode": 0
+    },
+    {
+     "argv": [
+      "-p",
+      "hi",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+     ],
+     "loaded": [
+      {
+       "name": "c10-plugin",
+       "path": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0-569a21f0c917",
+       "source": "c10-plugin@c10-market",
+       "version": "1.0.0"
+      }
+     ],
+     "stderrUtf8": "",
+     "exitCode": 0
+    }
+   ],
+   "expect": {
+    "files": {
+     "made/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "made/commands/hello.md": "Hello.\n",
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+     "profile/plugins/installed_plugins.json": "{\n  \"version\": 2,\n  \"plugins\": {\n    \"c10-plugin@c10-market\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\1.0.0-569a21f0c917\",\n        \"version\": \"1.0.0-569a21f0c917\",\n        \"installedAt\": \"{isoTime}\",\n        \"lastUpdated\": \"{isoTime}\",\n        \"sourceCommand\": \"echo %CD%\\\\made\",\n        \"sourceProducerPath\": \"{home}\\\\made\"\n      }\n    ]\n  }\n}",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+     "profile/plugins/cache/c10-market/c10-plugin/1.0.0-569a21f0c917/commands/hello.md": "Hello.\n",
+     "ws/market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": {\n        \"source\": \"command\",\n        \"command\": \"echo %CD%\\\\made\"\n      }\n    }\n  ]\n}"
+    },
+    "folders": [
+     "profile/plugins",
+     "profile/plugins/marketplaces"
+    ]
+   }
+  }
+ ],
+ "identity": {
+  "substitutions": {
+   "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ (ADR 0046)",
+   "profile": "profile/ is RYUZI_CONFIG_DIR (ADR 0004)",
+   "projectSettingsPath": "ws/.claude/ becomes ws/.ryuzi/ (ADR 0004, ADR 0005)",
+   "product": "Claude Code becomes Ryuzi in messages, and claude becomes ryuzi in commands (ADR 0003)",
+   "variables": "CLAUDE_CODE_PLUGIN_ becomes RYUZI_PLUGIN_ (ADR 0004)",
+   "vendorDirectory": "the lines of the vendor's built-in directory have no counterpart (R69, withdrawn)"
+  }
+ },
+ "normalizations": [
+  "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, in the spelling of the text around it.",
+  "{contentHash} is the first 20 digits of the sha256 of a bundle's bytes, {sha256} all of them, and {sourceHash} the first 16 digits of the sha256 of the path of the plugin's folder in its marketplace, the folder's birth time in whole ms and the bundle as the manifest names it, joined with NUL; {inode}, {size}, {mtimeMs} and {ctimeMs} are the bundle file's. The rule for {sourceHash} was checked against three runs.",
+  "{isoTime} is a time the run wrote, {millis} the time in an .orphaned_at file, {commit} a commit id, {port} the loopback server's port and {random} the changing end of a temporary folder's name. A hash of a command or of a folder is as recorded: neither depends on where the run was."
+ ],
+ "coverage": "F10 f10-extensions-and-hooks R58: CLAUDE_CODE_PLUGIN_CACHE_DIR, CLAUDE_CODE_PLUGIN_MCPB_DIR, CLAUDE_CODE_PLUGIN_SEED_DIR and CLAUDE_CODE_PLUGIN_USE_ZIP_CACHE at install and at a Session's start, and from where a Session loads a plugin of a fetched marketplace and one installed by a command (fetched-loads, command-loads)."
+}
