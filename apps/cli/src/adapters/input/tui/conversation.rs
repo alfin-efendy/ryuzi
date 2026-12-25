@@ -297,7 +297,8 @@ pub struct Conversation {
     points: Vec<Point>,
     /// Checkpoints written for Turns that never entered this Session's history.
     omitted: Vec<usize>,
-    /// How many prompts were started on this journal, the next [`Point::index`].
+    /// How many checkpoints this journal has, the next [`Point::index`]: one for each prompt
+    /// started on it and one for each summary, of which only `/compact` has a point.
     prompts: usize,
     /// The point of the `/compact` command a reopened Session starts at: nothing before it can be
     /// restored, and restoring it keeps its summary (fixtures/context/compact-resume-120x40.json).
@@ -1779,11 +1780,13 @@ impl Conversation {
                 match saved {
                     Ok((summary, _)) => {
                         self.compact_reads();
+                        self.prompts += 1;
+                        let waits = match &pending {
+                            Waiting::Job(scheduled) => scheduled.row,
+                            Waiting::Prompt(_) => transcript.len(),
+                        };
+                        let mut row = waits;
                         if self.classic {
-                            let waits = match &pending {
-                                Waiting::Job(scheduled) => scheduled.row,
-                                Waiting::Prompt(_) => transcript.len(),
-                            };
                             let path = self.journal.as_ref().and_then(transcript_path);
                             let compacted = compacted_entry(path, self.places.as_ref(), None);
                             let start = super::rewind::replace_compacted(
@@ -1794,14 +1797,14 @@ impl Conversation {
                                 reply.as_ref(),
                                 waits,
                             );
-                            if let Waiting::Job(scheduled) = &mut pending {
-                                let row = scheduled.row - start + super::rewind::COMPACTED_HEAD;
-                                self.move_tick(scheduled.row, row);
-                                scheduled.row = row;
-                            }
+                            row = waits - start + super::rewind::COMPACTED_HEAD;
                             self.reprint = true;
                         } else {
                             transcript.push(Entry::Summary(summary));
+                        }
+                        if let Waiting::Job(scheduled) = &mut pending {
+                            self.move_tick(waits, row);
+                            scheduled.row = row;
                         }
                         for point in &mut self.points {
                             point.history = None;

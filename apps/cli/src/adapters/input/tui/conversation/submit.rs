@@ -812,6 +812,7 @@ impl Conversation {
                     super::compacted_entry(path, self.places.as_ref(), None)
                 });
                 self.reprint |= banner.is_some();
+                self.prompts += 1;
                 running.compacted(banner, summary, reply, transcript, &mut self.points);
                 continue;
             }
