@@ -12,7 +12,7 @@ use crate::domain::permission::Grant;
 
 const OWN: &str =
     include_str!("../../../../../../../tests/fixtures/terminal/own-tool-rows-120x40.json");
-const OTHER: &str =
+pub(super) const OTHER: &str =
     include_str!("../../../../../../../tests/fixtures/terminal/grouped-other-tools-120x40.json");
 /// The length of the run folder of grouped-other-tools, which names none; no row of `own` that
 /// shows it is broken.
@@ -48,7 +48,7 @@ fn reported(call: &ToolUse, result: &Value, ws: &str) -> Report {
     Report::Worktree { grant, record }
 }
 
-fn answered(call: &ToolUse, result: &Value, ws: &str, run: &str) -> Event {
+pub(super) fn answered(call: &ToolUse, result: &Value, ws: &str, run: &str) -> Event {
     let content = result["content"].as_str().unwrap().replace("<run>", run);
     let report = reported(call, result, ws);
     let result = match report {

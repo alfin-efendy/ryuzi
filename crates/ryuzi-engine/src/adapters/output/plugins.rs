@@ -1,14 +1,16 @@
 //! Plugins on disk (ADR 0046): reading a plugin folder's manifest, commands, skills, agents, hook
 //! handlers and MCP servers without running any of them; the profile's `plugins/` folder, which
 //! holds the marketplaces the user added (`known_marketplaces.json`) and the installed plugins
-//! (`installed_plugins.json` and copies in `cache/`); and adding a directory marketplace and
-//! installing from it, as the comparator's CLI forms do
+//! (`installed_plugins.json` and copies in `cache/`); and installing from a marketplace, as the
+//! comparator's CLI forms do
 //! (fixtures/extensions/plugin-dir-print.json, enabled-plugins-and-disable-all-hooks-print.json,
 //! plugin-marketplace-install-remove-120x40.json; evidence 2d8470be-a9e6-41ba-8299-52f8784963d2
-//! and 658ce079-33e2-4c9d-bda6-35eca8539af4). Nothing is fetched: a directory marketplace is read
-//! where it lies. The plugin files are read as the comparator's runtime reads JSON
-//! (`plugin::json`).
+//! and 658ce079-33e2-4c9d-bda6-35eca8539af4). A marketplace is read where it lies: a folder or a
+//! file of the user's in place, and a fetched one (`marketplaces`) in the profile. The plugin files
+//! are read as the comparator's runtime reads JSON (`plugin::json`).
 
+mod fetch;
+pub mod marketplaces;
 pub mod remove;
 
 use std::collections::{HashMap, HashSet};
@@ -23,8 +25,9 @@ use super::{agents, commands, digest, instructions, process, profile};
 use crate::domain::agent;
 use crate::domain::command::{Command, Origin};
 use crate::domain::plugin::market::{self, EntrySource};
-use crate::domain::plugin::market_source::{self, Form, LinkRefusal};
+use crate::domain::plugin::market_source::{self, LinkRefusal};
 use crate::domain::plugin::name::{self, Operand, Unbacked};
+use crate::domain::plugin::remove as domain_remove;
 use crate::domain::plugin::{self, json as engine, Failure, Inventory, Plugin, Scope, Source};
 
 /// The manifest folder of a plugin or a marketplace (ADR 0046).
@@ -333,20 +336,70 @@ fn install_path(records: &Value) -> Option<PathBuf> {
     Some(PathBuf::from(path)).filter(|path| path.is_dir())
 }
 
-/// A directory marketplace the user added: its folder and its manifest.
+/// A marketplace the user added: where its entries' folders start, and its manifest.
 pub struct Market {
     location: PathBuf,
     manifest: Value,
+    holds: Holds,
+}
+
+/// What a marketplace's entries may name of its folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// The user's own folder: also what its links lead to.
+    Own,
+    /// A fetched folder: only what is in it, wherever its links lead.
+    Fetched,
+    /// A downloaded file, which has no folder.
+    Nothing,
 }
 
 impl Market {
     /// The marketplace `name` of `known_marketplaces.json`'s entries `known`, if its manifest
-    /// reads.
+    /// reads. A downloaded one is a file.
     pub fn known(known: &Map<String, Value>, name: &str) -> Option<Market> {
-        let location = known.get(name)?.get("installLocation")?.as_str()?;
-        let location = PathBuf::from(location);
-        let manifest = read_json(&manifest_path(&location, "marketplace.json"))?;
-        Some(Market { location, manifest })
+        let entry = known.get(name)?;
+        let location = PathBuf::from(entry.get("installLocation")?.as_str()?);
+        let source = |key: &str| entry.get("source")?.get(key)?.as_str();
+        let holds = match source("source") {
+            Some("directory" | "file") => Holds::Own,
+            Some("url") => Holds::Nothing,
+            _ => Holds::Fetched,
+        };
+        let file = match source("source") {
+            Some("file") => source("path").map(PathBuf::from)?,
+            _ if location.is_file() => location.clone(),
+            _ => manifest_path(&location, "marketplace.json"),
+        };
+        if holds == Holds::Fetched && !stays_in(&file, &location) {
+            return None;
+        }
+        let manifest = read_json(&file)?;
+        Some(Market {
+            location,
+            manifest,
+            holds,
+        })
+    }
+
+    /// Whether the plugin folder `root` of an entry may be read.
+    fn offers(&self, root: &Path) -> bool {
+        match self.holds {
+            Holds::Own => true,
+            Holds::Fetched => !root.exists() || stays_in(root, &self.location),
+            Holds::Nothing => false,
+        }
+    }
+
+    /// The folder that a copy of its files may not leave through a link, if there is one.
+    fn bound(&self) -> Option<&Path> {
+        (self.holds == Holds::Fetched).then_some(self.location.as_path())
+    }
+
+    /// The commit a fetched marketplace is at.
+    fn commit(&self) -> Option<String> {
+        let fetched = self.holds == Holds::Fetched;
+        fetched.then(|| fetch::head_commit(&self.location))?
     }
 
     /// Its entry for the plugin `name`, if it offers one.
@@ -359,9 +412,8 @@ impl Market {
     /// The folder of its plugin `name`, if its entry is a folder of the marketplace that is there.
     fn plugin_root(&self, name: &str) -> Option<PathBuf> {
         match self.entry(name)?.source {
-            EntrySource::Path { parts, trailing } => {
-                Some(self.folder(&parts, trailing)).filter(|root| root.is_dir())
-            }
+            EntrySource::Path { parts, trailing } => Some(self.folder(&parts, trailing))
+                .filter(|root| root.is_dir() && self.offers(root)),
             _ => None,
         }
     }
@@ -438,8 +490,56 @@ pub enum Refusal {
     UnknownScope(String),
     /// An install link may not name the source.
     Link(LinkRefusal),
-    /// The source an install link names is not added yet, and Ryuzi fetches none.
-    Unfetched,
+    /// Git may not be given the address: why.
+    Address(String),
+    /// Fetching the marketplace failed: what to tell, and the result line's code when the failure
+    /// has one of its own.
+    Fetch {
+        words: String,
+        code: Option<&'static str>,
+    },
+    /// The user stopped the command.
+    Interrupted,
+    /// `--sparse` is given for a source of this kind, which is not checked out.
+    NotSparse(String),
+    /// The word has a '/' but is no `owner/repo`.
+    NotShorthand(String),
+    /// The user settings declare the marketplace from another source.
+    Declared(String),
+    /// The settings list `listed`, the marketplace `name` itself or one it would share a folder
+    /// with, from another source, `from`, and an install link may not add it.
+    Listed {
+        name: String,
+        listed: String,
+        from: String,
+    },
+    /// A marketplace of this name is already added from another source, `from`, and an install link
+    /// may not replace it; `same_address` when only what is fetched of it differs.
+    NameTaken {
+        name: String,
+        from: String,
+        same_address: bool,
+    },
+    /// The marketplace `name` would share a folder with the marketplace `other`.
+    NameCollides { name: String, other: String },
+    /// The marketplace to refresh is not added; the ones that are.
+    NoSuchMarket { name: String, known: Vec<String> },
+    /// The marketplace `name` could not be refreshed.
+    Refresh { name: String, why: Box<Refusal> },
+    /// The marketplace's source is of a kind that nothing refreshes.
+    NotRefreshable,
+    /// The folder or file the marketplace was added from is not there any more.
+    Gone(PathBuf),
+    /// The refreshed source `from` holds no marketplace any more, or no valid one: `why`.
+    NoLongerAMarketplace {
+        name: String,
+        from: String,
+        why: Option<Box<Refusal>>,
+    },
+    /// The marketplace to remove is not added.
+    NotAdded(String),
+    /// The marketplace to remove is not declared in the settings of `scope`.
+    NotDeclared { name: String, scope: Scope },
     /// A file could not be read or written: the system's words.
     Io(String),
 }
@@ -464,158 +564,6 @@ fn refusal(error: io::Error) -> Refusal {
 
 fn no_profile() -> Refusal {
     Refusal::Io("no profile folder".into())
-}
-
-/// What `plugin marketplace add` did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Added {
-    /// The marketplace `name` is added from `path` and declared in the settings of `scope`.
-    /// `moved` is the folder a marketplace of this name was added from before (c54); `ignored`
-    /// is that settings file when it does not load after the change, and why (c48).
-    New {
-        name: String,
-        path: String,
-        scope: Scope,
-        moved: Option<String>,
-        ignored: Option<(PathBuf, Unloadable)>,
-    },
-    /// The marketplace was already on disk and was declared again in the settings of `scope`.
-    Again {
-        name: String,
-        scope: Scope,
-        ignored: Option<(PathBuf, Unloadable)>,
-    },
-    /// The marketplace of this name is already added from the source an install link names;
-    /// nothing changed.
-    Linked(String),
-}
-
-/// Adds the directory marketplace at `source`, relative to `workspace`: it is recorded in
-/// `known_marketplaces.json` and then declared in the settings of the scope `scope` names, and the
-/// profile gains an empty `marketplaces` folder. Adding the same folder again leaves the
-/// marketplace record alone but still orders the settings by schema (measured on 2026-12-14,
-/// ticket 42). With `from_link`, as for an install link, the source must be one a link may name:
-/// one already added changes nothing, and any other would have to be fetched.
-/// A source that cannot be read, and then an unknown scope, refuse before anything is read or
-/// written (fixtures/extensions/plugin-marketplace-add-options-print.json). An unreadable
-/// `known_marketplaces.json` refuses before anything is written; a folder without a marketplace
-/// manifest, or one whose manifest the schema or the name rules refuse, after the `marketplaces`
-/// folder is made (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
-/// 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d).
-pub fn add_marketplace(
-    workspace: &Path,
-    source: &str,
-    scope: &str,
-    from_link: bool,
-) -> Result<Added, Refusal> {
-    let location = instructions::normalize(&workspace.join(source.trim()));
-    let link = match from_link {
-        true => Some(market_source::link(source).map_err(Refusal::Link)?),
-        false => {
-            check_source(source.trim(), &location)?;
-            None
-        }
-    };
-    let scope = Scope::parse(scope).ok_or_else(|| Refusal::UnknownScope(scope.to_owned()))?;
-    let folder = profile::data_dir()
-        .as_deref()
-        .map(plugins_dir)
-        .ok_or_else(no_profile)?;
-    if let Some(link) = link {
-        if let Some(name) = added_from(&link)? {
-            return Ok(Added::Linked(name));
-        }
-        // The comparator has made the folder by the time it fetches.
-        fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
-        return Err(Refusal::Unfetched);
-    }
-    let known_file = folder.join("known_marketplaces.json");
-    let mut known = known_marketplaces(&known_file)?;
-    fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
-    let file = manifest_path(&location, "marketplace.json");
-    let Ok(bytes) = fs::read(&file) else {
-        return Err(Refusal::NoMarketplaceFile(file));
-    };
-    let manifest = match engine::parse(&decoded(&bytes)) {
-        Ok(manifest) => manifest,
-        Err(detail) => return Err(Refusal::MarketplaceJson { file, detail }),
-    };
-    let issues = market::issues(&manifest);
-    let Some(name) = manifest.get("name").and_then(Value::as_str) else {
-        return Err(Refusal::MarketplaceSchema { file, issues });
-    };
-    if !issues.is_empty() {
-        return Err(Refusal::MarketplaceSchema { file, issues });
-    }
-    let name = name.to_owned();
-    let added = known.contains_key(&name);
-    if name::is_official(&name) {
-        return Err(Refusal::Official(name));
-    }
-    if !added && !name::is_id_part(&name) {
-        return Err(Refusal::NotAnId(name));
-    }
-    if !added && name::is_inherited(&name) {
-        return Err(Refusal::Inherited(name));
-    }
-    if !name::is_plain_folder(&name) {
-        return Err(Refusal::NotAFolder(name));
-    }
-    let path = location.display().to_string();
-    let before = known
-        .get(&name)
-        .and_then(|entry| Some(entry.get("source")?.get("path")?.as_str()?.to_owned()));
-    let again = before.as_deref() == Some(path.as_str());
-    let declaring = settings::scope_file(scope, workspace).ok_or_else(no_profile)?;
-    if !again {
-        let entry = json!({
-            "source": {"source": "directory", "path": path},
-            "installLocation": path,
-            "lastUpdated": process::iso_time(process::now_ms()),
-        });
-        known.insert(name.clone(), entry);
-        write_json(&known_file, &known).map_err(refusal)?;
-    }
-    let unloadable = settings::add_marketplace(&declaring, &name, &path).map_err(|error| {
-        match error.kind() {
-            io::ErrorKind::InvalidData => Refusal::AddSettings(declaring.clone()),
-            _ => refusal(error),
-        }
-    })?;
-    let ignored = unloadable.map(|why| (declaring, why));
-    if again {
-        return Ok(Added::Again {
-            name,
-            scope,
-            ignored,
-        });
-    }
-    Ok(Added::New {
-        name,
-        path,
-        scope,
-        moved: before,
-        ignored,
-    })
-}
-
-/// Refuses a source `add` cannot read: one that is no path or address, and a path that is not
-/// there or is a file other than a `.json` one.
-fn check_source(source: &str, location: &Path) -> Result<(), Refusal> {
-    match market_source::form(source) {
-        Form::Other => Ok(()),
-        Form::Neither => Err(Refusal::SourceFormat),
-        Form::Path => match fs::metadata(location) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                Err(Refusal::NoSuchPath(location.into()))
-            }
-            Ok(found) if found.is_file() && location.extension() != Some("json".as_ref()) => {
-                Err(Refusal::NotAJsonFile(location.into()))
-            }
-            // Any other failure shows when the manifest is read.
-            _ => Ok(()),
-        },
-    }
 }
 
 /// The name of the added marketplace an install link's `source` would reuse, if one is added from
@@ -708,6 +656,9 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
         EntrySource::Outside => return Err(Refusal::EntryOutside(key)),
         EntrySource::Elsewhere => return Err(Refusal::EntryElsewhere(key)),
     };
+    if !found.offers(&root) {
+        return Err(Refusal::EntryOutside(key));
+    }
     if !name::is_id_part(&name) {
         return Err(Refusal::PluginNotAnId(key));
     }
@@ -722,12 +673,7 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
             && (scope == Scope::User
                 || record.get("projectPath").and_then(Value::as_str) == Some(project.as_str()))
     };
-    // The plugin's version: its manifest's, unless that is empty, else its entry's (evidence
-    // 1f29efce-6959-4b90-8109-ce8517823f23: g10, g11).
-    let version = read_json(&manifest_path(&root, "plugin.json"))
-        .and_then(|manifest| Some(manifest.get("version")?.as_str()?.to_owned()))
-        .filter(|version| !version.is_empty())
-        .or(entry.version);
+    let version = version(&root, entry.version);
     let record = installed
         .get("plugins")
         .and_then(|plugins| plugins.get(&key))
@@ -752,18 +698,14 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
         Ok(_) => return Err(Refusal::SourceNotFolder(root)),
         Err(_) => return Err(Refusal::SourceMissing(root)),
     }
-    let cache_root = folder.join("cache");
-    let cache = plugin::cache_folder(&market, &name, version.as_deref())
-        .iter()
-        .fold(cache_root.clone(), |path, part| path.join(part));
-    if !inside(&cache, &cache_root) {
-        return Err(Refusal::Io(format!(
-            "{} is outside {}",
-            cache.display(),
-            cache_root.display()
-        )));
-    }
-    replace_tree(&root, &cache).map_err(refusal)?;
+    let cache = copy_to_cache(
+        &folder,
+        &root,
+        found.bound(),
+        &market,
+        &name,
+        version.as_deref(),
+    )?;
     let now = process::iso_time(process::now_ms());
     if let Some(bytes) = unreadable {
         let date = now.get(..10).unwrap_or(&now);
@@ -780,6 +722,9 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
     });
     if scope != Scope::User {
         record["projectPath"] = Value::from(project.as_str());
+    }
+    if let Some(commit) = found.commit() {
+        record["gitCommitSha"] = commit.into();
     }
     installed.insert("version".into(), Value::from(2));
     let plugins = installed
@@ -801,6 +746,142 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
         key,
         ignored: unloadable.map(|why| (settings_file, why)),
     })
+}
+
+/// The version of the plugin in `root`: its manifest's, unless that is empty, else its entry's
+/// (evidence 1f29efce-6959-4b90-8109-ce8517823f23: g10, g11).
+fn version(root: &Path, entry: Option<String>) -> Option<String> {
+    read_json(&manifest_path(root, "plugin.json"))
+        .and_then(|manifest| Some(manifest.get("version")?.as_str()?.to_owned()))
+        .filter(|version| !version.is_empty())
+        .or(entry)
+}
+
+/// Copies the plugin in `root` to its place in the cache of the `plugins` folder `folder`; a link
+/// in it may not lead out of `bound`.
+fn copy_to_cache(
+    folder: &Path,
+    root: &Path,
+    bound: Option<&Path>,
+    market: &str,
+    name: &str,
+    version: Option<&str>,
+) -> Result<PathBuf, Refusal> {
+    let cache_root = folder.join("cache");
+    let cache = plugin::cache_folder(market, name, version)
+        .iter()
+        .fold(cache_root.clone(), |path, part| path.join(part));
+    if !inside(&cache, &cache_root) {
+        return Err(Refusal::Io(format!(
+            "{} is outside {}",
+            cache.display(),
+            cache_root.display()
+        )));
+    }
+    replace_tree(root, &cache, bound).map_err(refusal)?;
+    Ok(cache)
+}
+
+/// Updates the plugins installed from the marketplace `market` to the version it has now, as the
+/// automatic pass does (fixtures/extensions/plugin-autoupdate-print.json, auto-force-long, and
+/// plugin-marketplace-edges-print.json, auto-scopes-long): for the user and for the project in
+/// `workspace`. A plugin that cannot be updated stays as it is.
+fn update_installed(folder: &Path, market: &str, workspace: &Path) {
+    let known = known_marketplaces(&folder.join("known_marketplaces.json")).unwrap_or_default();
+    let Some(found) = Market::known(&known, market) else {
+        return;
+    };
+    let installed = changeable_records(folder).unwrap_or_default();
+    let plugins = installed.get("plugins").and_then(Value::as_object);
+    let mut copies = Vec::new();
+    for (key, records) in plugins.into_iter().flatten() {
+        let Some((name, _)) = key.rsplit_once('@').filter(|(_, from)| *from == market) else {
+            continue;
+        };
+        let (Some(root), Some(entry)) = (found.plugin_root(name), found.entry(name)) else {
+            continue;
+        };
+        let version = version(&root, entry.version);
+        let wanted = version.as_deref().unwrap_or("unknown");
+        let mut records = records.as_array().into_iter().flatten();
+        let outdated = records.any(|record| is_outdated(record, wanted, workspace));
+        if !outdated || !name::is_id_part(name) {
+            continue;
+        }
+        let bound = found.bound();
+        let copy = copy_to_cache(folder, &root, bound, market, name, version.as_deref());
+        if let Ok(path) = copy {
+            copies.push(NewCopy {
+                key: key.clone(),
+                version: wanted.to_owned(),
+                path,
+            });
+        }
+    }
+    if !copies.is_empty() {
+        renew_records(folder, &copies, found.commit().as_deref(), workspace);
+    }
+}
+
+/// The cache's copy of the version a plugin has in its marketplace now.
+struct NewCopy {
+    key: String,
+    version: String,
+    path: PathBuf,
+}
+
+/// Whether `record` is of the user or of the project in `workspace`, and of another version than
+/// `wanted`.
+fn is_outdated(record: &Value, wanted: &str, workspace: &Path) -> bool {
+    let text = |key: &str| record.get(key).and_then(Value::as_str);
+    let here = text("scope") == Some(Scope::User.name())
+        || text("projectPath").is_some_and(|project| Path::new(project) == workspace);
+    here && text("version").is_some_and(|version| version != wanted)
+}
+
+/// The records of the profile's plugins folder `folder`, when they can be changed.
+fn changeable_records(folder: &Path) -> Option<Map<String, Value>> {
+    let InstalledFile { object, unreadable } =
+        installed_plugins(&folder.join("installed_plugins.json")).ok()?;
+    (unreadable.is_none() && domain_remove::newer(&object).is_none()).then_some(object)
+}
+
+/// Points the outdated records of the plugins of `copies` at them. The records are read here, not
+/// before the copies were made, which takes long enough for another run to install or remove a
+/// plugin. A record keeps when it was installed, and a copy that no record names gets the
+/// `.orphaned_at` mark.
+fn renew_records(folder: &Path, copies: &[NewCopy], commit: Option<&str>, workspace: &Path) {
+    let Some(mut installed) = changeable_records(folder) else {
+        return;
+    };
+    let Some(plugins) = installed.get_mut("plugins").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let mut unused: Vec<PathBuf> = copies.iter().map(|copy| copy.path.clone()).collect();
+    for copy in copies {
+        let records = plugins.get_mut(&copy.key).and_then(Value::as_array_mut);
+        for record in records.into_iter().flatten() {
+            if !is_outdated(record, &copy.version, workspace) {
+                continue;
+            }
+            let old = record.get("installPath").and_then(Value::as_str);
+            unused.extend(old.map(PathBuf::from));
+            record["installPath"] = copy.path.display().to_string().into();
+            record["version"] = copy.version.as_str().into();
+            record["lastUpdated"] = process::iso_time(process::now_ms()).into();
+            if let Some(commit) = commit {
+                record["gitCommitSha"] = commit.into();
+            }
+        }
+    }
+    if write_json(&folder.join("installed_plugins.json"), &installed).is_err() {
+        return;
+    }
+    if let Some(table) = installed.get("plugins").and_then(Value::as_object) {
+        for copy in &unused {
+            remove::mark_unused(folder, table, copy);
+        }
+    }
 }
 
 /// The profile's skills folder, with the home folder as `~`, as an `@skills-dir` refusal shows it
@@ -855,6 +936,15 @@ fn write_json(file: &Path, object: &Map<String, Value>) -> io::Result<()> {
     fs::write(file, serde_json::to_string_pretty(object)?)
 }
 
+/// Whether `path`, which is there, is in the folder `root` once every link is followed.
+fn stays_in(path: &Path, root: &Path) -> bool {
+    match (fs::canonicalize(path), fs::canonicalize(root)) {
+        (Ok(path), Ok(root)) => path.starts_with(root),
+        (Err(error), _) => error.kind() == io::ErrorKind::NotFound,
+        _ => false,
+    }
+}
+
 /// Whether `path` is below `root`, by plain folder names only.
 fn inside(path: &Path, root: &Path) -> bool {
     path.strip_prefix(root).is_ok_and(|rest| {
@@ -867,7 +957,7 @@ fn inside(path: &Path, root: &Path) -> bool {
 
 /// Makes `to` a copy of the folder `from`: the copy is made beside it first, and only a complete
 /// one takes the place of what was there, stale files and all.
-fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
+fn replace_tree(from: &Path, to: &Path, bound: Option<&Path>) -> io::Result<()> {
     let (Some(parent), Some(name)) = (to.parent(), to.file_name()) else {
         return Err(io::Error::other("no folder to install into"));
     };
@@ -876,7 +966,7 @@ fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
     staging.push(format!(".{}.partial", std::process::id()));
     let staging = parent.join(staging);
     let _ = fs::remove_dir_all(&staging);
-    if let Err(error) = copy_tree(from, &staging, &mut Vec::new()) {
+    if let Err(error) = copy_tree(from, &staging, bound, &mut Vec::new()) {
         let _ = fs::remove_dir_all(&staging);
         return Err(error);
     }
@@ -891,8 +981,13 @@ fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Copies the folder `from` and everything in it to `to`, following links. `copying` holds the
 /// folders being copied, as their real paths: a link to one of them, which would copy without
-/// end, ends the install.
-fn copy_tree(from: &Path, to: &Path, copying: &mut Vec<PathBuf>) -> io::Result<()> {
+/// end, ends the install, and so does a link out of `bound`.
+fn copy_tree(
+    from: &Path,
+    to: &Path,
+    bound: Option<&Path>,
+    copying: &mut Vec<PathBuf>,
+) -> io::Result<()> {
     let real = fs::canonicalize(from)?;
     if copying.contains(&real) {
         return Err(io::Error::other(format!(
@@ -906,8 +1001,15 @@ fn copy_tree(from: &Path, to: &Path, copying: &mut Vec<PathBuf>) -> io::Result<(
         let entry = entry?;
         let source = entry.path();
         let target = to.join(entry.file_name());
+        let linked = fs::symlink_metadata(&source)?.is_symlink();
+        if linked && bound.is_some_and(|bound| !stays_in(&source, bound)) {
+            return Err(io::Error::other(format!(
+                "{} links out of its marketplace",
+                source.display()
+            )));
+        }
         if fs::metadata(&source)?.is_dir() {
-            copy_tree(&source, &target, copying)?;
+            copy_tree(&source, &target, bound, copying)?;
         } else {
             fs::copy(&source, &target)?;
         }
@@ -962,6 +1064,59 @@ mod tests {
     }
 
     #[test]
+    fn an_update_keeps_what_other_runs_did_while_it_copied() {
+        let scratch = profile::tests::Scratch::new("renewed-records");
+        let folder = &scratch.0;
+        let cache = |plugin: &str, version: &str| {
+            let path = folder.join("cache/m").join(plugin).join(version);
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let record = |plugin: &str, version: &str, project: Option<&str>| {
+            let path = cache(plugin, version).display().to_string();
+            let mut record = json!({
+                "scope": "user", "installPath": path, "version": version, "installedAt": "then"
+            });
+            if let Some(project) = project {
+                record["scope"] = "project".into();
+                record["projectPath"] = project.into();
+            }
+            record
+        };
+        // As it is once another run installed `b` and uninstalled `c`.
+        let installed = json!({"version": 2, "plugins": {
+            "a@m": [
+                record("a", "1.0.0", None),
+                record("a", "1.0.0", Some("here")),
+                record("a", "0.9.0", Some("elsewhere")),
+            ],
+            "b@m": [record("b", "1.0.0", None)],
+        }});
+        let file = folder.join("installed_plugins.json");
+        write_json(&file, installed.as_object().unwrap()).unwrap();
+        let copies = ["a", "c"].map(|plugin| NewCopy {
+            key: format!("{plugin}@m"),
+            version: "2.0.0".into(),
+            path: cache(plugin, "2.0.0"),
+        });
+        renew_records(folder, &copies, Some("abc"), Path::new("here"));
+        let plugins = changeable_records(folder).unwrap()["plugins"].clone();
+        let records = plugins["a@m"].as_array().unwrap();
+        let versions: Vec<&Value> = records.iter().map(|record| &record["version"]).collect();
+        assert_eq!(versions, ["2.0.0", "2.0.0", "0.9.0"]);
+        assert_eq!(records[0]["installedAt"], "then");
+        assert_eq!(records[0]["gitCommitSha"], "abc");
+        assert_eq!(plugins["b@m"], installed["plugins"]["b@m"]);
+        assert!(plugins.get("c@m").is_none());
+        let marked = |plugin: &str, version: &str| {
+            let mark = cache(plugin, version).join(".orphaned_at");
+            mark.is_file()
+        };
+        assert!(marked("a", "1.0.0") && marked("c", "2.0.0"));
+        assert!(!marked("a", "2.0.0") && !marked("a", "0.9.0") && !marked("b", "1.0.0"));
+    }
+
+    #[test]
     fn only_plain_folder_names_are_inside() {
         let root = Path::new("cache");
         assert!(inside(Path::new("cache/m/p/1.0.0"), root));
@@ -1005,7 +1160,7 @@ mod tests {
         fs::write(elsewhere.join("b.md"), "b").unwrap();
         link_folder(&elsewhere, &from.join("linked"));
         let to = scratch.0.join("copy");
-        copy_tree(&from, &to, &mut Vec::new()).unwrap();
+        copy_tree(&from, &to, None, &mut Vec::new()).unwrap();
         assert_eq!(
             fs::read_to_string(to.join("inner").join("a.md")).unwrap(),
             "a"
@@ -1015,7 +1170,7 @@ mod tests {
             "b"
         );
         link_folder(&from, &from.join("inner").join("up"));
-        let error = copy_tree(&from, &scratch.0.join("again"), &mut Vec::new()).unwrap_err();
+        let error = copy_tree(&from, &scratch.0.join("again"), None, &mut Vec::new()).unwrap_err();
         assert!(
             error.to_string().ends_with("links to a folder it is in"),
             "{error}"

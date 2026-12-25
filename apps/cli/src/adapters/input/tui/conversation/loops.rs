@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::adapters::output::commands;
-use crate::application::tools::cron::Fired;
+use crate::application::tools::cron::{Fired, Missed};
 use crate::domain::looping;
 
 /// The last /loop wake-up the shell ran, under whose row a later quiet one folds.
@@ -30,6 +30,23 @@ pub(super) struct Scheduled {
     pub(super) row: usize,
     /// Whether a wake-up, not a Cron job, runs it.
     pub(super) wake_up: bool,
+    /// The missed jobs `message` tells the Model of, which then leave the durable file; none
+    /// where it runs a job.
+    pub(super) missed: Vec<String>,
+}
+
+impl Scheduled {
+    /// What tells the Model of missed one-shot jobs, at the transcript's entry `row`: no row
+    /// shows it (fixtures/background/cron-durable-120x40.json, missed).
+    pub(super) fn missed(missed: Missed, row: usize) -> Scheduled {
+        Scheduled {
+            prompt: missed.note.clone(),
+            message: Message::User(missed.note),
+            row,
+            wake_up: false,
+            missed: missed.ids,
+        }
+    }
 }
 
 impl Conversation {
@@ -41,7 +58,10 @@ impl Conversation {
     /// Draws the row of the due job or wake-up `fired` and gives what it sends. A wake-up of an
     /// unchanged tick folds the tick before it, when nothing came since, and its row counts the
     /// ticks folded. A `/loop` prompt, where the command is offered (`loops`), is expanded and
-    /// echoed as a typed one is, and an autonomous sentinel stands for the check it names.
+    /// echoed as a typed one is, and an autonomous sentinel stands for the check it names. The
+    /// last run of a recurring job is sent with the note that the job ended, a text of its own
+    /// after the prompt, which no row shows (fixtures/background/cron-durable-120x40.json,
+    /// last-run).
     pub(super) fn scheduled(
         &mut self,
         fired: Fired,
@@ -115,11 +135,31 @@ impl Conversation {
                 other => other,
             };
         }
+        if let Some(note) = fired.ended {
+            message = match message {
+                Message::ExpandedPrompt {
+                    line,
+                    metadata,
+                    body,
+                } => Message::ExpandedPrompt {
+                    line,
+                    metadata,
+                    body: format!("{body}\n\n{note}"),
+                },
+                Message::User(sent) => Message::ExpandedPrompt {
+                    line: prompt.clone(),
+                    metadata: format!("{sent}\n"),
+                    body: note,
+                },
+                other => other,
+            };
+        }
         Scheduled {
             prompt,
             message,
             row: at,
             wake_up: fired.wake_up.is_some(),
+            missed: Vec::new(),
         }
     }
 

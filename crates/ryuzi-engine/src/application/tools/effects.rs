@@ -253,6 +253,9 @@ pub struct ShellRun {
     pub timed_out: bool,
 }
 
+/// Work on the Workspace's files that goes on beside the Session ([`Effects::beside`]).
+pub type Work = Box<dyn FnOnce(&mut dyn Effects) + Send>;
+
 /// A command started in the background: its ID and the file its output goes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
@@ -442,6 +445,27 @@ pub trait Effects {
     fn process_started(&self) -> Option<u64> {
         None
     }
+    /// Whether the process `pid` still runs, the one that started at `started` where that is
+    /// known, for a job of the durable file that another process made.
+    fn process_runs(&self, _pid: u32, _started: Option<u64>) -> bool {
+        false
+    }
+    /// Takes the lock file at `path` for this process, or keeps it: false while another process
+    /// that runs holds it. It is given up when the effects are dropped, or for another path.
+    fn hold_lock(&mut self, _path: &Path) -> bool {
+        true
+    }
+    /// Keeps other processes from changing the file at `path` for as long as what it gives is
+    /// held, once one that changes it now is done; `None` where that cannot be.
+    fn lock_change(&mut self, _path: &Path) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+    /// Does `work` on a thread of its own, one after another, and returns at once, so that no
+    /// frame waits for a slow drive. The effects it is given hold the same lock file. Gives
+    /// `work` back where there is no such thread.
+    fn beside(&mut self, work: Work) -> Option<Work> {
+        Some(work)
+    }
     /// Makes the worktree an EnterWorktree call asks for in the repository that holds `working`,
     /// named `name` or a generated name, with the `worktree` settings of `working`'s project, and
     /// locks it for this process (ADR 0087).
@@ -503,11 +527,13 @@ pub trait Effects {
     }
     /// Makes the worktree `name` an Agent call with isolation "worktree" asks for, in the
     /// repository that holds `working`, with the `worktree` settings of `working`'s project, and
-    /// locks it for the sub-agent (F12 R61; ADR 0087).
+    /// locks it for the sub-agent (F12 R61; ADR 0087). Once `cancel` stops the sub-agent, it waits
+    /// for no answer of origin and makes none.
     fn make_agent_worktree(
         &mut self,
         _working: &Path,
         _name: &str,
+        _cancel: &Cancel,
     ) -> Result<super::agent::Checkout, worktree::Unmade> {
         Err(worktree::Unmade::NotARepository)
     }
@@ -857,8 +883,9 @@ impl Effects for Box<dyn Effects + Send> {
         &mut self,
         working: &Path,
         name: &str,
+        cancel: &Cancel,
     ) -> Result<super::agent::Checkout, worktree::Unmade> {
-        (**self).make_agent_worktree(working, name)
+        (**self).make_agent_worktree(working, name, cancel)
     }
     fn git_status(&self, dir: &Path) -> Option<GitStatus> {
         (**self).git_status(dir)
@@ -951,6 +978,22 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn process_started(&self) -> Option<u64> {
         (**self).process_started()
+    }
+
+    fn process_runs(&self, pid: u32, started: Option<u64>) -> bool {
+        (**self).process_runs(pid, started)
+    }
+
+    fn hold_lock(&mut self, path: &Path) -> bool {
+        (**self).hold_lock(path)
+    }
+
+    fn lock_change(&mut self, path: &Path) -> Option<Box<dyn std::any::Any>> {
+        (**self).lock_change(path)
+    }
+
+    fn beside(&mut self, work: Work) -> Option<Work> {
+        (**self).beside(work)
     }
 }
 

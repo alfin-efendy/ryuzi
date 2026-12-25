@@ -583,9 +583,7 @@ fn used(input: u64, output: u64) -> Usage {
 
 /// The shell's Actions on `ran`, whose Agent calls launch background sub-agents.
 fn launching(ran: &Ran) -> SharedActions<Ran> {
-    let actions = shell_actions(ran);
-    tools::judged(&actions.lock().unwrap().judgement()).background_agents = true;
-    actions
+    shell_actions(ran)
 }
 
 /// Runs a Turn of `prompt` on `chat` with the shell's `actions` through `handle` to its end,
@@ -1148,7 +1146,6 @@ fn interrupting_a_shell_turn_stops_its_monitor_beside_a_running_sub_agent() {
     let mut handle = Handle::new(environment());
     let tasks = Tasks::default();
     let actions = bash_actions(tasks.clone(), false);
-    tools::judged(&actions.lock().unwrap().judgement()).background_agents = true;
     first
         .send((vec![agent("call-a", "A", "Say A.")], Usage::default()))
         .unwrap();

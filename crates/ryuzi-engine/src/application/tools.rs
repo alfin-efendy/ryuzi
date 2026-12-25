@@ -12,7 +12,7 @@ mod effects;
 use effects::Worker;
 pub use effects::{
     Answer, Attachments, Cancel, Change, Check, Effects, Inquiry, Offer, Question, Report,
-    ShellCommand, ShellRun, Task,
+    ShellCommand, ShellRun, Task, Work,
 };
 #[cfg(any(test, feature = "testing"))]
 pub use effects::{FilePause, ToolStep};
@@ -1269,13 +1269,17 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(policy, places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-        actions.enable_agents(&Default::default(), Vec::new(), None);
+        // Without the fork type a call can wait for its sub-agent.
+        let switches = agent::Switches {
+            fork: agent::Fork::Off,
+            ..Default::default()
+        };
+        actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
         let agent = call(
             "a",
             "Agent",
             r#"{"description":"Check","prompt":"Check","run_in_background":false}"#,
         );
-        // The shell has no fork type, so its Agent tool is the description without it.
         assert!(actions
             .offered()
             .iter()
@@ -3528,6 +3532,13 @@ mod tests {
         unreadable: Option<PathBuf>,
         /// The files a write to fails.
         pub(super) unwritable: Vec<PathBuf>,
+        /// The other processes that run.
+        pub(super) processes: Vec<u32>,
+        /// Whether another process holds every lock file.
+        pub(super) locked: bool,
+        /// The work given to go on beside the Session, which the test does; without it, such work
+        /// is done at once.
+        pub(super) beside: Option<Vec<Work>>,
         /// Why a background job cannot be written.
         pub(super) unrecorded: Option<String>,
         /// What a check of the Session's worktree finds, when git can tell.
@@ -3704,6 +3715,22 @@ mod tests {
         }
 
         /// The file at `path`, its name's case ignored as on Windows.
+        fn process_runs(&self, pid: u32, _started: Option<u64>) -> bool {
+            self.processes.contains(&pid)
+        }
+
+        fn hold_lock(&mut self, _path: &Path) -> bool {
+            !self.locked
+        }
+
+        fn beside(&mut self, work: Work) -> Option<Work> {
+            match &mut self.beside {
+                Some(works) => works.push(work),
+                None => return Some(work),
+            }
+            None
+        }
+
         fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
             self.files
                 .iter()

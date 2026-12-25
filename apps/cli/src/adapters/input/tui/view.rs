@@ -24,6 +24,7 @@ use super::menu::Menu;
 use super::mermaid;
 use super::printable;
 use super::result_clicks::{blank, Hover, Target};
+use super::rewind;
 use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
@@ -756,13 +757,22 @@ impl DraftView {
 }
 
 /// The glyph and space before a notice in the transcript.
-const NOTICE: &str = "∷ ";
+pub(super) const NOTICE: &str = "∷ ";
 
 /// An entry of the transcript above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     /// The manually compacted context is visible in the detailed transcript only.
     Summary(String),
+    /// Where the classic renderer's screen starts after a compaction, in place of the Turns that
+    /// are no longer sent (fixtures/context/compact-classic-120x40.json): the banner and, for a
+    /// Session with a journal, the line that names its file.
+    Compacted {
+        /// The journal's path as the screen shows it.
+        path: Option<String>,
+        /// The `/rewind` point of the `/compact` command, whose restore keeps the summary.
+        command: Option<usize>,
+    },
     /// A validation error visible only in the detailed transcript.
     ToolError(Vec<String>),
     /// An entry of a /loop tick that changed nothing, folded under the next tick's row: visible
@@ -1000,6 +1010,17 @@ impl Entry {
                 laid
             }
             Entry::ToolError(lines) => result_rows(lines, width),
+            Entry::Compacted { path, .. } => {
+                let mut laid = Laid::from(vec![rewind::COMPACTED_BANNER.to_owned()]);
+                if let Some(path) = path {
+                    let line = rewind::saved_line(path);
+                    let column = width.saturating_sub(2);
+                    laid.append(Laid::wrapped(&line, column, "  ", "  "));
+                }
+                // With the blank row between entries, two stand below (compact-classic-120x40.json).
+                laid.push(String::new());
+                laid
+            }
             // The detailed transcript draws what it holds instead.
             Entry::Folded(_) => Laid::default(),
             Entry::Refusal(line) | Entry::Pasted(line) | Entry::CallError { shown: line, .. } => {
@@ -1398,6 +1419,87 @@ fn changed_lines(entry: &Entry) -> Option<(usize, usize)> {
     }
 }
 
+/// Whether the call of another tool that `entry` shows failed; None for any other entry. These are
+/// the calls the focus view counts as 'called 1 tool' (chunk-xghz0rbr.js, `otherToolCount`). A
+/// Skill call that a rule refuses keeps its rows: no recording shows it in the focus view.
+fn other_call(entry: &Entry) -> Option<bool> {
+    const NAMED: [&str; 6] = [
+        "● Skill(",
+        "● Fetch(",
+        "● Web Search(",
+        "● Monitor(",
+        "● Cron",
+        "● Stop Task",
+    ];
+    let named = |row: &str| NAMED.iter().any(|name| row.starts_with(name));
+    match entry {
+        Entry::OwnCall { failed, .. } => Some(*failed),
+        Entry::SuccessfulCall(rows) => named(rows.first()?).then_some(false),
+        // A stopped teammate.
+        Entry::Rows(rows) => (rows.first()? == "● Stop Task").then_some(false),
+        Entry::Answered { row, result } => {
+            let refused = |line: &String| line.ends_with("blocked by permission rules");
+            (named(row) && !result.first().is_some_and(refused)).then_some(true)
+        }
+        Entry::Row(row) => match row.as_str() {
+            "  Ran 1 call" => Some(false),
+            "  Ran 1 call · 1 failed" => Some(true),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Counts what `entry` adds to a focus summary, and gives the messages of the reference it stands
+/// for: a group is one, any other call is one and its result. None for an entry no summary holds.
+/// The errors of tools Ryuzi lacks that joined a call's rows are failed calls of their own.
+fn sum(entry: &Entry, counts: &mut grouped::Counts) -> Option<usize> {
+    if let Entry::Group(members) = entry {
+        counts.add(members.iter());
+        return Some(1);
+    }
+    if let Some((added, removed)) = changed_lines(entry) {
+        counts.edits += 1;
+        counts.added += added;
+        counts.removed += removed;
+        counts.failed += usize::from(matches!(entry, Entry::FileError { .. }));
+    } else {
+        counts.failed += usize::from(other_call(entry)?);
+        counts.others += 1;
+    }
+    let missing = match entry {
+        Entry::Rows(rows)
+        | Entry::SuccessfulCall(rows)
+        | Entry::FileChange { rows, .. }
+        | Entry::FileError { rows, .. } => results::joined_errors(rows).len(),
+        _ => 0,
+    };
+    counts.others += missing;
+    counts.failed += missing;
+    Some(2 + 2 * missing)
+}
+
+/// What the focus view knows of the running Turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Live {
+    /// The first two cells of the row of running calls.
+    pub blink: &'static str,
+    pub call: LiveCall,
+}
+
+/// The call a running Turn shows, for the summary of the calls before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LiveCall {
+    /// No call is shown.
+    None,
+    /// A read, a command or a file change: its rows stand for the whole summary.
+    Joins,
+    /// A call of another tool, which the summary counts in place of its rows.
+    Other,
+    /// A call no summary counts.
+    Apart,
+}
+
 /// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
 const PEER_PREVIEW: usize = 120;
 
@@ -1493,6 +1595,12 @@ pub fn export(
     for entry in transcript {
         let entry = match entry {
             Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
+            // An export names no file and calls the earlier Turns history
+            // (compact-classic-120x40.json, the exports).
+            Entry::Compacted { .. } => Entry::Rows(vec![
+                format!("{NOTICE}Conversation compacted (ctrl+o for history)"),
+                String::new(),
+            ]),
             Entry::Group(members) if grouped::silent(members) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Refusal(text) | Entry::CallError { shown: text, .. } => {
@@ -1986,6 +2094,8 @@ pub struct Frame<'a> {
     pub show_all: bool,
     pub verbose: bool,
     pub focus: bool,
+    /// The running Turn, in the focus view of the conversation itself.
+    pub(super) live: Option<Live>,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
     pub(super) anchor: Option<ScrollAnchor>,
@@ -2533,6 +2643,7 @@ struct LayoutInputs {
     hidden_notices: Vec<String>,
     detailed: bool,
     focus: bool,
+    live: Option<Live>,
     verbose: bool,
     plain_code: bool,
     colours: Colours,
@@ -2568,6 +2679,12 @@ impl Frame<'_> {
             hidden_notices: self.hidden_notices.clone(),
             detailed: self.detailed,
             focus: self.focus,
+            // Its mark blinks: the rest of a Turn keeps the layout.
+            live: self.live.filter(|live| {
+                let last = self.transcript.last();
+                live.call == LiveCall::Other
+                    || last.is_some_and(|entry| sum(entry, &mut Default::default()).is_some())
+            }),
             verbose: self.verbose,
             plain_code: self.plain_code,
             colours: self.colours,
@@ -2631,64 +2748,58 @@ impl Frame<'_> {
         let mut hidden = 0;
         // The entries of a focus summary a click opened: its first and its last.
         let mut shown_summary: Option<(usize, usize)> = None;
+        // What the summary that the running Turn may still add to counts.
+        let mut calling: Option<grouped::Counts> = None;
         while let Some((index, entry)) = entries.next() {
             let rendered;
             let in_summary = shown_summary.filter(|&(_, last)| index <= last);
             // The entry a summary row, not yet opened, stands for.
             let mut summarized = None;
-            let entry = match entry {
-                _ if in_summary.is_none()
-                    && self.focus
-                    && !self.detailed
-                    && changed_lines(entry).is_some() =>
-                {
-                    let (mut plus, mut minus, mut failed) = (0, 0, 0);
-                    let mut files = 0;
-                    let mut next = Some(entry);
-                    while let Some((added, removed)) = next.and_then(changed_lines) {
-                        plus += added;
-                        minus += removed;
-                        failed += usize::from(matches!(next, Some(Entry::FileError { .. })));
-                        files += 1;
-                        next = self.transcript.get(index + files);
-                    }
-                    hidden += files * 2 - 1;
+            let run = match in_summary {
+                None if self.focus && !self.detailed => self.summary_run(index),
+                _ => None,
+            };
+            let entry = match (entry, run) {
+                (_, Some((_, last))) => {
+                    let mut counts = grouped::Counts::default();
+                    let messages: usize = (self.transcript[index..=last].iter())
+                        .filter_map(|entry| sum(entry, &mut counts))
+                        .sum();
+                    hidden += messages - 1;
                     if self.opened_by_click(index) {
-                        shown_summary = Some((index, index + files - 1));
+                        shown_summary = Some((index, last));
                         entry
                     } else {
-                        for _ in 1..files {
+                        for _ in index..last {
                             entries.next();
                         }
-                        let noun = if files == 1 { "file" } else { "files" };
-                        let mut summary = format!("  Edited {files} {noun}");
-                        if plus > 0 {
-                            summary.push_str(&format!(" +{plus}"));
-                        }
-                        if minus > 0 {
-                            summary.push_str(&format!(" -{minus}"));
-                        }
-                        if failed > 0 {
-                            summary.push_str(&format!(" · {failed} failed"));
+                        let live = self.live_after(last);
+                        match live.filter(|&call| counts.others > 0 || call == LiveCall::Other) {
+                            Some(LiveCall::Joins) => continue,
+                            Some(LiveCall::None | LiveCall::Other) => {
+                                calling = Some(counts);
+                                continue;
+                            }
+                            Some(LiveCall::Apart) | None => {}
                         }
                         summarized = Some(index);
-                        rendered = Entry::Row(summary);
+                        rendered = Entry::Row(counts.summary());
                         &rendered
                     }
                 }
-                Entry::Row(row) if hidden > 0 && row.starts_with("✻ Worked for ") => {
+                (Entry::Row(row), _) if hidden > 0 && row.starts_with("✻ Worked for ") => {
                     let noun = if hidden == 1 { "message" } else { "messages" };
                     rendered =
                         Entry::Row(format!("{row} · {hidden} {noun} hidden (/focus to show)"));
                     hidden = 0;
                     &rendered
                 }
-                Entry::Folded(folded) if self.detailed => folded,
-                Entry::CallError { detail, .. } if self.detailed => {
+                (Entry::Folded(folded), _) if self.detailed => folded,
+                (Entry::CallError { detail, .. }, _) if self.detailed => {
                     rendered = Entry::ToolError(detail.clone());
                     &rendered
                 }
-                _ => entry,
+                (entry, _) => entry,
             };
             let filtered = printable::entry(entry, printable::Place::Drawn { reveal });
             let entry = filtered.as_ref();
@@ -2935,6 +3046,15 @@ impl Frame<'_> {
             }
         }
         above.extend(agent_label);
+        if let Some(live) = self.live {
+            if live.call == LiveCall::Other {
+                calling.get_or_insert_default().others += 1;
+            }
+            if let Some(counts) = calling {
+                above.push(String::new());
+                above.push(format!("{}{}…", live.blink, counts.words(true)));
+            }
+        }
         if let Some(group) = &self.group {
             above.push(String::new());
             copying.append(group.copying.clone(), above.len(), 0);
@@ -3333,15 +3453,43 @@ impl Frame<'_> {
         out
     }
 
-    /// The entry a click opens `index` under: itself, or in the focus view the first of the file
-    /// results its summary stands for.
-    fn clicked_entry(&self, index: usize) -> usize {
-        let summed = |at: usize| changed_lines(&self.transcript[at]).is_some();
-        let mut first = index;
-        while self.focus && !self.detailed && first > 0 && summed(first) && summed(first - 1) {
-            first -= 1;
+    /// The call the running Turn shows, when it may still add to a summary that ends at `last`.
+    fn live_after(&self, last: usize) -> Option<LiveCall> {
+        let live = self.live.filter(|_| last + 1 == self.transcript.len());
+        live.map(|live| live.call)
+    }
+
+    /// The first and the last entry of the focus summary that stands for the one at `at`: the
+    /// calls that follow each other when one is of another tool, and file changes alone otherwise.
+    fn summary_run(&self, at: usize) -> Option<(usize, usize)> {
+        let entries = self.transcript;
+        let run = |joins: fn(&Entry) -> bool| {
+            if !joins(&entries[at]) {
+                return None;
+            }
+            let before = entries[..at].iter().rev().take_while(|e| joins(e));
+            let after = entries[at + 1..].iter().take_while(|e| joins(e));
+            Some((at - before.count(), at + after.count()))
+        };
+        let (first, last) = run(|entry| sum(entry, &mut Default::default()).is_some())?;
+        let mut counts = grouped::Counts::default();
+        for entry in &entries[first..=last] {
+            sum(entry, &mut counts);
         }
-        first
+        if counts.others > 0 || self.live_after(last) == Some(LiveCall::Other) {
+            return Some((first, last));
+        }
+        run(|entry| changed_lines(entry).is_some())
+    }
+
+    /// The entry a click opens `index` under: itself, or in the focus view the first of those its
+    /// summary stands for.
+    fn clicked_entry(&self, index: usize) -> usize {
+        let run = match self.focus && !self.detailed {
+            true => self.summary_run(index),
+            false => None,
+        };
+        run.map_or(index, |(first, _)| first)
     }
 
     /// Whether the entry at `index` is drawn opened by a click: only where the transcript draws

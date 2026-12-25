@@ -244,7 +244,19 @@ impl Provider for Recording {
         if let Some(error) = asked.and_then(|asked| self.failing.lock().unwrap().remove(asked)) {
             return Err(error);
         }
-        let held = asked.and_then(|asked| self.held.lock().unwrap().remove(asked));
+        // A fork's directive ends the message that answers the call that started it.
+        let directive = match request.messages.last() {
+            Some(crate::domain::session::Message::UserBlocks(blocks)) => match blocks.last() {
+                Some(Content::Text(text)) => text.rsplit_once("Directive: ").map(|(_, task)| task),
+                _ => None,
+            },
+            _ => None,
+        };
+        let held = {
+            let mut held = self.held.lock().unwrap();
+            let asked = asked.and_then(|asked| held.remove(asked));
+            asked.or_else(|| directive.and_then(|task| held.remove(task)))
+        };
         let slot = self.turns.as_ref().map(|turns| {
             let mut taken = self.taken.lock().unwrap();
             let free = |slot: &usize| !taken.contains(slot);

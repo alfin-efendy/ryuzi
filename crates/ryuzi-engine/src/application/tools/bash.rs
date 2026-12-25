@@ -15,7 +15,7 @@ use crate::domain::turn::{duration, reminder};
 /// The comparator reads it from BASH_MAX_OUTPUT_LENGTH, which no fixture measures and Ryuzi does
 /// not read.
 pub const OUTPUT_LIMIT: usize = 30_000;
-/// How much of a saved output the result previews.
+/// How much of a saved output the result previews, and of a moved command's its result keeps.
 const PREVIEW: usize = 2_000;
 /// What a failed command's text keeps of a long text: its first and last halves of this many
 /// characters, once it is longer than this and [`CUT_SLACK`] together (evidence
@@ -82,17 +82,37 @@ pub fn moves_at_timeout(command: &str) -> bool {
     first != Some("sleep")
 }
 
+/// What a command moved to the background at its timeout printed until then, `output`, as its
+/// result and its record keep it, without trailing white space: all of it, or, when it is longer
+/// than [`PREVIEW`], the whole lines at its end within that, after a line that names `file`, which
+/// holds everything (fixtures/background/bg-switch-long-output-print.json, long-lines).
+pub fn so_far(output: &str, file: &Path) -> String {
+    let end = utf16_suffix(output, PREVIEW);
+    if end.len() == output.len() {
+        return output.trim_end().to_owned();
+    }
+    let lines = match end.split_once('\n') {
+        Some((_, lines)) if !lines.is_empty() => lines,
+        _ => end,
+    };
+    format!(
+        "[\u{2026} earlier output omitted; full output: {}]\n{}",
+        file.display(),
+        lines.trim_start_matches('\n').trim_end()
+    )
+}
+
 /// The result of a command that reached its `limit` and was moved to the background as `id`, its
-/// output going to `file`, after it printed `output`: what it printed, without trailing white
-/// space, on a line of its own, then the comparator's functional sentences, with the limit in
-/// whole seconds rounded and at least 1, then Ryuzi's own guidance (ADR 0025, ADR 0079) with the
+/// output going to `file`, after it printed `output` ([`so_far`]): that on a line of its own,
+/// then the comparator's functional sentences, with the limit in whole
+/// seconds rounded and at least 1, then Ryuzi's own guidance (ADR 0025, ADR 0079) with the
 /// recorded facts: the end is notified, a command still running after the background limit is
 /// stopped and notified, it must not be started a second time, TaskStop stops it and Read reads
 /// its file (fixtures/background/bg-switch-auto-print.json, expect.moveResult).
 pub fn moved_at_timeout(id: &str, file: &Path, limit: Duration, output: &str) -> String {
     let seconds = ((limit.as_millis() as f64 / 1000.0 + 0.5).floor() as u64).max(1);
     let minutes = background_timeout(None).as_secs() / 60;
-    let before = match output.trim_end() {
+    let before = match output {
         "" => String::new(),
         printed => format!("{printed}\n"),
     };
@@ -505,7 +525,7 @@ pub fn background_record(id: &str, file: &Path, command: &str) -> Value {
 
 /// What a Bash call whose command print mode moved to the background at its `timeout_ms` gives
 /// besides its result text: the start's object with what the command printed until then,
-/// `output`, and that timeout last (fixtures/background/bg-switch-auto-print.json,
+/// `output` ([`so_far`]), and that timeout last (fixtures/background/bg-switch-auto-print.json,
 /// stdout.userRecords).
 pub fn moved_record(id: &str, file: &Path, command: &str, output: &str, timeout_ms: u64) -> Value {
     let mut record = background_record(id, file, command);
@@ -909,6 +929,27 @@ mod tests {
                  </persisted-output>"
             )
         );
+    }
+
+    /// Both sides of the bound, and what no recording holds, by the source's rule
+    /// (chunk-apeq4vjx.js, `Ixr`): a last line longer than the bound keeps its end.
+    #[test]
+    fn a_moved_commands_long_output_keeps_its_last_whole_lines() {
+        let file = Path::new("b1.output");
+        let omitted = "[\u{2026} earlier output omitted; full output: b1.output]";
+        let x = "x".repeat(2_000);
+        assert_eq!(so_far(&x, file), x);
+        assert_eq!(so_far(&format!("a{x}"), file), format!("{omitted}\n{x}"));
+        assert_eq!(
+            so_far(&format!("a{x}\n"), file),
+            format!("{omitted}\n{}", &x[1..])
+        );
+        let lines = format!("{x}\n\nlast one\nlast two\n");
+        assert_eq!(
+            so_far(&lines, file),
+            format!("{omitted}\nlast one\nlast two")
+        );
+        assert_eq!(so_far("\n", file), "");
     }
 
     #[test]

@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use super::super::{files, history, process};
 use super::decode::decode_records;
 use super::encode::{encode_review, encode_tool};
-use super::owner_lock::{acquire, owner, NOT_OWNER};
+use super::owner_lock::{acquire, owner, LOCK_FILLING, NOT_OWNER};
 use super::projects::{backups_of, profile_of};
 use super::record::{blocks_json, record_from, with_checksum, API_ERROR};
 use super::{backups, session_of, Entrypoint, OpenError};
@@ -166,7 +166,7 @@ impl Writer {
         entrypoint: Entrypoint,
     ) -> Result<(Writer, Vec<Record>), OpenError> {
         let mut writer = Writer::create(journal, cwd, entrypoint);
-        acquire(&writer.lock, &writer.nonce)?;
+        acquire(&writer.lock, &writer.nonce, LOCK_FILLING)?;
         writer.owned = true;
         let bytes = fs::read(&writer.journal).map_err(OpenError::Io)?;
         let mut prompts = Vec::new();
@@ -344,7 +344,7 @@ impl Writer {
             if let Some(project) = self.journal.parent() {
                 fs::create_dir_all(project)?;
             }
-            acquire(&self.lock, &self.nonce).map_err(|error| match error {
+            acquire(&self.lock, &self.nonce, LOCK_FILLING).map_err(|error| match error {
                 OpenError::Io(error) => error,
                 OpenError::InUse(pid) => io::Error::other(format!("in use by process {pid}")),
             })?;

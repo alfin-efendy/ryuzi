@@ -364,15 +364,7 @@ fn assert_options(group: &str, cases: usize) {
             continue;
         }
         compared += 1;
-        let (did, mut recorded) = replay(&fixture, case);
-        // Ryuzi fetches nothing (f10-extensions-and-hooks R56), so a source it would have to
-        // fetch is refused in its own words; the recording's are a failed fetch's.
-        if name == "link-unreachable" {
-            recorded.launches[0].1 =
-                "× Failed to add marketplace: Ryuzi does not fetch a marketplace from an \
-                 address; it adds one only from a folder\n"
-                    .to_owned();
-        }
+        let (did, recorded) = replay(&fixture, case);
         assert_eq!(did, recorded, "{name}");
     }
     assert_eq!(compared, cases, "{group}");
@@ -380,18 +372,7 @@ fn assert_options(group: &str, cases: usize) {
 
 /// The cases of plugin-marketplace-add-forms-print.json that Ryuzi answers otherwise. The gap of
 /// f10-extensions-and-hooks R55 in the ledger names them.
-const OTHERWISE: [&str; 15] = [
-    // A marketplace from a file (R56).
-    "form-manifest-file",
-    // Words the form does not take are an unsupported invocation.
-    "form-empty",
-    "form-two",
-    "form-none",
-    "form-dashes",
-    "form-bogus",
-    "form-json-value",
-    "resolve-empty",
-    "resolve-dash-owner",
+const OTHERWISE: [&str; 6] = [
     // `additionalMarketplaces` is not read as `extraKnownMarketplaces`.
     "user-alias",
     "user-both",

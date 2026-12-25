@@ -451,22 +451,24 @@ impl<E: Effects> Actions<E> {
     ) -> (ToolResult, Report) {
         match task {
             Ok(task) => {
-                // A monitor's result has no error member, as recorded
-                // (fixtures/background/bg-monitor-print.json, expected.toolResults[1]).
                 let moved_at_timeout = match &how {
                     Start::TimedOut(limit, output) => {
-                        Some((output.trim_end().to_owned(), limit.as_millis() as u64))
+                        let output = bash::so_far(output, &task.file);
+                        Some((output, limit.as_millis() as u64))
                     }
                     _ => None,
                 };
+                // A monitor's result has no error member, as recorded
+                // (fixtures/background/bg-monitor-print.json, expected.toolResults[1]).
                 let (text, is_error, watch) = match how {
                     Start::Moved => (bash::moved(&task.id, &task.file), Some(false), None),
                     Start::Forwarded => {
                         let text = bash::moved_for_message(&task.id, &task.file);
                         (text, Some(false), None)
                     }
-                    Start::TimedOut(limit, output) => {
-                        let text = bash::moved_at_timeout(&task.id, &task.file, limit, &output);
+                    Start::TimedOut(limit, _) => {
+                        let output = moved_at_timeout.as_ref().map_or("", |(output, _)| output);
+                        let text = bash::moved_at_timeout(&task.id, &task.file, limit, output);
                         (text, Some(false), None)
                     }
                     Start::Asked => {
