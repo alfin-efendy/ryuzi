@@ -695,4 +695,55 @@ mod tests {
             "the lock goes with its writer"
         );
     }
+
+    /// A Session whose journal holds a result of two pictures, written to its file and opened
+    /// again, sends the same blocks in its next request.
+    #[test]
+    fn a_reopened_session_sends_the_blocks_of_a_result_of_two_pictures() {
+        use crate::adapters::output::anthropic::tool_result_json;
+        let scratch = Scratch::new("journal-two-pictures");
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..ToolResult::ran("t1", "[Image: source: one.png]\nBETWEEN", None)
+        };
+        let written = vec![
+            prompt("Look."),
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
+                id: "t1".into(),
+                name: "mcp__probe__two_shots".into(),
+                input: Map::new(),
+            })])),
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(result.clone())])),
+        ];
+        let mut writer = writer(&scratch);
+        for record in &written {
+            writer.append(record).unwrap();
+        }
+        drop(writer);
+        let reopened = journal::reopen(records(&scratch));
+        // The reopened conversation ends with the reply a Session owes a result nobody answered.
+        let Some(Message::UserBlocks(blocks)) = reopened
+            .history
+            .iter()
+            .find(|message| matches!(message, Message::UserBlocks(_)))
+        else {
+            panic!("the results: {:?}", reopened.history)
+        };
+        let Content::ToolResult(back) = &blocks[0] else {
+            panic!("a result")
+        };
+        assert_eq!(back, &result);
+        assert_eq!(tool_result_json(back), tool_result_json(&result));
+    }
 }
