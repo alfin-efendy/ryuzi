@@ -490,7 +490,7 @@ pub enum Unloadable {
     Invalid { first: String, others: usize },
 }
 
-/// Declares the directory marketplace `name` at `path` in the user settings file `file`'s
+/// Declares the directory marketplace `name` at `path` in the settings file `file`'s
 /// `extraKnownMarketplaces`, keeping every other key in its place
 /// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep). An
 /// `extraKnownMarketplaces` that is not an object starts anew (evidence
@@ -581,7 +581,7 @@ fn change_plugins(
                 settings = in_schema_order(settings);
             }
             edit(&mut settings);
-            let unloadable = invalid_plugins(&settings);
+            let unloadable = invalid_values(&settings);
             (Value::Object(settings), unloadable)
         }
     };
@@ -594,23 +594,24 @@ fn change_plugins(
     Ok(unloadable)
 }
 
-/// Whether the comparator reads `settings` through its schema, as far as Ryuzi checks them: a
-/// `model` that is a string, an `extraKnownMarketplaces` that is an object, and an
-/// `enabledPlugins` that loads (`invalid_plugins`), where they are there. The comparator rewrites
+/// Whether the comparator reads `settings` through its schema, as far as Ryuzi checks them: an
+/// `extraKnownMarketplaces` that is an object, and a `model` and an `enabledPlugins` that load
+/// (`invalid_values`), where they are there. The comparator rewrites
 /// a file it reads so from what it read, and any other as it is (evidence
 /// 23f61f70-2f68-4074-b55f-cbc682e4957f: f01, e38; evidence 1f29efce-6959-4b90-8109-ce8517823f23:
 /// g15, g17, g18, g22).
 fn read_through_schema(settings: &Map<String, Value>) -> bool {
-    settings.get("model").is_none_or(Value::is_string)
-        && settings
-            .get("extraKnownMarketplaces")
-            .is_none_or(Value::is_object)
-        && invalid_plugins(settings).is_none()
+    settings
+        .get("extraKnownMarketplaces")
+        .is_none_or(Value::is_object)
+        && invalid_values(settings).is_none()
 }
 
 /// `settings` with the keys the comparator's settings schema knows first, in its order, then the
 /// others in their own order (a static reading of the schema; measured in evidence
-/// 1f29efce-6959-4b90-8109-ce8517823f23: g15, g17, g22). Only the top level is ordered.
+/// 1f29efce-6959-4b90-8109-ce8517823f23: g15, g17, g22). Below the top level, the keys of
+/// `permissions` and of each declared marketplace's source are ordered so too
+/// (fixtures/extensions/plugin-settings-key-order-print.json).
 fn in_schema_order(settings: Map<String, Value>) -> Map<String, Value> {
     let place = |key: &str| {
         SCHEMA_ORDER
@@ -620,8 +621,23 @@ fn in_schema_order(settings: Map<String, Value>) -> Map<String, Value> {
     };
     let mut entries: Vec<(String, Value)> = settings.into_iter().collect();
     entries.sort_by_cached_key(|(key, _)| place(key));
-    entries.into_iter().collect()
+    let mut settings: Map<String, Value> = entries.into_iter().collect();
+    if let Some(Value::Object(permissions)) = settings.get_mut("permissions") {
+        ordered(permissions, &PERMISSION_ORDER);
+    }
+    if let Some(Value::Object(marketplaces)) = settings.get_mut("extraKnownMarketplaces") {
+        for marketplace in marketplaces.values_mut() {
+            if let Some(Value::Object(source)) = marketplace.get_mut("source") {
+                ordered(source, &SOURCE_ORDER);
+            }
+        }
+    }
+    settings
 }
+
+/// The keys of a marketplace's source in the comparator's order (`source` before `path` is
+/// measured; the rest is a static reading of the schema).
+const SOURCE_ORDER: [&str; 5] = ["source", "repo", "url", "ref", "path"];
 
 /// The top-level keys of the comparator's settings schema, in its order. Its keys behind a feature
 /// or an environment variable are left out, so they come after these, as other keys do.
@@ -672,17 +688,24 @@ const SCHEMA_ORDER: &str = "$schema apiKeyHelper proxyAuthHelper awsCredentialEx
     remoteControlAtStartup remoteControl isolatePeerMachines daemonColdStart crossSessionInbound \
     remoteMessageReceipts autoUploadSessions inputNeededNotifEnabled agentPushNotifEnabled";
 
-/// Why `settings` does not load for its `enabledPlugins`: an array, or values that are neither
-/// true or false nor a list (c44, c45, d12, d17, d18).
-fn invalid_plugins(settings: &Map<String, Value>) -> Option<Unloadable> {
-    let invalid: Vec<String> = match settings.get("enabledPlugins")? {
-        Value::Object(enabled) => enabled
+/// Why `settings` does not load, for the values Ryuzi checks: a `model` that is not a string
+/// (fixtures/extensions/plugin-settings-key-order-print.json), and an `enabledPlugins` that is an
+/// array or holds values that are neither true or false nor a list (c44, c45, d12, d17, d18).
+fn invalid_values(settings: &Map<String, Value>) -> Option<Unloadable> {
+    let model = settings
+        .get("model")
+        .filter(|model| !model.is_string())
+        .map(|_| "model".to_owned());
+    let plugins: Vec<String> = match settings.get("enabledPlugins") {
+        None => Vec::new(),
+        Some(Value::Object(enabled)) => enabled
             .iter()
             .filter(|(_, on)| !matches!(on, Value::Bool(_) | Value::Array(_)))
             .map(|(key, _)| format!("enabledPlugins.{key}"))
             .collect(),
-        _ => vec!["enabledPlugins".to_owned()],
+        Some(_) => vec!["enabledPlugins".to_owned()],
     };
+    let invalid: Vec<String> = model.into_iter().chain(plugins).collect();
     let first = invalid.first()?.clone();
     Some(Unloadable::Invalid {
         first,

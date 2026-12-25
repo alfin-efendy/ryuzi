@@ -21,6 +21,7 @@ use super::{agents, commands, digest, instructions, process, profile};
 use crate::domain::agent;
 use crate::domain::command::{Command, Origin};
 use crate::domain::plugin::market::{self, EntrySource};
+use crate::domain::plugin::market_source::{self, Form, LinkRefusal};
 use crate::domain::plugin::name::{self, Operand, Unbacked};
 use crate::domain::plugin::{self, json as engine, Failure, Inventory, Plugin, Scope, Source};
 
@@ -422,9 +423,21 @@ pub enum Refusal {
     SourceNotFolder(PathBuf),
     /// At install, the scope's settings file at this path is not JSON.
     Settings(PathBuf),
-    /// At add, the user settings file at this path is not JSON; `known_marketplaces.json` has the
-    /// marketplace.
-    UserSettings(PathBuf),
+    /// At add, the scope's settings file at this path is not JSON; `known_marketplaces.json` has
+    /// the marketplace.
+    AddSettings(PathBuf),
+    /// The source `add` is given is no path, repository or web address.
+    SourceFormat,
+    /// The path `add` is given is not there.
+    NoSuchPath(PathBuf),
+    /// The path `add` is given is a file other than a marketplace's `.json`.
+    NotAJsonFile(PathBuf),
+    /// `--scope` names no scope.
+    UnknownScope(String),
+    /// An install link may not name the source.
+    Link(LinkRefusal),
+    /// The source an install link names is not added yet, and Ryuzi fetches none.
+    Unfetched,
     /// A file could not be read or written: the system's words.
     Io(String),
 }
@@ -454,38 +467,70 @@ fn no_profile() -> Refusal {
 /// What `plugin marketplace add` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Added {
-    /// The marketplace `name` is added from `path`. `moved` is the folder a marketplace of this
-    /// name was added from before (c54); `ignored` is the user settings file when it does not
-    /// load after the change, and why (c48).
+    /// The marketplace `name` is added from `path` and declared in the settings of `scope`.
+    /// `moved` is the folder a marketplace of this name was added from before (c54); `ignored`
+    /// is that settings file when it does not load after the change, and why (c48).
     New {
         name: String,
         path: String,
+        scope: Scope,
         moved: Option<String>,
         ignored: Option<(PathBuf, Unloadable)>,
     },
-    /// The marketplace was already on disk and was declared again in user settings
-    /// (static reading of the comparator's bundle, chunk-5kccqwjz.js).
-    Again(String),
+    /// The marketplace was already on disk and was declared again in the settings of `scope`.
+    Again {
+        name: String,
+        scope: Scope,
+        ignored: Option<(PathBuf, Unloadable)>,
+    },
+    /// The marketplace of this name is already added from the source an install link names;
+    /// nothing changed.
+    Linked(String),
 }
 
 /// Adds the directory marketplace at `source`, relative to `workspace`: it is recorded in
-/// `known_marketplaces.json` and then declared in the user settings, and the profile gains an
-/// empty `marketplaces` folder. Adding the same folder again leaves the marketplace record
-/// alone but still orders the user settings by schema (measured on 2026-12-14, ticket 42).
-/// An unreadable `known_marketplaces.json` refuses before anything
-/// is written; a folder without a marketplace manifest, or one whose manifest the schema or the
+/// `known_marketplaces.json` and then declared in the settings of the scope `scope` names, and the
+/// profile gains an empty `marketplaces` folder. Adding the same folder again leaves the
+/// marketplace record alone but still orders the settings by schema (measured on 2026-12-14,
+/// ticket 42). With `from_link`, as for an install link, the source must be one a link may name:
+/// one already added changes nothing, and any other would have to be fetched.
+/// A source that cannot be read, and then an unknown scope, refuse before anything is read or
+/// written (fixtures/extensions/plugin-marketplace-add-options-print.json). An unreadable
+/// `known_marketplaces.json` refuses before anything is written; a folder without a marketplace manifest, or one whose manifest the schema or the
 /// name rules refuse, after the `marketplaces` folder is made (evidence
 /// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
 /// 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d).
-pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal> {
+pub fn add_marketplace(
+    workspace: &Path,
+    source: &str,
+    scope: &str,
+    from_link: bool,
+) -> Result<Added, Refusal> {
+    let source = source.trim();
+    let location = instructions::normalize(&workspace.join(source));
+    let link = match from_link {
+        true => Some(market_source::link(source).map_err(Refusal::Link)?),
+        false => {
+            check_source(source, &location)?;
+            None
+        }
+    };
+    let scope = Scope::parse(scope).ok_or_else(|| Refusal::UnknownScope(scope.to_owned()))?;
     let folder = profile::data_dir()
         .as_deref()
         .map(plugins_dir)
         .ok_or_else(no_profile)?;
+    if let Some(link) = link {
+        if let Some(name) = added_from(&link)? {
+            return Ok(Added::Linked(name));
+        }
+        // The comparator has made the folder by the time it fetches.
+        fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
+        return Err(Refusal::Unfetched);
+    }
     let known_file = folder.join("known_marketplaces.json");
     let mut known = known_marketplaces(&known_file)?;
     fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
-    let location = instructions::normalize(&workspace.join(source));
     let file = manifest_path(&location, "marketplace.json");
     let Ok(bytes) = fs::read(&file) else {
         return Err(Refusal::NoMarketplaceFile(file));
@@ -520,7 +565,7 @@ pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal>
         .get(&name)
         .and_then(|entry| Some(entry.get("source")?.get("path")?.as_str()?.to_owned()));
     let again = before.as_deref() == Some(path.as_str());
-    let user = settings::user_settings_file().ok_or_else(no_profile)?;
+    let declaring = settings::scope_file(scope, workspace).ok_or_else(no_profile)?;
     if !again {
         let entry = json!({
             "source": {"source": "directory", "path": path},
@@ -530,20 +575,62 @@ pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal>
         known.insert(name.clone(), entry);
         write_json(&known_file, &known).map_err(refusal)?;
     }
-    let unloadable =
-        settings::add_marketplace(&user, &name, &path).map_err(|error| match error.kind() {
-            io::ErrorKind::InvalidData => Refusal::UserSettings(user.clone()),
+    let unloadable = settings::add_marketplace(&declaring, &name, &path).map_err(|error| {
+        match error.kind() {
+            io::ErrorKind::InvalidData => Refusal::AddSettings(declaring.clone()),
             _ => refusal(error),
-        })?;
+        }
+    })?;
+    let ignored = unloadable.map(|why| (declaring, why));
     if again {
-        return Ok(Added::Again(name));
+        return Ok(Added::Again {
+            name,
+            scope,
+            ignored,
+        });
     }
     Ok(Added::New {
         name,
         path,
+        scope,
         moved: before,
-        ignored: unloadable.map(|why| (user, why)),
+        ignored,
     })
+}
+
+/// Refuses a source `add` cannot read: one that is no path or address, and a path that is not
+/// there or is a file other than a `.json` one.
+fn check_source(source: &str, location: &Path) -> Result<(), Refusal> {
+    match market_source::form(source) {
+        Form::Other => Ok(()),
+        Form::Neither => Err(Refusal::SourceFormat),
+        Form::Path => match fs::metadata(location) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(Refusal::NoSuchPath(location.into()))
+            }
+            Ok(found) if found.is_file() && location.extension() != Some("json".as_ref()) => {
+                Err(Refusal::NotAJsonFile(location.into()))
+            }
+            // Any other failure shows when the manifest is read.
+            _ => Ok(()),
+        },
+    }
+}
+
+/// The name of the added marketplace an install link's `source` would reuse, if one is added from
+/// it. Nothing is written.
+pub fn linked_marketplace(source: &str) -> Result<Option<String>, Refusal> {
+    added_from(&market_source::link(source.trim()).map_err(Refusal::Link)?)
+}
+
+/// The name of the marketplace `known_marketplaces.json` records from the source `link`.
+fn added_from(link: &Value) -> Result<Option<String>, Refusal> {
+    let folder = profile::data_dir()
+        .as_deref()
+        .map(plugins_dir)
+        .ok_or_else(no_profile)?;
+    let known = known_marketplaces(&folder.join("known_marketplaces.json"))?;
+    Ok(market_source::known_as(&known, link))
 }
 
 fn settings_refusal(error: io::Error, file: PathBuf) -> Refusal {

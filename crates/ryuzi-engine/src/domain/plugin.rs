@@ -8,6 +8,7 @@
 
 pub mod json;
 pub mod market;
+pub mod market_source;
 pub mod name;
 
 use std::path::PathBuf;
@@ -46,6 +47,13 @@ pub enum Scope {
 }
 
 impl Scope {
+    /// The scope `name` names, in exactly its letters.
+    pub fn parse(name: &str) -> Option<Scope> {
+        [Scope::User, Scope::Project, Scope::Local]
+            .into_iter()
+            .find(|scope| scope.name() == name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Scope::User => "user",
