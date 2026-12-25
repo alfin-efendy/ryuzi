@@ -36,6 +36,8 @@ use crate::domain::background::{self, shown as plain, started_in, Launch, Source
 use crate::domain::permission::{self, Mode};
 use crate::domain::removal::Consent;
 
+mod removal;
+
 /// The composer's placeholder.
 const PLACEHOLDER: &str = "describe a task for a new session";
 /// What the empty view says below its sections, with Ryuzi's name (ADR 0003).
@@ -295,6 +297,7 @@ struct AgentView {
     draft: Draft,
     cleared: Option<String>,
     notice: Notice,
+    removals: removal::Removals,
 }
 
 impl AgentView {
@@ -317,6 +320,7 @@ impl AgentView {
             draft: Draft::default(),
             cleared: None,
             notice: Notice::None,
+            removals: removal::Removals::default(),
         }
     }
 
@@ -329,7 +333,8 @@ impl AgentView {
     }
 
     /// Takes the list `rows` read now; the pending rows it holds are pending no more.
-    fn update(&mut self, rows: Vec<Row>) {
+    fn update(&mut self, mut rows: Vec<Row>) {
+        self.removals.apply(&mut rows);
         self.pending
             .retain(|pending| !rows.iter().any(|row| row.short == pending.short));
         // `rm` ends a Session before it removes it.
@@ -345,7 +350,7 @@ impl AgentView {
     /// the newest.
     fn members(&self, section: Section) -> Vec<&Row> {
         let mut members: Vec<&Row> = (self.listed().into_iter())
-            .filter(|row| row.section == section)
+            .filter(|row| self.removals.place(row) == section)
             .collect();
         members.sort_by_key(|row| std::cmp::Reverse((row.order, row.created)));
         members
@@ -579,6 +584,9 @@ impl AgentView {
             let into_frame = elapsed.as_millis() % SPIN.as_millis();
             deadline = deadline.min(now + SPIN - Duration::from_millis(into_frame as u64));
         }
+        if let Some(until) = self.removals.deadline() {
+            deadline = deadline.min(until);
+        }
         if let Notice::Exit(since) | Notice::Clear(since) = self.notice {
             if since + EXIT_WINDOW > now {
                 deadline = deadline.min(since + EXIT_WINDOW);
@@ -598,6 +606,9 @@ impl AgentView {
             named.push(keys.to_owned());
             cut(&named.join(" · "))
         };
+        if let Some(asks) = self.removals.hint() {
+            return asks.to_owned();
+        }
         match &self.notice {
             Notice::Exit(since) if now < *since + EXIT_WINDOW => {
                 let running = self.running();
@@ -735,8 +746,14 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
             if selected {
                 marked = body.len();
             }
-            let opening = (view.opening.as_ref() == Some(&row.short)).then(|| row.opening());
-            let row = opening.as_ref().unwrap_or(row);
+            let changed = match view.opening.as_ref() == Some(&row.short) {
+                true => Some(row.opening()),
+                false => (view.removals.said(row)).map(|detail| Row {
+                    detail,
+                    ..row.clone()
+                }),
+            };
+            let row = changed.as_ref().unwrap_or(row);
             let name = view.name(row);
             body.push(entry(row, name, mark(selected), names, width, now, frame));
         }
@@ -899,6 +916,7 @@ fn show(
             );
             console.close(&[], false)?;
             let Some(short) = ran? else {
+                view.finish(&dispatches.1);
                 if let Some(short) = view.ends() {
                     let job = daemon::job(&profile, short);
                     if job.is_some_and(|job| background::unstarted(&job)) {
@@ -1032,6 +1050,10 @@ enum Answer {
     Dispatched(String, Option<String>),
     /// The service runs it, or why it does not.
     Ready(String, Result<(), String>),
+    /// It is stopped, or why that is not known.
+    Stopped(String, Option<String>),
+    /// What came of its removal with these consents.
+    Removed(String, Consent, daemon::Rm),
 }
 
 /// Shows `view` until it ends, or until it opens a Session: that one's short id, once the
@@ -1058,9 +1080,12 @@ fn run(
                         return Ok(Some(short));
                     }
                 }
+                Answer::Stopped(short, failure) => view.stop_answered(&short, failure),
+                Answer::Removed(short, consent, removed) => view.removed(&short, &consent, removed),
             }
         }
         let now = Instant::now();
+        view.expire(now);
         if refreshed.is_none_or(|at| now >= at + REFRESH) {
             let rows = |filter| -> Vec<Row> {
                 let sessions = daemon::sessions(profile, filter);
@@ -1103,7 +1128,16 @@ fn run(
             continue;
         }
         let now = Instant::now();
+        view.expire(now);
+        if view.gives_up(&input) {
+            continue;
+        }
         match input {
+            input if removal::pressed(&input) => {
+                for asked in view.ctrl_x(now, process::now_ms()) {
+                    removal::ask(profile, asked, sender, console.waker());
+                }
+            }
             Input::Key(Key::CtrlC) => match view.notice {
                 Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(None),
                 _ => view.notice = Notice::Exit(now),
@@ -1242,6 +1276,8 @@ mod tests {
     /// What the tests' new Sessions start with, in place of the recording's `Opus 5.5 · medium
     /// effort · ~\ws` (ADR 0001: the Model's id unchanged).
     const NEW_SESSIONS: &str = r"claude-opus-5-5 · medium effort · ~\ws";
+    const ACTIONS: &str =
+        include_str!("../../../../../../tests/fixtures/background/agent-view-actions-120x40.json");
 
     fn fixture(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
@@ -1293,7 +1329,7 @@ mod tests {
         screen(view, 120, 40, now, at)
     }
 
-    fn view() -> AgentView {
+    pub(super) fn view() -> AgentView {
         AgentView::new(NEW_SESSIONS.into())
     }
 
@@ -1442,7 +1478,7 @@ mod tests {
 
     /// A Session of agent-view-open-120x40.json, made at `created` and changed then last, its id
     /// its name's first word in the recording.
-    fn session(short: &str, section: Section, created: u64) -> Row {
+    pub(super) fn session(short: &str, section: Section, created: u64) -> Row {
         let (name, detail) = match short {
             "ask" => ("ASK_PROMPT", "approve Bash: mkdir open-marker"),
             "late" => ("LATE_PROMPT", "approve Bash: mkdir late-marker"),
@@ -1472,7 +1508,7 @@ mod tests {
     }
 
     /// The four Sessions the launches `arrows`, `headings` and `open` start with.
-    fn four() -> Vec<Row> {
+    pub(super) fn four() -> Vec<Row> {
         vec![
             session("idle", Section::Working, 1),
             session("done", Section::Completed, 2),
@@ -1485,11 +1521,27 @@ mod tests {
         fixture(OPEN)["launches"].as_array().unwrap().clone()
     }
 
-    /// Whether `view` shows the recorded screen `label` of `launch`: every row but the ages and
-    /// the star's frame, which tests of their own compare.
+    /// The recorded screen `label` of the launch `launch` in agent-view-actions-120x40.json.
+    pub(super) fn action(launch: &str, label: &str) -> Vec<String> {
+        let launches = fixture(ACTIONS)["launches"].take();
+        let of = (launches.as_array().unwrap().iter()).find(|of| of["label"] == launch);
+        recorded(of.unwrap(), label)
+    }
+
+    /// As [`assert_shows`], against agent-view-actions-120x40.json.
+    pub(super) fn assert_action(view: &AgentView, launch: &str, label: &str) {
+        assert_screen(view, action(launch, label), &format!("{launch} {label}"));
+    }
+
     fn assert_shows(view: &AgentView, launch: &str, label: &str) {
         let launches = opened();
         let of = (launches.iter()).find(|of| of["label"] == launch).unwrap();
+        assert_screen(view, recorded(of, label), &format!("{launch} {label}"));
+    }
+
+    /// Whether `view` shows the recorded screen `want`: every row but the ages and the star's
+    /// frame, which tests of their own compare.
+    fn assert_screen(view: &AgentView, want: Vec<String>, label: &str) {
         let plain = |rows: Vec<String>| -> Vec<String> {
             let still = |(at, c): (usize, char)| match at == 2 && "·✢*✶✻✽".contains(c) {
                 true => '✻',
@@ -1508,9 +1560,9 @@ mod tests {
                 .collect()
         };
         let got = plain(shown(view, 10, Instant::now()));
-        let want = plain(recorded(of, label));
+        let want = plain(want);
         for (index, (got, want)) in got.iter().zip(&want).enumerate() {
-            assert_eq!(got, want, "{launch} {label}: row {index}");
+            assert_eq!(got, want, "{label}: row {index}");
         }
     }
 

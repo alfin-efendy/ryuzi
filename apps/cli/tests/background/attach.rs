@@ -24,7 +24,7 @@ use common::shell::{
 };
 
 const ATTACH: &str = include_str!("../../../../tests/fixtures/background/attach-120x40.json");
-const ACTIONS: &str =
+pub(super) const ACTIONS: &str =
     include_str!("../../../../tests/fixtures/background/agent-view-actions-120x40.json");
 const DRAFT: &str =
     include_str!("../../../../tests/fixtures/background/attach-failed-and-draft-120x40.json");
