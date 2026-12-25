@@ -1954,6 +1954,64 @@ fn mcp_image_result_error_without_a_text_says_unknown_error() {
     assert_eq!(sent["is_error"], true, "{sent}");
 }
 
+/// The reference decodes with `atob`: white space is dropped and no padding is needed. A
+/// picture whose data has a line break, or lacks its padding, is a picture.
+#[test]
+fn mcp_image_result_base64_with_white_space_or_without_padding_is_a_picture() {
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
+    let case = blocks_case("b");
+    // One byte after the PNG's last chunk, which no decoder reads: the data has padding to drop.
+    let mut bytes = STANDARD
+        .decode(case["peerResult"]["content"][0]["data"].as_str().unwrap())
+        .unwrap();
+    bytes.push(0);
+    let data = STANDARD.encode(&bytes);
+    assert!(data.ends_with('='), "the picture's data has padding to drop");
+    let mut case = case;
+    case["peerResult"]["content"][0]["data"] = json!(data);
+    let (head, tail) = data.split_at(40);
+    for (what, shaped) in [
+        ("line break", format!("{head}\r\n{tail}")),
+        ("tab and space", format!("{head}\t {tail}")),
+        ("no padding", data.trim_end_matches('=').to_owned()),
+    ] {
+        let mut case = case.clone();
+        case["peerResult"]["content"][0]["data"] = json!(shaped);
+        let run = blocks_run(&case);
+        let sent = blocks_sent(&run, &case);
+        let blocks = sent["content"].as_array().unwrap_or_else(|| panic!("{what}: {sent}"));
+        assert_eq!(blocks.len(), 3, "{what}: {sent}");
+        assert_eq!(blocks[0]["source"]["data"], data, "{what}");
+        assert_eq!(blocks[2]["text"], case["peerResult"]["content"][1]["text"], "{what}");
+    }
+}
+
+/// Bytes none of the four formats own are saved under the extension of the type the server
+/// declared, and as the codec makes of them they are no picture.
+#[test]
+fn mcp_image_result_bytes_of_no_format_keep_the_declared_extension() {
+    let mut case = blocks_case("x-not-picture");
+    case["peerResult"]["content"][1]["mimeType"] = json!("image/webp");
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    let blocks = sent["content"].as_array().unwrap_or_else(|| panic!("{sent}"));
+    let source = blocks[2]["text"].as_str().unwrap();
+    assert!(source.starts_with("[Image source: ") && source.ends_with(".webp]"), "{source}");
+}
+
+/// Any other character than the alphabet, white space and padding fails the whole result.
+#[test]
+fn mcp_image_result_other_characters_in_the_data_fail_the_result() {
+    for shaped in ["!!not base64!!", "AAA*AAAA", "AAAA=AAA"] {
+        let mut case = blocks_case("b");
+        case["peerResult"]["content"][0]["data"] = json!(shaped);
+        let run = blocks_run(&case);
+        let sent = blocks_sent(&run, &case);
+        assert_eq!(sent["is_error"], true, "{shaped}: {sent}");
+        assert!(sent["content"].as_str().unwrap().contains("not valid base64"), "{shaped}: {sent}");
+    }
+}
+
 #[test]
 fn mcp_image_result_wrong_mime_type_goes_as_the_bytes_say() {
     blocks_match("x-wrong-type");

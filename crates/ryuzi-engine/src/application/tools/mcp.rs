@@ -238,6 +238,22 @@ enum Called {
     Moved(String),
 }
 
+/// The bytes of base64 data as the reference's `atob` reads it: ASCII white space is dropped and
+/// the padding is not needed, but a character outside the alphabet, or a `=` that is not at the
+/// end, makes it no base64.
+fn atob(data: &str) -> Option<Vec<u8>> {
+    use base64::engine::{general_purpose::STANDARD_NO_PAD, Engine as _};
+    let kept: String = data
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\x0c' | '\r'))
+        .collect();
+    let body = kept.trim_end_matches('=');
+    if kept.len() - body.len() > 2 || body.len() % 4 == 1 {
+        return None;
+    }
+    STANDARD_NO_PAD.decode(body).ok()
+}
+
 /// The blocks of a result as the stream-json records and the journal's tool use result hold
 /// them: a text, a picture as `{"type":"image","source":...}`, then its note.
 fn shown(blocks: &[ResultBlock]) -> Vec<Value> {
@@ -325,7 +341,7 @@ impl<E: Effects> Actions<E> {
             }
             let bytes = block["data"]
                 .as_str()
-                .and_then(|data| STANDARD.decode(data).ok())
+                .and_then(atob)
                 .ok_or_else(|| {
                     format!(
                         "MCP server {server:?} returned an image whose data is not valid base64"
@@ -350,11 +366,11 @@ impl<E: Effects> Actions<E> {
             // The bytes say the format: their own type and extension win over the declared one
             // (chunk-bh762e2f.js `$p`).
             let format = Format::of(&bytes);
-            let extension = match format {
-                Some(Format::Jpeg) => "jpg",
-                Some(Format::Gif) => "gif",
-                Some(Format::Webp) => "webp",
-                Some(Format::Png) | None => "png",
+            let extension = match (format, block["mimeType"].as_str()) {
+                (Some(Format::Jpeg), _) | (None, Some("image/jpeg")) => "jpg",
+                (Some(Format::Gif), _) | (None, Some("image/gif")) => "gif",
+                (Some(Format::Webp), _) | (None, Some("image/webp")) => "webp",
+                (Some(Format::Png), _) | (None, _) => "png",
             };
             let file = self
                 .effects
