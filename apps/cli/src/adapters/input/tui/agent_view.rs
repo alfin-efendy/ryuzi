@@ -277,6 +277,8 @@ enum Entered {
     Dispatch(String),
     /// To give the Session of this short id this reply.
     Reply(String, String),
+    /// To ask this of the service.
+    Ask(removal::Asked),
 }
 
 /// The view's state.
@@ -1205,6 +1207,7 @@ fn run(
                 Entered::Reply(short, text) => {
                     reply::send(profile, short, text, sender, console.waker());
                 }
+                Entered::Ask(asked) => removal::ask(profile, asked, sender, console.waker()),
             },
             Input::Key(key @ (Key::Up | Key::Down)) => view.step(key == Key::Down),
             Input::Key(Key::Backspace) => {
@@ -1317,6 +1320,8 @@ mod tests {
     const NEW_SESSIONS: &str = r"claude-opus-5-5 · medium effort · ~\ws";
     const ACTIONS: &str =
         include_str!("../../../../../../tests/fixtures/background/agent-view-actions-120x40.json");
+    const LEAVING: &str =
+        include_str!("../../../../../../tests/fixtures/background/agent-view-leaving-120x40.json");
 
     fn fixture(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
@@ -1566,14 +1571,18 @@ mod tests {
         fixture(OPEN)["launches"].as_array().unwrap().clone()
     }
 
-    /// The recorded screen `label` of the launch `launch` in agent-view-actions-120x40.json.
+    /// The recorded screen `label` of the launch `launch` in agent-view-actions-120x40.json or
+    /// agent-view-leaving-120x40.json.
     pub(super) fn action(launch: &str, label: &str) -> Vec<String> {
-        let launches = fixture(ACTIONS)["launches"].take();
-        let of = (launches.as_array().unwrap().iter()).find(|of| of["label"] == launch);
+        let launches = [ACTIONS, LEAVING].map(|text| fixture(text)["launches"].take());
+        let of = (launches
+            .iter()
+            .flat_map(|launches| launches.as_array().unwrap()))
+        .find(|of| of["label"] == launch);
         recorded(of.unwrap(), label)
     }
 
-    /// As [`assert_shows`], against agent-view-actions-120x40.json.
+    /// As [`assert_shows`], against the fixtures of [`action`].
     pub(super) fn assert_action(view: &AgentView, launch: &str, label: &str) {
         assert_screen(view, action(launch, label), &format!("{launch} {label}"));
     }

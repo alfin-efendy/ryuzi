@@ -294,8 +294,9 @@ impl Conversation {
         took
     }
 
-    /// The oldest reply the person sent from the agent view, a prompt of theirs. The job says it at
-    /// once, also while a Turn runs (agent-view-actions-120x40.json, `busy-sent`).
+    /// The oldest line the person replied from the agent view. The job says it at once, also while
+    /// a Turn runs (agent-view-actions-120x40.json, `busy-sent`) and when it is a command
+    /// (agent-view-leaving-120x40.json, `commands-idle`).
     pub(in super::super) fn take_reply(&mut self) -> Option<String> {
         let reply = self.peers.as_ref()?.take_reply()?;
         if let Some(job) = &self.job {

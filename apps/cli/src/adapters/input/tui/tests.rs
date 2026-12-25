@@ -93,6 +93,7 @@ mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod replayed_results;
+mod replies;
 mod reply_links;
 mod scheduled;
 mod session_recordings;

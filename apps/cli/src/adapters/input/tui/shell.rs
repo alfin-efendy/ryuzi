@@ -2203,15 +2203,7 @@ impl Shell<'_> {
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
         // What the viewed sub-agent did since the last frame, or that its view closed.
-        let mut took = self.follow_agent_view(viewed.as_deref()) || took;
-        // A reply from the agent view waits its turn as a prompt typed here does. It is not taken
-        // while something else has the keys, for as long as that would keep it waiting.
-        if self.export.is_none() && !self.conversation.modal() {
-            if let Some(reply) = self.conversation.take_reply() {
-                self.queue.push_back(Effect::Submit(reply.as_str().into()));
-                took = true;
-            }
-        }
+        let took = self.follow_agent_view(viewed.as_deref()) || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
@@ -2235,6 +2227,26 @@ impl Shell<'_> {
             self.composer.cancel_chord();
         }
         took
+    }
+
+    /// Enters the oldest line the person replied from the agent view as one typed here
+    /// (agent-view-leaving-120x40.json, `commands-idle` and `commands-busy`). It waits while
+    /// something else has the keys, since a command could take the place of a question.
+    fn enter_reply(&mut self, now: Instant) -> Option<Vec<Effect>> {
+        if self.export.is_some() || self.conversation.modal() || self.composer.searching() {
+            return None;
+        }
+        let reply = self.conversation.take_reply()?;
+        Some(self.reply(&reply, now))
+    }
+
+    pub(super) fn reply(&mut self, reply: &str, now: Instant) -> Vec<Effect> {
+        self.composer.has_session_store = self.session_data.is_some();
+        // A prompt is the Session's, also while the view of a teammate is open here.
+        let (prompts, effects): (Vec<_>, Vec<_>) = (self.composer.entered(reply, now).into_iter())
+            .partition(|effect| matches!(effect, Effect::Submit(_)));
+        self.queue.extend(prompts);
+        self.composer_effects(effects, false, false, now)
     }
 
     pub(super) fn has_prompts(&self) -> bool {
@@ -2732,6 +2744,8 @@ impl Shell<'_> {
                 let effects =
                     self.read_input(None, Input::Key(Key::Enter), Instant::now(), width, height);
                 Some((width, effects))
+            } else if let Some(effects) = self.enter_reply(Instant::now()) {
+                Some((drawing.size()?.0, effects))
             } else {
                 self.read_effects(console, &mut drawing, &mut first)?
             };

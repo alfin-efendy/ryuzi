@@ -1,7 +1,7 @@
 //! Space in the agent view at seams AS2 and AS4 (ticket f12-background-and-delegated-work/91)
-//! against tests/fixtures/background/agent-view-actions-120x40.json, `reply` and `reply-stopped`:
-//! a real view on a pseudo console takes a reply in its box and gives it to the selected Session,
-//! once, as its person's next prompt.
+//! against tests/fixtures/background/agent-view-actions-120x40.json, `reply` and `reply-stopped`,
+//! and agent-view-leaving-120x40.json, `commands-idle`: a real view on a pseudo console takes a
+//! reply in its box and gives it to the selected Session, once, as its person's next line.
 
 use super::attach::{Bench, ACTIONS};
 use super::slash::scripted;
@@ -11,15 +11,18 @@ use common::shell::{
     self, checkpoint, keys, row, text, wait_exit, wait_for as wait, wait_gone, Capture,
 };
 
+const LEAVING: &str =
+    include_str!("../../../../tests/fixtures/background/agent-view-leaving-120x40.json");
+
 /// The rows of the reply's box and of the footer below it.
 const BOX: std::ops::Range<usize> = 34..40;
 
 /// The recorded rows of the box at the step `label` of `launch`, each step's rows applied over
 /// those before it.
 fn recorded_box(launch: &str, label: &str) -> Vec<String> {
-    let fixture = recorded(ACTIONS);
-    let launches = fixture["launches"].as_array().unwrap();
-    let launch = launches.iter().find(|of| of["label"] == launch).unwrap();
+    let fixtures = [ACTIONS, LEAVING].map(|text| recorded(text)["launches"].take());
+    let mut launches = fixtures.iter().flat_map(|of| of.as_array().unwrap());
+    let launch = launches.find(|of| of["label"] == launch).unwrap();
     let mut rows = vec![String::new(); 40];
     for step in launch["steps"].as_array().unwrap() {
         for (index, row) in step["rows"].as_object().unwrap() {
@@ -201,6 +204,62 @@ fn a_reply_wakes_a_stopped_session() {
     replied_once(&bench, "DONE_ANSWER", &["DONE_PROMPT", "STOPPED_REPLY"]);
     let answered = bench.status(&short, "idle");
     assert_eq!(answered["jobId"], short.as_str());
+    bench.owned.end();
+}
+
+/// `commands-idle`: a reply may be a command. The Session runs `/rename`, and after a '!' one for
+/// its shell, whose output goes to the Model. `/stop` stops the Session, which the view keeps.
+#[test]
+fn a_command_from_the_view_runs_in_its_session() {
+    let mut bench = scripted(&["IDLE_REPLY", "REPLY_1"], &[]);
+    let short = bg(&mut bench, "IDLE_PROMPT");
+    let session = bench.status(&short, "idle")["sessionId"].clone();
+    let session = session.as_str().unwrap();
+    let capture = view(
+        &bench,
+        vec![
+            wait("start", "IDLE_REPLY"),
+            text("open", " "),
+            checkpoint(wait("peek", "space to close")),
+            text("rename-type", "/rename NEW_NAME"),
+            checkpoint(wait("rename-typed", "enter to send")),
+            keys("rename-send", &["Enter"]),
+            checkpoint(wait("rename", "❯ reply")),
+            text("bang-type", "!echo BANG_RAN"),
+            checkpoint(wait("bang-typed", "! for shell mode")),
+            keys("bang-send", &["Enter"]),
+            checkpoint(wait("bang", "REPLY_1")),
+            text("stop-type", "/stop"),
+            checkpoint(wait("stop-typed", "enter to send")),
+            keys("stop-send", &["Enter"]),
+            checkpoint(wait("stop", "enter to resume · space to reply")),
+        ],
+        |record| {
+            if record["label"].str() == "rename" {
+                wait_for(Duration::from_secs(60), "the new name", || {
+                    let (_, journal) = bench.journal(session)?;
+                    journal
+                        .contains("Session renamed to: NEW_NAME")
+                        .then_some(())
+                });
+            }
+        },
+    );
+    for label in ["peek", "rename-typed", "rename", "bang-typed", "bang"] {
+        assert_box(&capture, label, "commands-idle");
+    }
+    let stopped = row(capture.screen("stop"), 6);
+    assert!(
+        stopped.starts_with("❯ ∙ ") && stopped.contains(" stopped "),
+        "{stopped}"
+    );
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    let request = requests[1].to_string();
+    for line in ["<bash-input>echo BANG_RAN", "<bash-stdout>BANG_RAN"] {
+        assert_eq!(request.matches(line).count(), 1, "{line}: {request}");
+    }
+    assert_eq!(bench.job(&short)["state"], "stopped");
     bench.owned.end();
 }
 

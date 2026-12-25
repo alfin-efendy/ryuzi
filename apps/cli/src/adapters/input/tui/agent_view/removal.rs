@@ -165,15 +165,7 @@ impl AgentView {
         if jobs.is_empty() {
             return Vec::new();
         }
-        let mut asked = Vec::new();
-        if stopped.is_some() {
-            let short = &jobs[0];
-            self.removals.stopping.insert(short.clone(), ms);
-            for row in self.rows.iter_mut().filter(|row| &row.short == short) {
-                *row = row.stopped(ms);
-            }
-            asked.push(Asked::Stop(short.clone()));
-        }
+        let asked = stopped.map(|_| self.stop(&jobs[0], ms));
         self.removals.armed = Some(Armed {
             on,
             jobs,
@@ -181,8 +173,17 @@ impl AgentView {
             since: now,
         });
         self.settle();
-        self.unanswered += asked.len();
-        asked
+        asked.into_iter().collect()
+    }
+
+    /// Stops the Session `short`, which the list shows as stopped at `ms` from now on.
+    pub(super) fn stop(&mut self, short: &str, ms: u64) -> Asked {
+        self.removals.stopping.insert(short.to_owned(), ms);
+        for row in self.rows.iter_mut().filter(|row| row.short == short) {
+            *row = row.stopped(ms);
+        }
+        self.unanswered += 1;
+        Asked::Stop(short.to_owned())
     }
 
     /// Takes the second Ctrl+X. The removal of one Session consents to what its last refusal

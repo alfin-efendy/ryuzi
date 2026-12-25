@@ -6,13 +6,18 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::adapters::input::tui::prompt_cleaning::{self, Outcome};
 use crate::domain::peer::Unsent;
 
 /// The most rows of what the Session said.
 const SAID: usize = 5;
+/// The reply that ends the Session instead.
+const STOP: &str = "/stop";
 /// Why a Session has not taken a reply, as one with a question or a panel open does not.
 const UNTAKEN: &str =
     "The session didn't take it — something may be open there. Press Enter to retry";
+/// Why a Session that no process runs does not have a reply.
+const NOT_RUNNING: &str = "That session isn't running — restart it first";
 
 /// The replies the person types and sends in the view.
 #[derive(Default)]
@@ -23,7 +28,7 @@ pub(super) struct Replies {
     drafts: BTreeMap<String, Draft>,
     /// What is on its way to each Session, since when, which the list shows as taken at once.
     sent: BTreeMap<String, (String, u64)>,
-    /// The Session whose last reply did not get there, and why.
+    /// The Session whose last reply did not get there, and why, until one is sent.
     failed: Option<(String, String)>,
 }
 
@@ -45,6 +50,11 @@ impl Replies {
 
     fn typed(&self, short: &str) -> bool {
         (self.drafts.get(short)).is_some_and(|draft| !draft.text().trim().is_empty())
+    }
+
+    /// Whether the reply typed for the Session `short` is a command for its shell.
+    fn typed_for_shell(&self, short: &str) -> bool {
+        (self.drafts.get(short)).is_some_and(|draft| draft.text().starts_with('!'))
     }
 }
 
@@ -97,7 +107,6 @@ impl AgentView {
             return false;
         }
         self.notice = Notice::None;
-        self.replies.failed = None;
         let draft = self.replies.drafts.entry(short).or_default();
         match input {
             Input::Key(Key::CtrlC) => {
@@ -130,23 +139,49 @@ impl AgentView {
 
     /// Takes Enter with the box open: without a reply its Session opens; with one it is sent, but
     /// not to a Session that asks a question, that the list does not hold yet or that the last
-    /// reply is still on its way to.
+    /// reply is still on its way to. `/stop` stops the Session, also at a question, and a command
+    /// for the shell wakes none (agent-view-leaving-120x40.json, `commands-idle` and
+    /// `commands-stopped`). Of a reply with invisible characters the box keeps the rest, for its
+    /// person to see before it goes (chunk-d49htyb6.js, `MFn`).
     pub(super) fn reply(&mut self) -> Option<Entered> {
         let row = self.replying()?.clone();
         let short = row.short;
+        let runs = row.section != Section::Completed;
         let draft = self.replies.drafts.entry(short.clone()).or_default();
-        let text = draft.text().trim().to_owned();
         if draft.is_empty() {
             self.replies.open = false;
             return Some(self.open(short));
         }
+        let (cleaned, removed) = draft.without_invisible();
+        *draft = cleaned;
+        let text = draft.text().trim().to_owned();
+        if removed.total > 0 {
+            let outcome = match text.is_empty() {
+                true => Outcome::Empty,
+                false => Outcome::Review,
+            };
+            let said = prompt_cleaning::notice(removed.total, outcome);
+            self.replies.failed = Some((short, said));
+            return Some(Entered::Nothing);
+        }
         let listed = self.rows.iter().any(|row| row.short == short);
-        let waits = row.asks || !listed || self.replies.sent.contains_key(&short);
+        let stops = runs && text == STOP;
+        let waits = row.asks && !stops || !listed || self.replies.sent.contains_key(&short);
         if text.is_empty() || waits {
+            return Some(Entered::Nothing);
+        }
+        if !runs && text.starts_with('!') {
+            self.replies.failed = Some((short, NOT_RUNNING.into()));
             return Some(Entered::Nothing);
         }
         draft.clear();
         self.replies.failed = None;
+        if stops {
+            self.replies.open = false;
+            let asked = self.stop(&short, process::now_ms());
+            self.settle();
+            return Some(Entered::Ask(asked));
+        }
         let sent = (text.clone(), process::now_ms());
         self.replies.sent.insert(short.clone(), sent);
         self.replies.apply(&mut self.rows);
@@ -177,6 +212,7 @@ impl AgentView {
     pub(super) fn reply_hint(&self, row: &Row) -> String {
         let typed = self.replies.typed(&row.short);
         let listed = self.rows.iter().any(|listed| listed.short == row.short);
+        let shell = self.replies.typed_for_shell(&row.short);
         let enter = match typed {
             true if row.asks => None,
             true => Some("enter to send"),
@@ -188,7 +224,8 @@ impl AgentView {
             false => "space to close",
         };
         let remove = self.removals.hint().unwrap_or("ctrl+x to remove");
-        let keys = [enter.filter(|_| listed), Some(close), Some(remove)];
+        let mode = shell.then_some("! for shell mode");
+        let keys = [mode, enter.filter(|_| listed), Some(close), Some(remove)];
         keys.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     }
 
@@ -224,10 +261,16 @@ impl AgentView {
             false => why.map(|(_, why)| &**why),
         };
         let draft = (self.replies.drafts.get(&row.short)).filter(|draft| !draft.is_empty());
+        let shell = self.replies.typed_for_shell(&row.short);
         let mut lines = match draft {
-            Some(draft) => (draft.rows(inner.saturating_sub(2).max(1)).into_iter())
-                .map(|line| draft.row_text(line))
-                .collect(),
+            Some(draft) => {
+                // The '!' is the box's mark then.
+                let text = draft.text();
+                let shown = Draft::from(text.strip_prefix('!').unwrap_or(&text));
+                (shown.rows(inner.saturating_sub(2).max(1)).into_iter())
+                    .map(|line| shown.row_text(line))
+                    .collect()
+            }
             None if row.asks => vec!["enter to open and answer".to_owned()],
             None => vec!["reply".to_owned()],
         };
@@ -236,7 +279,11 @@ impl AgentView {
         let room = height.saturating_sub(taken).max(1);
         lines.drain(..lines.len().saturating_sub(room));
         for (index, line) in lines.into_iter().enumerate() {
-            let mark = if index == 0 { '❯' } else { ' ' };
+            let mark = match index {
+                0 if shell => '!',
+                0 => '❯',
+                _ => ' ',
+            };
             inside.push(format!("{mark} {line}"));
         }
         inside.extend(below.map(str::to_owned));
@@ -278,7 +325,7 @@ pub(super) fn send(
 /// the Session, not to the service).
 fn unsent(unsent: Unsent) -> String {
     match unsent {
-        Unsent::Gone(_) => "That session isn't running — restart it first".into(),
+        Unsent::Gone(_) => NOT_RUNNING.into(),
         Unsent::Busy(_) => {
             "Couldn't reach the session — it may be restarting. Press Enter to retry".into()
         }
@@ -431,6 +478,85 @@ mod tests {
         assert_action(&view, "reply-keys", "peek-2");
         press(&mut view, Key::Char(' '));
         assert_action(&view, "reply-keys", "space");
+    }
+
+    /// agent-view-leaving-120x40.json, `commands-idle`: a reply may be a command. After a '!' the
+    /// box is in shell mode; `/stop` stops the Session, also at a question, and closes the box.
+    #[test]
+    fn a_command_is_a_reply_but_stop_is_not() {
+        let mut view = view();
+        view.update(vec![session("idle", Section::Working, 1)]);
+        press(&mut view, Key::Char(' '));
+        assert_action(&view, "commands-idle", "peek");
+        type_(&mut view, "/rename NEW_NAME");
+        assert_action(&view, "commands-idle", "rename-typed");
+        let sent = |reply: &str| Entered::Reply("idle".into(), reply.into());
+        assert_eq!(view.enter(), sent("/rename NEW_NAME"));
+        view.replied("idle", None);
+        let mut row = session("idle", Section::Working, 1);
+        (row.name, row.detail) = ("NEW_NAME".into(), "/rename NEW_NAME".into());
+        view.update(vec![row]);
+        assert_action(&view, "commands-idle", "rename");
+        type_(&mut view, "!echo BANG_RAN");
+        assert_action(&view, "commands-idle", "bang-typed");
+        assert_eq!(view.enter(), sent("!echo BANG_RAN"));
+        view.replied("idle", None);
+        press(&mut view, Key::Esc);
+
+        view.update(four());
+        for short in ["idle", "ask"] {
+            view.selected = Some(Selected::Job(short.into()));
+            press(&mut view, Key::Char(' '));
+            assert!(view.replies_take(&Input::Paste(" /stop ".into())));
+            assert_eq!(
+                view.enter(),
+                Entered::Ask(removal::Asked::Stop(short.into()))
+            );
+            assert!(view.replying().is_none());
+            let row = view.rows.iter().find(|row| row.short == short).unwrap();
+            assert_eq!((row.section, &*row.detail), (Section::Completed, "stopped"));
+            assert_eq!(view.selected, Some(Selected::Job(short.into())));
+        }
+        assert_eq!(view.unanswered, 2);
+    }
+
+    /// `commands-stopped`: a command for the shell does not wake a stopped Session: the box keeps
+    /// it and says so until a reply is sent.
+    #[test]
+    fn a_command_for_the_shell_wakes_no_session() {
+        let mut view = view();
+        view.update(vec![session("done", Section::Completed, 1)]);
+        press(&mut view, Key::Char(' '));
+        type_(&mut view, "!echo BANG_RAN");
+        assert_action(&view, "commands-stopped", "bang-typed");
+        assert_eq!(view.enter(), Entered::Nothing);
+        assert_action(&view, "commands-stopped", "bang");
+        for _ in 0.."!echo BANG_RAN".len() {
+            press(&mut view, Key::Backspace);
+        }
+        assert_action(&view, "commands-stopped", "cleared");
+        type_(&mut view, "/rename NEW_NAME");
+        assert_action(&view, "commands-stopped", "rename-typed");
+        let woken = Entered::Reply("done".into(), "/rename NEW_NAME".into());
+        assert_eq!(view.enter(), woken);
+        assert!(view.replies.failed.is_none());
+    }
+
+    /// Characters no one sees are taken out of a reply, which then waits for its person to look
+    /// at it (chunk-d49htyb6.js, `MFn`; not recorded).
+    #[test]
+    fn a_reply_with_invisible_characters_is_shown_cleaned_first() {
+        let mut view = view();
+        view.update(vec![session("idle", Section::Working, 1)]);
+        press(&mut view, Key::Char(' '));
+        let hidden = "Go on.\u{e0041}\u{e0042}";
+        assert!(view.replies_take(&Input::Paste(hidden.into())));
+        assert_eq!(view.enter(), Entered::Nothing);
+        let rows = shown(&view, 10, Instant::now());
+        assert!(rows[36].starts_with("│ ❯ Go on. "), "{rows:#?}");
+        assert!(rows[37].contains("2 invisible characters"), "{rows:#?}");
+        let sent = Entered::Reply("idle".into(), "Go on.".into());
+        assert_eq!(view.enter(), sent);
     }
 
     /// By static reading of chunk-d49htyb6.js: a reply that did not get there is typed again with
