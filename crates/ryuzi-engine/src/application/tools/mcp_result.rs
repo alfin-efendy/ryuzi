@@ -222,7 +222,7 @@ fn texts(blocks: &[ResultBlock]) -> impl Iterator<Item = &str> {
     })
 }
 
-fn pictures(blocks: &[ResultBlock]) -> usize {
+pub(super) fn pictures(blocks: &[ResultBlock]) -> usize {
     blocks.len() - texts(blocks).count()
 }
 

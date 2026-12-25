@@ -2318,6 +2318,38 @@ fn mcp_result_with_a_picture_over_the_limit_is_cut_print() {
     result_cases(&RESULT_PICTURE_OVER);
 }
 
+/// A text over the token limit beside bytes that are no picture is saved whole, as every result
+/// whose blocks are all texts is: at a small limit and at the default one the Model gets a text
+/// that names the file, and the file holds all that the server sent
+/// (mcp-result-limit-print.json, rules.whenOver.default; mcp-image-result-blocks-print.json,
+/// x-not-picture).
+#[test]
+fn mcp_result_beside_bytes_that_are_no_picture_is_saved_whole() {
+    for (limit, characters) in [(Some("11"), 1_000), (None, 400_000)] {
+        let mut case = blocks_case("x-not-picture");
+        let text = "y".repeat(characters);
+        case["peerResult"]["content"][0]["text"] = json!(text);
+        case["environment"] = json!({"MAX_MCP_OUTPUT_TOKENS":limit});
+        let run = blocks_run(&case);
+        let sent = blocks_sent(&run, &case);
+        let files: Vec<_> = run.dirs.entries("config").into_iter().collect();
+        let saved: Vec<_> = files
+            .iter()
+            .filter(|file| file.contains("/tool-results/") && !file.ends_with('/'))
+            .filter(|file| !file.ends_with(".png"))
+            .map(|file| run.dirs.dir("config").join(file))
+            .collect();
+        assert_eq!(saved.len(), 1, "{characters}: {files:?}");
+        let kept: Value = serde_json::from_str(&fs::read_to_string(&saved[0]).unwrap()).unwrap();
+        let first = kept[0]["text"].as_str().unwrap();
+        assert!(first == text, "{characters}: {} characters", first.len());
+        assert_eq!(kept.as_array().unwrap().len(), 4, "{characters}");
+        let name = saved[0].file_name().unwrap().to_str().unwrap();
+        let told = sent["content"].as_str().unwrap_or_default();
+        assert!(told.contains(name), "{characters}: the Model got {told:?}");
+    }
+}
+
 /// Every stdio case of the three fixtures is one of the groups above.
 #[test]
 fn mcp_result_groups_hold_every_recorded_stdio_case() {

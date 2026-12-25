@@ -1,6 +1,6 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
-use super::mcp_result::{too_long, Limits};
+use super::mcp_result::{pictures, too_long, Limits};
 use super::{
     Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse, Worker,
 };
@@ -421,7 +421,8 @@ impl<E: Effects> Actions<E> {
     /// chunk-wfknskkg.js `Ie`). One over the token limit is saved in a file that its text then
     /// names, or cut when it holds a picture, the saving is off or no file could be written. One
     /// whose text is still too long is saved with a preview. `pictured` holds the blocks of a
-    /// result with a picture; the blocks come back when the Model gets them one by one.
+    /// result that came with a picture, which can all be texts by now; the blocks come back when
+    /// the Model gets them one by one.
     fn fit_mcp(
         &mut self,
         call: &ToolUse,
@@ -455,7 +456,7 @@ impl<E: Effects> Actions<E> {
             };
             let over = |blocks: &[ResultBlock]| limits.exceeded(blocks, || count(blocks));
             if over(&blocks) {
-                let saved = (limits.saves && !apart)
+                let saved = (limits.saves && pictures(&blocks) == 0)
                     .then(|| self.save_over_limit(server, tool, &blocks))
                     .flatten();
                 if let Some(text) = saved {
