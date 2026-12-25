@@ -1008,8 +1008,9 @@ fn a_wake_and_a_respawn_at_once_leave_one_process() {
             assert_eq!(answer["ok"], true, "{answer}");
         }
         let record = bench.status(&short, "idle");
-        assert_eq!(bench.sessions(&short), [record.clone()]);
-        assert_eq!(bench.journal_owner(&session), record["pid"].as_u64());
+        let pid = record["pid"].as_u64();
+        assert_eq!(bench.sessions(&short), [record]);
+        assert_eq!(bench.journal_owner(&session), pid);
     }
     assert_eq!(main_requests(&bench.mock).len(), 1);
     bench.owned.end();
