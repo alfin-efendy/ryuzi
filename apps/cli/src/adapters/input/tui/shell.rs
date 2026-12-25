@@ -110,6 +110,10 @@ pub(super) struct Shell<'a> {
     pub(super) scroll: usize,
     pub(super) anchor: Option<view::ScrollAnchor>,
     pub(super) panel_scroll: usize,
+    /// The screen's size for the rest of the keys of one read. Asking takes round trips to the
+    /// console host, and on a busy machine each waits its turn: a line written at once took
+    /// seconds to show when every key asked.
+    pub(super) read_size: Option<(usize, usize)>,
     pub(super) list_start: Option<usize>,
     pub(super) boot: &'a mut Boot,
     /// The terminal title and progress state, written once the composer runs.
@@ -2469,6 +2473,7 @@ impl Shell<'_> {
         // dropped or taken before they reached the console's handler.
         if !console.queued() {
             self.expanded.batch = None;
+            self.read_size = None;
         }
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
@@ -2510,7 +2515,15 @@ impl Shell<'_> {
                         shell.drain_queue(now);
                         return Ok(None);
                     }
-                    let (width, height) = drawing.size()?;
+                    // A dialog's key acts on the size the screen has now.
+                    let known = shell.read_size.take().filter(|_| {
+                        !shell.conversation.modal() && shell.conversation.history_frame().is_none()
+                    });
+                    let (width, height) = match known {
+                        Some(size) => size,
+                        None => drawing.size()?,
+                    };
+                    shell.read_size = console.queued().then_some((width, height));
                     if !input.cancels()
                         && shell.conversation.history_frame().is_some()
                         && (console.take_resize()
