@@ -12,13 +12,16 @@ use super::attach::Bench;
 use super::*;
 use common::json::Json;
 use common::shell::{
-    self, checkpoint, keys, row, sleep, text, wait_exit, wait_for, Capture, Step, PRODUCT,
+    self, checkpoint, keys, row, sleep, text, wait_exit, wait_for, wait_gone, Capture, Step,
+    PRODUCT,
 };
 
 const OPEN: &str =
     include_str!("../../../../tests/fixtures/background/agent-view-open-120x40.json");
 const BACKGROUND: &str =
     include_str!("../../../../tests/fixtures/background/slash-background-120x40.json");
+const HOOK: &str =
+    include_str!("../../../../tests/fixtures/background/slash-background-hook-120x40.json");
 const STOP: &str = include_str!("../../../../tests/fixtures/background/slash-stop-120x40.json");
 const DAEMON: &str = include_str!("../../../../tests/fixtures/background/slash-daemon-120x40.json");
 
@@ -1057,71 +1060,69 @@ fn a_handed_over_turn_keeps_its_hooks() {
     owned.end();
 }
 
-/// `/background` while a UserPromptSubmit hook still looks at the prompt waits for the hook: the
-/// background Session sends the prompt with the context the hook gives, and a prompt it blocks is
-/// sent by neither, the Session staying in the terminal.
+/// `/background` while a UserPromptSubmit hook still looks at the prompt never waits for the hook
+/// (slash-background-hook-120x40.json). With no prompt before this one there is nothing to
+/// background: the notice row says so and the Turn goes on. A later prompt is left behind: no
+/// journal holds it, nobody sends it, and the background Session waits for a prompt.
 #[test]
-fn background_waits_for_the_hooks_of_the_prompt() {
-    for blocks in [false, true] {
-        let bench = scripted(&["FIRST-DONE", "SECOND-DONE"], &[]);
-        let ends = match blocks {
-            true => "echo REFUSED >&2; exit 2",
-            false => "echo HOOK-CONTEXT",
-        };
-        let hook = format!("touch asked; until test -e go; do sleep 0.1; done; {ends}");
-        let hooks = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
-            {"type": "command", "command": hook}
-        ]}]}});
-        bench.term.write_settings(&hooks.to_string());
-        let file = |name: &str| bench.workspace.join(name);
-        let mut steps = vec![
-            ready(),
-            text("hello-type", "Say hello."),
-            keys("hello-enter", &["Enter"]),
-            running(),
-        ];
-        steps.extend(slash("bg", "/background"));
-        steps.push(checkpoint(wait_for("moving", "Moving to the background")));
-        let at = |label: &str| match label {
-            "running" => wait_for_value(Duration::from_secs(60), "the hook", || {
-                file("asked").exists().then_some(())
-            }),
-            "moving" => {
-                assert_eq!(main_requests_of(&bench), 0);
-                fs::write(file("go"), "").unwrap();
-            }
-            _ => {}
-        };
-        if blocks {
-            steps.push(wait_for("kept", "The Session stays here"));
-            steps.extend(shell::exit_by_ctrl_c_twice());
-            let capture = bench.term.launch_observed(
-                &[],
-                &bench.workspace,
-                SIZE,
-                &steps,
-                &bench.extra(),
-                |record| at(record["label"].str()),
-            );
-            assert_eq!(capture.exit_code(), 0);
-            let kept = shown(capture.screen("kept")).join("\n");
-            assert!(kept.contains("REFUSED"), "{kept}");
+fn background_leaves_a_prompt_behind_while_its_hook_looks_at_it() {
+    let bench = scripted(&["FIRST-DONE", "SECOND-DONE"], &[]);
+    let hook = "n=first; test -e first && n=second; touch $n;                 until test -e go-$n; do sleep 0.1; done; echo HOOK-CONTEXT";
+    let hooks = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
+        {"type": "command", "command": hook}
+    ]}]}});
+    bench.term.write_settings(&hooks.to_string());
+    let file = |name: &str| bench.workspace.join(name);
+    let nothing = recorded_rows(HOOK, "firstPrompt", 0, "bg-after1");
+    let nothing = recorded_row(&nothing, "        ");
+    let mut steps = vec![
+        ready(),
+        text("hello-type", "Say hello."),
+        keys("hello-enter", &["Enter"]),
+        checkpoint(wait_for("first", "esc to interrupt")),
+    ];
+    steps.extend(slash("early", "/background"));
+    steps.push(checkpoint(wait_for("nothing", &nothing)));
+    steps.push(wait_for("hello", "FIRST-DONE"));
+    steps.push(wait_gone("idle", "esc to interrupt"));
+    steps.push(text("again-type", "Say it again."));
+    steps.push(keys("again-enter", &["Enter"]));
+    steps.push(checkpoint(wait_for("second", "esc to interrupt")));
+    steps.extend(slash("bg", "/background"));
+    let mut seen = None;
+    let (capture, owned) = handed_over_at(&bench, &[], steps, |label| match label {
+        "first" | "second" => wait_for_value(Duration::from_secs(60), "the hook", || {
+            file(label).exists().then_some(())
+        }),
+        "nothing" => {
             assert_eq!(main_requests_of(&bench), 0);
-            assert!(listed(&bench, &["agents", "--json", "--all"]).is_empty());
-            continue;
+            fs::write(file("go-first"), "").unwrap();
         }
-        let (capture, owned) = handed_over_at(&bench, &[], steps, |label| {
-            at(label);
-            if label == "check" {
-                idle_session(&bench);
-            }
-        });
-        assert_eq!(capture.exit_code(), 0);
-        let requests = main_requests(&bench.mock);
-        let last = requests.last().expect("the background request").to_string();
-        assert_eq!(last.matches("HOOK-CONTEXT").count(), 1, "{last}");
-        owned.end();
+        "check" => {
+            let entry = idle_session(&bench);
+            let session = entry["sessionId"].as_str().unwrap().to_owned();
+            let copy = journal_with(&bench, &session, "FIRST-DONE");
+            seen = Some((entry, copy, other_journals(&bench, &session)));
+        }
+        _ => {}
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let (entry, copy, others) = seen.expect("the check ran");
+    let listed = recorded_rows(HOOK, "laterPrompt", 1, "out");
+    for key in ["status", "state"] {
+        let recorded = recorded_row(&listed, &format!("    \"{key}\""));
+        let value = entry[key].as_str().unwrap();
+        assert!(recorded.contains(&format!("\"{value}\"")), "{key}: {entry}");
     }
+    let [original] = &others[..] else {
+        panic!("one journal besides the copy: {others:?}")
+    };
+    for journal in [&copy, original] {
+        assert!(journal.contains("HOOK-CONTEXT"), "{journal}");
+        assert!(!journal.contains("Say it again."), "{journal}");
+    }
+    assert_eq!(main_requests_of(&bench), 1);
+    owned.end();
 }
 
 /// `/background` while the reply to a finished call is awaited keeps the call and its result, and

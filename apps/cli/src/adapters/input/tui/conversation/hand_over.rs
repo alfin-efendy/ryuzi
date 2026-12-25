@@ -17,8 +17,6 @@ use crate::domain::background::{self, Handed, Launch, Resumed, Source, REPLY_ON_
 const MOVING: &str = "Moving to the background…";
 /// What `/background` says before the Session's first prompt (`scenarios.nothingYet`).
 const NOTHING_YET: &str = "Nothing to background yet. Send a message first.";
-/// What `/background` says when the prompt it waited for was not sent, as a hook blocked it.
-const NOT_SENT: &str = "The prompt was not sent. The Session stays here.";
 /// What the Session keeps of a command that prints nothing.
 const NO_CONTENT: &str = "(no content)";
 
@@ -42,9 +40,10 @@ impl Backgrounding {
 impl Conversation {
     /// Runs `/background`, typed as `line` with `prompt`, in the Session `session` working in
     /// `workspace`: a background Session sends its Client to the agent view and drops the prompt;
-    /// any other shell hands its conversation over, unless it has none yet. A running Turn's
-    /// prompt is recorded first: its hooks may still block it or add to it, and the copy, which
-    /// takes it from the journal, runs none of them again.
+    /// any other shell hands its conversation over, unless it has none yet. A prompt its hooks
+    /// still look at is none (slash-background-hook-120x40.json): with nothing before it the
+    /// notice for the row above the draft is given back and the Turn goes on; otherwise the prompt
+    /// is left behind, and the copy waits for one.
     pub(in super::super) fn background(
         &mut self,
         line: String,
@@ -52,7 +51,7 @@ impl Conversation {
         session: &str,
         workspace: &Path,
         transcript: &mut Vec<Entry>,
-    ) {
+    ) -> Option<&'static str> {
         if let Some(job) = self.job.clone() {
             self.keep_command(&line, "background", prompt, NO_CONTENT, transcript);
             let left = daemon::Profile::current()
@@ -63,7 +62,7 @@ impl Conversation {
                     "Couldn't open the agent view: {reason}"
                 )));
             }
-            return;
+            return None;
         }
         let said = |message: &Message| {
             typed(message).is_some()
@@ -73,21 +72,21 @@ impl Conversation {
                     Message::Summary(_) | Message::ExpandedPrompt { .. }
                 )
         };
-        if self.running.is_none() && !self.chat.history().iter().any(said) {
+        let nothing = !self.chat.history().iter().any(said);
+        if self.running.is_none() && nothing {
             self.keep_command(&line, "background", prompt, NOTHING_YET, transcript);
-            return;
+            return None;
         }
-        let launch = self.handed_launch(prompt, session, workspace);
+        let unjudged = self.running.is_some() && self.turns.prompt_in_hooks();
+        if unjudged && nothing {
+            return Some(NOTHING_YET);
+        }
+        let launch = self.handed_launch(prompt, session, workspace, unjudged);
         let short = launch.short().to_owned();
         let (sender, answer) = mpsc::channel();
-        let recorded = (self.running.is_some()).then(|| self.turns.record_wait());
         thread::spawn(move || {
             let workspace = Path::new(&launch.workspace).to_path_buf();
-            let answer = match recorded.map_or(Ok(()), |wait| wait()) {
-                Ok(()) => super::super::agent_view::hand_over(&workspace, &launch),
-                Err(_) => Err(NOT_SENT.to_owned()),
-            };
-            let _ = sender.send(answer);
+            let _ = sender.send(super::super::agent_view::hand_over(&workspace, &launch));
         });
         self.panel = Some(Panel::Backgrounding(Backgrounding {
             line,
@@ -95,12 +94,20 @@ impl Conversation {
             short,
             answer,
         }));
+        None
     }
 
     /// The request that hands the Session `session` in `workspace` over as a copy: the launch's
     /// options with the Model or Combo and the permission mode the shell has now, `prompt`, or
-    /// without one and during a Turn the request to answer it again.
-    fn handed_launch(&self, prompt: &str, session: &str, workspace: &Path) -> Launch {
+    /// without one and during a Turn the request to answer it again, unless its prompt is
+    /// `unjudged` and left behind.
+    fn handed_launch(
+        &self,
+        prompt: &str,
+        session: &str,
+        workspace: &Path,
+        unjudged: bool,
+    ) -> Launch {
         let mut options = self.relaunch.clone();
         let model = (self.chat.combo_name().map(str::to_owned))
             .or_else(|| self.chat.active().map(|model| model.qualified()));
@@ -109,7 +116,7 @@ impl Conversation {
         }
         let mode = self.mode().name().to_owned();
         options.extend(["--permission-mode".to_owned(), mode]);
-        if self.running.is_some() && prompt.is_empty() {
+        if self.running.is_some() && prompt.is_empty() && !unjudged {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
@@ -157,6 +164,7 @@ impl Conversation {
         };
         match answer {
             Ok(()) => {
+                self.turns.handed_over();
                 self.leave_turn();
                 Some(crate::adapters::input::cli::background::block(
                     &handoff.short,
@@ -255,7 +263,8 @@ impl Conversation {
         if self.running.is_none() {
             return;
         }
-        // An unconfirmed prompt is waited for: the copy takes it from the journal.
+        // An unconfirmed prompt is waited for: the copy takes it from the journal, unless its
+        // hooks were still at it.
         let deadline = Instant::now() + Duration::from_secs(5);
         while matches!(self.turns.interrupt(), Interrupted::Stopping) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
