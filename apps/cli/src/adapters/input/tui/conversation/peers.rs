@@ -540,6 +540,10 @@ impl Conversation {
 }
 
 impl Desk {
+    pub(super) fn take_replies(&self) -> Vec<String> {
+        self.inbox.take_replies()
+    }
+
     /// Whether something still has to reach the Model or a person.
     fn waiting(&self) -> bool {
         !(self.held.is_empty() && self.messages.is_empty() && self.notices.is_empty())

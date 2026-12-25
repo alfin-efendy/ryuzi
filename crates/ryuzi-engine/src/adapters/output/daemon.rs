@@ -28,7 +28,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -487,6 +488,43 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
     }
 }
 
+/// How long a Session may take to be there for its person's reply, and how long to take it.
+const REPLY_WAIT: Duration = Duration::from_secs(20);
+const TAKEN_WAIT: Duration = Duration::from_secs(5);
+
+/// Gives the running Session of the job `short` the reply `text`, which its person typed in the
+/// agent view, as their next prompt (ADR 0089). A Session that was just woken is waited for, and
+/// so is the word of the one that took it: its job then says the reply.
+pub fn reply(profile: &Profile, short: &str, text: &str) -> Result<(), Unsent> {
+    let deadline = Instant::now() + REPLY_WAIT;
+    let path = loop {
+        let found = (profile.live_registrations().into_iter())
+            .filter(|record| record["jobId"] == short)
+            .find_map(|record| record["messagingSocketPath"].as_str().map(str::to_owned));
+        if let Some(path) = found {
+            break path;
+        }
+        if Instant::now() >= deadline {
+            return Err(Unsent::Gone("no process of the session takes one".into()));
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    let keys = Keys::load(profile).map_err(|error| Unsent::Other(error.to_string()))?;
+    let frame = peer::reply_frame(text, &keys.seal(&path, text));
+    let said = || {
+        profile
+            .job_record(short)
+            .map(|job| job["updatedAt"].clone())
+    };
+    let before = said();
+    send(&profile.root.join("sessions"), &path, &frame)?;
+    let deadline = Instant::now() + TAKEN_WAIT;
+    while said() == before && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
 /// The ids of the jobs that start with `id`, as `respawn <id>` looks them up.
 pub fn matching(profile: &Profile, id: &str) -> Vec<String> {
     let names = profile.job_names();
@@ -606,12 +644,12 @@ impl Keys {
         })
     }
 
-    /// What marks `said`, a conversation or a permission mode, in the job of the Session
-    /// `session_id` as the word of that Session's own process: the id and the word, signed with
-    /// the profile's control key (ADR 0089).
-    fn seal(&self, session_id: &str, said: &str) -> String {
+    /// What marks `said` as the word of the profile's own processes: with `of`, signed with the
+    /// profile's control key (ADR 0089). In the job of the Session `of` it is the conversation or
+    /// the permission mode its own process put there; to the inbox `of` it is its person's reply.
+    fn seal(&self, of: &str, said: &str) -> String {
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, self.control.as_bytes());
-        let signed = ring::hmac::sign(&key, format!("{session_id} {said}").as_bytes());
+        let signed = ring::hmac::sign(&key, format!("{of} {said}").as_bytes());
         (signed.as_ref().iter())
             .map(|byte| format!("{byte:02x}"))
             .collect()
@@ -1112,6 +1150,9 @@ mod elsewhere {
         }
         pub fn update(&self, _: bool, _: &str) {}
         pub fn take_deliveries(&self) -> Vec<crate::domain::peer::Delivery> {
+            Vec::new()
+        }
+        pub fn take_replies(&self) -> Vec<String> {
             Vec::new()
         }
         pub fn take_notices(&self) -> Vec<crate::domain::peer::IdleNotice> {

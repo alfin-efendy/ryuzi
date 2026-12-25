@@ -203,6 +203,7 @@ pub fn resumed(job: &mut Value) {
 /// comes of it.
 pub fn prompted(job: &mut Value, prompt: &str) {
     resumed(job);
+    job["output"] = Value::Null;
     if !prompt.trim().is_empty() {
         job["detail"] = line(prompt).into();
     }

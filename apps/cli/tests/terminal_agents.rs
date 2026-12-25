@@ -1568,6 +1568,47 @@ fn a_session_left_before_any_prompt_ends_with_the_view() {
     assert_eq!(case.main_requests(), Vec::<Value>::new());
 }
 
+/// The first prompt of a Session that was left before any can be a reply from the view: the banner
+/// then says that it keeps running, and it does.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_left_before_any_prompt_stays_once_it_was_replied_to() {
+    let case = Case::new("FIRST_REPLY");
+    let mut steps = vec![
+        wait_for("composer", "? for shortcuts"),
+        keys("left-key", &["Left"]),
+        wait_for("left", "ctrl+c twice exits and ends it"),
+        text("open", " "),
+        wait_for("opened", "space to close"),
+        text("type", "FIRST_PROMPT"),
+        keys("send", &["Enter"]),
+        wait_for("sent", "ctrl+c twice exits and it keeps running"),
+        checkpoint(wait_for("answered", "FIRST_REPLY")),
+        keys("exit-1", &["Ctrl+C"]),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    let mut jobs = Vec::new();
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_observed(&[], &case.ws, SIZE, &steps, &extra, |record| {
+            if record["label"].str() == "exit-1" {
+                let (_, listed) = case.piped(&["agents", "--json", "--all"]);
+                jobs = serde_json::from_str::<Vec<Value>>(&listed).unwrap();
+            }
+        });
+    assert_eq!(capture.exit_code(), 0);
+    let hint = "  Press Ctrl-C again to exit · 1 agent will keep running";
+    assert_eq!(row(capture.screen("exit-1"), 39), hint);
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    let left = fs::read_dir(case.probe.profile.join("jobs")).unwrap();
+    assert_eq!(left.flatten().filter(|job| job.path().is_dir()).count(), 1);
+    let [request] = &case.main_requests()[..] else {
+        panic!("one request");
+    };
+    assert_eq!(last_user_text(request), "FIRST_PROMPT");
+}
+
 /// agent-view-actions-120x40.json, `shell-empty`: once its Session was opened again the banner
 /// says that it keeps running, and it does; Escape opens it as Enter does. Its first prompt runs
 /// in it.

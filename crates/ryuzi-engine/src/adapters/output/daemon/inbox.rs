@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use super::super::{history, process};
 use super::pipe::{self, Connection, Listener};
+use super::{Keys, Profile};
 use crate::domain::cross_session::{Class, Inbound, Setting};
 use crate::domain::peer::{
     self, Delivery, Identity, IdleNotice, Outstanding, Owed, Subscribed, Unsent, Watch,
@@ -75,6 +76,8 @@ struct State {
     watch: Watch,
     outstanding: Outstanding,
     deliveries: VecDeque<Delivery>,
+    /// What the Session's person replied from the agent view.
+    replies: Vec<String>,
     notices: Vec<IdleNotice>,
     owed: Vec<Owed>,
     /// The Session's permission-mode class, which its notices state.
@@ -106,11 +109,18 @@ impl State {
 
     /// Whether a message still has to reach the Model or a person.
     fn holding(&self) -> bool {
-        self.waiting || self.taken || !self.deliveries.is_empty()
+        self.waiting || self.taken || !self.deliveries.is_empty() || !self.replies.is_empty()
     }
 }
 
 impl Shared {
+    /// Whether `seal` is the profile's own for the reply `text` to this inbox.
+    fn sealed(&self, text: &str, seal: &str) -> bool {
+        let profile = self.sessions.parent().map(Profile::at);
+        let keys = profile.and_then(|profile| Keys::load(&profile).ok());
+        keys.is_some_and(|keys| keys.seal(&self.path, text) == seal)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -243,6 +253,13 @@ impl Handle {
         state.deliveries.drain(..).collect()
     }
 
+    /// The replies the Session's person sent from the agent view ([`super::reply`]), oldest first.
+    pub fn take_replies(&self) -> Vec<String> {
+        let mut state = self.0.state();
+        state.taken |= !state.replies.is_empty();
+        std::mem::take(&mut state.replies)
+    }
+
     /// The idle notices that answered this Session's own requests, in the order they came.
     pub fn take_notices(&self) -> Vec<IdleNotice> {
         std::mem::take(&mut self.0.state().notices)
@@ -292,7 +309,8 @@ impl Handle {
     pub fn on_arrival(&self, waker: impl Fn() + Send + 'static) {
         let mut state = self.0.state();
         state.waker = Some(Box::new(waker));
-        if !state.deliveries.is_empty() || !state.notices.is_empty() {
+        let waits = !state.deliveries.is_empty() || !state.replies.is_empty();
+        if waits || !state.notices.is_empty() {
             state.wake();
         }
     }
@@ -740,6 +758,13 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity) {
                 }
             }
         }
+        (Some("control"), Some("reply")) => {
+            let reply = peer::reply(frame).filter(|(text, seal)| shared.sealed(text, seal));
+            if let Some((text, _)) = reply.filter(|_| state.replies.len() < peer::QUEUED) {
+                state.replies.push(text.to_owned());
+                state.wake();
+            }
+        }
         (Some("control"), Some("notify_when_idle")) if !state.refusing() => {
             if let Ok(request) = peer::idle_request(frame, &session, &shared.path) {
                 if state.watch.subscribe(&request, now) == Subscribed::Full
@@ -1163,6 +1188,37 @@ mod tests {
         assert!(!asked.handle.0.state().watch.has_subscribers());
         assert_eq!(asked.handle.0.state().watch.due(), None);
         assert!(asker.take_notices().is_empty(), "told twice");
+    }
+
+    /// What the person of a Session replies from the agent view reaches it as their own words, and
+    /// no peer's: a frame without the profile's seal for that text and that inbox is dropped.
+    #[test]
+    fn only_a_sealed_frame_is_its_persons_reply() {
+        let scratch = Scratch::new("inbox-reply");
+        let profile = Profile::at(&scratch.0);
+        let sessions = scratch.0.join("sessions");
+        let bind = || Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        let (inbox, other) = (bind(), bind());
+        let keys = Keys::load(&profile).unwrap();
+        let arrived = Arc::new(Mutex::new(0));
+        let count = Arc::clone(&arrived);
+        inbox.on_arrival(move || *count.lock().unwrap() += 1);
+        for seal in [
+            String::new(),
+            keys.seal(inbox.path(), "Another text."),
+            keys.seal(other.path(), "Go on."),
+        ] {
+            let frame = peer::reply_frame("Go on.", &seal);
+            send(&sessions, inbox.path(), &frame).unwrap();
+        }
+        let frame = peer::reply_frame("Go on.", &keys.seal(inbox.path(), "Go on."));
+        send(&sessions, inbox.path(), &frame).unwrap();
+        let replies = wait_until("the reply", || {
+            Some(inbox.take_replies()).filter(|replies| !replies.is_empty())
+        });
+        assert_eq!(replies, ["Go on."]);
+        assert_eq!(*arrived.lock().unwrap(), 1);
+        assert!(inbox.take_replies().is_empty() && inbox.take_deliveries().is_empty());
     }
 
     /// Writers that close their side as soon as they have written, as the reference's sender

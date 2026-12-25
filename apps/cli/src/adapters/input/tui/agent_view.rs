@@ -5,8 +5,9 @@
 //! options reach each Session it dispatches, and its footer names them
 //! (agent-view-options-120x40.json). Up and Down choose a heading or a Session, and Enter hides
 //! the heading's rows or attaches this Client to the Session, which gives it back to the view
-//! when it is left or ends (agent-view-open-120x40.json). Reply and removal (ticket
-//! f12-background-and-delegated-work/91) and the keys of its other actions (F02) are not built.
+//! when it is left or ends (agent-view-open-120x40.json). Space takes a reply to the selected
+//! Session ([`reply`]) and Ctrl+X removes it ([`removal`]); the keys of the view's other actions
+//! (F02) are not built.
 
 use std::collections::BTreeSet;
 use std::env;
@@ -37,6 +38,7 @@ use crate::domain::permission::{self, Mode};
 use crate::domain::removal::Consent;
 
 mod removal;
+mod reply;
 
 /// The composer's placeholder.
 const PLACEHOLDER: &str = "describe a task for a new session";
@@ -93,8 +95,8 @@ enum Known {
 
 /// One listed Session: its job's short id, its name, what it is known by, its section, whether a
 /// Turn runs, whether a permission question waits for an answer, whether it was started in the
-/// view's Workspace, its job's detail, when its job was made, once it ended, when, and what its
-/// section sorts by, the latest first.
+/// view's Workspace, its job's detail, what its job waits for and what it delivered, when its job
+/// was made, once it ended, when, and what its section sorts by, the latest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
     short: String,
@@ -105,6 +107,8 @@ struct Row {
     asks: bool,
     here: bool,
     detail: String,
+    needs: Option<String>,
+    result: Option<String>,
     created: u64,
     ended: Option<u64>,
     order: u64,
@@ -180,7 +184,10 @@ impl Row {
                 plain(job["template"].as_str().unwrap_or_default())
             }
         };
+        let told = |text: &Value| text.as_str().map(plain).filter(|text| !text.is_empty());
         Row {
+            needs: told(&job["needs"]).filter(|_| section != Section::Completed),
+            result: told(&job["output"]["result"]),
             short: entry["id"].as_str().unwrap_or_default().to_owned(),
             name,
             known,
@@ -217,20 +224,23 @@ impl Row {
 
     /// How long the Session has been, until it ended.
     fn age(&self, now: u64) -> String {
-        let ms = self.ended.unwrap_or(now).saturating_sub(self.created);
-        // After the first minute the reference carries a rounded 60 s into the next
-        // minute before taking the largest unit (chunk-k1v8mcjf.js `Mn`).
-        let seconds = if ms < 60_000 {
-            ms
-        } else {
-            ms.saturating_add(500)
-        } / 1000;
-        match seconds {
-            0..60 => format!("{seconds}s"),
-            60..3600 => format!("{}m", seconds / 60),
-            3600..86400 => format!("{}h", seconds / 3600),
-            _ => format!("{}d", seconds / 86400),
-        }
+        lasting(self.ended.unwrap_or(now).saturating_sub(self.created))
+    }
+}
+
+/// `ms` milliseconds in their largest unit. After the first minute the reference carries a rounded
+/// 60 s into the next minute before taking it (chunk-k1v8mcjf.js `Mn`).
+fn lasting(ms: u64) -> String {
+    let seconds = if ms < 60_000 {
+        ms
+    } else {
+        ms.saturating_add(500)
+    } / 1000;
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86400 => format!("{}h", seconds / 3600),
+        _ => format!("{}d", seconds / 86400),
     }
 }
 
@@ -265,6 +275,8 @@ enum Entered {
     Open(String),
     /// To dispatch this prompt.
     Dispatch(String),
+    /// To give the Session of this short id this reply.
+    Reply(String, String),
 }
 
 /// The view's state.
@@ -298,6 +310,9 @@ struct AgentView {
     cleared: Option<String>,
     notice: Notice,
     removals: removal::Removals,
+    replies: reply::Replies,
+    /// How many of the stops, removals and replies asked for have no answer yet.
+    unanswered: usize,
 }
 
 impl AgentView {
@@ -321,6 +336,8 @@ impl AgentView {
             cleared: None,
             notice: Notice::None,
             removals: removal::Removals::default(),
+            replies: reply::Replies::default(),
+            unanswered: 0,
         }
     }
 
@@ -335,6 +352,7 @@ impl AgentView {
     /// Takes the list `rows` read now; the pending rows it holds are pending no more.
     fn update(&mut self, mut rows: Vec<Row>) {
         self.removals.apply(&mut rows);
+        self.replies.apply(&mut rows);
         self.pending
             .retain(|pending| !rows.iter().any(|row| row.short == pending.short));
         // `rm` ends a Session before it removes it.
@@ -423,6 +441,9 @@ impl AgentView {
     /// shows them again, and a Session opens once the service has it.
     fn enter(&mut self) -> Entered {
         self.notice = Notice::None;
+        if let Some(entered) = self.reply() {
+            return entered;
+        }
         if !self.draft.is_empty() {
             let prompt = self.draft.text().trim().to_owned();
             if prompt.is_empty() {
@@ -606,7 +627,8 @@ impl AgentView {
             named.push(keys.to_owned());
             cut(&named.join(" · "))
         };
-        if let Some(asks) = self.removals.hint() {
+        let replying = self.replying();
+        if let Some(asks) = self.removals.hint().filter(|_| replying.is_none()) {
             return asks.to_owned();
         }
         match &self.notice {
@@ -624,6 +646,9 @@ impl AgentView {
             Notice::Ended(job) => {
                 let from = self.from.clone().map(Selected::Job);
                 cut(&ended(job, self.selection() == from))
+            }
+            _ if replying.is_some() => {
+                cut(&replying.map_or_else(String::new, |row| self.reply_hint(row)))
             }
             _ if !self.draft.is_empty() => {
                 keys("enter to create · esc×2 to clear · ctrl+f to find")
@@ -694,8 +719,12 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     );
     put(3, format!("{} {}", LOGO[2], view.counts()));
     // The body runs from row 5, or below the row on the shell's Session, to the blank row above
-    // the composer's first rule.
-    let end = height.saturating_sub(5);
+    // the composer's first rule or the box of a reply.
+    let foot = height.saturating_sub(1);
+    let room = foot.saturating_sub(7);
+    let replying = (view.replying()).map(|row| view.reply_box(row, width, room, now));
+    let below = foot.saturating_sub(replying.as_ref().map_or(3, Vec::len));
+    let end = below.saturating_sub(1);
     let mut top = 5;
     if view.origin.is_some() {
         put(
@@ -773,18 +802,18 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     for (offset, line) in body.into_iter().skip(above).enumerate().take(room) {
         put(top + offset, line);
     }
-    let rule = "─".repeat(width);
-    put(height.saturating_sub(4), rule.clone());
-    let draft = match view.draft.is_empty() {
-        true => PLACEHOLDER.to_owned(),
-        false => view.draft.text(),
-    };
-    put(height.saturating_sub(3), format!("❯ {draft}"));
-    put(height.saturating_sub(2), rule);
-    put(
-        height.saturating_sub(1),
-        format!("  {}", view.hint(at, width)),
-    );
+    let composer = replying.unwrap_or_else(|| {
+        let rule = "─".repeat(width);
+        let draft = match view.draft.is_empty() {
+            true => PLACEHOLDER.to_owned(),
+            false => view.draft.text(),
+        };
+        vec![rule.clone(), format!("❯ {draft}"), rule]
+    });
+    for (offset, line) in composer.into_iter().enumerate() {
+        put(below + offset, line);
+    }
+    put(foot, format!("  {}", view.hint(at, width)));
     rows
 }
 
@@ -1052,6 +1081,8 @@ enum Answer {
     Ready(String, Result<(), String>),
     /// It is stopped, or why that is not known.
     Stopped(String, Option<String>),
+    /// It has its person's reply, or why it does not.
+    Replied(String, Option<String>),
     /// What came of its removal with these consents.
     Removed(String, Consent, daemon::Rm),
 }
@@ -1081,6 +1112,7 @@ fn run(
                     }
                 }
                 Answer::Stopped(short, failure) => view.stop_answered(&short, failure),
+                Answer::Replied(short, failure) => view.replied(&short, failure),
                 Answer::Removed(short, consent, removed) => view.removed(&short, &consent, removed),
             }
         }
@@ -1129,7 +1161,7 @@ fn run(
         }
         let now = Instant::now();
         view.expire(now);
-        if view.gives_up(&input) {
+        if view.gives_up(&input) || view.replies_take(&input) {
             continue;
         }
         match input {
@@ -1167,6 +1199,9 @@ fn run(
                     let options = view.options.words.clone();
                     let row = dispatch(workspace, prompt, options, sender, console.waker());
                     view.dispatched(row);
+                }
+                Entered::Reply(short, text) => {
+                    reply::send(profile, short, text, sender, console.waker());
                 }
             },
             Input::Key(key @ (Key::Up | Key::Down)) => view.step(key == Key::Down),
@@ -1232,6 +1267,8 @@ fn dispatch(
         asks: false,
         here: true,
         detail: plain(&prompt),
+        needs: None,
+        result: None,
         created: launch.created_at,
         ended: None,
         order: launch.created_at,
@@ -1325,7 +1362,7 @@ mod tests {
         assert_eq!(got.len(), want.len());
     }
 
-    fn shown(view: &AgentView, now: u64, at: Instant) -> Vec<String> {
+    pub(super) fn shown(view: &AgentView, now: u64, at: Instant) -> Vec<String> {
         screen(view, 120, 40, now, at)
     }
 
@@ -1426,6 +1463,8 @@ mod tests {
                         asks: false,
                         here: true,
                         detail: "AVO_DONE".into(),
+                        needs: None,
+                        result: None,
                         created: 0,
                         ended: None,
                         order: 0,
@@ -1461,6 +1500,8 @@ mod tests {
                 asks: false,
                 here: true,
                 detail: prompt.into(),
+                needs: None,
+                result: None,
                 created: 10_000,
                 ended: None,
                 order: 10_000,
@@ -1501,6 +1542,8 @@ mod tests {
             asks: section == Section::NeedsInput,
             here: true,
             detail: detail.into(),
+            needs: None,
+            result: None,
             created,
             ended: (section == Section::Completed).then_some(created + 1),
             order: created,
@@ -2094,6 +2137,8 @@ mod tests {
             asks: false,
             here: true,
             detail: "BG_FILTER_DONE".into(),
+            needs: None,
+            result: None,
             created: 100_000,
             ended: None,
             order: 100_000,
@@ -2107,6 +2152,8 @@ mod tests {
             asks: false,
             here: false,
             detail: "starting…".into(),
+            needs: None,
+            result: None,
             created: 108_000,
             ended: None,
             order: 108_000,

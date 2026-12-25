@@ -36,6 +36,8 @@ pub(super) struct JobReports {
     name: Option<String>,
     /// The job says what the running Turn was asked, so it is to say what came of it.
     asked: bool,
+    /// The person replied from the agent view, so the next Turn's prompt goes on the job.
+    replied: bool,
 }
 
 impl JobReports {
@@ -52,7 +54,8 @@ impl JobReports {
 
     /// The request of `running`, a Turn of the job `job`, is being sent: the job works again,
     /// when its Session will be asked where it stands or has been before. One that waited for a
-    /// prompt says that prompt until the Turn ends (agent-view-actions-120x40.json).
+    /// prompt, or was replied to in the agent view, says that prompt until the Turn ends
+    /// (agent-view-actions-120x40.json).
     pub(super) fn turn_sent(&mut self, job: Option<&str>, running: &Running) {
         let (Some(job), Some(route)) = (job, &running.report) else {
             return;
@@ -65,7 +68,7 @@ impl JobReports {
         self.reports.turn_started(&prompt);
         let record = daemon::Profile::current().and_then(|it| daemon::job(&it, job));
         let is = |of: fn(&Value) -> bool| record.as_ref().is_some_and(of);
-        self.asked = is(background::awaits_prompt);
+        self.asked = std::mem::take(&mut self.replied) || is(background::awaits_prompt);
         if self.asked {
             self.write(job, |record, _| job_report::prompted(record, &prompt));
         } else if route.may_help() || is(job_report::stands) {
@@ -229,6 +232,20 @@ impl Conversation {
             }
         }
         took
+    }
+
+    /// What the person replied from the agent view, each a prompt of theirs. The job says the last
+    /// one at once, also while a Turn runs (agent-view-actions-120x40.json, `busy-sent`).
+    pub(in super::super) fn take_replies(&mut self) -> Vec<String> {
+        let replies = (self.peers.as_ref()).map_or_else(Vec::new, super::peers::Desk::take_replies);
+        if let (Some(job), Some(last)) = (&self.job, replies.last()) {
+            self.job_reports.replied = true;
+            self.job_reports.asked |= self.running.is_some();
+            if !self.asking() {
+                (self.job_reports).write(job, |record, _| job_report::prompted(record, last));
+            }
+        }
+        replies
     }
 
     /// The name the job was given since the last call.

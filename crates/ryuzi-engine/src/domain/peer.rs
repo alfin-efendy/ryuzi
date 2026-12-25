@@ -386,6 +386,18 @@ pub fn delivery(frame: &Value, session: &str, identity: Identity) -> Result<Deli
     })
 }
 
+/// The frame that gives a Session the reply `text`, which its person sent from the agent view, with
+/// the `seal` that shows it is no peer's (ADR 0089).
+pub fn reply_frame(text: &str, seal: &str) -> Value {
+    json!({"type": "control", "action": "reply", "text": text, "seal": seal})
+}
+
+/// The text and the seal of the [`reply_frame`] `frame`.
+pub fn reply(frame: &Value) -> Option<(&str, &str)> {
+    let text = frame["text"].as_str().filter(|text| !text.is_empty())?;
+    Some((text, frame["seal"].as_str()?))
+}
+
 /// A requester's ask to be told when this Session is next idle: the pipe to tell and the id of
 /// the message that asked (chunk-ee1znnv6.js `CQi` and chunk-nve6b5rm.js).
 #[derive(Debug, Clone, PartialEq, Eq)]

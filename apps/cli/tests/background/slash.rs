@@ -201,7 +201,7 @@ fn said(role: &str, text: &str) -> (String, String) {
 }
 
 /// A mock whose target Model answers with `replies` in order, and every other request with `ok`.
-fn scripted(replies: &[&str], extra: &[&str]) -> Bench {
+pub(super) fn scripted(replies: &[&str], extra: &[&str]) -> Bench {
     let replies: Vec<String> = replies.iter().map(|reply| (*reply).to_owned()).collect();
     let extra: Vec<String> = extra.iter().map(|arg| (*arg).to_owned()).collect();
     Bench::with(move |_, folder| {

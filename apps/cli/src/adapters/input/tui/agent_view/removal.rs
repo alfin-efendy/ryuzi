@@ -11,7 +11,7 @@ use crate::domain::removal::Kept;
 
 /// How long the first Ctrl+X waits for the second.
 const CONFIRM: Duration = Duration::from_secs(2);
-/// How long the view waits for the removals it asked for once its person leaves it.
+/// How long the view waits for what it asked for once its person leaves it.
 const FINISH: Duration = Duration::from_secs(10);
 /// Why a Session was neither stopped nor removed when nothing says more.
 const UNCONFIRMED: &str = "session may still be running";
@@ -50,8 +50,6 @@ pub(super) struct Removals {
     kept: BTreeMap<String, Kept>,
     /// The Session removed last from under the selection, and what that rests on since.
     left: Option<(String, Option<Selected>)>,
-    /// How many requests have no answer yet.
-    unanswered: usize,
 }
 
 impl Removals {
@@ -108,6 +106,7 @@ impl Row {
             busy: false,
             asks: false,
             detail: "stopped".into(),
+            needs: None,
             ended: Some(at),
             order: at,
             ..self.clone()
@@ -182,7 +181,7 @@ impl AgentView {
             since: now,
         });
         self.settle();
-        self.removals.unanswered += asked.len();
+        self.unanswered += asked.len();
         asked
     }
 
@@ -201,6 +200,7 @@ impl AgentView {
             };
             self.removals.stopping.remove(&short);
             self.removals.removing.insert(short.clone());
+            self.replies.forget(&short);
             asked.push(Asked::Remove(short, consent));
         }
         self.rows
@@ -209,13 +209,13 @@ impl AgentView {
         if let Selected::Job(short) = armed.on {
             self.removals.left = Some((short, self.selected.clone()));
         }
-        self.removals.unanswered += asked.len();
+        self.unanswered += asked.len();
         asked
     }
 
     /// Takes the answer to [`Asked::Stop`]: why the end of the Session `short` is not known.
     pub(super) fn stop_answered(&mut self, short: &str, failure: Option<String>) {
-        self.removals.unanswered -= 1;
+        self.unanswered -= 1;
         let Some(why) = failure else { return };
         // The list has it stopped by now, or its removal says what became of it.
         if self.removals.stopping.remove(short).is_none() {
@@ -232,7 +232,7 @@ impl AgentView {
     /// Takes the answer to [`Asked::Remove`]: a Session that was kept comes back with why.
     pub(super) fn removed(&mut self, short: &str, consent: &Consent, removed: daemon::Rm) {
         use daemon::Rm;
-        self.removals.unanswered -= 1;
+        self.unanswered -= 1;
         self.removals.removing.remove(short);
         let said = match removed {
             Rm::NoMatch => return,
@@ -263,14 +263,15 @@ impl AgentView {
         }
     }
 
-    /// Waits until the service answered what was asked of it, so that no removal ends half done
-    /// with the view.
+    /// Waits until what was asked for is answered, so that no removal ends half done with the view
+    /// and no reply is lost.
     pub(super) fn finish(&mut self, answers: &mpsc::Receiver<Answer>) {
         let deadline = Instant::now() + FINISH;
-        while self.removals.unanswered > 0 {
+        while self.unanswered > 0 {
             let left = deadline.saturating_duration_since(Instant::now());
             match answers.recv_timeout(left) {
                 Ok(Answer::Stopped(short, failure)) => self.stop_answered(&short, failure),
+                Ok(Answer::Replied(short, failure)) => self.replied(&short, failure),
                 Ok(Answer::Removed(short, consent, removed)) => {
                     self.removed(&short, &consent, removed)
                 }
@@ -379,7 +380,7 @@ mod tests {
         assert_action(&view, "remove-running", "last-removed");
         view.removed("ask", &Consent::default(), daemon::Rm::NoMatch);
         assert_action(&view, "remove-running", "last-removed");
-        assert_eq!(view.removals.unanswered, 0);
+        assert_eq!(view.unanswered, 0);
     }
 
     /// `remove`: a stopped Session is only asked for; another key gives that up and does what it

@@ -23,6 +23,8 @@ mod logs;
 mod messaging;
 #[path = "background/remove.rs"]
 mod remove;
+#[path = "background/reply.rs"]
+mod reply;
 #[path = "background/report.rs"]
 mod report;
 #[path = "background/respawn.rs"]

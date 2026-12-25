@@ -2190,7 +2190,12 @@ impl Shell<'_> {
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
         // What the viewed sub-agent did since the last frame, or that its view closed.
-        let took = self.follow_agent_view(viewed.as_deref()) || took;
+        let mut took = self.follow_agent_view(viewed.as_deref()) || took;
+        // A reply from the agent view waits its turn as a prompt typed here does.
+        for reply in self.conversation.take_replies() {
+            self.queue.push_back(Effect::Submit(reply.as_str().into()));
+            took = true;
+        }
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
             if !self.composer.draft().is_empty() {
                 draft = draft::Draft::join(&[draft, self.composer.draft().clone()]);
