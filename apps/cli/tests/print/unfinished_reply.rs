@@ -188,13 +188,14 @@ fn agent_error(run: &Run) -> String {
 }
 
 /// A refused reply is gone on from once, on the same Model: its thinking is withheld from the
-/// next request, its text stays, and the note says what happened.
+/// next request, its whole text blocks stay, and the note says what happened.
 #[test]
 fn a_refused_reply_is_gone_on_from_once() {
     for name in [
         "main-refusal-thinking-1",
         "main-refusal-category-1",
         "main-refusal-text-cut-call-1",
+        "main-refusal-open-text-1",
         "main-refusal-first-reply",
     ] {
         assert_as_recorded(name);

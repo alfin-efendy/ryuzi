@@ -1340,7 +1340,7 @@ fn run<E: Effects>(
             let mut reached: Option<Reached> = None;
             let mut helper_error: Option<String> = None;
             // The calls of the batch whose summary was asked for last.
-            let mut summarized = Vec::new();
+            let mut summarized = None;
             let reminders = outgoing.request.context.reminders.len();
             let exceeded = |limit: Usd| format!("Error: Exceeded USD budget ({limit})");
             let limits = Limits {
@@ -1529,9 +1529,11 @@ fn run<E: Effects>(
                                 .tool_use_summaries
                                 .then(|| summary::last_batch(added))
                                 .flatten()
-                                .filter(|batch| batch.ids != summarized)
+                                .filter(|batch| {
+                                    let batch = Some((batch.at, batch.ids.clone()));
+                                    batch != std::mem::replace(&mut summarized, batch.clone())
+                                })
                                 .and_then(|batch| {
-                                    summarized.clone_from(&batch.ids);
                                     let helper =
                                         outgoing.helper_for("tool-use-summary", &batch.prompt)?;
                                     let reply = helper.send(&ended).ok()?;

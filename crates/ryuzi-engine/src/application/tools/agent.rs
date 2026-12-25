@@ -3093,6 +3093,7 @@ fn drive<E: Effects>(
         actions.agents.parked = true;
         messages.extend(turn.messages);
         messages.push(prompt);
+        refused = 0;
     };
     // A foreground agent has no independent lifetime after its hand-back.
     // A background agent can have outstanding work (and in the comparator can

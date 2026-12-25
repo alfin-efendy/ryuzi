@@ -397,13 +397,17 @@ impl Running {
             } => self.answered(&id, &report, (&content, hook), failed, transcript, usage),
             Event::Notice(text) => transcript.push(Entry::Notice(text)),
             Event::GoingOn(why, notice) => {
-                self.end_block(transcript, context.model, context.preferences);
                 // The rest of a call it cut does not come.
                 self.call.take_if(|call| call.phase == Phase::Streaming);
-                // A withdrawn reply stays on the screen alone ([`Unfinished::kept`]).
-                if why == Unfinished::NoCall {
-                    self.reply.truncate(self.earlier);
-                }
+                self.collapse_call(transcript);
+                // A withdrawn reply stays on the screen alone ([`Unfinished::kept`]), and so does
+                // the text a refusal cut before its block ended.
+                let kept = match why {
+                    Unfinished::NoCall => self.earlier,
+                    Unfinished::Refused => self.reply.len(),
+                };
+                self.end_block(transcript, context.model, context.preferences);
+                self.reply.truncate(kept);
                 transcript.push(Entry::Notice(notice));
             }
             Event::Loaded(id, files) => {

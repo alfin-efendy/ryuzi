@@ -14,6 +14,8 @@ enum End {
     Refused,
     /// Refused while a Bash call was streaming.
     RefusedInCall,
+    /// Refused while a text was streaming, which the reply then does not hold.
+    RefusedInText,
     /// Withdrawn: it stopped for a tool call and holds none.
     NoCall,
     /// Its text arrives, but not its end until the gate opens or the Turn is interrupted.
@@ -62,9 +64,11 @@ impl Provider for Steered {
                     thread::sleep(Duration::from_millis(2));
                 }
             }
-            End::Refused | End::RefusedInCall => {
-                if end == End::RefusedInCall {
-                    delta(Delta::ToolStart("Bash".into()));
+            End::Refused | End::RefusedInCall | End::RefusedInText => {
+                match end {
+                    End::RefusedInCall => delta(Delta::ToolStart("Bash".into())),
+                    End::RefusedInText => delta(Delta::Text("Open half".into())),
+                    _ => {}
                 }
                 reply.refused = true;
                 reply.stop_reason = Some("refusal".into());
@@ -218,6 +222,53 @@ fn an_interruption_does_not_bring_a_withdrawn_reply_back() {
     let history = steering.interrupted(&journal);
     assert!(history.contains("Half of it"), "{history}");
     assert!(!history.contains("Now the report."), "{history}");
+}
+
+/// Esc after a reply refused in the middle of a text: the next request did not hold that text
+/// (main-refusal-open-text-1), and neither does the reply interrupted.
+#[test]
+fn an_interruption_does_not_bring_a_cut_text_back() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let turns = vec![text("Whole."), text("Gamma")];
+    let ends = [End::RefusedInText, End::Held];
+    let mut steering = steered(&mut boot, &journal, &ends, turns);
+    steering.shell.enter("Report.");
+    let screen = steering.sees("Gamma");
+    assert!(screen.contains("Open half"), "{screen}");
+    let sent = format!("{:?}", steering.provider.requests()[1].messages);
+    assert!(sent.contains("Whole.") && !sent.contains("Open half"));
+    let history = steering.interrupted(&journal);
+    assert_eq!(history.matches("Whole.").count(), 1, "{history}");
+    assert!(history.contains("Gamma"), "{history}");
+    assert!(!history.contains("Open half"), "{history}");
+}
+
+/// The notice stands below the calls that ran before the reply it is about, also when that reply
+/// left nothing on the screen.
+#[test]
+fn the_notice_stands_below_the_calls_before_it() {
+    for end in [End::Refused, End::NoCall] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let call = bash_call("t1", "echo a", "Print a marker");
+        let turns = vec![
+            vec![Content::Text("Alpha.".into()), call],
+            vec![],
+            text("The report."),
+        ];
+        let mut steering = steered(&mut boot, &journal, &[End::Finished, end], turns);
+        steering.shell.prompt("Report.");
+        let screen = drawn(&steering.shell);
+        let at = |text: &str| {
+            screen
+                .find(text)
+                .unwrap_or_else(|| panic!("{text}: {screen}"))
+        };
+        assert!(at("Alpha.") < at("Ran 1 shell command"), "{screen}");
+        assert!(at("Ran 1 shell command") < at("response above"), "{screen}");
+        assert!(at("response above") < at("The report."), "{screen}");
+    }
 }
 
 /// Esc in a later reply of a Turn with a withdrawn one keeps the text that had arrived, as it does

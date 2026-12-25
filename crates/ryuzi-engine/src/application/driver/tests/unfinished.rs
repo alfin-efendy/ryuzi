@@ -69,7 +69,7 @@ fn steered(
 }
 
 /// The batch before a reply that is gone on from is still the last one, and is not summarized
-/// again with the next request.
+/// again with the next request. The batch after it is, also when its call has the same ID.
 #[test]
 fn a_batch_is_summarized_once() {
     let inner = Recording::new(
@@ -84,6 +84,8 @@ fn a_batch_is_summarized_once() {
         says("Listed files"),
         says("Now the report."),
         says("Again."),
+        vec![glob()],
+        says("Listed files again"),
         says("Done."),
     ]);
     let inner = inner.shared();
@@ -107,8 +109,8 @@ fn a_batch_is_summarized_once() {
     let (seen, result, _, _) = limited(&mut handle, &mut chat, "report", actions, options);
     assert_eq!(result.unwrap().unwrap().reply.text, "Done.");
     let told = |event: &&String| event.starts_with("ToolUseSummary");
-    assert_eq!(seen.iter().filter(told).count(), 1, "{seen:?}");
-    assert_eq!(inner.requests().len(), 5);
+    assert_eq!(seen.iter().filter(told).count(), 2, "{seen:?}");
+    assert_eq!(inner.requests().len(), 7);
 }
 
 /// A budget that a refused reply reaches keeps the reply as the next request would have: without
