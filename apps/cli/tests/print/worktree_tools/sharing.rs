@@ -11,6 +11,8 @@ use std::process::{Child, Command};
 struct Shared {
     dirs: FreshDirs,
     mock: MockProvider,
+    /// The profile as `RYUZI_CONFIG_DIR` names it.
+    profile: PathBuf,
 }
 
 type Reply = Option<(&'static str, Value)>;
@@ -47,7 +49,12 @@ impl Shared {
         }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let mock = MockProvider::start_with(dirs.harness(), &args);
-        Shared { dirs, mock }
+        let profile = dirs.dir("config").to_path_buf();
+        Shared {
+            dirs,
+            mock,
+            profile,
+        }
     }
 
     fn tree(&self) -> PathBuf {
@@ -58,7 +65,7 @@ impl Shared {
         let mut command: Command = self.dirs.command(args);
         command
             .env("ANTHROPIC_MODEL", "claude-opus-5-5")
-            .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
+            .env("RYUZI_CONFIG_DIR", &self.profile)
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", self.mock.base_url())
             .env("PATH", path_with_git())
@@ -166,6 +173,22 @@ fn a_resumed_session_keeps_others_off_its_worktree() {
     fs::write(shared.dirs.harness().join("go"), "").unwrap();
     let folder = said(&records(first), 3);
     assert!(folder.trim_end().ends_with("/c12wt"), "{folder}");
+}
+
+/// The process of a resumed Session works in the worktree, and its profile is still the folder
+/// that a relative `RYUZI_CONFIG_DIR` names from the launch's.
+#[test]
+fn a_relative_profile_folder_is_named_from_the_launch_folder() {
+    let mut shared = Shared::new(&[
+        select(),
+        Some(("EnterWorktree", json!({"name": "c12wt"}))),
+        DONE,
+        DONE,
+    ]);
+    shared.profile = "../config".into();
+    let session = shared.made();
+    let resumed = records(shared.session(&["--resume", &session]));
+    assert_eq!(resumed[0]["cwd"], json!(shared.tree()));
 }
 
 /// A worktree entered with `path` has no lock of the Session that entered it. The Session that

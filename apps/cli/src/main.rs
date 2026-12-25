@@ -45,6 +45,7 @@ fn main() -> ExitCode {
 
 fn launch() -> ExitCode {
     process::enter_cli();
+    profile::keep_config_dir();
     let args: Vec<_> = env::args_os().skip(1).collect();
     let invocation = match cli::parse(&args) {
         Ok(Invocation::RootPrompt(options)) if !io::stdout().is_terminal() => {
