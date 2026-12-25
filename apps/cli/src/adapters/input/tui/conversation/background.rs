@@ -890,12 +890,10 @@ impl Agents {
             if empty {
                 rows.push_str(" · ↓ to manage");
             }
-        } else if self.focus.is_none()
-            && empty
-            && self.mates.stopped.is_empty()
-            && (!busy || !viewing && !self.failed_elapsed.is_empty())
-        {
-            rows.push_str(if busy {
+        } else if self.focus.is_none() && empty && self.mates.stopped.is_empty() {
+            // A view shows no main Turn for Escape to interrupt (subagent-row-ends-120x40.json,
+            // view-escape-busy-run-1 and stopped-interrupt-run-2).
+            rows.push_str(if busy && !viewing {
                 " · esc to interrupt"
             } else {
                 " · ? for shortcuts"

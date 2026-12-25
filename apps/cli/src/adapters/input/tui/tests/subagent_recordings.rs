@@ -2762,6 +2762,7 @@ fn subagent_row_stopped_with_x_during_a_turn_is_told_after_it() {
     let launched = provider.hold_prompt("toolu_ag");
     let mut boot = Boot::default();
     let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    run.compare(&shell.screen(), "running", &[36, 38, 39]);
     shell.key(Key::Down);
     shell.key(Key::Down);
     run.compare(&shell.screen(), "selected", &[36, 38, 39]);
@@ -2771,6 +2772,115 @@ fn subagent_row_stopped_with_x_during_a_turn_is_told_after_it() {
     launched.send(run.main(1)).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
     run.compare(&shell.screen(), "turn-ended", &[11, 15, 17, 36, 38, 39]);
+}
+
+/// How often each request so far says that the person stopped a sub-agent.
+fn told_stops(record: &ToolRecord) -> Vec<usize> {
+    let requests = record.provider.requests();
+    let texts = requests.iter().map(|sent| format!("{:?}", sent.messages));
+    texts
+        .map(|text| text.matches("was stopped by user").count())
+        .collect()
+}
+
+/// The row over the agents' while a Turn runs, once a key was pressed on them. With a stopped one
+/// the recordings' ends with `↓ to resume subagent`.
+const BUSY_ROW: &str = "  ⏸ manual mode on · esc to interrupt · ↓ to manage";
+
+/// F12 R8: Escape in the view of a running sub-agent takes the same steps while a Turn runs, which
+/// the one after them interrupts. The stop is told of once, after it (view-escape-busy-run-1,
+/// where a Read that returned shows as running in the view until the stop, and the call's row
+/// says how to manage the sub-agent from its launch on; Ryuzi's rows are those of the other
+/// launches).
+#[test]
+fn subagent_view_takes_escape_in_steps_while_a_turn_runs() {
+    let run = RowEnds::new("view-escape-busy-run-1");
+    let turns = vec![run.main(0), vec![], vec![], vec![], run.main(2)];
+    let mut provider = row_provider(1200, turns);
+    let _launched = provider.hold_prompt("toolu_ag");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "view", &[6, 7, 34, 36, 38]);
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape", &[6, 7, 34, 36, 38]);
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "escape-2", &[6, 7, 9, 11, 34, 36, 38]);
+    shell.key(Key::Esc);
+    let screen = shell.screen();
+    run.compare(&screen, "escape-3", &[8, 38]);
+    assert_eq!(screen[36], BUSY_ROW);
+    assert!(shell.conversation.busy());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    run.compare(&shell.screen(), "escape-4", &[8, 9, 11, 13, 15, 38]);
+    assert_eq!(told_stops(&record), [0, 0, 0, 0, 1]);
+}
+
+/// F12 R8: the stop of a sub-agent with `x` is told of once, also when the Turn that ran is
+/// interrupted: right after it, and not again with the next prompt (stopped-interrupt-run-2).
+#[test]
+fn subagent_row_stopped_with_x_is_told_once_after_an_interrupted_turn() {
+    let run = RowEnds::new("stopped-interrupt-run-2");
+    let turns = vec![
+        run.main(0),
+        vec![],
+        vec![],
+        vec![],
+        run.main(2),
+        run.main(3),
+    ];
+    let mut provider = row_provider(1200, turns);
+    let _launched = provider.hold_prompt("toolu_ag");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "stopped", &[36, 38, 39]);
+    shell.key(Key::Esc);
+    let screen = shell.screen();
+    run.compare(&screen, "escape", &[38, 39]);
+    assert_eq!(screen[36], BUSY_ROW);
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    run.compare(&shell.screen(), "escape-2", &[11, 13, 15, 38, 39]);
+    shell.prompt("What now?");
+    run.compare(&shell.screen(), "next", &[11, 13, 15, 19, 21]);
+    assert_eq!(told_stops(&record), [0, 0, 0, 0, 1, 1]);
+}
+
+/// F12 R8: `/clear` does not come before the notice of a sub-agent stopped with `x`. While the
+/// Turn runs it is refused, where the recorded one waits (stopped-clear-run-2); after it the
+/// conversation left is told of the stop, and the new one of nothing.
+#[test]
+fn subagent_row_stopped_with_x_is_told_before_a_clear() {
+    let run = RowEnds::new("stopped-clear-run-2");
+    let turns = vec![
+        run.main(0),
+        vec![],
+        vec![],
+        vec![],
+        run.main(2),
+        run.main(3),
+    ];
+    let mut provider = row_provider(1200, turns);
+    let launched = provider.hold_prompt("toolu_ag");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
+    for key in [Key::Down, Key::Down, Key::Char('x'), Key::Esc] {
+        shell.key(key);
+    }
+    let clears = |effects: Vec<Effect>| effects.iter().any(|e| matches!(e, Effect::Clear(_)));
+    assert!(!clears(shell.enter("/clear")));
+    launched.send(run.main(1)).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    assert!(clears(shell.enter("/clear")));
+    shell.conversation.reset_session();
+    shell.prompt("What now?");
+    assert_eq!(told_stops(&record), [0, 0, 0, 0, 1, 0]);
 }
 
 /// F12 R8: a stopped sub-agent's row keeps its place when another sub-agent starts
