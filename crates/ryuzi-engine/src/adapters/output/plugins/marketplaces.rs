@@ -164,9 +164,7 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
     let local = market_source::is_local(&source);
     if !local {
         let there = known.iter().find(|(name, entry)| {
-            entry
-                .get("source")
-                .is_some_and(|known| market_source::same(known, &source))
+            entry.get("source").is_some_and(|known| *known == source)
                 && name::is_plain_folder(name)
                 && folder.join("marketplaces").join(name).exists()
         });
@@ -209,6 +207,9 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
     if name::is_official(&name) && !market_source::is_official(&source) {
         return Err(Refusal::Official(name));
     }
+    if fresh.is_some() && declared_elsewhere(workspace, &name, &source) {
+        return Err(Refusal::Declared(name));
+    }
     if !added && !name::is_id_part(&name) {
         return Err(Refusal::NotAnId(name));
     }
@@ -219,12 +220,17 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
         return Err(Refusal::NotAFolder(name));
     }
     let before = known.get(&name).and_then(|entry| entry.get("source"));
-    if let (true, Some(before)) = (add.from_link, before) {
-        return Err(Refusal::NameTaken {
-            same_address: market_source::same_address(before, &source),
-            from: described(before),
-            name,
-        });
+    if add.from_link {
+        if let Some(before) = before {
+            return Err(Refusal::NameTaken {
+                same_address: market_source::same_address(before, &source),
+                from: described(before),
+                name,
+            });
+        }
+        if let Some((listed, from)) = listed_elsewhere(workspace, &name, &source) {
+            return Err(Refusal::Listed { name, listed, from });
+        }
     }
     let again = before.is_some_and(|before| market_source::same(before, &source));
     let moved = before.filter(|_| !again).map(|before| Moved {
@@ -246,9 +252,6 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
                     name,
                 });
             }
-            if declared_elsewhere(workspace, &name, &source) {
-                return Err(Refusal::Declared(name));
-            }
             if !fresh.is_named(&name) {
                 fetch
                     .progress
@@ -265,12 +268,13 @@ pub fn add(workspace: &Path, add: &Add<'_>, stop: &Interrupt) -> Result<Added, R
         None if moved.is_some() => delete(&place),
         None => {}
     }
-    if !again {
-        let entry = json!({
-            "source": source,
-            "installLocation": install_location,
-            "lastUpdated": process::iso_time(process::now_ms()),
-        });
+    if !(again && local) {
+        // The same source, spelled in another way or fetched again, keeps what else is recorded.
+        let entry = known.get(&name).filter(|_| again).cloned();
+        let mut entry = entry.unwrap_or_else(|| json!({}));
+        entry["source"] = source.clone();
+        entry["installLocation"] = install_location.into();
+        entry["lastUpdated"] = process::iso_time(process::now_ms()).into();
         known.insert(name.clone(), entry);
         write_json(&known_file(&folder), &known).map_err(refusal)?;
     }
@@ -330,6 +334,25 @@ fn declared_elsewhere(workspace: &Path, name: &str, source: &Value) -> bool {
         .and_then(|file| settings::member(&file, "extraKnownMarketplaces").ok())
         .and_then(|declared| declared.get(name)?.get("source").cloned())
         .is_some_and(|declared| !market_source::same(&declared, source))
+}
+
+/// The marketplace that the settings of `workspace` list from another source than `source` under
+/// `name`, or under a name that would share its folder, with that source
+/// (fixtures/extensions/plugin-marketplace-edges-print.json, link-*).
+fn listed_elsewhere(workspace: &Path, name: &str, source: &Value) -> Option<(String, String)> {
+    let mut listed = Map::new();
+    for scope in [Scope::User, Scope::Project, Scope::Local] {
+        let file = settings::scope_file(scope, workspace);
+        listed.extend(
+            file.and_then(|file| settings::member(&file, "extraKnownMarketplaces").ok())
+                .unwrap_or_default(),
+        );
+    }
+    let folded = name.to_lowercase();
+    let clashes = listed.keys().find(|key| key.to_lowercase() == folded);
+    let key = listed.keys().find(|key| *key == name).or(clashes)?;
+    let from = listed[key].get("source")?;
+    (!market_source::same(from, source)).then(|| (key.clone(), described(from)))
 }
 
 /// `file` as a message names it: from `workspace` where it is in it, else with the home folder as

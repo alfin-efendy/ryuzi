@@ -250,25 +250,25 @@ fn add_failed(form: &AddForm, refusal: &Refusal, cross: &str) -> Reply {
         _ if unread || form.from_link => String::new(),
         _ => progress,
     };
-    // An install link's caller learns which marketplace has the name.
-    let kind = match refusal {
+    // An install link's caller learns which marketplace has the name
+    // (plugin-marketplace-edges-print.json, link-*).
+    let refused = match refusal {
         Refusal::NameTaken {
             name, same_address, ..
         } => match same_address {
-            true => Some(("same_address", name)),
-            false => Some(("name_taken", name)),
+            true => Some(json!({"kind": "same_address", "name": name})),
+            false => Some(json!({"kind": "name_taken", "name": name})),
         },
-        Refusal::NameCollides { name, .. } => Some(("name_taken", name)),
-        Refusal::Declared(name) => Some(("declared", name)),
+        Refusal::NameCollides { name, other } => {
+            Some(json!({"kind": "name_taken", "name": other, "requested": name}))
+        }
+        Refusal::Declared(name) | Refusal::Listed { listed: name, .. } => {
+            Some(json!({"kind": "declared", "name": name}))
+        }
         _ => None,
     };
-    let stdout = match kind.filter(|_| form.from_link) {
-        Some((kind, name)) => {
-            format!(
-                "{}\n{stdout}",
-                json!({"refused": {"kind": kind, "name": name}})
-            )
-        }
+    let stdout = match refused.filter(|_| form.from_link) {
+        Some(refused) => format!("{}\n{stdout}", json!({"refused": refused})),
         None => stdout,
     };
     Reply {
@@ -292,6 +292,8 @@ fn failure_code(refusal: &Refusal) -> &'static str {
         } => code,
         Refusal::Refresh { why, .. } => failure_code(why),
         Refusal::NoSuchMarket { .. } | Refusal::NotAdded(_) => "not_configured",
+        Refusal::NameTaken { .. } | Refusal::NameCollides { .. } => "name_taken",
+        Refusal::Declared(_) | Refusal::Listed { .. } => "declared",
         Refusal::NoLongerAMarketplace { why, .. } => match why {
             Some(_) => "manifest_invalid",
             None => "manifest_missing",
@@ -584,6 +586,16 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
             "Cannot add marketplace \"{market}\": its source doesn't match its \
              extraKnownMarketplaces entry in user or managed settings; add it from the source that \
              entry lists, or change the entry."
+        ),
+        Refusal::Listed { name, listed, from } if name == listed => format!(
+            "Cannot add marketplace \"{name}\" from this source: your settings list \"{listed}\" \
+             under extraKnownMarketplaces with another source ({from}). Add it from that source, or \
+             change that entry if it is wrong."
+        ),
+        Refusal::Listed { name, listed, from } => format!(
+            "Cannot add marketplace \"{name}\" from this source: your settings list \"{listed}\" \
+             under extraKnownMarketplaces with another source ({from}), and the two names would \
+             clash in the marketplaces folder, so it can't be added while that entry is listed."
         ),
         Refusal::NameTaken { name, from, .. } => format!(
             "Marketplace \"{name}\" is already added from a different source ({from}). To use this \

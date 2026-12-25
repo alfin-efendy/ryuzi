@@ -506,6 +506,13 @@ pub enum Refusal {
     NotShorthand(String),
     /// The user settings declare the marketplace from another source.
     Declared(String),
+    /// The settings list `listed`, the marketplace `name` itself or one it would share a folder
+    /// with, from another source, `from`, and an install link may not add it.
+    Listed {
+        name: String,
+        listed: String,
+        from: String,
+    },
     /// A marketplace of this name is already added from another source, `from`, and an install link
     /// may not replace it; `same_address` when only what is fetched of it differs.
     NameTaken {

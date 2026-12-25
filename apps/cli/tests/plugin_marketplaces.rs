@@ -320,6 +320,49 @@ fn keep_on_failure_leaves_the_copy_in_use() {
     assert_cases(MANAGE, 4, |name| name.contains("keep"));
 }
 
+/// An install link adds nothing under a name that a marketplace has or that the settings give to
+/// another source, and its first line says which.
+#[test]
+fn an_install_link_takes_no_name_that_is_taken() {
+    assert_cases(EDGES, 11, |name| name.starts_with("link"));
+}
+
+#[test]
+fn an_add_of_a_name_or_source_in_another_case_is_told_apart() {
+    assert_cases(EDGES, 3, |name| {
+        name.contains("collides") && !name.starts_with("link") || name == "again-case"
+    });
+}
+
+#[test]
+fn an_add_that_cannot_be_declared_stays_added() {
+    assert_cases(EDGES, 1, |name| name == "add-broken-settings");
+}
+
+/// The comparator says of a marketplace whose folder is gone that it is already on disk, and leaves
+/// it so. Ryuzi fetches it again.
+#[test]
+fn an_add_fetches_what_is_gone_from_the_disk() {
+    let fixture = fixture(EDGES);
+    let mut cases = fixture["cases"].as_array().unwrap().iter();
+    let case = cases.find(|case| case["name"] == "again-folder-gone");
+    let run = Run::new(&fixture, case.unwrap());
+    let did = run.left(run.launch_all());
+    let recorded = run.recorded();
+    assert_eq!(did.launches[0], recorded.launches[0]);
+    assert!(recorded.launches[1].0.contains("already on disk"));
+    assert_eq!(did.launches[1], did.launches[0]);
+    assert_eq!(did.git, [&recorded.git[..], &recorded.git[..]].concat());
+    let manifest = "profile/plugins/marketplaces/c10-market/.ryuzi-plugin/marketplace.json";
+    assert!(did.files.contains_key(manifest));
+    for file in [
+        "profile/settings.json",
+        "profile/plugins/known_marketplaces.json",
+    ] {
+        assert_eq!(did.files[file], recorded.files[file], "{file}");
+    }
+}
+
 /// A server may send the download on to its own origin or to an https address of the web, and to
 /// nothing else; the user and password of the address go with the first request only.
 #[test]
