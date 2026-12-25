@@ -2314,7 +2314,8 @@ const ROW_MESSAGE: &str = "The conversation that started you sent you a message 
     worked:\nMARKER_ROW: read it again.\n\nDeal with it before you finish your current task.";
 
 /// F12 R8: until its first new reply, the row of a resumed sub-agent counts the tokens of the
-/// earlier run's last reply, with that run's arrow.
+/// earlier run's last reply, with that run's arrow; from then on it counts that reply's, `↓` for
+/// one that called.
 #[test]
 fn subagent_footer_row_of_a_resumed_sub_agent_carries_the_earlier_runs_count() {
     for called in [true, false] {
@@ -2329,6 +2330,7 @@ fn subagent_footer_row_of_a_resumed_sub_agent_carries_the_earlier_runs_count() {
         let mut provider = row_provider(4000, turns);
         let first = provider.hold_prompt(ROW_ALPHA);
         let resumed = provider.hold_prompt(ROW_MESSAGE);
+        provider.prompt_tokens.insert(ROW_MESSAGE.into(), 2000);
         let mut boot = Boot::default();
         let (mut shell, record, open) = row_shell(&mut boot, provider);
         shell.enter("Run the sub-agent.");
@@ -2346,8 +2348,61 @@ fn subagent_footer_row_of_a_resumed_sub_agent_carries_the_earlier_runs_count() {
         shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == requests);
         shell.wait(|s| shows(s, "  Worker Alpha  "));
         run.compare(&shell.screen(), "resumed-before", &[39]);
-        drop(resumed);
+        resumed.send(row_call()).unwrap();
+        shell.wait(|s| shows(s, "2.0k tokens"));
+        run.compare(&shell.screen(), "resumed-after", &[39]);
     }
+}
+
+/// F12 R8: a resumed sub-agent whose new reply is text alone keeps the earlier run's `↓` beside
+/// that reply's tokens, and its row stands still once it ended.
+#[test]
+fn subagent_footer_row_of_a_resumed_sub_agent_that_ended_keeps_its_arrow_and_time() {
+    let run = RowEnds::new("resume-unnamed-run-1");
+    // The agent ID in the recording's SendMessage is the run's own, so the test sends that call
+    // once it knows the ID, as the reply to a prompt.
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        run.main(2),
+        vec![Content::Text("ALPHA_REPORT_1".into())],
+        run.main(5),
+        vec![],
+        run.main(4),
+        vec![],
+        vec![],
+    ];
+    let mut provider = row_provider(4000, turns);
+    let first = provider.hold_prompt(ROW_ALPHA);
+    let send = provider.hold_prompt("Go on.");
+    let resumed = provider.hold_prompt(ROW_MESSAGE);
+    provider.prompt_tokens.insert(ROW_MESSAGE.into(), 2000);
+    let mut boot = Boot::default();
+    let (mut shell, record, open) = row_shell(&mut boot, provider);
+    shell.enter("Run the sub-agent.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    first.send(row_call()).unwrap();
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    let mut call = run.main(3);
+    let Content::ToolUse(message) = &mut call[0] else {
+        panic!("{call:?}");
+    };
+    message.input["to"] = shell.conversation.agent_tasks()[0].id.clone().into();
+    send.send(call).unwrap();
+    shell.enter("Go on.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 9);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "resumed-before", &[39]);
+    resumed.send(text("ALPHA_REPORT_2")).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 10);
+    shell.wait(|s| shows(s, "2.0k tokens"));
+    let ended = shell.screen();
+    run.compare(&ended, "resumed-ended", &[39]);
+    shell.conversation.age_viewed_agent(Duration::from_secs(31));
+    assert_eq!(shell.screen()[39], ended[39]);
 }
 
 /// F12 R8: a sub-agent given a name has it on its row in place of its type, keeps its count when

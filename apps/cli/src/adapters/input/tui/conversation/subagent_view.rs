@@ -266,10 +266,9 @@ impl Conversation {
     #[cfg(test)]
     pub(in super::super) fn age_viewed_agent(&mut self, by: Duration) {
         let id = self.viewed_agent().unwrap().to_owned();
-        let task = self
-            .agents
-            .active
-            .iter_mut()
+        let agents = &mut self.agents;
+        let task = (agents.active.iter_mut())
+            .chain(&mut agents.finished)
             .find(|task| task.task.id == id);
         task.unwrap().shell.started -= by;
     }

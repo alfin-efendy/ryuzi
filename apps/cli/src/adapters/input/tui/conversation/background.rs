@@ -685,8 +685,10 @@ impl Agents {
                 format!("{elapsed} · ↑ {tokens} tokens")
             }
             Some(Ok(_)) if agent.name.is_some() => "idle".to_owned(),
+            // The time stands still from the end on (subagent-view-activity-120x40.json, the steps
+            // ended and ended-later; subagent-row-ends-120x40.json, resume-unnamed-run-1).
             Some(Ok(report)) => {
-                let elapsed = duration(task.shell.started.elapsed());
+                let elapsed = duration(Duration::from_millis(report.duration_ms));
                 timed(elapsed, row_count(report.tokens, report.tool_uses > 0))
             }
             Some(Err(_)) if self.failed_elapsed.contains_key(&task.task.id) => {
