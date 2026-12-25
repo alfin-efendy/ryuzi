@@ -447,10 +447,8 @@ pub fn missed_note(jobs: &[Missed], zone: Zone<'_>) -> String {
     };
     let mut note = format!("{MISSED} {what}, and do only what they choose.");
     for job in jobs {
-        let mut fence = "```".to_owned();
-        while job.prompt.contains(&fence) {
-            fence.push('`');
-        }
+        let runs = job.prompt.split(|c| c != '`').map(str::len);
+        let fence = "`".repeat(runs.max().unwrap_or(0).max(2) + 1);
         note.push_str(&format!(
             "\n\n[{}, made {}]\n{fence}\n{}\n{fence}",
             job.cron,
@@ -833,6 +831,10 @@ mod tests {
             two.ends_with("\n`````\nRun:\n````\nx\n````\n`````"),
             "{two}"
         );
+        // However long that is, the note is made at once.
+        let long = "`".repeat(200_000);
+        let note = missed_note(&[job(&long)], zone);
+        assert!(note.ends_with(&format!("\n{long}`\n{long}\n{long}`")));
         for note in [one, two] {
             assert!(is_missed_note(&note), "{note}");
         }
