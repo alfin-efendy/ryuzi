@@ -29,6 +29,8 @@ const DRAFT: &str =
 const OBSERVERS: &str =
     include_str!("../../../../tests/fixtures/background/attach-two-observers-120x40.json");
 const LOGS: &str = include_str!("../../../../tests/fixtures/background/logs-piped.json");
+pub(super) const WAKE: &str =
+    include_str!("../../../../tests/fixtures/background/background-wake-120x40.json");
 
 const SIZE: (usize, usize) = (120, 40);
 /// The footer of a manual-mode Session (ADR 0025) in place of the recording's auto-mode row: idle
@@ -525,6 +527,74 @@ fn invalid_wake(change: impl FnOnce(&Bench, &str, &mut Value)) {
     assert_eq!(answer["ok"], false, "{answer}");
     assert_eq!(answer["code"], "EPROTO");
     assert_eq!(bench.job(&short), job);
+    bench.owned.end();
+}
+
+/// One writer per Session (ADR 0010): a stopped Session whose conversation another process has
+/// open is not woken, and `attach` says why under its first line, as `respawn` does
+/// (background-wake-120x40.json `scenarios.openElsewhere`). The line for a holder that is no
+/// interactive Session is the reference's too, not measured (chunk-jf5bp8cv.js `Aqi`).
+#[test]
+fn attach_wakes_no_session_whose_conversation_another_process_has_open() {
+    let recording = recorded(WAKE);
+    let steps = recording["scenarios"]["openElsewhere"]["steps"].as_array();
+    let refusal = (steps.unwrap().iter())
+        .find(|step| step["capture"] == "refused")
+        .unwrap();
+    let (mut bench, short) = Bench::idle();
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let job = bench.job(&short);
+    let session = s(&job["sessionId"]).to_owned();
+    let as_it_was = || {
+        assert_eq!(bench.job(&short), job);
+        assert!(bench.read("daemon/roster.json")["workers"][&short].is_null());
+        assert!(bench.session(&short).is_none());
+    };
+
+    // An interactive Session's registration, for which the mock's live process stands.
+    let held = (bench.term.profile).join(format!("sessions/{}.json", bench.mock.pid()));
+    let holder = json!({
+        "sessionId": session, "kind": "interactive", "cwd": bench.workspace, "startedAt": 1
+    });
+    fs::write(&held, holder.to_string()).unwrap();
+    let capture = bench.launch(&["attach", &short], &[wait_exit("refused")]);
+    let screen = capture.screen("refused");
+    assert_eq!(capture.exit_code(), 1, "{}", rows_of(screen));
+    for index in ["0", "1"] {
+        assert_eq!(
+            row(screen, index.parse().unwrap()),
+            s(&refusal["rows"][index]).replace("{short}", &short)
+        );
+    }
+    as_it_was();
+    fs::remove_file(held).unwrap();
+
+    // A writer's lock alone, as a print run holds it, for which this test's process stands.
+    let own = std::process::id();
+    let owner = json!({"pid": own, "started": processes::started(own), "nonce": "another"});
+    let lock = (bench.journal(&session).unwrap().0).with_extension("lock");
+    fs::write(&lock, owner.to_string()).unwrap();
+    let wake = json!({"op": "wake", "short": short, "cols": 120, "rows": 40});
+    let answer = bench.control(wake);
+    assert_eq!(answer["code"], "ETAKEN", "{answer}");
+    assert_eq!(
+        answer["error"],
+        "This conversation is already open in another running Ryuzi session — use that one, or close it and try again"
+    );
+    as_it_was();
+    fs::remove_file(lock).unwrap();
+
+    // Once nobody holds it, it is woken.
+    bench.launch(
+        &["attach", &short],
+        &[
+            shell::wait_for("woken", "READY_FOR_ATTACH"),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+    );
+    bench.owned.record();
+    assert_eq!(main_requests(&bench.mock).len(), 1);
     bench.owned.end();
 }
 

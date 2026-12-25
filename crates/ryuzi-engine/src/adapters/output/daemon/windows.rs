@@ -1258,7 +1258,7 @@ impl Service {
 
     /// `wake`: starts a worker again for the stopped Session `short` names, resuming its
     /// conversation from its journal at the Client's size, with no prompt. A Session that runs is
-    /// left as it is.
+    /// left as it is, and one whose conversation another process has open stays stopped.
     fn wake(&self, mut connection: Connection, request: &Value) {
         let Some(_live) = self.live() else {
             return refuse(
@@ -1302,6 +1302,9 @@ impl Service {
             Ok(launch) => launch,
             Err(error) => return refuse(&mut connection, "EPROTO", &error),
         };
+        if let Some(why) = self.open_elsewhere(&short, &launch.session_id) {
+            return refuse(&mut connection, "ETAKEN", why);
+        }
         let arguments = vec!["--resume".to_owned(), launch.session_id.clone()];
         let arguments = background::with_kept_options(arguments, &job);
         let mode = resume_mode(&launch.session_id, false);
