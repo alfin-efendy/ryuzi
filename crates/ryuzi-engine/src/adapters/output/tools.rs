@@ -79,6 +79,8 @@ pub struct Local {
     /// The Session whose background the running [`Effects::bash_moving`] command moves to at
     /// its timeout.
     move_at_timeout: Option<String>,
+    /// The lock file taken with [`Effects::hold_lock`].
+    held: Option<super::journal::Held>,
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -178,6 +180,7 @@ impl Local {
             output: background::Owner::default(),
             transient: None,
             move_at_timeout: None,
+            held: None,
         }
     }
 
@@ -1049,6 +1052,18 @@ impl Effects for Local {
 
     fn process_started(&self) -> Option<u64> {
         super::process::started(std::process::id())
+    }
+
+    fn process_runs(&self, pid: u32, started: Option<u64>) -> bool {
+        super::process::runs(pid, started)
+    }
+
+    fn hold_lock(&mut self, path: &Path) -> bool {
+        if !self.held.as_ref().is_some_and(|held| held.holds(path)) {
+            self.held = None;
+            self.held = super::journal::Held::take(path);
+        }
+        self.held.is_some()
     }
 
     fn web_search(

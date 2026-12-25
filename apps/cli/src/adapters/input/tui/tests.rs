@@ -4920,6 +4920,10 @@ impl Effects for MemoryEffects {
         self.is_dir(path) || file(&self.files, path).is_some()
     }
 
+    fn missing_or_regular_file(&self, path: &Path) -> bool {
+        !self.is_dir(path)
+    }
+
     /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`; and the folder of a
     /// file a Read finds.
     fn is_dir(&self, path: &Path) -> bool {

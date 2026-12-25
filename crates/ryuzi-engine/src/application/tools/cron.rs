@@ -3,7 +3,9 @@
 //! a job's prompt as a Turn when its time comes ([`Actions::due_scheduled`]). Names, input
 //! members, the job ID, the schedule a person reads, the list and the errors follow
 //! fixtures/background/cron-print.json; descriptions and the guidance of a result are Ryuzi's own
-//! (ADR 0025, ADR 0079). A durable job is also kept in `.ryuzi/scheduled_tasks.json` (ADR 0005).
+//! (ADR 0025, ADR 0079). A durable job is also kept in `.ryuzi/scheduled_tasks.json` (ADR 0005),
+//! from where a later Session's shell takes it on ([`Actions::look`],
+//! fixtures/background/cron-durable-120x40.json).
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
@@ -17,7 +19,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::search::switch;
 use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse};
-use crate::domain::cron::{self, Zone};
+use crate::domain::cron::{self, Maker, Zone};
 use crate::domain::permission::{same_path, Ask, Decision, Denial, Kind, Mode, Policy};
 
 pub const CREATE: ToolSpec = ToolSpec {
@@ -31,8 +33,9 @@ pub const CREATE: ToolSpec = ToolSpec {
                   user the next run the result gives rather than the minute you wrote. When the \
                   request is approximate, prefer a minute other than :00 and :30. The job lives \
                   in this session alone unless durable is true, which also saves it in \
-                  .ryuzi/scheduled_tasks.json, where it survives a restart: a later session \
-                  lists it and can delete it, but only the session that made it runs it. Use \
+                  .ryuzi/scheduled_tasks.json, where it survives a restart: once this session \
+                  ends, a ryuzi shell open in this workspace runs it. When a one-shot job's time \
+                  passes with no shell open, the user is asked about it in the next one. Use \
                   that only when the user asks for the job to be kept, and say so. To follow \
                   output as it happens, use Monitor instead. The result gives the job's ID, \
                   which CronDelete takes to delete it; CronList gives the list of jobs.",
@@ -49,8 +52,8 @@ pub const DELETE: ToolSpec = ToolSpec {
 pub const LIST: ToolSpec = ToolSpec {
     name: "CronList",
     description: "Lists the jobs CronCreate scheduled, those saved in .ryuzi/scheduled_tasks.json \
-                  and those of this session alone, each with its ID, schedule, prompt and, when \
-                  this session runs it, next run.",
+                  and those of this session alone, each with its ID, schedule, next run and \
+                  prompt.",
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}"#,
 };
 
@@ -89,8 +92,9 @@ fn bad_switch(input: &Map<String, Value>, key: &str) -> bool {
     input.contains_key(key) && switch(input, key).is_none()
 }
 
-/// How long a due job waits before a file that could not be read is read again: as long as the
-/// comparator's scheduler waits between two looks (chunk-9rh1ezv6.js `tn`).
+/// How long the shell waits between two looks at the durable file, and a due job before a file
+/// that could not be read is read again: as long as the comparator's scheduler waits between two
+/// looks (chunk-9rh1ezv6.js `tn`).
 const LOOK_AGAIN_MS: i64 = 1_000;
 
 /// Where a durable job is kept, under the workspace (ADR 0005).
@@ -112,10 +116,12 @@ pub struct Job {
     pub prompt: String,
     pub created_at: i64,
     pub recurring: bool,
+    /// How long after `created_at` a recurring job runs its last time; none for one that goes on.
+    pub max_age: Option<i64>,
     pub durable: bool,
     pub last_fired_at: Option<i64>,
-    /// When it runs next in this Session, worked out when it was made and each time it ran;
-    /// none for a job of the file that another Session made.
+    /// When it runs next, worked out when it was made or taken on and each time it ran; none for
+    /// a job of the file that no shell runs.
     pub next: Option<f64>,
     /// For a dynamic /loop's wake-up, whether the call that set it marked its tick unchanged
     /// (`noop`); none for a Cron job.
@@ -141,6 +147,16 @@ pub struct Fired {
     pub at: i64,
     /// [`Job::wake_up`] of the job.
     pub wake_up: Option<bool>,
+    /// What tells the Model that this run was the last of a recurring job.
+    pub ended: Option<String>,
+}
+
+/// The one-shot jobs of the durable file whose time passed while no shell was open.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Missed {
+    pub ids: Vec<String>,
+    /// What tells the Model of them.
+    pub note: String,
 }
 
 /// The Session's jobs, shared by the main conversation, its sub-agents and the shell: each
@@ -148,7 +164,23 @@ pub struct Fired {
 #[derive(Debug, Clone, Default)]
 pub struct Store {
     jobs: Arc<Mutex<Vec<Job>>>,
+    watch: Arc<Mutex<Watch>>,
     pub(super) pacing: Arc<Pacing>,
+}
+
+/// How far this process follows the durable file, for the jobs of earlier Sessions in it.
+#[derive(Debug, Default)]
+struct Watch {
+    /// Whether it does: when the file held a job at the first look, or once a durable job is
+    /// made here.
+    on: bool,
+    /// When it looked last.
+    looked: Option<i64>,
+    /// The jobs it is done with, run for the last time or missed: one that a failed write left
+    /// in the file is not taken on again.
+    done: Vec<String>,
+    /// The missed one-shot jobs the Model is still to be told of.
+    missed: Vec<Job>,
 }
 
 /// How the Model last paced a dynamic /loop, for the keepalive.
@@ -172,6 +204,19 @@ impl Eq for Store {}
 impl Store {
     pub(super) fn jobs(&self) -> MutexGuard<'_, Vec<Job>> {
         self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Adds `job` where it is not there yet: a durable one that a sub-agent just saved may have
+    /// been taken on from the file already.
+    fn add(&self, job: Job) {
+        let mut jobs = self.jobs();
+        if !jobs.iter().any(|known| known.id == job.id) {
+            jobs.push(job);
+        }
+    }
+
+    fn watch(&self) -> MutexGuard<'_, Watch> {
+        self.watch.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Ends the jobs of a Session that another one takes the place of. A durable job, which the
@@ -341,14 +386,24 @@ fn read_task(entry: &Value) -> Option<Map<String, Value>> {
     Some(kept)
 }
 
+/// Whether a durable task runs in no shell: it was made under a sign-in to an organization, which
+/// Ryuzi has none of (fixtures/background/cron-durable-120x40.json, other-sign-in).
+fn made_under_sign_in(task: &Map<String, Value>) -> bool {
+    task.get("createdUnderSignIn")
+        .is_some_and(|by| by != "none")
+}
+
 /// A durable task as a [`Job`].
 fn job_of(task: &Map<String, Value>) -> Job {
+    let age = task.get("maxAgeMs").and_then(Value::as_f64);
+    let ages = task.get("permanent").is_none();
     Job {
         id: task["id"].as_str().unwrap_or_default().to_owned(),
         cron: task["cron"].as_str().unwrap_or_default().to_owned(),
         prompt: task["prompt"].as_str().unwrap_or_default().to_owned(),
         created_at: task["createdAt"].as_f64().unwrap_or_default() as i64,
         recurring: task.get("recurring") == Some(&json!(true)),
+        max_age: ages.then(|| cron::longest_age(age.map(|age| age as i64))),
         durable: true,
         last_fired_at: task
             .get("lastFiredAt")
@@ -406,16 +461,150 @@ impl<E: Effects> Actions<E> {
         !plain || !self.effects.missing_or_regular_file(path)
     }
 
+    /// Who made a task of the durable file.
+    fn maker(&self, task: &Map<String, Value>) -> Maker {
+        let text = |key: &str| task.get(key).and_then(Value::as_str);
+        if text("createdBySessionId").is_none() {
+            return Maker::Unnamed;
+        }
+        let pid = task.get("createdByPid").and_then(Value::as_u64);
+        let pid = pid.and_then(|pid| u32::try_from(pid).ok());
+        let started = text("createdByProcStart").and_then(|at| at.parse::<u64>().ok());
+        let own = match (self.effects.process_started(), started) {
+            (Some(here), Some(there)) => here == there,
+            _ => true,
+        };
+        if own && pid == Some(std::process::id()) {
+            return Maker::Own;
+        }
+        let project = text("createdInProject").map(Path::new);
+        let judged = self.judged();
+        Maker::Other {
+            here: project
+                .zip(judged.places.root())
+                .is_some_and(|(project, root)| same_path(project, root)),
+            running: pid.is_some_and(|pid| self.effects.process_runs(pid, started)),
+        }
+    }
+
+    /// Whether this process holds the Workspace's lock on scheduled jobs, taken now if it is
+    /// free: `.ryuzi/scheduled_tasks.lock`, beside the durable file (ADR 0005).
+    fn hold_lock(&mut self) -> bool {
+        let Some(file) = self.tasks_file() else {
+            return false;
+        };
+        !self.linked(&file) && self.effects.hold_lock(&file.with_extension("lock"))
+    }
+
+    /// Whether a task of the durable file runs in this shell.
+    fn runs_here(&self, task: &Map<String, Value>, holds_lock: bool) -> bool {
+        !made_under_sign_in(task) && self.maker(task).runs_here(holds_lock)
+    }
+
+    /// Takes on the jobs of the durable file that run in this shell, at most once a second. The
+    /// first look decides whether the shell follows the file, and finds the one-shot jobs whose
+    /// time passed while no shell was open.
+    fn look(&mut self, now: i64) {
+        let store = self.judged().cron.clone();
+        let (first, on) = {
+            let mut watch = store.watch();
+            let soon = |looked: i64| now.abs_diff(looked) < LOOK_AGAIN_MS as u64;
+            if watch.looked.is_some_and(soon) || (watch.looked.is_some() && !watch.on) {
+                return;
+            }
+            (watch.looked.replace(now).is_none(), watch.on)
+        };
+        if !on {
+            if self.saved().is_none_or(|saved| saved.tasks.is_empty()) {
+                return;
+            }
+            store.watch().on = true;
+        }
+        // The lock before the file, which the shell that held it writes last.
+        let holds_lock = self.hold_lock();
+        let Some(saved) = self.saved() else {
+            return;
+        };
+        // A job taken out of the file meanwhile does not run any more.
+        let kept = |job: &Job| saved.tasks.iter().any(|task| task["id"] == job.id.as_str());
+        store.jobs().retain(|job| !job.durable || kept(job));
+        for task in &saved.tasks {
+            let mut job = job_of(task);
+            let known = store.watch().done.contains(&job.id)
+                || store.jobs().iter().any(|own| own.id == job.id);
+            if known || !self.runs_here(task, holds_lock) {
+                continue;
+            }
+            if first && !job.recurring && cron::missed(&job.cron, job.created_at, now, &self.zone())
+            {
+                let mut watch = store.watch();
+                watch.done.push(job.id.clone());
+                watch.missed.push(job);
+                continue;
+            }
+            job.next = job.runs_at(&self.zone());
+            store.add(job);
+        }
+    }
+
+    /// The one-shot jobs of the durable file whose time passed while no shell was open, once: the
+    /// Model is told of them and asks the user, and they do not run by themselves
+    /// (fixtures/background/cron-durable-120x40.json, missed and missed-two).
+    pub fn missed_scheduled(&mut self, now: i64) -> Option<Missed> {
+        if self.judged().no_cron {
+            return None;
+        }
+        self.look(now);
+        let store = self.judged().cron.clone();
+        let missed = std::mem::take(&mut store.watch().missed);
+        if missed.is_empty() {
+            return None;
+        }
+        let ids = missed.iter().map(|job| job.id.clone()).collect();
+        let told = missed.into_iter().map(|job| cron::Missed {
+            cron: job.cron,
+            prompt: job.prompt,
+            created_at: job.created_at,
+        });
+        let note = cron::missed_note(&told.collect::<Vec<_>>(), &self.zone());
+        Some(Missed { ids, note })
+    }
+
+    /// Takes the missed jobs `ids`, which the Model was told of, out of the durable file. Where
+    /// it cannot be written they stay for a later Session.
+    pub fn forget_scheduled(&mut self, ids: &[String]) {
+        let _change = file_change();
+        if let Some(mut saved) = self.saved() {
+            saved
+                .tasks
+                .retain(|task| !ids.iter().any(|id| task["id"] == *id));
+            let _ = self.save(saved);
+        }
+    }
+
+    /// Whether the shell has to look at the durable file each second, for the jobs it takes on.
+    pub fn watches_jobs(&self) -> bool {
+        let judged = self.judged();
+        let watch = judged.cron.watch();
+        !judged.no_cron && watch.on
+    }
+
     /// Every job the tools see: the durable file's, then this Session's own. A job of the file
-    /// has its next run when this Session made it.
+    /// has its next run, whichever shell runs it.
     fn all_jobs(&mut self) -> Vec<Job> {
         let saved = self.saved().unwrap_or_default();
         let store = self.judged().cron.clone();
         let own = store.jobs();
-        let mut jobs = saved.tasks.iter().map(job_of).collect::<Vec<_>>();
-        for job in &mut jobs {
-            let made_here = own.iter().find(|own| own.durable && own.id == job.id);
-            job.next = made_here.and_then(|own| own.next);
+        let mut jobs = Vec::new();
+        for task in &saved.tasks {
+            let mut job = job_of(task);
+            let here = own.iter().find(|own| own.durable && own.id == job.id);
+            job.next = match here {
+                Some(here) => here.next,
+                None if made_under_sign_in(task) => None,
+                None => job.runs_at(&self.zone()),
+            };
+            jobs.push(job);
         }
         jobs.extend(own.iter().filter(|job| !job.durable).cloned());
         jobs
@@ -511,6 +700,7 @@ impl<E: Effects> Actions<E> {
             prompt,
             created_at: now(),
             recurring,
+            max_age: recurring.then_some(cron::MAX_AGE_MS),
             durable,
             last_fired_at: None,
             next: None,
@@ -527,8 +717,8 @@ impl<E: Effects> Actions<E> {
             .unwrap_or_default();
         let scope = match job.durable {
             true => {
-                "Saved to .ryuzi/scheduled_tasks.json, where it survives a restart; only this \
-                 session runs it."
+                "Saved to .ryuzi/scheduled_tasks.json, where it survives a restart: after this \
+                 session, a ryuzi shell open in this workspace runs it."
             }
             false => "Session-only: nothing is written to disk, and the job ends when Ryuzi exits.",
         };
@@ -557,7 +747,8 @@ impl<E: Effects> Actions<E> {
             record["maxAgeMs"] = json!(cron::MAX_AGE_MS);
         }
         let store = self.judged().cron.clone();
-        store.jobs().push(job);
+        store.watch().on |= job.durable;
+        store.add(job);
         Ok((text, record))
     }
 
@@ -680,10 +871,14 @@ impl<E: Effects> Actions<E> {
 
     /// The job whose time came first of those due at `now` (milliseconds since the Unix epoch),
     /// taken up: a one-shot job is removed, a recurring one runs again from now, and one past its
-    /// 30 days runs this last time and is removed. Only the jobs this Session made run here; a
-    /// durable one runs as its file holds it now, one gone from its file is dropped instead, and
-    /// one whose file cannot be read is looked at again in a second.
+    /// longest age runs this last time and is removed. The jobs this process made run here, and
+    /// those of the durable file that no other shell runs ([`Maker::runs_here`]). A durable one
+    /// runs as its file holds it now, one gone from its file is dropped instead, and one whose
+    /// file cannot be read is looked at again in a second.
     pub fn due_scheduled(&mut self, now: i64) -> Option<Fired> {
+        if !self.judged().no_cron {
+            self.look(now);
+        }
         self.take_due(now, |_| true)
     }
 
@@ -704,21 +899,45 @@ impl<E: Effects> Actions<E> {
         if due.wake_up.is_some() {
             store.pacing.paced.store(false, Ordering::Relaxed);
         }
-        let last = |job: &Job| !job.recurring || now >= job.created_at + cron::MAX_AGE_MS;
+        let aged = |job: &Job| {
+            let age = job.max_age.filter(|_| job.recurring)?;
+            (now >= job.created_at.saturating_add(age)).then_some(age)
+        };
+        let last = |job: &Job| !job.recurring || aged(job).is_some();
         if due.durable {
-            let id = due.id.as_str();
+            let id = due.id.clone();
             let _change = file_change();
+            let holds_lock = self.hold_lock();
             let Some(mut saved) = self.saved() else {
                 if let Some(job) = store.jobs().iter_mut().find(|job| job.id == id) {
                     job.next = Some((now + LOOK_AGAIN_MS) as f64);
                 }
                 return None;
             };
-            let Some(at) = saved.tasks.iter().position(|task| task["id"] == id) else {
+            let Some(at) = saved
+                .tasks
+                .iter()
+                .position(|task| task["id"] == id.as_str())
+            else {
                 store.jobs().retain(|job| job.id != id);
                 return None;
             };
-            due = job_of(&saved.tasks[at]);
+            let task = &saved.tasks[at];
+            due = job_of(task);
+            // Another shell took the job on, which this one does again when it can.
+            if !self.runs_here(task, holds_lock) {
+                store.jobs().retain(|job| job.id != id);
+                return None;
+            }
+            // Another shell ran it since this one took it on.
+            let next = due.runs_at(&self.zone());
+            if self.maker(task) != Maker::Own && next.is_some_and(|at| at > now as f64) {
+                due.next = next;
+                if let Some(job) = store.jobs().iter_mut().find(|job| job.id == id) {
+                    *job = due;
+                }
+                return None;
+            }
             match last(&due) {
                 true => {
                     saved.tasks.remove(at);
@@ -731,8 +950,14 @@ impl<E: Effects> Actions<E> {
             // file does not run here again (chunk-9rh1ezv6.js logs the failure and goes on).
             let _ = self.save(saved);
         }
+        let ended = aged(&due).map(|age| cron::last_run_note(&due.id, &due.cron, age));
         match last(&due) {
-            true => store.jobs().retain(|job| job.id != due.id),
+            true => {
+                store.jobs().retain(|job| job.id != due.id);
+                if due.durable {
+                    store.watch().done.push(due.id.clone());
+                }
+            }
             false => {
                 let mut again = due.clone();
                 again.last_fired_at = Some(now);
@@ -747,6 +972,7 @@ impl<E: Effects> Actions<E> {
             prompt: due.prompt,
             at: now,
             wake_up: due.wake_up,
+            ended,
         })
     }
 }
@@ -979,6 +1205,7 @@ mod tests {
             prompt: "Again.".into(),
             created_at: 0,
             recurring: true,
+            max_age: Some(cron::MAX_AGE_MS),
             durable: false,
             last_fired_at: None,
             next: Some(60_000.0),
@@ -1012,6 +1239,7 @@ mod tests {
                 prompt: prompt.into(),
                 created_at: 0,
                 recurring: true,
+                max_age: None,
                 durable: false,
                 last_fired_at: None,
                 next: Some(next),
@@ -1309,7 +1537,15 @@ mod tests {
     fn a_file_that_cannot_be_read_is_left_alone() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
-        actions.effects.write(&file(), b"{ broken").unwrap();
+        // The end of the file is missing after a job of an earlier Session that is due.
+        let mut broken = json!({"tasks": [earlier("e0000000", "* * * * *", 0)]}).to_string();
+        broken.pop();
+        let broken = broken.as_bytes();
+        actions.effects.write(&file(), broken).unwrap();
+        for look in [60_000, 120_000] {
+            assert_eq!(actions.missed_scheduled(look), None);
+            assert_eq!(actions.due_scheduled(look), None);
+        }
         let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
         let text = failed(&mut actions, &create(1, durable));
         assert!(
@@ -1323,7 +1559,7 @@ mod tests {
         ran(&mut actions, &delete(made["id"].as_str().unwrap())).unwrap();
         let (text, _) = ran(&mut actions, &list()).unwrap();
         assert_eq!(text, "No scheduled jobs.");
-        assert_eq!(actions.effects.read(&file()).unwrap(), b"{ broken");
+        assert_eq!(actions.effects.read(&file()).unwrap(), broken);
     }
 
     /// A durable job whose file cannot be read at its time waits for one that can be, and runs
@@ -1332,10 +1568,28 @@ mod tests {
     fn a_due_job_waits_for_a_file_that_cannot_be_read() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        // A job of an earlier Session, due a minute before the Session's own.
         let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
         let (_, made) = ran(&mut actions, &create(1, durable)).unwrap();
-        let saved = actions.effects.read(&file()).unwrap();
         let at = made["nextFireAt"].as_f64().unwrap().ceil() as i64;
+        let before = at.div_euclid(60_000) * 60_000 - 60_000;
+        let other = earlier("00000000", &cron::pinning(before, &|_| 0), before - 1);
+        let bytes = actions.effects.read(&file()).unwrap();
+        let mut both: Value = serde_json::from_slice(&bytes).unwrap();
+        both["tasks"].as_array_mut().unwrap().push(other);
+        let saved = both.to_string().into_bytes();
+        actions.effects.write(&file(), &saved).unwrap();
+        assert_eq!(actions.due_scheduled(before - 1), None);
+        assert_eq!(actions.next_scheduled(), Some(before as f64));
+        actions.effects.write(&file(), b"{ broken").unwrap();
+        assert_eq!(actions.due_scheduled(before), None);
+        assert_eq!(actions.next_scheduled(), Some((before + 1_000) as f64));
+        actions.effects.write(&file(), &saved).unwrap();
+        assert_eq!(
+            actions.due_scheduled(before + 1_000).unwrap().prompt,
+            "Earlier."
+        );
+        let saved = actions.effects.read(&file()).unwrap();
         actions.effects.write(&file(), b"{ broken").unwrap();
         assert_eq!(actions.due_scheduled(at), None);
         actions.effects.write(&file(), &saved).unwrap();
@@ -1354,12 +1608,20 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         let odd = json!({"id": "11111111", "cron": "61 * * * *", "prompt": "x", "createdAt": 1});
-        let bytes = json!({"tasks": [odd, "note"]}).to_string();
+        let before = earlier("00000000", "* * * * *", 0);
+        let bytes = json!({"tasks": [odd, before, "note"]}).to_string();
         actions.effects.write(&file(), bytes.as_bytes()).unwrap();
         let saved = |actions: &mut Actions<&mut Memory>| {
             let bytes = actions.effects.read(&file()).unwrap();
             serde_json::from_slice::<Value>(&bytes).unwrap()["tasks"].clone()
         };
+        // The run of a job of an earlier Session keeps them, and its last run too.
+        assert_eq!(actions.due_scheduled(60_000).unwrap().prompt, "Earlier.");
+        let tasks = saved(&mut actions);
+        assert_eq!(tasks[0]["lastFiredAt"], json!(60_000));
+        assert_eq!(tasks.as_array().unwrap()[1..], [odd.clone(), json!("note")]);
+        assert!(actions.due_scheduled(cron::MAX_AGE_MS).is_some());
+        assert_eq!(saved(&mut actions), json!([odd, "note"]));
         let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
         let (_, made) = ran(&mut actions, &create(1, durable)).unwrap();
         let tasks = saved(&mut actions);
@@ -1410,10 +1672,10 @@ mod tests {
         }
     }
 
-    /// A job another Session saved is listed without a next run, since this Session does not run
-    /// it (chunk-ct7s4x2p.js gives none for a job that will not run here), and can be deleted.
+    /// A job another Session saved is listed with its next run, whichever shell runs it, and can
+    /// be deleted (fixtures/background/cron-durable-120x40.json, recurring and not-run).
     #[test]
-    fn a_job_of_another_session_is_listed_without_a_next_run() {
+    fn a_job_of_another_session_is_listed_with_its_next_run() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
@@ -1424,14 +1686,416 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut later);
         actions.effects.write(&file(), &saved).unwrap();
         let (text, record) = ran(&mut actions, &list()).unwrap();
-        assert_eq!(
-            text,
-            format!("{id} \u{2014} Every day at 8:17 AM (recurring): Daily.")
-        );
-        assert_eq!(record["jobs"][0].get("nextFireAt"), None);
+        let line = format!("{id} \u{2014} Every day at 8:17 AM (recurring), next run ");
+        assert!(text.starts_with(&line), "{text}");
+        assert_eq!(record["jobs"][0]["nextFireAt"], made["nextFireAt"]);
         ran(&mut actions, &delete(&id)).unwrap();
         let (text, _) = ran(&mut actions, &list()).unwrap();
         assert_eq!(text, "No scheduled jobs.");
+    }
+
+    /// A recurring task as another Session, whose process 1 ended, saved it in this Workspace.
+    fn earlier(id: &str, cron: &str, made: i64) -> Value {
+        json!({"id": id, "cron": cron, "prompt": "Earlier.", "createdAt": made,
+            "recurring": true, "createdBySessionId": "11111111-2222-4333-8444-555555555555",
+            "createdByPid": 1, "createdByProcStart": "1",
+            "createdInProject": places().working[0], "createdUnderSignIn": "none",
+            "maxAgeMs": cron::MAX_AGE_MS})
+    }
+
+    /// `task` with `members` put over its own, and those that are null taken out.
+    fn with(mut task: Value, members: Value) -> Value {
+        let map = task.as_object_mut().unwrap();
+        for (key, value) in members.as_object().unwrap() {
+            match value.is_null() {
+                true => map.shift_remove(key),
+                false => map.insert(key.clone(), value.clone()),
+            };
+        }
+        task
+    }
+
+    fn put(actions: &mut Actions<&mut Memory>, tasks: Value) {
+        let bytes = json!({ "tasks": tasks }).to_string();
+        actions.effects.write(&file(), bytes.as_bytes()).unwrap();
+    }
+
+    /// The members of the tasks the file holds.
+    fn kept(actions: &mut Actions<&mut Memory>) -> Vec<Map<String, Value>> {
+        let bytes = actions.effects.read(&file()).unwrap();
+        read_tasks(Some(bytes)).unwrap().tasks
+    }
+
+    const HOUR: i64 = 3_600_000;
+
+    /// cron-durable-120x40.json, recurring: a recurring job an earlier Session saved runs in a
+    /// new shell at its next matches, one run each, and its file tells when.
+    #[test]
+    fn a_job_of_an_earlier_session_runs_at_its_next_match() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        put(
+            &mut actions,
+            json!([earlier("00000000", "7 * * * *", HOUR)]),
+        );
+        let at = HOUR + 420_000;
+        assert_eq!(actions.missed_scheduled(HOUR + 60_000), None);
+        assert_eq!(actions.due_scheduled(HOUR + 60_000), None);
+        assert_eq!(actions.next_scheduled(), Some(at as f64));
+        assert!(actions.watches_jobs());
+        assert_eq!(actions.due_scheduled(at - 1), None);
+        let fired = actions.due_scheduled(at).unwrap();
+        assert_eq!((fired.prompt.as_str(), fired.at), ("Earlier.", at));
+        assert_eq!((fired.wake_up, fired.ended), (None, None));
+        assert_eq!(kept(&mut actions)[0]["lastFiredAt"], json!(at));
+        assert_eq!(actions.due_scheduled(at + 1_000), None);
+        assert_eq!(actions.next_scheduled(), Some((at + HOUR) as f64));
+        assert!(actions.due_scheduled(at + HOUR).is_some());
+    }
+
+    /// cron-durable-120x40.json, recurring-late: matches that passed while no shell was open run
+    /// once, when the next one opens, and the job goes on from there.
+    #[test]
+    fn matches_that_passed_with_no_shell_open_run_once() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        put(
+            &mut actions,
+            json!([earlier("00000000", "7 * * * *", HOUR)]),
+        );
+        let opened = 5 * HOUR;
+        assert_eq!(actions.missed_scheduled(opened), None);
+        assert_eq!(actions.due_scheduled(opened).unwrap().prompt, "Earlier.");
+        assert_eq!(actions.due_scheduled(opened + 1_000), None);
+        assert_eq!(actions.next_scheduled(), Some((opened + 420_000) as f64));
+    }
+
+    /// cron-durable-120x40.json, not-run, by-hand, other-sign-in and the two-shell cases: a job
+    /// runs here neither while the process that made it runs, nor when it was made in another
+    /// project or without one or under a sign-in, nor while another shell holds the lock.
+    #[test]
+    fn a_job_that_is_for_another_shell_does_not_run_here() {
+        let job = || earlier("00000000", "* * * * *", 0);
+        let own = json!({"createdByPid": std::process::id()});
+        let by_hand = json!({"createdBySessionId": null, "createdByPid": null,
+            "createdByProcStart": null, "createdInProject": null, "createdUnderSignIn": null});
+        for (members, held, free) in [
+            (json!({}), false, true),
+            (by_hand, false, true),
+            (own, true, true),
+            (json!({"createdByPid": 7}), false, false),
+            (json!({"createdInProject": "D:\\p\\other"}), false, false),
+            (json!({"createdInProject": null}), false, false),
+            (json!({"createdUnderSignIn": "org"}), false, false),
+        ] {
+            for (locked, runs) in [(true, held), (false, free)] {
+                let mut memory = Memory::default();
+                memory.processes.push(7);
+                memory.locked = locked;
+                let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+                put(&mut actions, json!([with(job(), members.clone())]));
+                let ran = actions.due_scheduled(60_000).is_some();
+                assert_eq!(ran, runs, "{members} {locked}");
+            }
+        }
+    }
+
+    /// cron-durable-120x40.json, other-sign-in: such a job is listed without a next run.
+    #[test]
+    fn a_job_made_under_a_sign_in_is_listed_without_a_next_run() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let job = earlier("00000000", "* * * * *", now());
+        let signed = with(job, json!({"createdUnderSignIn": "org"}));
+        put(&mut actions, json!([signed]));
+        let (text, _) = ran(&mut actions, &list()).unwrap();
+        assert_eq!(text, "00000000 \u{2014} Every minute (recurring): Earlier.");
+    }
+
+    /// cron-durable-120x40.json, two-own and two-exit: the shell with the lock takes a job on
+    /// once its maker ended, and a shell that lost the lock runs none.
+    #[test]
+    fn the_shell_with_the_lock_takes_on_the_job_of_a_maker_that_ended() {
+        let mut memory = Memory::default();
+        memory.processes.push(7);
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let job = with(
+            earlier("00000000", "* * * * *", 0),
+            json!({"createdByPid": 7}),
+        );
+        put(&mut actions, json!([job]));
+        assert_eq!(actions.due_scheduled(60_000), None);
+        assert_eq!(actions.due_scheduled(61_000), None);
+        actions.effects.processes.clear();
+        assert!(actions.due_scheduled(62_000).is_some());
+        actions.effects.locked = true;
+        assert_eq!(actions.due_scheduled(120_000), None);
+        actions.effects.locked = false;
+        // What the other shell ran meanwhile does not run again.
+        let job = kept(&mut actions).remove(0);
+        let ran_there = with(Value::Object(job), json!({"lastFiredAt": 120_000}));
+        put(&mut actions, json!([ran_there]));
+        assert_eq!(actions.due_scheduled(121_000), None);
+        assert!(actions.due_scheduled(180_000).is_some());
+    }
+
+    /// cron-durable-120x40.json, missed and missed-two: one-shot jobs whose time passed while no
+    /// shell was open are told to the Model at once and do not run; they leave the file when they
+    /// were told, and nothing else does.
+    #[test]
+    fn missed_one_shot_jobs_are_told_and_do_not_run() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let once = |id: &str, cron: &str, prompt: &str| {
+            with(
+                earlier(id, cron, 0),
+                json!({"recurring": null, "maxAgeMs": null, "prompt": prompt}),
+            )
+        };
+        let tasks = json!([
+            once("00000001", "7 1 1 1 *", "First."),
+            once("00000002", "8 1 1 1 *", "Second."),
+            once("00000003", "7 6 1 1 *", "Ahead."),
+        ]);
+        put(&mut actions, tasks);
+        let opened = 5 * HOUR;
+        let missed = actions.missed_scheduled(opened).unwrap();
+        assert_eq!(missed.ids, ["00000001", "00000002"]);
+        assert!(cron::is_missed_note(&missed.note), "{}", missed.note);
+        assert!(missed.note.contains("First.") && missed.note.contains("Second."));
+        assert!(!missed.note.contains("Ahead."), "{}", missed.note);
+        assert_eq!(actions.due_scheduled(opened), None);
+        assert_eq!(kept(&mut actions).len(), 3);
+        actions.forget_scheduled(&missed.ids);
+        let ids = |actions: &mut Actions<&mut Memory>| {
+            let tasks = kept(actions).into_iter();
+            tasks.map(|task| task["id"].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&mut actions), ["00000003"]);
+        assert_eq!(actions.missed_scheduled(opened + 1_000), None);
+        let at = 6 * HOUR + 420_000;
+        assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Ahead.");
+        assert!(ids(&mut actions).is_empty());
+    }
+
+    /// Missed jobs that could not be told, or not be taken out of the file, stay there for a
+    /// later Session and come up no second time in this one.
+    #[test]
+    fn missed_jobs_that_stay_in_the_file_are_told_once() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let members = json!({"recurring": null, "maxAgeMs": null});
+        let once = with(earlier("00000001", "7 1 1 1 *", 0), members);
+        put(&mut actions, json!([once]));
+        let opened = 5 * HOUR;
+        let missed = actions.missed_scheduled(opened).unwrap();
+        actions.effects.unwritable.push(file());
+        actions.forget_scheduled(&missed.ids);
+        assert_eq!(kept(&mut actions).len(), 1);
+        for look in 1..4 {
+            assert_eq!(actions.missed_scheduled(opened + look * 1_000), None);
+            assert_eq!(actions.due_scheduled(opened + look * 1_000), None);
+        }
+        let mut later = Memory::default();
+        let mut later = Actions::new(Policy::default(), places(), &mut later);
+        let tasks = kept(&mut actions);
+        put(&mut later, json!(tasks));
+        assert_eq!(later.missed_scheduled(opened + 60_000), Some(missed));
+    }
+
+    /// cron-durable-120x40.json, last-run and last-run-week: a job past its longest age runs once
+    /// more, says that it ended, and leaves the file. One whose file holds `permanent` goes on.
+    #[test]
+    fn a_job_past_its_longest_age_runs_a_last_time() {
+        let day = 24 * HOUR;
+        for (members, age) in [
+            (json!({}), Some("30 days")),
+            (json!({"maxAgeMs": null}), Some("7 days")),
+            (json!({"permanent": true}), None),
+        ] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let job = with(earlier("00000000", "* * * * *", 0), members);
+            put(&mut actions, json!([job]));
+            assert_eq!(actions.due_scheduled(6 * day).unwrap().ended, None);
+            let last = 31 * day;
+            let fired = actions.due_scheduled(last).unwrap();
+            assert_eq!(fired.prompt, "Earlier.");
+            let Some(age) = age else {
+                assert_eq!(fired.ended, None);
+                assert!(actions.due_scheduled(last + 60_000).is_some());
+                continue;
+            };
+            let note = fired.ended.unwrap();
+            assert!(note.contains("00000000") && note.contains(age), "{note}");
+            assert!(kept(&mut actions).is_empty());
+            assert_eq!(actions.due_scheduled(last + 60_000), None);
+        }
+    }
+
+    /// A last run whose job a failed write left in the file does not run here again.
+    #[test]
+    fn a_job_that_ended_stays_ended_where_its_file_cannot_be_written() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        put(&mut actions, json!([earlier("00000000", "* * * * *", 0)]));
+        actions.effects.unwritable.push(file());
+        let last = cron::MAX_AGE_MS + 60_000;
+        assert!(actions.due_scheduled(last).unwrap().ended.is_some());
+        assert_eq!(actions.due_scheduled(last + 120_000), None);
+        assert_eq!(kept(&mut actions).len(), 1);
+    }
+
+    /// The shells of these two tests, each with effects of its own on the disk's file.
+    mod shells {
+        use std::process::{Child, Command, Stdio};
+
+        use super::*;
+        use crate::adapters::output::{process, profile::tests::Scratch, tools::Local};
+        use crate::domain::permission::Places;
+
+        const START: i64 = 1_797_891_600_000; // A whole minute.
+        const MINUTE: i64 = 60_000;
+        const NONE: Vec<i64> = Vec::new();
+
+        fn shell(root: &Path) -> Actions<Local> {
+            let places = Places {
+                working: vec![root.to_path_buf()],
+                home: None,
+            };
+            Actions::new(Policy::default(), places, Local::for_task_test(root).0)
+        }
+
+        /// Saves an every-minute job of a Session whose process ended: this one's ID with
+        /// another start, as an ID used again has.
+        fn save(root: &Path) -> PathBuf {
+            let pid = std::process::id();
+            let started = process::started(pid).unwrap() + 1;
+            let job = with(
+                earlier("00000000", "* * * * *", START),
+                json!({"createdByPid": pid, "createdByProcStart": started.to_string(),
+                    "createdInProject": root}),
+            );
+            let folder = root.join(FILE[0]);
+            std::fs::create_dir_all(&folder).unwrap();
+            let bytes = json!({ "tasks": [job] }).to_string();
+            std::fs::write(folder.join(FILE[1]), bytes).unwrap();
+            folder.join("scheduled_tasks.lock")
+        }
+
+        /// The minutes after [`START`] at which `shell` ran the job, looking each second from
+        /// minute `from` until minute `to`.
+        fn runs(shells: &mut [&mut Actions<Local>], from: i64, to: i64) -> Vec<Vec<i64>> {
+            let mut ran = vec![Vec::new(); shells.len()];
+            for second in from * 60..to * 60 {
+                let now = START + second * 1_000;
+                for (shell, ran) in shells.iter_mut().zip(&mut ran) {
+                    assert_eq!(shell.missed_scheduled(now), None);
+                    ran.extend(
+                        shell
+                            .due_scheduled(now)
+                            .map(|run| (run.at - START) / MINUTE),
+                    );
+                }
+            }
+            ran
+        }
+
+        /// cron-durable-120x40.json, two-exit: of two shells open on one Workspace the first
+        /// runs the job, each match once, and the second goes on from the next match when the
+        /// first ends.
+        #[test]
+        fn two_shells_run_a_job_once_and_the_second_takes_over_at_the_end_of_the_first() {
+            let scratch = Scratch::new("scheduled-two-shells");
+            let lock = save(&scratch.0);
+            let (mut first, mut second) = (shell(&scratch.0), shell(&scratch.0));
+            let ran = runs(&mut [&mut first, &mut second], 0, 4);
+            assert_eq!(ran, [vec![1, 2, 3], NONE]);
+            assert!(lock.exists());
+            drop(first);
+            assert!(!lock.exists(), "a shell that ends gives up its lock");
+            let mut third = shell(&scratch.0);
+            let ran = runs(&mut [&mut second, &mut third], 4, 7);
+            assert_eq!(ran, [vec![4, 5, 6], NONE]);
+            drop((second, third));
+            assert!(!lock.exists());
+        }
+
+        /// Without a job in the file at launch the shell takes no lock and looks no more
+        /// (cron-durable-120x40.json, unreadable), until it makes a durable one.
+        #[test]
+        fn a_shell_without_jobs_in_the_file_takes_no_lock() {
+            let scratch = Scratch::new("scheduled-no-jobs");
+            let lock = save(&scratch.0);
+            let tasks = lock.with_extension("json");
+            for bytes in ["{\"tasks\": []}", "{ broken"] {
+                std::fs::write(&tasks, bytes).unwrap();
+                let mut shell = shell(&scratch.0);
+                assert_eq!(runs(&mut [&mut shell], 0, 2), [NONE]);
+                assert!(!lock.exists() && !shell.watches_jobs(), "{bytes}");
+            }
+            std::fs::remove_file(&tasks).unwrap();
+            let mut shell = shell(&scratch.0);
+            assert_eq!(runs(&mut [&mut shell], 0, 1), [NONE]);
+            let input = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+            let (made, _) = shell.run_cron(&create(1, input), Grant::Workspace);
+            assert_eq!(made.outcome, Outcome::Ran(None), "{}", made.content);
+            assert_eq!(runs(&mut [&mut shell], 1, 2), [NONE]);
+            assert!(lock.exists() && shell.watches_jobs());
+        }
+
+        const HOLD: &str = "RYUZI_TEST_HOLD_SCHEDULED";
+
+        /// Ended however the test ends.
+        struct Killed(Child);
+
+        impl Drop for Killed {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        /// The other shell of the test below, in a process of its own: it runs the job at its
+        /// first match, then waits to be killed.
+        #[test]
+        #[ignore = "started by a_killed_shells_job_goes_on_in_another"]
+        fn a_shell_that_is_killed() {
+            let Some(root) = std::env::var_os(HOLD).map(PathBuf::from) else {
+                return;
+            };
+            let mut shell = shell(&root);
+            assert_eq!(runs(&mut [&mut shell], 0, 2), [vec![1]]);
+            std::fs::write(root.join("ran"), "").unwrap();
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
+
+        /// cron-durable-120x40.json, two-kill: a shell that is killed leaves its lock, which
+        /// another takes over, and with it the job from its next match on.
+        #[test]
+        fn a_killed_shells_job_goes_on_in_another() {
+            let scratch = Scratch::new("scheduled-killed");
+            let lock = save(&scratch.0);
+            let name = "a_shell_that_is_killed";
+            let child = Command::new(std::env::current_exe().unwrap())
+                .args([name, "--ignored", "--test-threads=1"])
+                .env(HOLD, &scratch.0)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut child = Killed(child);
+            while !scratch.0.join("ran").exists() {
+                assert_eq!(child.0.try_wait().unwrap(), None, "the other shell ended");
+                std::thread::yield_now();
+            }
+            let mut second = shell(&scratch.0);
+            assert_eq!(runs(&mut [&mut second], 2, 4), [NONE]);
+            child.0.kill().unwrap();
+            child.0.wait().unwrap();
+            assert!(lock.exists(), "a killed shell leaves its lock");
+            assert_eq!(runs(&mut [&mut second], 4, 7), [vec![4, 5, 6]]);
+        }
     }
 
     /// chunk-sgwgm3b0.js `zi` and `Ft`: the room is counted in cells, and a prompt of more lines

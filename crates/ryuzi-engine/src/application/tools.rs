@@ -3528,6 +3528,10 @@ mod tests {
         unreadable: Option<PathBuf>,
         /// The files a write to fails.
         pub(super) unwritable: Vec<PathBuf>,
+        /// The other processes that run.
+        pub(super) processes: Vec<u32>,
+        /// Whether another process holds every lock file.
+        pub(super) locked: bool,
         /// Why a background job cannot be written.
         pub(super) unrecorded: Option<String>,
         /// What a check of the Session's worktree finds, when git can tell.
@@ -3703,6 +3707,14 @@ mod tests {
         }
 
         /// The file at `path`, its name's case ignored as on Windows.
+        fn process_runs(&self, pid: u32, _started: Option<u64>) -> bool {
+            self.processes.contains(&pid)
+        }
+
+        fn hold_lock(&mut self, _path: &Path) -> bool {
+            !self.locked
+        }
+
         fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
             self.files
                 .iter()

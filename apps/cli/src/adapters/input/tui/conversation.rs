@@ -490,6 +490,10 @@ fn transcript(
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
+                // The note on missed jobs, which no row showed.
+                if crate::domain::cron::is_missed_note(prompt) {
+                    continue;
+                }
                 // What a team sent the lead shows as its rows did when it came.
                 if let Some(shown) = teammates::mail_entries(prompt) {
                     entries.extend(shown);

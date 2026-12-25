@@ -3,7 +3,8 @@
 //! replay of fixtures/background/cron-fire-120x40.json (F12 R73). A one-shot job whose minute
 //! comes while the shell is idle runs its prompt as a Turn, shown as a row with its time, and the
 //! list is then empty; a recurring job runs at two matches and stays listed. The test compares the
-//! screen after the fire minute, not the second the job fires at.
+//! screen after the fire minute, not the second the job fires at. Beside it the replay of
+//! cron-durable-120x40.json: a job that an earlier Session saved runs in a new shell.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -27,9 +28,18 @@ use serde_json::Value;
 const SIZE: (usize, usize) = (120, 40);
 const MODEL: &str = "claude-opus-5-5";
 
-/// The recorded case `name`.
+/// The recorded case `name` of a job that its own Session runs.
 fn recorded(name: &str) -> Json {
-    let fixture = common::fixture("background/cron-fire-120x40.json");
+    case_of("background/cron-fire-120x40.json", name)
+}
+
+/// The recorded case `name` of durable jobs.
+fn durable(name: &str) -> Json {
+    case_of("background/cron-durable-120x40.json", name)
+}
+
+fn case_of(fixture: &str, name: &str) -> Json {
+    let fixture = common::fixture(fixture);
     let cases = fixture["cases"].array();
     cases
         .iter()
@@ -99,6 +109,24 @@ impl Shell {
     }
 }
 
+/// Saves the jobs a case starts with in the workspace, as an earlier Session left them.
+fn save_jobs(shell: &Shell, case: &Json) {
+    let seed = case["seed"][".claude/scheduled_tasks.json"].to_text();
+    let mut seed: Value = serde_json::from_str(&seed).unwrap();
+    let now = process::now_ms() as i64;
+    for task in seed["tasks"].as_array_mut().unwrap() {
+        assert_eq!(task["createdAt"], "{seed - 3600 s}");
+        task["createdAt"] = (now - 3_600_000).into();
+        assert_eq!(task["lastFiredAt"], "{the whole minute before the seed}");
+        task["lastFiredAt"] = (now / 60_000 * 60_000).into();
+        assert_eq!(task["createdInProject"], "{ws}");
+        task["createdInProject"] = shell.ws.display().to_string().into();
+    }
+    let folder = shell.ws.join(".ryuzi");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("scheduled_tasks.json"), seed.to_string()).unwrap();
+}
+
 /// The steps up to the scheduling reply.
 fn schedule(reply: &str) -> Vec<Step> {
     vec![
@@ -131,7 +159,12 @@ fn rows(
     clocks: &[String],
     fires: &[String],
 ) -> Vec<(usize, String)> {
-    let steps = case["observed"]["steps"].array();
+    // The step of the last launch, where a case has more than one.
+    let observed = &case["observed"];
+    let steps = match observed.get("launches") {
+        Some(launches) => launches.array().last().unwrap()["steps"].array(),
+        None => observed["steps"].array(),
+    };
     let step = steps
         .iter()
         .find(|step| step["label"].str() == label)
@@ -293,27 +326,8 @@ fn a_recurring_job_runs_at_each_match_and_stays_listed() {
     let capture = shell.run(&steps);
     let id = job_id(capture.screen("schedule"));
     let screen = capture.screen("list");
-    // The run times as the rows show them, read back from the rows themselves: each must be a
-    // clock or a date and clock of this run; their order and count are the recording's.
-    let shown = screen["rows"].strings();
-    let fires = shown
-        .iter()
-        .filter_map(|line| line.strip_prefix("∷ Running scheduled task ("))
-        .map(|rest| rest.trim_end().trim_end_matches(')').to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(fires.len(), 2, "{shown:#?}");
-    // A next run reads 'h:mm AM' or 'h:mm PM'.
-    let next = |line: &str| {
-        let rest = line.split_once("next run ").unwrap().1;
-        let end = rest.find(" AM").or_else(|| rest.find(" PM")).unwrap() + 3;
-        rest[..end].to_owned()
-    };
-    let clocks = shown
-        .iter()
-        .filter(|line| line.contains("next run "))
-        .map(|line| next(line))
-        .collect::<Vec<_>>();
-    assert_eq!(clocks.len(), 2, "{shown:#?}");
+    let (fires, clocks) = times(screen);
+    assert_eq!((fires.len(), clocks.len()), (2, 2), "{screen:?}");
     // The job runs at two matches, a minute apart.
     assert_ne!(fires[0], fires[1]);
     let expected = rows(
@@ -326,10 +340,98 @@ fn a_recurring_job_runs_at_each_match_and_stays_listed() {
     );
     assert_rows(screen, &expected, "list");
     // Two fired Turns sent the prompt as the user's text.
-    let requests = model_requests(shell.mock);
-    let fired = requests.iter().filter(|body| {
-        let last = body["messages"].as_array().unwrap().last().unwrap();
-        last["content"][0]["text"] == "Say the tick word."
+    assert_eq!(fired(&model_requests(shell.mock)), 2);
+}
+
+/// The run times and the next runs `screen` shows, read back from the rows themselves: each must
+/// be a clock or a date and clock of this run; their order and count are the recording's.
+fn times(screen: &Json) -> (Vec<String>, Vec<String>) {
+    let shown = screen["rows"].strings();
+    let fires = shown
+        .iter()
+        .filter_map(|line| line.strip_prefix("∷ Running scheduled task ("))
+        .map(|rest| rest.trim_end().trim_end_matches(')').to_owned());
+    // A next run reads 'h:mm AM' or 'h:mm PM'.
+    let next = |rest: &str| {
+        let end = rest.find(" AM").or_else(|| rest.find(" PM")).unwrap() + 3;
+        rest[..end].to_owned()
+    };
+    let clocks = shown
+        .iter()
+        .filter_map(|line| line.split_once("next run "))
+        .map(|(_, rest)| next(rest));
+    (fires.collect(), clocks.collect())
+}
+
+/// How many requests end with the prompt of the every-minute job as a text of the user's, which
+/// stands after the reminders in a Session's first message.
+fn fired(requests: &[Value]) -> usize {
+    let ends = requests.iter().filter(|body| {
+        let mut messages = body["messages"].as_array().unwrap().iter().rev();
+        let last = messages.find(|message| message["role"] == "user").unwrap();
+        let mut texts = last["content"].as_array().into_iter().flatten();
+        texts.any(|block| block["text"] == "Say the tick word.")
     });
-    assert_eq!(fired.count(), 2);
+    ends.count()
+}
+
+/// cron-durable-120x40.json, recurring: a new shell runs the job of every minute that an earlier
+/// Session saved at its next two matches, with the rows of a job of its own, and lists it with
+/// its next run. It holds the workspace's lock meanwhile and gives it up when it exits.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_recurring_job_of_an_earlier_session_runs_in_a_new_shell() {
+    let case = durable("recurring");
+    let shell = Shell::new(&queue(&case, ""));
+    save_jobs(&shell, &case);
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        wait_for_within("tick1", "TICK-ONE-REPLY", 100_000),
+        wait_for_within("tick2", "TICK-TWO-REPLY", 100_000),
+    ];
+    steps.extend(list("LISTED-JOBS"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run(&steps);
+    let screen = capture.screen("list");
+    let (fires, clocks) = times(screen);
+    assert_eq!((fires.len(), clocks.len()), (2, 1), "{screen:?}");
+    assert_ne!(fires[0], fires[1]);
+    for label in ["tick2", "list"] {
+        let expected = rows(&case, label, ("", ""), "", &clocks, &fires);
+        assert_rows(capture.screen(label), &expected, label);
+    }
+    let folder = shell.ws.join(".ryuzi");
+    let left: Value =
+        serde_json::from_slice(&fs::read(folder.join("scheduled_tasks.json")).unwrap()).unwrap();
+    assert!(left["tasks"][0]["lastFiredAt"].as_i64().unwrap() % 60_000 != 0);
+    assert!(!folder.join("scheduled_tasks.lock").exists());
+    let requests = model_requests(shell.mock);
+    assert_eq!(fired(&requests), 2);
+    let listed = requests.last().unwrap()["messages"].as_array().unwrap();
+    let text = listed.last().unwrap()["content"][0]["content"].as_str();
+    let start = "00000101 \u{2014} Every minute (recurring), next run ";
+    assert!(text.unwrap().starts_with(start), "{text:?}");
+}
+
+/// cron-durable-120x40.json, demo: a durable job that one shell's Model makes runs in the next
+/// shell opened on the workspace, once the first one ended.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_durable_job_runs_in_the_shell_after_the_one_that_made_it() {
+    let case = durable("demo");
+    let shell = Shell::new(&queue(&case, ""));
+    let mut steps = schedule("SAVED-JOB");
+    steps.extend(exit_by_ctrl_c_twice());
+    let made = shell.run(&steps);
+    assert!(times(made.screen("schedule")).0.is_empty());
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        wait_for_within("tick1", "TICK-ONE-REPLY", 100_000),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = shell.run(&steps);
+    let screen = capture.screen("tick1");
+    let expected = rows(&case, "tick1", ("", ""), "", &[], &times(screen).0);
+    assert_rows(screen, &expected, "tick1");
+    assert_eq!(fired(&model_requests(shell.mock)), 1);
 }

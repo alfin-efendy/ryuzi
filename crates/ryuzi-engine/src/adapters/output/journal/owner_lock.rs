@@ -1,16 +1,18 @@
 //! The owner lock of a journal: the lock file `{sessionId}.lock` beside it, which names the
 //! owner's process id, that process's start time and a random nonce, and is taken over only
-//! once its owner is verified dead.
+//! once its owner is verified dead. [`Held`] is the same lock on the scheduled jobs of a
+//! Workspace.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::process;
+use crate::adapters::output::history;
 
 /// What a writer that no longer holds the lock is told.
 pub(super) const NOT_OWNER: &str = "this process no longer owns the Session";
@@ -33,16 +35,9 @@ pub(super) struct Owner {
 }
 
 impl Owner {
-    /// Whether the owner still runs: its process id names a running process that started when
-    /// the owner did. A process whose start cannot be read counts as the owner.
+    /// Whether the owner still runs.
     fn alive(&self) -> bool {
-        if process::gone(self.pid) {
-            return false;
-        }
-        match (process::started(self.pid), self.started) {
-            (Some(now), Some(then)) => now == then,
-            _ => true,
-        }
+        process::runs(self.pid, self.started)
     }
 }
 
@@ -114,6 +109,37 @@ pub(super) fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
                 }
             }
             Err(error) => return Err(OpenError::Io(error)),
+        }
+    }
+}
+
+/// A lock file that this process took, given up when it is dropped.
+pub struct Held {
+    lock: PathBuf,
+    nonce: String,
+}
+
+impl Held {
+    /// The lock file at `lock`, unless a process that runs holds it or it cannot be written.
+    pub fn take(lock: &Path) -> Option<Held> {
+        let nonce = history::new_session_id();
+        acquire(lock, &nonce).ok()?;
+        Some(Held {
+            lock: lock.to_path_buf(),
+            nonce,
+        })
+    }
+
+    /// Whether this is the lock file at `lock` and it is still this one's.
+    pub fn holds(&self, lock: &Path) -> bool {
+        self.lock == lock && owner(lock).is_some_and(|owner| owner.nonce == self.nonce)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if self.holds(&self.lock) {
+            let _ = fs::remove_file(&self.lock);
         }
     }
 }

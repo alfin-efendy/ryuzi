@@ -442,6 +442,16 @@ pub trait Effects {
     fn process_started(&self) -> Option<u64> {
         None
     }
+    /// Whether the process `pid` still runs, the one that started at `started` where that is
+    /// known, for a job of the durable file that another process made.
+    fn process_runs(&self, _pid: u32, _started: Option<u64>) -> bool {
+        false
+    }
+    /// Takes the lock file at `path` for this process, or keeps it: false while another process
+    /// that runs holds it. It is given up when the effects are dropped, or for another path.
+    fn hold_lock(&mut self, _path: &Path) -> bool {
+        true
+    }
     /// Makes the worktree an EnterWorktree call asks for in the repository that holds `working`,
     /// named `name` or a generated name, with the `worktree` settings of `working`'s project, and
     /// locks it for this process (ADR 0087).
@@ -951,6 +961,14 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn process_started(&self) -> Option<u64> {
         (**self).process_started()
+    }
+
+    fn process_runs(&self, pid: u32, started: Option<u64>) -> bool {
+        (**self).process_runs(pid, started)
+    }
+
+    fn hold_lock(&mut self, path: &Path) -> bool {
+        (**self).hold_lock(path)
     }
 }
 
