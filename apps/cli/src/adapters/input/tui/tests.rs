@@ -10017,6 +10017,16 @@ fn journal_shell<'a>(
     journal: &Path,
 ) -> (Shell<'a>, ToolRecord) {
     let (mut shell, record) = tool_shell(boot, turns, policy, held);
+    open_in(&mut shell, journal, Renderer::Fullscreen);
+    (shell, record)
+}
+
+/// Opens or reopens `journal` in `shell`, which `renderer` draws, as a launch does.
+fn open_in(shell: &mut Shell, journal: &Path, renderer: Renderer) {
+    shell.composer.set_renderer(renderer);
+    shell
+        .conversation
+        .set_classic(renderer == Renderer::Classic);
     let workspace = Path::new(r"D:\p\ws");
     let (recorder, reopened) = match journal.exists() {
         false => {
@@ -10031,7 +10041,6 @@ fn journal_shell<'a>(
         }
     };
     shell.transcript = shell.conversation.open_journal(recorder, &reopened);
-    (shell, record)
 }
 
 #[test]

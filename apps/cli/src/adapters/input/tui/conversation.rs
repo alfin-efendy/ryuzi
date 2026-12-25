@@ -285,6 +285,9 @@ pub struct Conversation {
     omitted: Vec<usize>,
     /// How many prompts were started on this journal, the next [`Point::index`].
     prompts: usize,
+    /// The point of the `/compact` command a reopened Session starts at: nothing before it can be
+    /// restored, and restoring it keeps its summary (fixtures/context/compact-resume-120x40.json).
+    compacted_at: Option<usize>,
     /// The last /loop wake-up's row, under which a later quiet tick folds.
     tick: Option<loops::Tick>,
     pub(super) restored_prompt: Option<String>,
@@ -419,6 +422,12 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
     }
 }
 
+/// The record of the last compaction in `records`, by command or automatic.
+fn last_compaction(records: &[Record]) -> Option<usize> {
+    let summary = |record: &Record| matches!(record, Record::Message(Message::Summary(_)));
+    records.iter().rposition(summary)
+}
+
 /// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
 /// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
 /// denied or refused call; a call the user interrupted, or whose result the journal never got,
@@ -426,15 +435,18 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 /// Turn's completion row (fixtures/sessions/killed-action-continue-120x40.json,
 /// esc-interrupt-resume-120x40.json, resume-picker-and-continue-120x40.json). What the Session
 /// owed and wrote later, such as 'No response requested.', is not shown. A call's file is shown as
-/// `places` show it.
+/// `places` show it. With `classic`, the transcript starts at the last compaction, as the classic
+/// renderer's screen does after one (fixtures/context/compact-resume-120x40.json).
 fn transcript(
     records: &[Record],
     places: Option<&Places>,
     mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
+    classic: bool,
     agent: Option<subagent_view::Run<'_>>,
 ) -> Vec<Entry> {
+    let starts_at = last_compaction(records).filter(|_| classic);
     let mut entries = Vec::new();
     let mut calls = Vec::new();
     let unrecorded = |calls: &mut Vec<Call>, entries: &mut Vec<Entry>| {
@@ -457,12 +469,33 @@ fn transcript(
         if let Record::Prompt { model, .. } = record {
             turn = Some((entries.len(), super::resume::model_id(model)));
         }
-        if let Some((index, _)) = checkpoints.next_if(|&(_, position)| position == at) {
-            // /compact checkpoints its summary immediately before the command.
-            let source = if matches!(record, Record::Message(Message::Summary(_))) {
-                records.get(at + 1).unwrap_or(record)
+        let checkpoint = checkpoints.next_if(|&(_, position)| position == at);
+        if let Record::Message(Message::Summary(summary)) = record {
+            if starts_at == Some(at) {
+                let start = super::rewind::kept_from(&entries, &journal::history(&records[..at]));
+                let home = places.and_then(|p| p.home.as_deref());
+                let path = recorder.transcript_path();
+                let compacted = Entry::Compacted {
+                    path: path.map(|path| super::view::shown_workspace(&path, home)),
+                    command: checkpoint.map(|(index, _)| index),
+                };
+                let before = entries.len();
+                let summary = summary.clone();
+                super::rewind::replace_compacted(&mut entries, points, compacted, summary, start);
+                // The Turn that a compaction between its rounds belongs to goes on.
+                if let Some((from, _)) = &mut turn {
+                    *from = (*from).max(start) + entries.len() - before;
+                }
             } else {
-                record
+                entries.push(Entry::Summary(summary.clone()));
+            }
+        }
+        if let Some((index, _)) = checkpoint {
+            // /compact checkpoints its summary immediately before the command. The summary of an
+            // automatic compaction is no point: the prompt after it has its own.
+            let source = match (record, records.get(at + 1)) {
+                (Record::Message(Message::Summary(_)), Some(next @ Record::Command { .. })) => next,
+                _ => record,
             };
             let line = match source {
                 Record::Prompt {
@@ -504,9 +537,6 @@ fn transcript(
                 recorder.transcript_path().as_deref(),
                 places.and_then(|p| p.home.as_deref()),
             ),
-            Record::Message(Message::Summary(summary)) => {
-                entries.push(Entry::Summary(summary.clone()))
-            }
             Record::Message(
                 Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
             )
@@ -813,7 +843,12 @@ fn transcript(
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
-            Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
+            Record::Message(
+                Message::Assistant(_)
+                | Message::System(_)
+                | Message::Attached(_)
+                | Message::Summary(_),
+            )
             | Record::QueuedRefusal
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
@@ -865,6 +900,7 @@ pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
         &McpTools::new(),
         &recorder,
         &mut Vec::new(),
+        false,
         None,
     )
 }
@@ -2073,6 +2109,7 @@ impl Conversation {
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
+            compacted_at: None,
             tick: None,
             restored_prompt: None,
             user_shell: None,
@@ -2308,13 +2345,23 @@ impl Conversation {
             &self.mcp,
             &recorder,
             &mut points,
+            self.classic,
             None,
         );
         resolve_points(&mut points, reopened, &recorder);
-        let prompts = recorder.checkpoints().len();
+        let checkpoints = recorder.checkpoints();
+        let prompts = checkpoints.len();
+        // Fullscreen shows the Turns before the last compaction too, which no renderer offers.
+        let mut compacted_at = None;
+        if let Some(at) = last_compaction(&reopened.records) {
+            points.retain(|point| checkpoints[point.index] >= at);
+            let oldest = points.first().map(|point| point.index);
+            compacted_at = oldest.filter(|&index| checkpoints[index] == at);
+        }
         self.install_recorder(recorder);
         self.prompts = prompts;
         self.points = points;
+        self.compacted_at = compacted_at;
         rows
     }
 
@@ -2347,6 +2394,7 @@ impl Conversation {
         self.points.clear();
         self.omitted.clear();
         self.prompts = 0;
+        self.compacted_at = None;
     }
 
     /// Switches to a fresh journal after /clear has been recorded there.
@@ -3488,6 +3536,80 @@ mod tests {
             ]
         );
         assert!(matches!(rows[2..], [Entry::PeerMessage { .. }]), "{rows:?}");
+    }
+
+    /// A compaction between a Turn's rounds: the reopened classic screen starts with the last
+    /// round, whose Turn goes on under it, and offers nothing. Its rows are those recorded live in
+    /// fixtures/context/compact-classic-120x40.json, classic-interrupted.
+    #[test]
+    fn a_reopened_classic_session_keeps_the_round_before_its_compaction() {
+        let read = |id: &str| {
+            let input = serde_json::json!({"file_path": format!("{id}.txt")});
+            let serde_json::Value::Object(input) = input else {
+                unreachable!()
+            };
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
+                id: id.into(),
+                name: "Read".into(),
+                input,
+            })]))
+        };
+        let ran = |id: &str| {
+            let result = ToolResult::ran(id, "text", None);
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(result)]))
+        };
+        let prompt = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "anthropic::claude-opus-5-5".into(),
+        };
+        let summary = Record::Message(Message::Summary("Condensed.".into()));
+        let reply = |text: &str| Record::Message(Message::Assistant(text.into()));
+        let ended = || Record::TurnEnded {
+            elapsed_ms: 0,
+            clock: "2:00 AM".into(),
+        };
+        let records = [
+            prompt("One?"),
+            reply("One."),
+            ended(),
+            prompt("Two?"),
+            reply("Two."),
+            ended(),
+            prompt("Read both."),
+            read("a"),
+            ran("a"),
+            read("b"),
+            ran("b"),
+            summary,
+            reply("Done."),
+            ended(),
+        ];
+        let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
+        let shown = |classic| {
+            let points = &mut Vec::new();
+            transcript(
+                &records,
+                None,
+                &McpTools::new(),
+                &recorder,
+                points,
+                classic,
+                None,
+            )
+        };
+        let rows = shown(true);
+        let compacted = Entry::Compacted {
+            path: None,
+            command: None,
+        };
+        assert_eq!(rows[..2], [compacted, Entry::Summary("Condensed.".into())]);
+        assert!(
+            matches!(&rows[2..], [round, Entry::Reply { label: Some(_), .. }, Entry::Row(_)]
+                if !matches!(round, Entry::Submitted { .. })),
+            "{rows:#?}"
+        );
+        // The preview and a sub-agent's transcript keep every entry.
+        assert!(matches!(&shown(false)[0], Entry::Submitted { .. }));
     }
 
     #[test]

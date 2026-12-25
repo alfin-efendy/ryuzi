@@ -291,6 +291,7 @@ impl Conversation {
                 &self.mcp,
                 &recorder,
                 &mut Vec::new(),
+                false,
                 Some(run),
             );
             let mut labels = said.labels.iter();

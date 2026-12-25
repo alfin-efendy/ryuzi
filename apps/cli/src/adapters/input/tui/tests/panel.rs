@@ -1458,6 +1458,57 @@ fn without_its_journal(saved: bool) {
     );
 }
 
+/// compact-resume-120x40.json: a restore in a reopened compacted Session rebuilds the screen from
+/// the journal where a rewind summary covered the prompt. The classic screen still starts at the
+/// compaction, fullscreen shows every Turn, and neither offers a prompt from before it.
+#[test]
+fn a_rebuilt_screen_of_a_reopened_session_keeps_its_compaction() {
+    for renderer in [Renderer::Classic, Renderer::Fullscreen] {
+        let scratch = Scratch::new("compact-rebuilt");
+        let mut boot = Boot::default();
+        let path = rewind_path(&scratch.0);
+        let turns = ["One", "Two", SUMMARY, "Three"].map(text);
+        let (mut shell, _) = journal_shell(&mut boot, turns.into(), allow_bash(), None, &path);
+        for line in ["Alpha", "Bravo", "/compact", "Charlie"] {
+            shell.prompt(line);
+        }
+        drop(shell);
+        let turns = ["Four", SUMMARY, "Five"].map(text);
+        let (mut shell, record) = tool_shell(&mut boot, turns.into(), allow_bash(), None);
+        open_in(&mut shell, &path, renderer);
+        let classic = renderer == Renderer::Classic;
+        shell.prompt("Delta");
+        summary_at(&mut shell, 1, false);
+        shell.key(Key::CtrlU);
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(shell.composer.draft().text(), "Delta", "{renderer:?}");
+        shell.key(Key::CtrlU);
+        let screen = shell.screen();
+        let shows = |screen: &[String], text: &str| screen.iter().any(|r| r.contains(text));
+        assert!(!shows(&screen, "Summarized"), "{screen:#?}");
+        assert!(shows(&screen, "● Three"), "{screen:#?}");
+        assert_eq!(shows(&screen, "Alpha"), !classic, "{screen:#?}");
+        assert_eq!(shows(&screen, rewind::COMPACTED_BANNER), classic);
+        shell.enter("/rewind");
+        let screen = shell.screen();
+        let panel = screen.iter().position(|r| r == "  Rewind").unwrap();
+        let offered = &screen[panel..];
+        assert!(offered.contains(&"    /compact".to_owned()), "{offered:#?}");
+        assert!(offered.contains(&"    Charlie".to_owned()), "{offered:#?}");
+        assert!(!shows(offered, "Alpha") && !shows(offered, "Bravo"));
+        shell.key(Key::Esc);
+        shell.prompt("Echo");
+        let requests = record.provider.requests();
+        let messages = &requests.last().unwrap().messages;
+        assert!(matches!(messages[0], Message::Summary(_)));
+        assert_eq!(messages[1], Message::AssistantBlocks(text("Two")));
+        assert_eq!(messages[2], user("Charlie"));
+    }
+}
+
 /// A rewind summary after a compaction leaves the compaction's banner alone at the top, and
 /// restoring the prompt it covered takes the summary back.
 #[test]
@@ -1494,6 +1545,9 @@ fn classic_rewind_summary_after_a_compaction_keeps_one_banner() {
     let screen = shell.screen();
     assert_eq!(rows(&screen, "Summarized conversation"), 0, "{screen:#?}");
     assert_eq!(rows(&screen, "● Three"), 1, "{screen:#?}");
+    // The rebuild from the journal starts at the compaction too.
+    assert_eq!(rows(&screen, "Conversation compacted"), 1, "{screen:#?}");
+    assert_eq!(rows(&screen, "● One"), 0, "{screen:#?}");
     shell.prompt("Echo");
     let requests = record.provider.requests();
     let messages = &requests.last().unwrap().messages;
@@ -4512,29 +4566,22 @@ fn rewind_summary_after_full_compaction() {
         shell.prompt("/compact");
         if restart {
             drop(shell);
-            shell = journal_shell(
-                &mut boot,
-                vec![text("Two"), text(SUMMARY)],
-                allow_bash(),
-                None,
-                &path,
-            )
-            .0;
-            shell.composer.set_renderer(renderer);
+            let turns = vec![text("Two"), text(SUMMARY)];
+            shell = tool_shell(&mut boot, turns, allow_bash(), None).0;
+            open_in(&mut shell, &path, renderer);
         }
         shell.prompt("After");
         shell.enter("/rewind");
         // Before and /compact both precede the retained prompt After. The classic renderer's
-        // own compaction removed Before (compact-classic-120x40.json); a reopened Session
-        // still draws it.
-        let removed = renderer == Classic && !restart;
+        // compaction removed Before (compact-classic-120x40.json), and a reopened Session offers
+        // it in no renderer, though fullscreen still draws it (compact-resume-120x40.json).
         assert_eq!(
             shell.screen().iter().any(|r| r.contains("Before")),
-            !removed,
+            renderer == Fullscreen,
             "{restart} {renderer:?}"
         );
         shell.key(Key::Home);
-        for _ in 0..2 - usize::from(removed) {
+        for _ in 0..2 - usize::from(restart || renderer == Classic) {
             shell.key(Key::Down);
         }
         assert!(shell.screen().iter().any(|r| r == "  ❯ After"));

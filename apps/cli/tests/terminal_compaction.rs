@@ -555,6 +555,321 @@ fn replay_classic(name: &str, replies: &[&str], typed: &[(&str, &str, &str)]) {
     }
 }
 
+/// The fullscreen launches of compact-resume-120x40.json: a reopened Session shows every Turn, and
+/// `/rewind` offers its last `/compact` and what came after it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reopened_compacted_session_keeps_its_turns_in_fullscreen() {
+    replay_reopened("fullscreen");
+}
+
+/// The classic launches of compact-resume-120x40.json: a reopened Session starts at its last
+/// compaction, with the saved-file line of Ryuzi's journal.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reopened_session_starts_at_its_last_compaction_in_the_classic_renderer() {
+    replay_reopened("classic");
+}
+
+/// The same in the screen-reader mode, which the classic renderer draws.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reopened_session_is_read_from_its_last_compaction() {
+    replay_reopened("reader");
+}
+
+fn replay_reopened(renderer: &str) {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/compact-resume-120x40.json"
+    ))
+    .unwrap();
+    let mut replayed = 0;
+    for recorded in fixture["launches"].as_array().unwrap() {
+        if recorded["name"].as_str().unwrap().starts_with(renderer) {
+            replay_reopened_case(recorded, renderer);
+            replayed += 1;
+        }
+    }
+    assert_eq!(replayed, 4);
+}
+
+/// One recorded Session: a first run makes it, the second reopens it with `--continue` and lists
+/// its `/rewind` points, the third reopens it with `--resume <id>`, restores the oldest point and
+/// sends a prompt.
+fn replay_reopened_case(recorded: &serde_json::Value, renderer: &str) {
+    use common::shell::{sleep, tree, wait_gone};
+    let name = recorded["name"].as_str().unwrap();
+    let reader = renderer == "reader";
+    let fullscreen = renderer == "fullscreen";
+    let mut probe = Probe::new();
+    // Deep enough that the journal's path is longer than a row, as the recorded one is.
+    let profile = r"a-folder-deep-enough-to-wrap\profile";
+    probe.profile = probe.dir(&format!(r"home\{profile}"));
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&recorded["userSettings"].to_string());
+    let replies = recorded["replies"].as_array().unwrap();
+    let scripts: Vec<String> = replies
+        .iter()
+        .enumerate()
+        .map(|(i, reply)| {
+            let path = probe.dir("mock").join(format!("reopened-{i}.sse"));
+            let reply = reply.as_str().unwrap();
+            let full = reply.strip_suffix(" (its usage reports 190000 input tokens)");
+            let mut script = common::mock::text_script("reply", full.unwrap_or(reply));
+            if full.is_some() {
+                // Ryuzi compacts once the chosen window of 200000 tokens is reached.
+                script = script.replace(r#""input_tokens":12"#, r#""input_tokens":200000"#);
+                assert!(script.contains("200000"));
+            }
+            fs::write(&path, script).unwrap();
+            path.display().to_string()
+        })
+        .collect();
+    let queue: Vec<&str> = scripts
+        .iter()
+        .flat_map(|path| ["--queue-events", path.as_str()])
+        .collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &queue);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let launch = |argv: &[&str], mut steps: Vec<common::shell::Step>| {
+        let mut argv = argv.to_vec();
+        if reader {
+            argv.push("--ax-screen-reader");
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&argv, &ws, SIZE, &steps, &env);
+        assert_eq!(capture.exit_code(), 0, "{name} {argv:?}");
+        capture
+    };
+    let runs = recorded["runs"].as_array().unwrap();
+    let replied = |n: usize| format!("Reply {}.", ["one", "two", "three", "four"][n - 1]);
+    let compacted = "Compacted (ctrl+o to see full summary)";
+
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    let (mut prompts, mut compactions) = (0, 0);
+    for (i, line) in runs[0]["steps"].as_array().unwrap().iter().enumerate() {
+        let line = line.as_str().unwrap().trim_matches('\'');
+        steps.push(text(&format!("type-{i}"), line));
+        steps.push(keys(&format!("send-{i}"), &["Enter"]));
+        let end = format!("end-{i}");
+        if line == "/compact" {
+            compactions += 1;
+            if compactions == 1 {
+                steps.push(wait_for(&end, compacted));
+            } else {
+                // The first result is on the screen until the second summary has come.
+                steps.push(wait_gone(&format!("sent-{i}"), "❯ /compact  <optional"));
+                steps.push(sleep(&format!("asked-{i}"), 500));
+                steps.push(wait_gone(&end, "Compacting conversation"));
+            }
+        } else {
+            prompts += 1;
+            steps.push(wait_for(&end, &replied(prompts)));
+        }
+        steps.push(wait_gone(&format!("idle-{i}"), "esc to interrupt"));
+        steps.push(sleep(&format!("settle-{i}"), 500));
+    }
+    launch(&[], steps);
+    let root = probe.profile.join("projects");
+    let journal = tree(&root)
+        .into_iter()
+        .find(|file| file.ends_with(".jsonl"))
+        .unwrap();
+    let id = std::path::Path::new(&journal)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap();
+
+    // The last row of the reopened conversation, and the oldest point offered.
+    let last = match name.ends_with("-ended") {
+        true => compacted.to_owned(),
+        false => replied(prompts),
+    };
+    let oldest = match compactions {
+        0 => "Third prompt.",
+        _ => "/compact",
+    };
+    let listed = |label: &str| {
+        vec![
+            wait_for("composer", &last),
+            sleep(label, 500),
+            text("type-rewind", "/rewind"),
+            keys("send-rewind", &["Enter"]),
+            wait_for("rewind", "(current)"),
+        ]
+    };
+    let mut steps = listed("continued");
+    steps.extend([
+        keys("escape", &["Esc"]),
+        wait_gone("escaped", "(current)"),
+        sleep("closed", 500),
+    ]);
+    let second = launch(&["--continue"], steps);
+    let mut steps = listed("resumed");
+    steps.push(keys("up", &["Up"; 6]));
+    // The focus is no text in the screen-reader mode, whose recorded list is chosen by number.
+    steps.push(match reader {
+        true => sleep("oldest", 500),
+        false => wait_for("oldest", &format!("  ❯ {oldest}")),
+    });
+    steps.extend([
+        keys("choose", &["Enter"]),
+        wait_for("choices", "Restore conversation"),
+        // The digit chooses at once here.
+        text("restore", "1"),
+        wait_gone("chosen", "Restore conversation"),
+        sleep("restored", 500),
+        keys("clear", &["Ctrl+A", "Ctrl+K"]),
+        text("type-later", "Later prompt."),
+        keys("send-later", &["Enter"]),
+        wait_for("replied", "Reply later."),
+        wait_gone("idle-later", "esc to interrupt"),
+        sleep("later", 500),
+    ]);
+    let third = launch(&["--resume", id], steps);
+
+    let (indent, column) = if reader {
+        ("", SIZE.0)
+    } else {
+        ("  ", SIZE.0 - 2)
+    };
+    let saved = format!(
+        "Earlier messages are saved in ~\\{profile}\\projects\\{}",
+        journal.replace('/', "\\")
+    );
+    let saved: Vec<String> = saved
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(column)
+        .map(|chunk| format!("{indent}{}", chunk.iter().collect::<String>()))
+        .collect();
+    for (capture, run) in [(&second, &runs[1]), (&third, &runs[2])] {
+        for snapshot in run["snapshots"].as_array().unwrap() {
+            let label = snapshot["label"].as_str().unwrap();
+            // The confirmation is that of every point.
+            if label == "choose" {
+                continue;
+            }
+            let shown: Vec<String> = (0..SIZE.1).map(|i| row(capture.screen(label), i)).collect();
+            let mut want = vec![String::new(); SIZE.1];
+            for (at, line) in snapshot["rows"].as_object().unwrap() {
+                want[at.parse::<usize>().unwrap()] = line.as_str().unwrap().to_owned();
+            }
+            let (shown, want) = if matches!(label, "rewind" | "oldest") {
+                (offered(&shown), offered(&want))
+            } else {
+                // The header's rows are Ryuzi's own logo, name and Model (ADR 0001).
+                let first = usize::from(fullscreen);
+                let header = common::shell::composer_header(first, SIZE.0, r"~\ws");
+                for (at, line) in header.into_iter().filter(|_| !reader) {
+                    want[at] = match at - first {
+                        1 => format!("{line}   claude-opus-5-5 · API Usage Billing"),
+                        _ => line,
+                    };
+                }
+                let words = "Earlier messages are saved in {transcriptPath}";
+                if let Some(at) = want.iter().position(|line| line.trim_start() == words) {
+                    want.splice(at..at + 2, saved.iter().cloned());
+                }
+                let product = format!("{PRODUCT} v{VERSION}");
+                let ours = |line: String| {
+                    let line = line
+                        .replace("{productName} v{version}", &product)
+                        .replace("Opus 5.5 ·", "claude-opus-5-5 ·")
+                        .replace("claude: ", &format!("{}: ", common::shell::COMMAND))
+                        .replace(" · ← for agents", "");
+                    // Ryuzi's screen-reader mode reads no command's argument hint.
+                    match line.strip_suffix(" <optional custom summarization instructions>") {
+                        Some(draft) if reader => draft.to_owned(),
+                        _ => line,
+                    }
+                };
+                // The effort notice shows for a time after a launch.
+                let kept = |line: &String| !line.starts_with("effort: ");
+                (
+                    folded(shown.into_iter().filter(kept)),
+                    folded(want.into_iter().map(ours).filter(kept)),
+                )
+            };
+            // Closing a panel leaves the classic screen where it was scrolled to: its rows are the
+            // last ones of the recorded screen, which is drawn again from the top.
+            let want = match label == "closed" && renderer == "classic" {
+                true => want[want.len().saturating_sub(shown.len())..].to_vec(),
+                false => want,
+            };
+            assert_eq!(
+                shown.len(),
+                want.len(),
+                "{name} {label}: {shown:#?}, recorded {want:#?}"
+            );
+            for (at, (shown_row, want)) in shown.iter().zip(&want).enumerate() {
+                let same = match want.starts_with("{pastVerb} for ") {
+                    true => shown_row.contains(" for ") && shown_row.contains(" · done "),
+                    false => same_row(want, shown_row),
+                };
+                assert!(
+                    same,
+                    "{name} {label} row {at}: {shown_row:?}, recorded {want:?}: {shown:#?}"
+                );
+            }
+        }
+    }
+
+    // What the request after the restore holds, as recorded: the last summary and the kept reply.
+    let received = mock.finish();
+    let recorded = recorded["requests"].as_array().unwrap();
+    assert_eq!(received.len(), recorded.len(), "{name}");
+    let sent = received.last().unwrap()["bodyUtf8"].str();
+    let sent: serde_json::Value = serde_json::from_str(sent).unwrap();
+    let marks: Vec<String> = ["First", "Second", "Third", "Fourth", "Later"]
+        .map(|n| format!("{n} prompt."))
+        .into_iter()
+        .chain(["one", "two", "three", "four", "later"].map(|n| format!("Reply {n}.")))
+        .chain(["SUMMARY-ONE", "SUMMARY-TWO"].map(str::to_owned))
+        .collect();
+    let sent: Vec<String> = sent["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| {
+            let content = message["content"].to_string();
+            let held = marks.iter().filter(|mark| content.contains(*mark));
+            let held: Vec<&str> = held.map(String::as_str).collect();
+            format!("{}: {}", message["role"].as_str().unwrap(), held.join(", "))
+        })
+        .filter(|line| !line.starts_with("system: "))
+        .collect();
+    let want: Vec<&str> = recorded
+        .last()
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line.as_str().unwrap())
+        .filter(|line| !line.starts_with("system: "))
+        .collect();
+    assert_eq!(sent, want, "{name}");
+}
+
+/// The entries the `/rewind` panel on the screen `rows` lists, without the numbers of the
+/// recorded screen-reader list, which Ryuzi's does not have.
+fn offered(rows: &[String]) -> Vec<String> {
+    let from = rows.iter().position(|line| line.trim() == "Rewind");
+    let from = from.unwrap_or_else(|| panic!("no panel: {rows:#?}"));
+    let to = rows.iter().position(|line| line.ends_with("(current)"));
+    rows[from..=to.expect("the list's last entry")]
+        .iter()
+        .map(|line| match line.split_once(". ") {
+            Some((n, rest)) if n.parse::<u8>().is_ok() => rest.to_owned(),
+            _ => line.clone(),
+        })
+        .collect()
+}
+
 /// The rows up to the last one that is not blank, an export's result folded into one row: its
 /// path is the run's own and wraps with its length.
 fn folded(rows: impl Iterator<Item = String>) -> Vec<String> {
