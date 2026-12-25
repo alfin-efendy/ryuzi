@@ -24,6 +24,8 @@ use common::shell::{
 };
 
 const ATTACH: &str = include_str!("../../../../tests/fixtures/background/attach-120x40.json");
+const ACTIONS: &str =
+    include_str!("../../../../tests/fixtures/background/agent-view-actions-120x40.json");
 const DRAFT: &str =
     include_str!("../../../../tests/fixtures/background/attach-failed-and-draft-120x40.json");
 const OBSERVERS: &str =
@@ -2069,4 +2071,79 @@ fn a_second_client_takes_over_and_the_pending_question_survives() {
     assert_eq!(fs::read_dir(&bench.workspace).unwrap().count(), 0);
     let Bench { owned, .. } = bench;
     owned.end();
+}
+
+/// agent-view-actions-120x40.json, `attached` and `attached-busy`: within a draft Left moves the
+/// cursor; with an empty composer it gives the terminal to the agent view while the Session's Turn
+/// runs on, whose reply comes to its conversation. Escape in that view ends the Client.
+#[test]
+fn left_gives_the_terminal_to_the_view_while_the_session_runs_on() {
+    let fixture = recorded(ACTIONS);
+    let launches = fixture["launches"].as_array().unwrap();
+    let busy = launches.iter().find(|of| of["label"] == "attached-busy");
+    let steps = busy.unwrap()["steps"].as_array().unwrap();
+    let left = steps.iter().find(|step| step["label"] == "left").unwrap();
+    let mut bench = Bench::new(&[
+        "--manual-ticks",
+        "--target-model",
+        MAIN_MODEL,
+        "--reply",
+        "BUSY_REPLY",
+    ]);
+    let short = bench.bg("BUSY_PROMPT");
+    let before = bench.status(&short, "busy");
+    let session = before["sessionId"].as_str().unwrap().to_owned();
+    let steps = [
+        shell::wait_for("attached", "esc to interrupt"),
+        text("draft", "abc"),
+        keys("draft-left", &["Left"]),
+        text("draft-typed", "X"),
+        shell::wait_for("drafted", "abXc"),
+        keys(
+            "clear",
+            &["Backspace", "Backspace", "Backspace", "Right", "Backspace"],
+        ),
+        shell::wait_gone("cleared", "❯ c"),
+        keys("left-key", &["Left"]),
+        shell::checkpoint(shell::wait_for("left", "enter to return")),
+        keys("escape", &["Esc"]),
+        wait_exit("escaped"),
+    ];
+    let mut during = None;
+    let capture = bench.term.launch_observed(
+        &["attach", &short],
+        &bench.workspace,
+        SIZE,
+        &steps,
+        &bench.extra(),
+        |record| {
+            if record["label"].str() == "left" {
+                during = Some(bench.session(&short).unwrap());
+                wait_for(Duration::from_secs(60), "the reply", || {
+                    bench.mock.tick(3);
+                    let (_, text) = bench.journal(&session)?;
+                    text.contains("BUSY_REPLY").then_some(())
+                });
+            }
+        },
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let screen = capture.screen("left");
+    for index in ["5", "6", "8", "9", "12", "13", "39"] {
+        let want = s(&left["rows"][index]);
+        assert_eq!(row(screen, index.parse().unwrap()), want);
+    }
+    let listed = row(screen, 10);
+    let listed: String = listed.chars().skip(4).collect();
+    assert!(listed.starts_with("BUSY_PROMPT   starting…"), "{listed}");
+    assert_eq!(screen["title"].str(), "ryuzi agents");
+    let during = during.expect("the check ran");
+    assert_eq!(
+        (&during["pid"], &during["status"]),
+        (&before["pid"], &json!("busy"))
+    );
+    let after = bench.status(&short, "idle");
+    assert_eq!(after["pid"], before["pid"]);
+    assert_eq!(main_requests(&bench.mock).len(), 1);
+    bench.owned.end();
 }
