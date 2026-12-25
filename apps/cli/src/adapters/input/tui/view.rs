@@ -821,8 +821,9 @@ pub enum Entry {
     SuccessfulCall(Vec<String>),
     /// A call that is named and joins no group: TaskStop, EnterWorktree or ExitWorktree
     /// (fixtures/terminal/own-tool-rows-120x40.json). Its row without the mark, what it came to or
-    /// its whole error, and `detail` where the detailed transcript shows more than `result`. The
-    /// rows under it leave `margin` cells free at the right edge.
+    /// its error, and `detail` where the detailed transcript shows more than `result`, whose last
+    /// line then counts what a cut error leaves out. The rows under it leave `margin` cells free
+    /// at the right edge.
     OwnCall {
         title: String,
         result: Vec<String>,
@@ -1176,11 +1177,17 @@ impl Entry {
                 result,
                 detail,
                 margin,
-                ..
+                failed,
             } => {
                 let mut laid = call_rows("● ", title, width).selectable_call();
-                let result = detail.as_ref().filter(|_| verbose).unwrap_or(result);
-                laid.append(result_rows(result, width.saturating_sub(*margin)));
+                let whole = detail.as_ref().filter(|_| verbose);
+                let shown = whole.unwrap_or(result);
+                laid.append(result_rows(shown, width.saturating_sub(*margin)));
+                if *failed && classic && detail.is_some() && whole.is_none() {
+                    if let Some(count) = laid.rows.last_mut() {
+                        count.push_str(" (ctrl+o to expand)");
+                    }
+                }
                 laid
             }
             Entry::Shell { line, result } => {
@@ -1550,9 +1557,18 @@ pub fn export(
                 row: redact(row),
                 result: result.iter().map(|row| redact(row)).collect(),
             },
-            Entry::OwnCall { title, result, .. } => Entry::Answered {
-                row: redact(&format!("● {title}")),
+            Entry::OwnCall {
+                title,
+                result,
+                margin,
+                failed,
+                ..
+            } => Entry::OwnCall {
+                title: redact(title),
                 result: result.iter().map(|row| redact(row)).collect(),
+                detail: None,
+                margin: *margin,
+                failed: *failed,
             },
             Entry::Reply { text, .. } => Entry::reply(redact(text)),
             Entry::AgentPrompt { from_main, prompt } => Entry::AgentPrompt {

@@ -419,12 +419,17 @@ fn entry_lines(
             failed,
             ..
         } => {
-            let whole = detailed || verbose;
-            let result = detail.as_ref().filter(|_| whole).unwrap_or(result);
-            let lines = result.iter().map(|line| line.trim().to_owned());
-            std::iter::once(format!("{} {}", label(*failed), own_title(title)))
-                .chain(lines.filter(|line| !line.is_empty()))
-                .collect()
+            let whole = detail.as_ref().filter(|_| detailed || verbose);
+            let shown = whole.unwrap_or(result).iter();
+            let shown = shown.map(|line| line.trim().to_owned());
+            let mut lines = vec![format!("{} {}", label(*failed), own_title(title))];
+            lines.extend(shown.filter(|line| !line.is_empty()));
+            if *failed && detail.is_some() && whole.is_none() {
+                if let Some(count) = lines.last_mut() {
+                    count.push_str(EXPAND);
+                }
+            }
+            lines
         }
         // A message is its row until the detailed transcript reads who sent it, a teammate's
         // under its summary, and its body.

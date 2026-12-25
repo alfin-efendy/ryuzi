@@ -734,8 +734,7 @@ impl Running {
             _ => {}
         }
         match report {
-            // A background Session's worktree call shows as any other. A Workflow call left its
-            // rows above.
+            // A worktree call and a Workflow call left their rows above.
             Report::Ran { .. } | Report::Worktree { .. } | Report::Workflow { .. } => {
                 call.phase = Phase::Ran;
                 call.keep_result(content);

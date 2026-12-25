@@ -396,3 +396,187 @@ fn a_refusal_before_the_calls_own_check_keeps_its_rows() {
         );
     }
 }
+
+/// The entry of one ended call of a reopened Session.
+fn reopened(name: &str, input: Value, result: ToolResult) -> Entry {
+    let call = Content::ToolUse(ToolUse {
+        id: "a".into(),
+        name: name.into(),
+        input: input.as_object().unwrap().clone(),
+    });
+    let mut entries = crate::adapters::input::tui::conversation::preview(&[
+        Record::Message(Message::User("Run it.".into())),
+        Record::Message(Message::AssistantBlocks(vec![call])),
+        Record::Message(Message::UserBlocks(vec![Content::ToolResult(result)])),
+    ]);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    entries.remove(1)
+}
+
+/// chunk-d6s07s7y.js `AB` and `lS`: the 160 are cells, not characters, and '…' also stands for
+/// the spaces cut at an end.
+#[test]
+fn a_stopped_command_is_cut_by_its_cells() {
+    let shown = |command: &str| {
+        let content = json!({"task_type": "local_bash", "command": command}).to_string();
+        let result = ToolResult::ran("a", content, None);
+        match reopened("TaskStop", json!({"task_id": "b1"}), result) {
+            Entry::OwnCall { result, detail, .. } => (result, detail),
+            other => panic!("{other:?}"),
+        }
+    };
+    let cut = format!("{}… · stopped", "漢".repeat(80));
+    let whole = format!("{} · stopped", "漢".repeat(100));
+    assert_eq!(shown(&"漢".repeat(100)), (vec![cut], Some(vec![whole])));
+    let full = format!("{} · stopped", "漢".repeat(80));
+    assert_eq!(shown(&"漢".repeat(80)), (vec![full], None));
+    // A line feed takes no cell.
+    let (cut, _) = shown(&format!("{}\nb\nc", "a".repeat(159)));
+    assert_eq!(cut, ["a".repeat(159), "b… · stopped".to_owned()]);
+    let spaced = ("sleep 9… · stopped", "sleep 9  · stopped");
+    assert_eq!(
+        shown("sleep 9 "),
+        (vec![spaced.0.to_owned()], Some(vec![spaced.1.to_owned()]))
+    );
+}
+
+/// chunk-kg3gryd5.js `yE`: ten lines of an error and the count of the others, whole in the
+/// detailed transcript.
+#[test]
+fn a_long_error_is_cut_outside_the_detailed_transcript() {
+    let lines: Vec<String> = (1..=12).map(|line| format!("line {line}")).collect();
+    let failed = |count: usize| {
+        let result = ToolResult::ran("a", lines[..count].join("\n"), Some(true));
+        reopened("EnterWorktree", json!({"name": "probe"}), result)
+    };
+    let entry = failed(12);
+    let cut = entry.transcript_rows(WIDTH, false, false);
+    assert_eq!(cut.len(), 12, "{cut:#?}");
+    assert_eq!(cut[1], "  ⎿ \u{a0}Error: line 1");
+    assert_eq!(cut[10..], ["     line 10", "     … +2 lines"]);
+    let classic = entry.transcript_rows(WIDTH, false, true);
+    assert_eq!(classic[11], "     … +2 lines (ctrl+o to expand)");
+    let whole = entry.transcript_rows(WIDTH, true, false);
+    assert_eq!(whole.len(), 13, "{whole:#?}");
+    assert_eq!(whole[12], "     line 12");
+    let one = failed(11).transcript_rows(WIDTH, false, false);
+    assert_eq!(one[11], "     … +1 line");
+    let ten = failed(10).transcript_rows(WIDTH, false, false);
+    assert_eq!((ten.len(), ten[10].as_str()), (11, "     line 10"));
+
+    let read = |detailed: bool| {
+        let frame = view::Frame {
+            transcript: std::slice::from_ref(&entry),
+            detailed,
+            ..view::Frame::default()
+        };
+        reader::lines(&frame, &reader::Extra::default(), WIDTH).0
+    };
+    let short = read(false);
+    assert!(
+        short.contains(&"… +2 lines (ctrl+o to expand)".to_owned()),
+        "{short:#?}"
+    );
+    assert!(!short.contains(&"line 11".to_owned()), "{short:#?}");
+    let long = read(true);
+    assert!(long.contains(&"line 12".to_owned()), "{long:#?}");
+    assert!(!long.iter().any(|line| line.contains("… +")), "{long:#?}");
+}
+
+/// The hidden characters of a branch, a folder and git's words are visible live as they are in a
+/// reopened Session and in the call's own row.
+#[test]
+fn hidden_characters_are_visible_under_a_live_worktree_call() {
+    let rows = |record: Value| {
+        let mut boot = Boot::default();
+        let turns = vec![text("Unused.")];
+        let (mut shell, _) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.enter("Step a.");
+        let events = shell.conversation.feed();
+        let call = ToolUse {
+            id: "a".into(),
+            name: "EnterWorktree".into(),
+            input: serde_json::Map::new(),
+        };
+        let failed = record.is_string();
+        for event in [
+            Event::Delta(Delta::ToolUse(call.clone())),
+            Event::Running("a".into()),
+            Event::Answered {
+                id: "a".into(),
+                content: String::new(),
+                failed,
+                hook: false,
+                report: Report::Worktree {
+                    grant: Grant::Workspace,
+                    record,
+                },
+                called: Box::new(Called {
+                    call,
+                    result: ToolResult::ran("a", "Said.", failed.then_some(true)),
+                    meta: Meta::Ordinary,
+                }),
+            },
+        ] {
+            events.send(event).unwrap();
+        }
+        shell.tick(Instant::now());
+        shell.transcript.last().unwrap().rows(WIDTH)
+    };
+    assert_eq!(
+        rows(json!("Error: no a\u{200b}b")),
+        ["● Creating worktree", "  ⎿ \u{a0}Error: no a\\u{200b}b"]
+    );
+    assert_eq!(
+        rows(json!({"worktreePath": "w\u{200b}t", "worktreeBranch": "b\u{200b}c"})),
+        [
+            "● Creating worktree",
+            "  ⎿ \u{a0}Switched to worktree on branch b\\u{200b}c",
+            "     w\\u{200b}t"
+        ]
+    );
+}
+
+/// A long folder breaks at the export's 80 cells, under its opening parenthesis, and a stopped
+/// command keeps its margin there.
+#[test]
+fn an_exported_own_call_keeps_to_the_exports_width() {
+    let path = format!("C:\\{}", "p".repeat(90));
+    let command = format!("{} bbbb", "a".repeat(70));
+    let content = json!({"task_type": "local_bash", "command": command}).to_string();
+    let entries = [
+        reopened(
+            "EnterWorktree",
+            json!({"path": path}),
+            ToolResult::ran("a", "No worktree there", Some(true)),
+        ),
+        reopened(
+            "TaskStop",
+            json!({"task_id": "b1"}),
+            ToolResult::ran("a", content, None),
+        ),
+    ];
+    let exported = view::export("workspace", None, &entries, &Default::default());
+    let rows: Vec<&str> = exported.lines().collect();
+    let entering = |row: &&str| row.starts_with("● Entering worktree(");
+    let at = rows.iter().position(entering).expect("the call's row");
+    let wide: Vec<&&str> = (rows[at..].iter())
+        .filter(|row| row.chars().count() > 80)
+        .collect();
+    assert!(wide.is_empty(), "{wide:#?}");
+    assert_eq!(
+        rows[rows.len() - 2..],
+        [
+            format!("  ⎿ \u{a0}{}", "a".repeat(70)),
+            "     bbbb · stopped".to_owned()
+        ]
+    );
+}
+
+/// chunk-706v46py.js, `userFacingName`: an empty path names no worktree to enter.
+#[test]
+fn an_empty_path_reads_as_a_new_worktree() {
+    let error = ToolResult::ran("a", "No worktree there", Some(true));
+    let entry = reopened("EnterWorktree", json!({"path": ""}), error);
+    assert_eq!(entry.rows(WIDTH)[0], "● Creating worktree");
+}

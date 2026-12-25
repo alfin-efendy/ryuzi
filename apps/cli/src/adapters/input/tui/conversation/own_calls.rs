@@ -4,11 +4,15 @@
 use super::running::{tool_error, unwrapped, Call};
 use super::*;
 use serde_json::{Map, Value};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// The row of a call of `tool` with `input`, without its mark; None for a tool that has none of
 /// its own. An `input` still streaming is empty.
 pub(super) fn title(tool: &str, input: &Map<String, Value>) -> Option<String> {
-    let given = |key| input.get(key).and_then(Value::as_str);
+    let given = |key| {
+        let text = input.get(key).and_then(Value::as_str);
+        text.filter(|text| !text.is_empty())
+    };
     let (name, target) = match tool {
         "TaskStop" => ("Stop Task", None),
         "EnterWorktree" => match given("path") {
@@ -19,7 +23,7 @@ pub(super) fn title(tool: &str, input: &Map<String, Value>) -> Option<String> {
         "ExitWorktree" => ("Exiting worktree", None),
         _ => return None,
     };
-    Some(match target.filter(|target| !target.is_empty()) {
+    Some(match target {
         Some(target) => format!("{name}({})", web_permission_text(target, false)),
         None => name.to_owned(),
     })
@@ -29,29 +33,71 @@ pub(super) fn title(tool: &str, input: &Map<String, Value>) -> Option<String> {
 /// and commands: 110 cells are the most a row of them holds at 120).
 const STOP_MARGIN: usize = 5;
 
-/// The row under a stop that ended a task: what the task ran, cut as a command's row is, and the
-/// whole of it for the detailed transcript.
+/// Two lines and 160 cells of `command` at most, without the spaces around them, and '…' where
+/// that is not the whole of it (chunk-d6s07s7y.js `AB` and `lS`). A command's own row counts
+/// characters instead ([`view::shortened_command`]).
+fn shortened(command: &str) -> String {
+    const LINES: usize = 2;
+    const CELLS: usize = 160;
+    let lines = command.match_indices('\n').nth(LINES - 1);
+    let mut end = lines.map_or(command.len(), |(at, _)| at);
+    let mut used = 0;
+    for (at, grapheme) in command[..end].grapheme_indices(true) {
+        used += match grapheme {
+            "\n" | "\r\n" => 0,
+            _ => wrap::cells(grapheme),
+        };
+        if used > CELLS {
+            end = at;
+            break;
+        }
+    }
+    let kept = command[..end].trim();
+    match kept == command {
+        true => kept.to_owned(),
+        false => format!("{kept}…"),
+    }
+}
+
+/// The row under a stop that ended a task: what the task ran, cut ([`shortened`]), and the whole
+/// of it for the detailed transcript.
 fn stopped(content: &str) -> Option<(Vec<String>, Option<Vec<String>>)> {
     let result: Value = serde_json::from_str(content).ok()?;
-    let command = result["command"].as_str()?;
+    let command = permission_rows::result_text(result["command"].as_str()?);
     let lines = |command: &str| -> Vec<String> {
         let row = format!("{command} \u{b7} stopped");
         row.lines().map(str::to_owned).collect()
     };
-    let cut = lines(&view::shortened_command(command));
-    let whole = lines(command);
-    Some((cut.clone(), (whole != cut).then_some(whole)))
+    let cut = lines(&shortened(&command));
+    let whole = lines(&command);
+    let detail = (whole != cut).then_some(whole);
+    Some((cut, detail))
+}
+
+/// The rows under a failed call: ten lines of its error at most and the count of the others, and
+/// the whole error for the detailed transcript where it was cut (chunk-kg3gryd5.js `yE`).
+fn error_lines(error: &str) -> (Vec<String>, Option<Vec<String>>) {
+    const LINES: usize = 10;
+    let whole: Vec<String> = error.lines().map(str::to_owned).collect();
+    let extra = whole.len().saturating_sub(LINES);
+    if extra == 0 {
+        return (whole, None);
+    }
+    let noun = if extra == 1 { "line" } else { "lines" };
+    let mut cut = whole[..LINES].to_vec();
+    cut.push(format!("… +{extra} {noun}"));
+    (cut, Some(whole))
 }
 
 /// The rows under a move into or out of a worktree, from its record.
 fn moved(record: &Value) -> Option<Vec<String>> {
-    let text = |key: &str| record[key].as_str();
+    let text = |key: &str| record[key].as_str().map(permission_rows::result_text);
     let branch = text("worktreeBranch");
-    let Some(action) = text("action") else {
+    let Some(action) = record["action"].as_str() else {
         let on = branch.map_or_else(String::new, |branch| format!(" on branch {branch}"));
         return Some(vec![
             format!("Switched to worktree{on}"),
-            text("worktreePath")?.to_owned(),
+            text("worktreePath")?.into_owned(),
         ]);
     };
     let verb = match action {
@@ -72,12 +118,15 @@ impl Call {
     /// denial, a rejection, an input the schema refused or a tool the Session does not offer.
     pub(super) fn own_entry(&self, report: &Report, content: &str, failed: bool) -> Option<Entry> {
         let title = self.own.clone()?;
-        let error = |text: &str| Entry::OwnCall {
-            title: title.clone(),
-            result: text.lines().map(str::to_owned).collect(),
-            detail: None,
-            margin: 0,
-            failed: true,
+        let error = |text: &str| {
+            let (result, detail) = error_lines(text);
+            Entry::OwnCall {
+                title: title.clone(),
+                result,
+                detail,
+                margin: 0,
+                failed: true,
+            }
         };
         match report {
             Report::Refused => {
@@ -98,7 +147,7 @@ impl Call {
                 })
             }
             Report::Worktree { record, .. } => match record.as_str() {
-                Some(text) => Some(error(text)),
+                Some(text) => Some(error(&permission_rows::result_text(text))),
                 None => Some(Entry::OwnCall {
                     title,
                     result: moved(record)?,
