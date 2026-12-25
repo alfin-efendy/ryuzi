@@ -230,7 +230,8 @@ impl Bench {
     }
 }
 
-/// `value` with the recording's run root as this run's and Ryuzi's folder name.
+/// `value` with the recording's run root as this run's, and Ryuzi's names of the folder and the
+/// profile's variable.
 fn in_run(value: Value, run: &Path) -> Value {
     let run = run.to_str().unwrap();
     let slashes = run.replace('\\', "/");
@@ -243,6 +244,7 @@ fn in_run(value: Value, run: &Path) -> Value {
             .replace("{runSlash}", &slashes)
             .replace("{runPosix}", &posix)
             .replace(".claude", ".ryuzi")
+            .replace("$CLAUDE_CONFIG_DIR", "$RYUZI_CONFIG_DIR")
             .into(),
         Value::Array(list) => list
             .into_iter()
@@ -393,6 +395,36 @@ fn both_worktree_tools_move_the_shell() {
 fn a_mention_reads_the_file_of_the_worktree() {
     for case in ["mention-one", "mention-list"] {
         Bench::new(case).replay(case);
+    }
+}
+
+/// registration: the folder the other Sessions list for the shell is the worktree from
+/// EnterWorktree to ExitWorktree. The Model's commands print it from the Session's registration.
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn the_other_sessions_list_the_worktree() {
+    let bench = Bench::new("registration");
+    bench.replay("registration");
+    let mut printed = serde_json::Map::new();
+    let requests = bench.mock.log().into_iter();
+    for request in requests.filter(|record| record["type"].str() == "request") {
+        let body: Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+        let messages = body["messages"].as_array().unwrap().iter();
+        for block in messages.flat_map(|m| m["content"].as_array().into_iter().flatten()) {
+            if let Some(call) = block["tool_use_id"].as_str() {
+                printed.insert(call.to_owned(), block["content"].clone());
+            }
+        }
+    }
+    // Both print a member of a JSON file, Ryuzi's with a space after the colon.
+    let folder = |printed: &Value| -> Value {
+        let member = format!("{{{}}}", printed.as_str().unwrap());
+        serde_json::from_str::<Value>(&member).unwrap()["cwd"].clone()
+    };
+    for call in ["toolu_w_bash1", "toolu_w_bash2", "toolu_w_bash3"] {
+        let recorded = folder(&bench.case["toolResults"][call]["content"]);
+        let recorded = in_run(recorded, &bench.run);
+        assert_eq!(folder(&printed[call]), recorded, "{call}");
     }
 }
 

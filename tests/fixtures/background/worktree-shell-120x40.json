@@ -49,7 +49,7 @@
       "paths": "The worktree folder .claude\\worktrees\\<name>, the command name claude and the lock reason carry the comparator's name; Ryuzi's spellings are those of ADR 0087."
     }
   },
-  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands, the files `@` offers and attaches, /status, a status line command and the hooks; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change (a file git ignores is none), no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. A command that still works in the worktree ends with the Session and does not keep a removal from working. /resume leaves the worktree as it is. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
+  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands, the files `@` offers and attaches, /status, the Session's registration, a status line command and the hooks; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change (a file git ignores is none), no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. A command that still works in the worktree ends with the Session and does not keep a removal from working. /resume leaves the worktree as it is. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
   "deferredTools": [
     "CronCreate",
     "CronDelete",
@@ -6688,6 +6688,151 @@
         "status": {"c12wt": ["?? dirty.txt"]}
       }
     },
+    "registration": {
+      "note": "The folder that the Session's registration names, which the other Sessions list: the worktree from EnterWorktree to ExitWorktree.",
+      "queue": [
+        {
+          "toolUse": {
+            "id": "toolu_w_bash1",
+            "name": "Bash",
+            "input": {
+              "command": "grep -oE '\"cwd\": ?\"[^\"]*\"' \"$CLAUDE_CONFIG_DIR\"/sessions/*.json",
+              "description": "Show the registered folder"
+            }
+          }
+        },
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {
+          "toolUse": {
+            "id": "toolu_w_bash2",
+            "name": "Bash",
+            "input": {
+              "command": "grep -oE '\"cwd\": ?\"[^\"]*\"' \"$CLAUDE_CONFIG_DIR\"/sessions/*.json",
+              "description": "Show the registered folder"
+            }
+          }
+        },
+        {"text": "ENTERED-DONE"},
+        {"toolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "keep"}}},
+        {
+          "toolUse": {
+            "id": "toolu_w_bash3",
+            "name": "Bash",
+            "input": {
+              "command": "grep -oE '\"cwd\": ?\"[^\"]*\"' \"$CLAUDE_CONFIG_DIR\"/sessions/*.json",
+              "description": "Show the registered folder"
+            }
+          }
+        },
+        {"text": "LEFT-DONE"},
+        {"text": "SPARE-DONE"}
+      ],
+      "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+      "runs": 3,
+      "runPathCells": 73,
+      "providerRequests": 8,
+      "steps": [
+        {
+          "label": "enter",
+          "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "  Searched for 1 pattern",
+            "10": "● Creating worktree(c12wt)",
+            "11": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "12": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "14": "  Searched for 1 pattern",
+            "16": "● ENTERED-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "leave",
+          "input": [{"text": "Leave it."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "  Searched for 1 pattern",
+            "10": "● Creating worktree(c12wt)",
+            "11": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "12": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "14": "  Searched for 1 pattern",
+            "16": "● ENTERED-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "20": "❯ Leave it.",
+            "22": "● Exiting worktree",
+            "23": "  ⎿  Kept worktree (branch worktree-c12wt)",
+            "24": "     Returned to {run}\\ws",
+            "26": "  Searched for 1 pattern",
+            "28": "● LEFT-DONE",
+            "30": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "after",
+          "input": [{"keys": ["Ctrl+C"]}, {"keys": ["Ctrl+C"]}],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --worktree \"c12wt\" --resume {sessionId}"
+          },
+          "cursor": [3, 0]
+        }
+      ],
+      "toolResults": {
+        "toolu_w_bash1": {"content": "\"cwd\":\"{run}\\\\ws\"", "is_error": false},
+        "toolu_w_sel": {
+          "content": [
+            {"type": "tool_reference", "tool_name": "EnterWorktree"},
+            {"type": "tool_reference", "tool_name": "ExitWorktree"}
+          ]
+        },
+        "toolu_w_enter1": {
+          "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        "toolu_w_bash2": {"content": "\"cwd\":\"{run}\\\\ws\\\\.claude\\\\worktrees\\\\c12wt\"", "is_error": false},
+        "toolu_w_exit1": {
+          "content": "Exited worktree. Your work is preserved at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. Session is now back in “{run}\\ws”."
+        },
+        "toolu_w_bash3": {"content": "\"cwd\":\"{run}\\\\ws\"", "is_error": false}
+      },
+      "exitCode": 0,
+      "after": {
+        "worktreeList": [
+          "worktree {runSlash}/ws",
+          "HEAD {commit1}",
+          "branch refs/heads/main",
+          "",
+          "worktree {runSlash}/ws/.claude/worktrees/c12wt",
+          "HEAD {commit1}",
+          "branch refs/heads/worktree-c12wt",
+          ""
+        ],
+        "branches": ["main first", "worktree-c12wt first"],
+        "folders": {"c12wt": [".git", "README.md"]},
+        "status": {"c12wt": []}
+      }
+    },
     "ignored": {
       "note": "A file git ignores in a worktree that is clean otherwise: it is no change, and it goes with the worktree without a question.",
       "prepare": "and .gitignore with secret.env, committed as `ignore`",
@@ -6908,5 +7053,5 @@
     }
   },
   "static": "Not recorded, from the source: the branch in the result row is bold and the path and Returned to line are dim (NO_COLOR hides both); the words of a worktree whose changes cannot be counted or whose folder is gone.",
-  "coverage": "One run per case, two of tools, dirty-escape and busy-clean, which agreed. Not covered: tmux choices, WorktreeCreate and WorktreeRemove hooks, a repository without git, and a launch that resumes a Session in its worktree."
+  "coverage": "One run per case, two of tools, dirty-escape and busy-clean, which agreed, and three of registration: the first, with another pattern for grep, gave the same folders, and in the second grep did not take the pattern. Not covered: tmux choices, WorktreeCreate and WorktreeRemove hooks, a repository without git, and a launch that resumes a Session in its worktree."
 }

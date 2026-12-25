@@ -2030,11 +2030,10 @@ impl Conversation {
         tools::judged(&self.judgement).worktree.clone()
     }
 
-    /// The folder a background Session works in, which EnterWorktree and ExitWorktree move.
+    /// The folder the Session works in, which EnterWorktree and ExitWorktree move.
     pub(super) fn moved_folder(&self) -> Option<std::path::PathBuf> {
         let judged = tools::judged(&self.judgement);
-        let root = judged.places.root().filter(|_| self.hosted);
-        root.map(std::path::Path::to_path_buf)
+        judged.places.root().map(std::path::Path::to_path_buf)
     }
 
     pub(super) fn refresh_skills(&self, catalog: super::Catalog) -> super::Catalog {

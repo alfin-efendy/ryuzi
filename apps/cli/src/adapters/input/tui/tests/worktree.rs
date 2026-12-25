@@ -112,7 +112,8 @@ fn status_folder(shell: &mut Shell<'_>) -> String {
 }
 
 /// worktree-shell-120x40.json, tools: the calls' rows; the next `!` command and /status in the
-/// worktree, while the header stays; and the original folder after ExitWorktree.
+/// worktree, while the header stays; and the original folder after ExitWorktree. The other
+/// Sessions are told the same folder (registration).
 #[test]
 fn both_tools_move_the_session_and_the_shell_follows() {
     let mut boot = Boot::default();
@@ -138,12 +139,14 @@ fn both_tools_move_the_session_and_the_shell_follows() {
     shell.prompt("!pwd");
     assert_shown(&shell, &["! pwd".into(), format!("  ⎿  {TREE}")]);
     assert_eq!(status_folder(&mut shell), TREE);
+    assert_eq!(shell.conversation.moved_folder(), Some(TREE.into()));
 
     shell.prompt("Leave it.");
     assert_shown(&shell, &block("tools", "leave", "● Exiting worktree"));
     shell.prompt("!pwd");
     assert_shown(&shell, &["! pwd".into(), format!("  ⎿  {WORKSPACE}")]);
     assert_eq!(status_folder(&mut shell), WORKSPACE);
+    assert_eq!(shell.conversation.moved_folder(), Some(WORKSPACE.into()));
     assert_eq!(record.ran(), ["pwd", "pwd"]);
 }
 
