@@ -81,7 +81,8 @@ pub fn tool_results(data: &Path, workspace: &Path, session: &str) -> PathBuf {
     results_of(&path(data, workspace, session))
 }
 
-pub(super) fn results_of(journal: &Path) -> PathBuf {
+/// The same folder of the Session that keeps `journal`, beside it.
+pub fn results_of(journal: &Path) -> PathBuf {
     journal.with_extension("").join("tool-results")
 }
 

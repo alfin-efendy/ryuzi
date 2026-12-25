@@ -262,6 +262,40 @@ fn hooks_follow_a_launch_with_w() {
     hooks_follow(false);
 }
 
+/// The long output of a command and a hook's long reason go beside the Session's journal, from
+/// where a later resume may read them (measured on the pinned 2.1.337 on 2026-12-26 for a
+/// command).
+#[test]
+fn a_resumed_session_saves_long_output_beside_its_journal() {
+    let shared = Shared::new(&[
+        select(),
+        Some(("EnterWorktree", json!({"name": "c12wt"}))),
+        DONE,
+        Some(("Bash", json!({"command": "seq 1 20000"}))),
+        Some(("Bash", json!({"command": "touch guarded"}))),
+        DONE,
+    ]);
+    let session = shared.made();
+    let guard = "case $(cat) in *guarded*) seq 1 20000 >&2; exit 2;; esac";
+    let hook = json!({"matcher": "Bash", "hooks": [{"type": "command", "command": guard}]});
+    let settings = json!({"hooks": {"PreToolUse": [hook]}});
+    let ws = &shared.dirs.workspace;
+    put(&ws.join(".ryuzi/settings.json"), &settings.to_string());
+    let resumed = records(shared.session(&["--resume", &session]));
+    let projects = fs::read_dir(shared.dirs.dir("config").join("projects")).unwrap();
+    let journal = projects
+        .map(|project| project.unwrap().path().join(format!("{session}.jsonl")))
+        .find(|journal| journal.is_file());
+    let beside = journal.unwrap().with_extension("").join("tool-results");
+    for call in [3, 4] {
+        let said = said(&resumed, call);
+        let (_, path) = said.split_once("Full output saved to: ").unwrap();
+        let path = Path::new(path.lines().next().unwrap());
+        assert_eq!(path.parent(), Some(beside.as_path()), "{call}");
+        assert!(path.is_file(), "{path:?}");
+    }
+}
+
 /// A worktree entered with `path` has no lock of the Session that entered it. The Session that
 /// made the worktree does not remove it as long as that one works there.
 #[test]

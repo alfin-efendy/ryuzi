@@ -341,8 +341,8 @@ pub struct Session<E: Effects> {
     pub journal: Option<Arc<Journal>>,
 }
 
-/// Where to save long command output. Print can run without a persistent journal. A shell
-/// switch or fork follows the writing journal even if it opened history from another project.
+/// Where to save long command output: beside the journal, even if that is another project's. Print
+/// can run without a persistent journal and saves it for the Workspace then.
 pub enum CommandOutput<'a> {
     Workspace(&'a str, &'a dyn Folders),
     Journal(Option<&'a str>),
@@ -373,15 +373,15 @@ pub fn bind_recorder<E: Effects>(
             let _ = recorder.worktree(Some(&stay));
         }
         let results = recorder.tool_results();
-        let command = match output {
-            CommandOutput::Workspace(id, folders) => actions
-                .places()
-                .root()
-                .and_then(|root| folders.tool_results(root, id))
-                .map(|folder| (id, folder)),
-            CommandOutput::Journal(id) => id.zip(results.clone()),
+        let (id, folder) = match output {
+            CommandOutput::Workspace(id, folders) => {
+                let places = actions.places();
+                let workspace = || folders.tool_results(places.root()?, id);
+                (Some(id), results.clone().or_else(workspace))
+            }
+            CommandOutput::Journal(id) => (id, results.clone()),
         };
-        if let Some((id, folder)) = command {
+        if let Some((id, folder)) = id.zip(folder) {
             actions.set_session(id, folder);
         }
         actions.keep_tool_results_in(results);

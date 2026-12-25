@@ -1290,7 +1290,7 @@ fn blocking_error(
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     }) {
-        let folder = journal::tool_results(input.profile, input.cwd, input.session_id);
+        let folder = journal::results_of(input.transcript_path);
         let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
         let hash: String = digest.as_ref()[..16]
             .iter()
