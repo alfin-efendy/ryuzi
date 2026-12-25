@@ -307,6 +307,24 @@ fn a_sub_agent_the_person_stopped_is_told_of_once() {
     }
 }
 
+/// A client can show a sub-agent as running until the Turn that tells of its end lets go of the
+/// Actions. A stop the person gives it by then is not told: the end was.
+#[test]
+fn a_sub_agent_whose_end_was_told_is_not_told_of_as_stopped() {
+    let (mut memory, mut other) = (Memory::default(), Memory::default());
+    let mut actions = entered(&mut memory, Entrypoint::Shell);
+    let id = launch_named(&mut actions, "a", "alpha");
+    let mut task = None;
+    let run = run_next(&mut actions, &mut other, None, |actions, _| {
+        task = actions.agents.active().next().cloned();
+    });
+    actions.finish_agent(&id, run.told);
+    assert_eq!(actions.notification_batch().len(), 1);
+    actions.tell_stop(task.unwrap());
+    let told = actions.notification_batch();
+    assert!(told.is_empty(), "{told:#?}");
+}
+
 /// p-stopped: a sub-agent TaskStop stopped while its request was out is resumed, its history
 /// ending with the interruption before the message.
 #[test]
