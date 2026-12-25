@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::keys::Key;
-use super::option_clicks::{Options, SETTLE};
+use super::option_clicks::{Clicked, Options, SETTLE};
 use super::view::{shown_workspace, PRODUCT};
 use super::wrap;
 use crate::application::policy::{Editor, NotSaved};
@@ -499,11 +499,13 @@ impl Permissions {
         }
     }
 
-    /// How long after its first frame the shown question takes no click.
-    pub fn settle(&self) -> Duration {
+    /// How long after its first frame the shown question takes no click, and what such a click is.
+    pub fn settle(&self) -> (Duration, Clicked) {
         match self.step {
-            Step::Trust { .. } => TRUST_SETTLE,
-            _ => SETTLE,
+            // The answers are disabled so long and leave the click alone: with the next press
+            // there it makes a double click (chunk-mj5w9p1s.js `Ba`).
+            Step::Trust { .. } => (TRUST_SETTLE, Clicked::Nothing),
+            _ => (SETTLE, Clicked::Stray),
         }
     }
 

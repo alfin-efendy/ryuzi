@@ -128,7 +128,7 @@ fn focus(shell: &mut Shell, from: usize, to: usize) {
 
 /// Every answer, with the focus on it and off it: a click answers as Enter on it does, and only
 /// Yes gives access to a directory, deletes a rule or takes a directory away. Esc is No, as in the
-/// source (chunk-ck6vdy5z.js `VT`).
+/// source (chunk-ck6vdy5z.js `VT`, and chunk-7cdkk51b.js `TJt` for the trust question).
 #[test]
 fn a_click_on_an_answer_answers_as_enter_on_it_does() {
     for question in QUESTIONS {
@@ -226,9 +226,9 @@ fn a_question_drops_an_early_an_activating_and_a_dragged_click() {
         let open = state(&shell, &log);
         let rows = answers.map(|answer| row_of(&shell, answer));
         let start = Instant::now();
-        // No frame was published.
-        for row in rows {
-            click(&mut shell, (row, 8), SCREEN, start + Duration::from_secs(5));
+        // No frame was published. The clicks are too far apart for a double click.
+        for cell in rows.into_iter().zip([8, 20]) {
+            click(&mut shell, cell, SCREEN, start + Duration::from_secs(5));
         }
         assert_eq!(state(&shell, &log), open, "{question:?} before its frame");
         let shown = start + Duration::from_secs(10);
@@ -257,6 +257,37 @@ fn a_question_drops_an_early_an_activating_and_a_dragged_click() {
         at += Duration::from_secs(1);
         click(&mut shell, (rows[1], 8), SCREEN, at);
         assert_ne!(shell.conversation.panel(WIDTH), open.0, "{question:?}");
+    }
+}
+
+/// A double click on Yes whose first press came too early. The trust question's answers are disabled
+/// then and leave the click alone, so the second press selects a word and trusts nothing; the other
+/// questions drop the first click as a stray one, and the second answers (from the source,
+/// chunk-mj5w9p1s.js `Ba` and chunk-jejvrp4j.js `clickCount`; not recorded).
+#[test]
+fn a_double_click_begun_too_early_trusts_no_directory() {
+    for question in QUESTIONS {
+        let mut boot = Boot::default();
+        let (mut shell, log, shown) = asked(&mut boot, question);
+        let open = state(&shell, &log);
+        let (answers, _) = question.answers();
+        let yes = answers.into_iter().find(|answer| answer.starts_with("Yes"));
+        let cell = format!("7;{}", row_of(&shell, yes.unwrap()) + 1);
+        let click = format!("\x1b[<0;{cell}M\x1b[<0;{cell}m");
+        let mut parser = keys::Parser::default();
+        let early = shown + question.settle() - Duration::from_millis(1);
+        send(&mut shell, &mut parser, &click, early);
+        assert_eq!(state(&shell, &log), open, "{question:?} early");
+        let second = early + Duration::from_millis(400);
+        send(&mut shell, &mut parser, &click, second);
+        let answered = state(&shell, &log) != open;
+        assert_eq!(answered, question != Trust, "{question:?}");
+        assert_eq!(shell.selection.shown(), question == Trust, "{question:?}");
+        if question == Trust {
+            let later = second + Duration::from_secs(1);
+            send(&mut shell, &mut parser, &click, later);
+            assert_ne!(state(&shell, &log), open, "a click after the double click");
+        }
     }
 }
 
@@ -453,6 +484,6 @@ fn every_recorded_gesture_does_what_the_recording_shows() {
         answered += usize::from(replay(&recording, case));
     }
     // For each question: both answers with the focus on and off them and by Enter, Yes on the
-    // first and last column of its cells and on a click late enough.
-    assert!(answered >= 3 * 9, "{answered}");
+    // first and last column of its cells and on two clicks late enough.
+    assert_eq!(answered, 3 * 10);
 }

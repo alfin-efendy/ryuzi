@@ -128,16 +128,16 @@ impl Conversation {
         let Some(option) = self.options(width, height).at(cell) else {
             return Clicked::Nothing;
         };
-        let settle = match &self.panel {
+        let (settle, dropped) = match &self.panel {
             Some(Panel::Permissions { panel, .. }) => panel.settle(),
-            _ => SETTLE,
+            _ => (SETTLE, Clicked::Stray),
         };
         let settled = read
             .zip(appeared)
             .is_some_and(|(read, appeared)| read.saturating_duration_since(appeared) >= settle);
         let unread = matches!(&self.panel, Some(Panel::Plan(dialog)) if !dialog.visible.get());
         if self.undrawn_prompt() || !settled || unread {
-            return Clicked::Stray;
+            return dropped;
         }
         match &mut self.panel {
             // A choice that is an input, as Tab makes one or as the rule that can be edited is,
