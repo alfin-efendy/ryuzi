@@ -7,6 +7,7 @@
 //! from where a later Session's shell takes it on ([`Actions::look_for_jobs`],
 //! fixtures/background/cron-durable-120x40.json).
 use std::collections::hash_map::RandomState;
+use std::collections::HashSet;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -545,15 +546,20 @@ impl<E: Effects> Actions<E> {
             !std::mem::replace(&mut watch.begun, true)
         };
         // A job taken out of the file meanwhile does not run any more.
-        let kept = |job: &Job| found.tasks.iter().any(|task| task["id"] == job.id.as_str());
-        store.jobs().retain(|job| !job.durable || kept(job));
+        let tasks = found.tasks.iter();
+        let ids: HashSet<_> = tasks.filter_map(|task| task["id"].as_str()).collect();
+        let mut known: HashSet<_> = store.watch().done.iter().cloned().collect();
+        store.jobs().retain(|job| {
+            known.insert(job.id.clone());
+            !job.durable || ids.contains(job.id.as_str())
+        });
         for task in &found.tasks {
-            let mut job = job_of(task);
-            let known = store.watch().done.contains(&job.id)
-                || store.jobs().iter().any(|own| own.id == job.id);
-            if known || !self.runs_here(task, found.holds_lock) {
+            let id = task["id"].as_str().unwrap_or_default();
+            if known.contains(id) || !self.runs_here(task, found.holds_lock) {
                 continue;
             }
+            known.insert(id.to_owned());
+            let mut job = job_of(task);
             let missed = || cron::missed(&job.cron, job.created_at, found.at, &self.zone());
             if first && !job.recurring && missed() {
                 let mut watch = store.watch();
