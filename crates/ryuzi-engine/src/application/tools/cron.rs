@@ -34,11 +34,11 @@ pub const CREATE: ToolSpec = ToolSpec {
                   request is approximate, prefer a minute other than :00 and :30. The job lives \
                   in this session alone unless durable is true, which also saves it in \
                   .ryuzi/scheduled_tasks.json, where it survives a restart: once this session \
-                  ends, a ryuzi shell open in this workspace runs it. When a one-shot job's time \
-                  passes with no shell open, the user is asked about it in the next one. Use \
-                  that only when the user asks for the job to be kept, and say so. To follow \
-                  output as it happens, use Monitor instead. The result gives the job's ID, \
-                  which CronDelete takes to delete it; CronList gives the list of jobs.",
+                  ends, the next ryuzi shell opened in this workspace runs it. When a one-shot \
+                  job's time passes with no shell open, the user is asked about it in the next \
+                  one. Use that only when the user asks for the job to be kept, and say so. To \
+                  follow output as it happens, use Monitor instead. The result gives the job's \
+                  ID, which CronDelete takes to delete it; CronList gives the list of jobs.",
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"cron":{"description":"Five fields in local time, minute hour day-of-month month day-of-week: \"*/10 * * * *\" runs every 10 minutes, \"45 16 3 4 *\" on April 3 at 4:45 PM","type":"string"},"prompt":{"description":"What to run as a turn each time the job is due","type":"string"},"recurring":{"description":"true, the default: run at every match until deleted, for 30 days at most. false: run once at the next match, then remove the job","type":"boolean"},"durable":{"description":"true: also save the job in .ryuzi/scheduled_tasks.json, where it survives a restart; the call fails when it cannot be saved. false, the default: keep it in this session alone","type":"boolean"}},"required":["cron","prompt"],"additionalProperties":false}"#,
 };
 
@@ -781,7 +781,7 @@ impl<E: Effects> Actions<E> {
         let scope = match job.durable {
             true => {
                 "Saved to .ryuzi/scheduled_tasks.json, where it survives a restart: after this \
-                 session, a ryuzi shell open in this workspace runs it."
+                 session, the next ryuzi shell opened in this workspace runs it."
             }
             false => "Session-only: nothing is written to disk, and the job ends when Ryuzi exits.",
         };
@@ -1457,6 +1457,13 @@ mod tests {
         let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
         let (text, record) = ran(&mut actions, &create(1, durable)).unwrap();
         assert!(text.contains(".ryuzi/scheduled_tasks.json"), "{text}");
+        // Not one that is open: it looks at the file no more when it found no job in it.
+        for text in [&text, CREATE.description] {
+            assert!(
+                text.contains("the next ryuzi shell opened in this workspace runs it"),
+                "{text}"
+            );
+        }
         assert_eq!(record["durable"], json!(true));
         let id = record["id"].as_str().unwrap().to_owned();
         assert_eq!(saved(&mut actions)[0]["id"], json!(id));
