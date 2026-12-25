@@ -621,6 +621,34 @@ fn what_a_teammates_view_shows_is_kept_with_its_row() {
     assert_eq!(shell.conversation.kept_agent_views(), 0);
 }
 
+/// A view closes with its teammate's row whatever reads the roster first: here x on another
+/// teammate, once the stopped row's time is up and before the shell looks again by itself.
+#[test]
+fn a_view_closes_when_x_on_another_teammate_finds_its_own_gone() {
+    let (alpha, beta) = (task("alpha"), task("beta"));
+    let mut boot = Boot::default();
+    let (mut shell, _record, replies) = team_shell(&mut boot, &["Go.", &alpha, &beta]);
+    replies[0]
+        .send(vec![spawn("alpha"), spawn("beta")])
+        .unwrap();
+    shell.enter("Go.");
+    shell.wait(|s| !s.conversation.busy() && agents(s).len() == 2);
+    for key in [Key::Down, Key::Down, Key::Char('x'), Key::Enter, Key::Down] {
+        shell.key(key);
+    }
+    assert!(shows(&shell, "Viewing @alpha"), "{:#?}", shell.screen());
+    assert!(pointed(&shell).starts_with("❯ ◯ beta"));
+    thread::sleep(Duration::from_millis(3_100));
+    shell.key(Key::Char('x'));
+    let stopped = pointed(&shell);
+    assert!(
+        stopped.starts_with("❯ ◯ beta") && stopped.contains("stopped"),
+        "{stopped}"
+    );
+    shell.enter("Hello.");
+    assert_eq!(shell.composer.draft().text(), "");
+}
+
 /// A view closes with its teammate, when the Session is left or when the lead stops it: the next
 /// line is the lead's.
 #[test]
