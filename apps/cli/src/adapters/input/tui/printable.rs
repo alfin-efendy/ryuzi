@@ -357,6 +357,7 @@ macro_rules! strings {
             }
             Entry::Group(members) => {
                 for grouped::Folded {
+                    id: _,
                     kind: _,
                     path,
                     failed,

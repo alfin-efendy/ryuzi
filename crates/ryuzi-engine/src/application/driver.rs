@@ -1522,6 +1522,7 @@ fn run<E: Effects>(
                                             |journal| lock(journal).compaction_boundary(metadata),
                                         );
                                         record.summary = Some(summary.clone());
+                                        record.reply = journal::shown_reply(wire).cloned();
                                         let _ = send.send(Event::CompactionFinished(Ok(record)));
                                         outgoing.reset_after_compaction();
                                         let mut next = wire.to_vec();

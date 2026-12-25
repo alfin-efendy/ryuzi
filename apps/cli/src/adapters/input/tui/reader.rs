@@ -1463,6 +1463,7 @@ mod tests {
 
     fn member(kind: Kind, path: Option<&str>, failed: bool) -> Folded {
         Folded {
+            id: String::new(),
             kind,
             path: path.map(str::to_owned),
             failed,
@@ -2246,6 +2247,7 @@ mod tests {
                 loaded: Vec::new(),
             },
             Entry::Group(vec![Folded {
+                id: String::new(),
                 kind: Kind::Command,
                 path: None,
                 failed: false,
@@ -2289,6 +2291,7 @@ mod tests {
                 loaded: Vec::new(),
             };
             let grouped = Entry::Group(vec![Folded {
+                id: String::new(),
                 kind: Kind::Command,
                 path: None,
                 failed: false,

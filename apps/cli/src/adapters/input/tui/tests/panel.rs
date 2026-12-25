@@ -1390,7 +1390,7 @@ fn classic_compaction_keeps_the_last_message_of_an_interrupted_turn() {
         let mut history = vec![user("First"), Message::AssistantBlocks(text("One"))];
         history.truncate(if earlier { 2 } else { 1 });
         history.extend([Message::AssistantBlocks(last), answer()]);
-        rewind::kept_from(&entries, &history)
+        rewind::kept_from(&entries, journal::shown_reply(&history))
     };
     assert_eq!(start(vec![call()], true), 4);
     assert_eq!(start([text("I look."), vec![call()]].concat(), true), 3);
@@ -1399,7 +1399,216 @@ fn classic_compaction_keeps_the_last_message_of_an_interrupted_turn() {
     // A reply of thinking alone draws no entry, so no older one stands for it.
     let silent = [user("First"), Message::AssistantBlocks(text("One"))];
     let silent = [&silent[..], &[Message::AssistantBlocks(vec![])]].concat();
-    assert_eq!(rewind::kept_from(&entries, &silent), entries.len());
+    let start = rewind::kept_from(&entries, journal::shown_reply(&silent));
+    assert_eq!(start, entries.len());
+}
+
+/// auto-compact-screen-120x40.json, classic-rounds: of the reads that several rounds share, the
+/// ones of the Model's last message stay. A call of it that did not run joined no group, and its
+/// row stays alone when none ran (not recorded).
+#[test]
+fn classic_compaction_keeps_the_reads_of_the_last_round() {
+    let read = |id: &str| grouped::Folded {
+        id: id.into(),
+        kind: grouped::Kind::Read,
+        path: Some(format!("{id}.txt")),
+        failed: false,
+        detail: None,
+    };
+    let group = |ids: &[&str]| Entry::Group(ids.iter().map(|id| read(id)).collect());
+    let not_run = || Entry::Rows(vec!["Did not run 1 call".into()]);
+    let after = || Entry::prompt("Queued.".into(), Vec::new());
+    for (rows, last, kept) in [
+        (
+            vec![group(&["a", "b", "c"]), after()],
+            &["c"][..],
+            vec![group(&["c"]), after()],
+        ),
+        (
+            vec![group(&["a", "b", "c"]), after()],
+            &["b", "c"],
+            vec![group(&["b", "c"]), after()],
+        ),
+        (
+            vec![group(&["a", "b"]), not_run(), after()],
+            &["b", "refused"],
+            vec![group(&["b"]), not_run(), after()],
+        ),
+        (
+            vec![group(&["a", "b"]), not_run(), after()],
+            &["refused"],
+            vec![not_run(), after()],
+        ),
+        (
+            vec![not_run(), after()],
+            &["refused"],
+            vec![not_run(), after()],
+        ),
+    ] {
+        let mut entries = vec![
+            Entry::prompt("First.".into(), Vec::new()),
+            group(&["old"]),
+            Entry::reply("One.".into()),
+        ];
+        entries.extend(rows);
+        let banner = Entry::Compacted {
+            path: None,
+            command: None,
+        };
+        let end = entries.len();
+        let calls = last.iter().map(|id| read_call(id, "notes.txt")).collect();
+        rewind::replace_compacted(
+            &mut entries,
+            &mut Vec::new(),
+            banner.clone(),
+            "Short.".into(),
+            Some(&Message::AssistantBlocks(calls)),
+            end,
+        );
+        let mut want = vec![banner, Entry::Summary("Short.".into())];
+        want.extend(kept);
+        assert_eq!(entries, want, "{last:?}");
+    }
+}
+
+/// A shell in `renderer` whose second Turn compacts between its two reads. With `escape`, Esc
+/// stops that Turn before the shell looks at what came since the summary was asked for.
+fn compacted_between_rounds<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+    renderer: Renderer,
+    escape: bool,
+) -> (Shell<'a>, ToolRecord) {
+    let root = &scratch.0;
+    std::fs::create_dir_all(root.join(".ryuzi")).unwrap();
+    let settings = r#"{"autoCompactWindow":100000}"#;
+    std::fs::write(root.join(".ryuzi/settings.json"), settings).unwrap();
+    let files = ["a.txt", "b.txt"].map(|name| (root.join(name), b"notes\n".to_vec()));
+    let read = |id: &str| vec![read_call(id, root.join(id).to_str().unwrap())];
+    let mut provider = anthropic();
+    provider.input_tokens = 10;
+    provider.prompt_tokens = [("Read them.".to_owned(), 100_000)].into();
+    // The request for the summary, then the one that carries the read's result again.
+    let asked = "Condense the conversation for the next turn. Preserve decisions, constraints, \
+                 completed work and open requests. Do not call tools.\nReturn a concise \
+                 <summary>...</summary> section.";
+    let held = escape.then(|| [asked, "a.txt"].map(|asked| provider.hold_prompt(asked)));
+    let turns = match escape {
+        // The held replies take the places of the empty ones.
+        true => vec![text("One."), read("a.txt"), vec![], vec![], text("After.")],
+        false => vec![
+            text("One."),
+            read("a.txt"),
+            text(SUMMARY),
+            read("b.txt"),
+            text("Two."),
+            text("Three."),
+            text("After."),
+        ],
+    };
+    let places = Places {
+        working: vec![root.clone()],
+        home: None,
+    };
+    let (mut shell, record) = tool_shell_with(
+        boot,
+        provider.turns(turns).shared(),
+        Policy::default(),
+        None,
+        places,
+        files.into(),
+        true,
+    );
+    let writer = Writer::create(root.join("session.jsonl"), root, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.composer.set_renderer(renderer);
+    shell.prompt("First.");
+    if let Some([summary, reply]) = held {
+        shell.enter("Read them.");
+        shell.wait(|_| record.provider.requests().len() == 3);
+        summary.send(text(SUMMARY)).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while record.provider.requests().len() < 4 {
+            assert!(Instant::now() < until);
+            thread::yield_now();
+        }
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        drop(reply);
+    } else {
+        shell.prompt("Read them.");
+        shell.prompt("Third.");
+    }
+    assert!(record.provider.requests()[2].context.compacting);
+    (shell, record)
+}
+
+/// A prompt from before a compaction between tool rounds is restored with the conversation that
+/// stood before it, one from after it with the summary and what the compaction kept.
+#[test]
+fn rewind_after_a_compaction_between_rounds_restores_the_conversation() {
+    let before = [user("First."), Message::AssistantBlocks(text("One."))];
+    for (renderer, escape, prompt, up, kept) in [
+        (Renderer::Fullscreen, false, "First.", 3, Some(0)),
+        (Renderer::Fullscreen, false, "Read them.", 2, Some(2)),
+        (Renderer::Fullscreen, false, "Third.", 1, None),
+        (Renderer::Classic, false, "Third.", 1, None),
+        (Renderer::Fullscreen, true, "First.", 2, Some(0)),
+        (Renderer::Fullscreen, true, "Read them.", 1, Some(2)),
+    ] {
+        let case = format!("{renderer:?} {escape} {prompt}");
+        let scratch = Scratch::new("compact-rounds-rewind");
+        let mut boot = Boot::default();
+        let (mut shell, record) = compacted_between_rounds(&mut boot, &scratch, renderer, escape);
+        shell.enter("/rewind");
+        for _ in 0..up {
+            shell.key(Key::Up);
+        }
+        shell.key(Key::Enter);
+        shell.key(Key::Enter);
+        assert_eq!(shell.composer.draft().text(), prompt, "{case}");
+        shell.key(Key::CtrlU);
+        shell.prompt("Go on.");
+        let requests = record.provider.requests();
+        let (last, sent) = requests.last().unwrap().messages.split_last().unwrap();
+        assert_eq!(*last, user("Go on."), "{case}");
+        match kept {
+            Some(count) => assert_eq!(sent, &before[..count], "{case}"),
+            None => {
+                assert_eq!(sent.len(), 6, "{case}: {sent:#?}");
+                assert!(matches!(&sent[0], Message::Summary(_)), "{case}");
+                assert_eq!(sent[5], Message::AssistantBlocks(text("Two.")), "{case}");
+            }
+        }
+    }
+}
+
+/// Esc can stop the Turn before the shell sees that a compaction between its rounds ended. The
+/// classic renderer's screen still starts at it, and /rewind offers no prompt from before it.
+#[test]
+fn classic_escape_after_a_compaction_between_rounds_shows_it() {
+    let scratch = Scratch::new("compact-rounds-escape");
+    let mut boot = Boot::default();
+    let (mut shell, _) = compacted_between_rounds(&mut boot, &scratch, Renderer::Classic, true);
+    assert!(
+        matches!(
+            &shell.transcript[..],
+            [Entry::Compacted { .. }, Entry::Summary(_), Entry::Group(reads), Entry::Row(row)]
+                if reads.len() == 1 && row.starts_with("∷ Interrupted")
+        ),
+        "{:#?}",
+        shell.transcript
+    );
+    shell.enter("/rewind");
+    let screen = shell.screen();
+    assert!(
+        screen
+            .iter()
+            .any(|row| row == "  Nothing to rewind to yet."),
+        "{screen:#?}"
+    );
 }
 
 /// The later Turns are cut from the history by the journal. When it cannot be read, or keeps

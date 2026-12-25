@@ -158,6 +158,13 @@ impl Conversation {
                 }
             };
             match event {
+                Event::Compacted(summary, reply) => {
+                    let banner = self.classic.then(|| {
+                        super::compacted_entry(self.journal.as_ref(), self.places.as_ref(), None)
+                    });
+                    self.reprint |= banner.is_some();
+                    running.compacted(banner, summary, reply, transcript, &mut self.points);
+                }
                 Event::Delta(Delta::BlockStart { thinking: true }) => {
                     running.thought = Some(String::new());
                 }
