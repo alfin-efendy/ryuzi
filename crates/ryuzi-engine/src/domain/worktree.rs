@@ -8,6 +8,8 @@
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
+pub mod leaving;
+
 /// The most characters a name may have (chunk-w5hzhzjk.js, by static reading).
 pub const NAME_MOST: usize = 64;
 
@@ -206,12 +208,21 @@ pub struct Session {
     pub lock: Option<String>,
     /// Only EnterWorktree can give removal rights, and only for a fresh branch and directory.
     pub made_from: Option<String>,
+    /// The commit a worktree of a launch with -w started at. The person can have it removed at the
+    /// end of the Session ([`leaving`]); ExitWorktree cannot remove it.
+    pub launched_from: Option<String>,
 }
 
 impl Session {
     /// Whether EnterWorktree made this worktree in this Session.
     pub fn owned(&self) -> bool {
         self.made_from.is_some()
+    }
+
+    /// The commit the worktree started at, when this Session made it.
+    pub fn started_at(&self) -> Option<&str> {
+        let commit = self.made_from.as_ref().or(self.launched_from.as_ref());
+        commit.map(String::as_str)
     }
 }
 
@@ -235,6 +246,7 @@ impl Made {
             repository: self.repository,
             lock: Some(self.lock),
             made_from: None,
+            launched_from: Some(self.base),
         }
     }
 
@@ -242,6 +254,7 @@ impl Made {
         let base = self.base.clone();
         Session {
             made_from: Some(base),
+            launched_from: None,
             ..self.launched(original)
         }
     }
@@ -347,6 +360,17 @@ pub fn question_reason(path: &str) -> String {
     format!(
         "permission-root relocation to \"{path}\" \u{2014} a model-supplied worktree outside \
          .ryuzi/worktrees/"
+    )
+}
+
+/// The failure of a move into a folder that is no worktree of the repository at `repository`,
+/// after the person agreed to it (worktree-shell-120x40.json, path-outside).
+pub fn unregistered(path: &Path, repository: &Path) -> String {
+    format!(
+        "Cannot enter worktree: {} is not a registered worktree of {root}. Run 'git -C {root} \
+         worktree list' to see registered worktrees.",
+        path.display(),
+        root = repository.display()
     )
 }
 

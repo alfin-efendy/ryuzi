@@ -671,10 +671,10 @@ pub fn run_with_hooks<E: Effects>(
                             }
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
-                        Answer::Yes => Grant::Rule(Source::Session),
+                        Answer::Yes => actions.agreed_to(&question.ask),
                         Answer::YesWith(words) => {
                             said.push(Content::Text(words));
-                            Grant::Rule(Source::Session)
+                            actions.agreed_to(&question.ask)
                         }
                         Answer::Granted(grant, added) => {
                             directories.extend(added);

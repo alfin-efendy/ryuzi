@@ -20,6 +20,7 @@ use crate::adapters::output::tools;
 use crate::adapters::output::{files, process};
 use crate::domain::worktree::{self, Settings};
 
+pub mod leaving;
 pub(in crate::adapters::output) mod removal;
 
 /// Why no worktree was made.
@@ -426,27 +427,49 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
     if !discard && entry.head != base {
         return Err(Worktree(worktree::unverified(&session.path)));
     }
-    let target = session.path.to_string_lossy();
-    let mut args = vec!["worktree", "remove"];
-    if discard {
-        args.push("--force");
-    }
-    args.push(&target);
-    git.unlock(&session.path).map_err(Worktree)?;
-    // Git takes a junction for a folder of the worktree and deletes the files behind it, so the
-    // links go first; a link that cannot go keeps the worktree, as git's refusal does.
-    let removed = if removal::unlink_links(&session.path) {
-        git.run(repository, &args)
-    } else {
-        Err(removal::UNREMOVABLE_LINK.to_owned())
-    };
-    if let Err(error) = removed {
+    git.take_away(session, &entry, discard).map_err(Worktree)?;
+    // The reference counts the worktree as removed whatever comes of its branch
+    // (chunk-nxp9v23a.js, `ht`, by static reading). `Branch` only tells the caller which it was.
+    git.delete_branch(branch, &entry.head).map_err(|error| {
+        Branch(format!(
+            "Removed the worktree but could not delete branch {branch}: {error}"
+        ))
+    })?;
+    Ok(())
+}
+
+impl Git {
+    /// Takes the lock off the worktree `entry` of `session` and has git remove its folder.
+    fn take_away(
+        &self,
+        session: &worktree::Session,
+        entry: &Registration,
+        discard: bool,
+    ) -> Result<(), String> {
+        let repository = &session.repository;
+        let target = session.path.to_string_lossy();
+        let mut args = vec!["worktree", "remove"];
+        if discard {
+            args.push("--force");
+        }
+        args.push(&target);
+        self.unlock(&session.path)?;
+        // Git takes a junction for a folder of the worktree and deletes the files behind it, so
+        // the links go first; a link that cannot go keeps the worktree, as git's refusal does.
+        let removed = if removal::unlink_links(&session.path) {
+            self.run(repository, &args)
+        } else {
+            Err(removal::UNREMOVABLE_LINK.to_owned())
+        };
+        let Err(error) = removed else {
+            return Ok(());
+        };
         // A refused ExitWorktree leaves the Session here. Restore its lock for a retry
         // only if Git still lists the same checkout and nobody else has locked it.
         if session.path.join(".git").is_file() {
-            let current = git.registered(&session.path).map_err(|why| {
-                Worktree(format!("{error}. Could not check the worktree lock: {why}"))
-            })?;
+            let current = self
+                .registered(&session.path)
+                .map_err(|why| format!("{error}. Could not check the worktree lock: {why}"))?;
             if current.is_some_and(|now| {
                 now.managed
                     && now.path == entry.path
@@ -455,40 +478,31 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
                     && now.lock.is_none()
             }) {
                 let reason = entry.lock.as_deref().expect("held lock");
-                git.run(
+                self.run(
                     repository,
                     &["worktree", "lock", "--reason", reason, &target],
                 )
-                .map_err(|why| {
-                    Worktree(format!(
-                        "{error}. Could not restore the worktree lock: {why}"
-                    ))
-                })?;
+                .map_err(|why| format!("{error}. Could not restore the worktree lock: {why}"))?;
             }
         }
-        return Err(Worktree(error));
+        Err(error)
     }
-    let reference = format!("refs/heads/{branch}");
-    let delete = || {
-        git.run(
-            repository,
-            &["update-ref", "--no-deref", "-d", &reference, &entry.head],
-        )
-    };
-    // The reference tries a branch git refused to delete once more after 100 ms, and counts the
-    // worktree as removed whatever comes of it (chunk-nxp9v23a.js, `Ai`, `ht`, by static
-    // reading). `Branch` only tells the caller which it was.
-    delete()
-        .or_else(|_| {
-            thread::sleep(BRANCH_PAUSE);
-            delete()
-        })
-        .map_err(|error| {
-            Branch(format!(
-                "Removed the worktree but could not delete branch {branch}: {error}"
-            ))
-        })?;
-    Ok(())
+
+    /// Deletes `branch` if it is still at `commit`. The reference tries a branch git refused to
+    /// delete once more after 100 ms (chunk-nxp9v23a.js, `Ai`, by static reading).
+    fn delete_branch(&self, branch: &str, commit: &str) -> Result<(), String> {
+        let reference = format!("refs/heads/{branch}");
+        let delete = || {
+            let args = ["update-ref", "--no-deref", "-d", &reference, commit];
+            self.run(&self.root, &args)
+        };
+        delete()
+            .or_else(|_| {
+                thread::sleep(BRANCH_PAUSE);
+                delete()
+            })
+            .map(|_| ())
+    }
 }
 
 /// Three random numbers for a generated name.
