@@ -227,28 +227,7 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
             "Marketplace name {} is not a plain directory name; refusing to cache it",
             serde_json::Value::from(market.as_str())
         ),
-        Refusal::Unbacked {
-            kind: Unbacked::Inline,
-            ..
-        } => "This plugin is loaded via --plugin-dir for this session with no marketplace \
-              backing — it cannot be installed. Drop the --plugin-dir flag to stop loading it, or \
-              `ryuzi plugin disable` to turn it off."
-            .into(),
-        Refusal::Unbacked {
-            kind: Unbacked::SkillsDir,
-            skills,
-        } => format!(
-            "This plugin is loaded from {skills} with no marketplace backing — it cannot be \
-             installed. Delete the directory to remove it; `ryuzi plugin disable` to turn it off; \
-             edits there take effect after /reload-plugins."
-        ),
-        Refusal::Unbacked {
-            kind: Unbacked::Synced,
-            ..
-        } => "This plugin is synced from your hosted account with no marketplace backing — it \
-              cannot be installed here. Manage it in your hosted account, or `ryuzi plugin \
-              disable` to turn it off on this machine."
-            .into(),
+        Refusal::Unbacked { kind, skills } => unbacked(kind, skills, "installed"),
         Refusal::NotFound { plugin, market } => {
             let advice = match name::is_typable(market) {
                 true => format!("try `ryuzi plugin marketplace update {market}`"),
@@ -294,6 +273,28 @@ pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
             format!("Invalid JSON syntax in settings file at {}", file.display())
         }
         Refusal::Io(message) => message.clone(),
+    }
+}
+
+/// Why a plugin without a marketplace cannot be `done`, "installed" or "uninstalled"
+/// (fixtures/extensions/plugin-uninstall-print.json for the second).
+fn unbacked(kind: &Unbacked, skills: &str, done: &str) -> String {
+    match kind {
+        Unbacked::Inline => format!(
+            "This plugin is loaded via --plugin-dir for this session with no marketplace backing — \
+             it cannot be {done}. Drop the --plugin-dir flag to stop loading it, or `ryuzi plugin \
+             disable` to turn it off."
+        ),
+        Unbacked::SkillsDir => format!(
+            "This plugin is loaded from {skills} with no marketplace backing — it cannot be \
+             {done}. Delete the directory to remove it; `ryuzi plugin disable` to turn it off; \
+             edits there take effect after /reload-plugins."
+        ),
+        Unbacked::Synced => format!(
+            "This plugin is synced from your hosted account with no marketplace backing — it \
+             cannot be {done} here. Manage it in your hosted account, or `ryuzi plugin disable` to \
+             turn it off on this machine."
+        ),
     }
 }
 

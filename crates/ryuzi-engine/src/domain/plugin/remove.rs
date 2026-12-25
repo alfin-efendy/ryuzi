@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use super::name::{operand, Operand};
+use super::name::{is_id_part, operand, Operand};
 use super::{deciding, EnabledPlugins, Scope};
 
 /// An install record, as far as a removal reads it.
@@ -61,6 +61,55 @@ pub fn dependencies(manifest: &Value, field: &str, market: &str) -> Vec<String> 
         .collect()
 }
 
+/// What a newer version left in `installed_plugins.json` that this one does not know. A removal
+/// changes nothing then, so that nothing of it is lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Newer {
+    /// The file's format has this version.
+    Format(String),
+    /// These keys hold something other than install records.
+    Records(Vec<String>),
+}
+
+/// The newer version's part of `installed`, the object of `installed_plugins.json`. A key that is
+/// no plugin's is not looked at.
+pub fn newer(installed: &Map<String, Value>) -> Option<Newer> {
+    let version = installed
+        .get("version")
+        .filter(|version| version.is_number());
+    if let Some(version) = version.filter(|version| version.as_f64() > Some(2.0)) {
+        return Some(Newer::Format(version.to_string()));
+    }
+    let table = installed.get("plugins")?.as_object()?;
+    let known = |records: &Value| {
+        records
+            .as_array()
+            .is_some_and(|records| records.iter().all(is_record))
+    };
+    let unknown: Vec<String> = table
+        .iter()
+        .filter(|(key, records)| is_key(key) && !known(records))
+        .map(|(key, _)| key.clone())
+        .collect();
+    (!unknown.is_empty()).then_some(Newer::Records(unknown))
+}
+
+fn is_record(record: &Value) -> bool {
+    let scope = record.get("scope").and_then(Value::as_str);
+    let text = |member: &str| record.get(member).is_none_or(Value::is_string);
+    matches!(scope, Some("managed" | "user" | "project" | "local"))
+        && record.get("installPath").is_some_and(Value::is_string)
+        && text("projectPath")
+        && text("version")
+        && record.get("auto").is_none_or(Value::is_boolean)
+}
+
+/// Whether `key` is a plugin's key, `{name}@{market}`.
+pub fn is_key(key: &str) -> bool {
+    key.split_once('@')
+        .is_some_and(|(name, market)| is_id_part(name) && is_id_part(market))
+}
+
 /// The one of `keys` that is `key`, else the first that is `key` in another case.
 pub fn spelled<'a>(keys: impl Iterator<Item = &'a str> + Clone, key: &str) -> Option<&'a str> {
     let mut exact = keys.clone();
@@ -72,6 +121,18 @@ pub fn spelled<'a>(keys: impl Iterator<Item = &'a str> + Clone, key: &str) -> Op
 
 fn same(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
+}
+
+/// Whether one of the plugins `others` keeps its data in the folder of `key`: two keys can make
+/// one folder, as `p@a-m` and `p-a@m` do.
+pub fn shares_data<'a>(mut others: impl Iterator<Item = &'a str>, key: &str) -> bool {
+    let folder = data_folder(key);
+    others.any(|other| other != key && same(&data_folder(other), &folder))
+}
+
+/// The name of the data folder of the plugin `key`, `{name}-{market}`.
+pub fn data_folder(key: &str) -> String {
+    key.replace('@', "-")
 }
 
 /// Why `plugin uninstall` removes nothing at the scope asked for.

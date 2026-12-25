@@ -553,6 +553,24 @@ pub fn changeable(file: &Path) -> io::Result<()> {
     }
 }
 
+/// The object `member` of the settings file `file`, empty when the file or the member is not there.
+/// A file or a member that is no object is an error of the kind `InvalidData`.
+pub fn member(file: &Path, member: &str) -> io::Result<Map<String, Value>> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    let bytes = match fs::read(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+        read => read?,
+    };
+    match serde_json::from_slice(&bytes).map_err(|_| invalid())? {
+        Value::Object(mut settings) => match settings.remove(member) {
+            None => Ok(Map::new()),
+            Some(Value::Object(entries)) => Ok(entries),
+            Some(_) => Err(invalid()),
+        },
+        _ => Err(invalid()),
+    }
+}
+
 /// Applies `edit` to the object `member` of the settings file `file`, an empty one when the file
 /// has none, and writes the file as a `plugin` form changes it (`change_plugins`) when `edit`
 /// returns true. A file that is not JSON is an error of the kind `InvalidData`, and nothing is

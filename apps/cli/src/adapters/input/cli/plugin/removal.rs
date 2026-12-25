@@ -3,6 +3,7 @@
 //! plugin-prune-question-120x40.json and plugin-restore-set-aside-print.json), with Ryuzi's names
 //! for the comparator's.
 
+use std::fmt::Display;
 use std::io::{self, BufRead, IsTerminal};
 use std::path::Path;
 use std::process::ExitCode;
@@ -10,10 +11,11 @@ use std::process::ExitCode;
 use serde_json::{Map, Value};
 
 use super::super::{answer, answer_with, refuse, suggest, Invocation, UsageError};
-use super::{reason, Figures};
+use super::{reason, unbacked, Figures};
 use crate::adapters::output::plugins::remove::{self, Failed, Uninstalled};
+use crate::adapters::output::plugins::Refusal;
 use crate::adapters::output::process;
-use crate::domain::plugin::remove::{name, Unused, Wrong};
+use crate::domain::plugin::remove::{name, Newer, Unused, Wrong};
 use crate::domain::plugin::{printable, Scope};
 
 /// One of the three forms, as parsed.
@@ -207,15 +209,18 @@ impl Removal {
                     }
                 }
                 if json {
-                    let record = [
+                    let mut record: Vec<(&str, Value)> = vec![
                         ("command", "uninstall".into()),
                         ("outcome", "ok".into()),
                         ("plugin", plugin.into()),
                         ("pluginId", uninstalled.key.into()),
                         ("scope", scope.name().into()),
-                        ("keptData", keep_data.into()),
-                        ("message", message.into()),
+                        ("keptData", uninstalled.kept_data.into()),
                     ];
+                    if uninstalled.options_left {
+                        record.push(("optionsLeft", true.into()));
+                    }
+                    record.push(("message", message.into()));
                     return answer(&line(record));
                 }
                 if io::stdout().is_terminal() && io::stderr().is_terminal() {
@@ -272,10 +277,9 @@ fn pruned(
         Step::Say(text) => return answer(&format!("{text}\n")),
         Step::Remove(orphans) => orphans,
     };
-    for (key, _) in orphans {
-        if let Err(failed) = remove::remove_key(workspace, key, scope, keep_data) {
-            return prune_failed(&failure(key, scope, &failed), figures);
-        }
+    let keys: Vec<&str> = orphans.iter().map(|(key, _)| key.as_str()).collect();
+    if let Err(failed) = remove::prune(workspace, &keys, scope, keep_data) {
+        return prune_failed(&failure("", scope, &failed), figures);
     }
     let names: Vec<&str> = orphans.iter().map(|(key, _)| name(key)).collect();
     answer(&format!(
@@ -421,17 +425,89 @@ fn failure(plugin: &str, scope: Scope, failed: &Failed) -> String {
             "Plugin \"{plugin}\" is enabled at project scope (.ryuzi/settings.json, shared with \
              your team). To disable just for you: ryuzi plugin disable {plugin} --scope local"
         ),
-        Failed::SettingsStillOn { key, file, detail } => {
-            let name = name(key);
-            format!(
-                "\"{name}\" was not uninstalled: {} is there and could not be read, so it may \
-                 still switch \"{name}\" on, and the settings change failed ({detail}). It is \
-                 still installed. Once that file can be read and saved, uninstall it again.",
-                file.display()
-            )
+        Failed::SettingsStillOn {
+            key,
+            file,
+            on,
+            detail,
+        } => still_on(name(key), &file.display(), *on, detail.as_deref()),
+        Failed::Newer { file, newer } => format!(
+            "Plugin \"{plugin}\" was not uninstalled: {}",
+            unreadable(newer, &file.display())
+        ),
+        Failed::Records { file, detail, .. } => {
+            format!("{} could not be written: {detail}", file.display())
         }
+        Failed::Other(Refusal::Unbacked { kind, skills }) => unbacked(kind, skills, "uninstalled"),
         Failed::Other(refusal) => reason(refusal),
     }
+}
+
+/// Why the settings `file` keeps the plugin `name` installed: it is `on` there, or the file does
+/// not read; `detail` is why it could not be changed.
+fn still_on(name: &str, file: &impl Display, on: bool, detail: Option<&str>) -> String {
+    let failed = detail.map(|detail| format!("the settings change failed ({detail})"));
+    match (on, failed) {
+        (true, Some(failed)) => format!(
+            "\"{name}\" was not uninstalled: it is still switched on in {file}, and {failed}. It \
+             is still installed. Once that file can be saved, uninstall it again."
+        ),
+        (true, None) => format!(
+            "\"{name}\" was not uninstalled: it is still switched on in {file}, although the \
+             settings change reported no error. It is still installed. Take it out of \
+             \"enabledPlugins\" in that file yourself, then uninstall it again."
+        ),
+        (false, failed) => format!(
+            "\"{name}\" was not uninstalled: {file} is there and could not be read, so it may \
+             still switch \"{name}\" on{}. It is still installed. Once that file can be read and \
+             saved, uninstall it again.",
+            failed
+                .map(|failed| format!(", and {failed}"))
+                .unwrap_or_default()
+        ),
+    }
+}
+
+/// Why this version changes nothing in the records `file` that a newer one wrote; three keys are
+/// named.
+fn unreadable(newer: &Newer, file: &impl Display) -> String {
+    const STOPS: &str = "so plugins cannot be changed from this version, and some may not load. \
+                         Update Ryuzi on this machine (ryuzi update)";
+    let keys = match newer {
+        Newer::Format(version) => {
+            return format!(
+                "installed_plugins.json is in a format (version {version}) that this version of \
+                 Ryuzi does not know, {STOPS}, or change plugins with the version of Ryuzi that \
+                 wrote {file}."
+            )
+        }
+        Newer::Records(keys) => keys,
+    };
+    let named: Vec<String> = keys
+        .iter()
+        .take(3)
+        .map(|key| format!("\"{key}\""))
+        .collect();
+    let more = match keys.len() - named.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let (records, plugins, wrote, each) = match keys.len() {
+        1 => ("a record", "that plugin", "the record", "that record"),
+        _ => (
+            "records",
+            "those plugins",
+            "the records",
+            "each of those records",
+        ),
+    };
+    format!(
+        "installed_plugins.json holds {records} under {}{more} that this version of Ryuzi cannot \
+         read, {STOPS}; or uninstall {plugins} with the version of Ryuzi that wrote {wrote}; or, \
+         if neither helps, delete {each} from {file} by hand, then restart or run \
+         /reload-plugins.",
+        named.join(", ")
+    )
 }
 
 fn uninstall_failed(
@@ -468,7 +544,10 @@ fn uninstall_failed(
                 (Some("enabled_at_project_scope"), Some(Scope::Project))
             }
             Failed::SettingsStillOn { .. } => (Some("settings_still_on"), None),
-            Failed::Other(_) => (None, None),
+            Failed::Newer { .. } => (Some("install_records_unreadable"), None),
+            Failed::Records { denied: true, .. } => (Some("error_permission"), None),
+            Failed::Other(Refusal::Unbacked { .. }) => (Some("directory_loaded"), None),
+            Failed::Records { .. } | Failed::Other(_) => (None, None),
         };
         if let Some(code) = code {
             record.push(("failureCode", code.into()));
