@@ -1347,6 +1347,164 @@ fn classic_compaction_without_a_journal_draws_the_banner_alone() {
     assert!(screen.iter().any(|r| r == "● Two."), "{screen:#?}");
 }
 
+/// A prompt that a rewind summary covered has no row left. The classic renderer's screen starts
+/// at a later compaction, so /rewind offers that prompt no more.
+#[test]
+fn classic_compaction_drops_a_prompt_that_a_summary_covered() {
+    let scratch = Scratch::new("compact-covered");
+    let mut boot = Boot::default();
+    let turns = [text("One"), text("Two"), text(SUMMARY), text(SUMMARY)];
+    let path = rewind_path(&scratch.0);
+    let (mut shell, _) = journal_shell(&mut boot, turns.into(), allow_bash(), None, &path);
+    shell.composer.set_renderer(Renderer::Classic);
+    shell.prompt("Alpha");
+    shell.prompt("Bravo");
+    summary_at(&mut shell, 1, false);
+    shell.key(Key::CtrlU);
+    shell.prompt("/compact");
+    shell.enter("/rewind");
+    let screen = shell.screen();
+    assert!(screen.iter().any(|r| r == "    /compact"), "{screen:#?}");
+    assert!(!screen.iter().any(|r| r.contains("Bravo")), "{screen:#?}");
+}
+
+/// The later Turns are cut from the history by the journal. When it cannot be read, the screen
+/// keeps them, as the next request does.
+#[test]
+fn classic_rewind_without_its_journal_keeps_the_later_turns() {
+    let scratch = Scratch::new("compact-unread");
+    let mut boot = Boot::default();
+    let turns = [
+        text("One"),
+        text("Two"),
+        text(SUMMARY),
+        text("Three"),
+        text("Four"),
+    ];
+    let path = rewind_path(&scratch.0);
+    let (mut shell, record) = journal_shell(&mut boot, turns.into(), allow_bash(), None, &path);
+    shell.composer.set_renderer(Renderer::Classic);
+    for line in ["Alpha", "Bravo", "/compact", "Charlie"] {
+        shell.prompt(line);
+    }
+    std::fs::write(&path, "").unwrap();
+    shell.enter("/rewind");
+    for key in [Key::Home, Key::Enter, Key::Enter, Key::Esc, Key::Esc] {
+        shell.key(key);
+    }
+    assert_eq!(shell.composer.draft().text(), "");
+    let screen = shell.screen();
+    assert!(screen.iter().any(|r| r == "● Three"), "{screen:#?}");
+    shell.prompt("Delta");
+    let requests = record.provider.requests();
+    let messages = &requests.last().unwrap().messages;
+    assert!(messages.contains(&user("Charlie")), "{messages:#?}");
+}
+
+/// A rewind summary after a compaction leaves the compaction's banner alone at the top, and
+/// restoring the prompt it covered takes the summary back.
+#[test]
+fn classic_rewind_summary_after_a_compaction_keeps_one_banner() {
+    let scratch = Scratch::new("compact-then-summary");
+    let mut boot = Boot::default();
+    let turns = [
+        text("One"),
+        text("Two"),
+        text(SUMMARY),
+        text("Three"),
+        text("Four"),
+        text(SUMMARY),
+        text("Five"),
+    ];
+    let path = rewind_path(&scratch.0);
+    let (mut shell, record) = journal_shell(&mut boot, turns.into(), allow_bash(), None, &path);
+    shell.composer.set_renderer(Renderer::Classic);
+    for line in ["Alpha", "Bravo", "/compact", "Charlie", "Delta"] {
+        shell.prompt(line);
+    }
+    summary_at(&mut shell, 1, false);
+    shell.key(Key::CtrlU);
+    let screen = shell.screen();
+    let rows = |screen: &[String], text: &str| screen.iter().filter(|r| r.contains(text)).count();
+    assert_eq!(rows(&screen, "Conversation compacted"), 1, "{screen:#?}");
+    assert_eq!(rows(&screen, "Summarized conversation"), 1, "{screen:#?}");
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Enter, Key::Enter] {
+        shell.key(key);
+    }
+    assert_eq!(shell.composer.draft().text(), "Delta");
+    shell.key(Key::CtrlU);
+    let screen = shell.screen();
+    assert_eq!(rows(&screen, "Summarized conversation"), 0, "{screen:#?}");
+    assert_eq!(rows(&screen, "● Three"), 1, "{screen:#?}");
+    shell.prompt("Echo");
+    let requests = record.provider.requests();
+    let messages = &requests.last().unwrap().messages;
+    assert!(matches!(messages[0], Message::Summary(_)));
+    assert_eq!(
+        messages[2..],
+        [
+            user("Charlie"),
+            Message::AssistantBlocks(text("Three")),
+            user("Echo")
+        ]
+    );
+}
+
+/// An interrupted summary and one that cannot be saved leave every Turn on the classic screen.
+#[test]
+fn classic_compaction_that_does_not_finish_keeps_the_turns() {
+    for save in [true, false] {
+        let scratch = Scratch::new("compact-unfinished");
+        let mut boot = Boot::default();
+        let (provider, release) = anthropic().gated(&[SUMMARY]);
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider.shared(),
+            allow_bash(),
+            None,
+            read_places(),
+            vec![],
+            true,
+        );
+        let path = rewind_path(&scratch.0);
+        let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        shell.composer.set_renderer(Renderer::Classic);
+        let answer = || (0..3).for_each(|_| release.send(()).unwrap());
+        for line in ["Alpha", "Bravo"] {
+            answer();
+            shell.prompt(line);
+        }
+        let journal = std::fs::metadata(&path).unwrap().permissions();
+        if save {
+            shell.enter("/compact");
+            shell.wait(|_| record.provider.requests().len() == 3);
+            shell.key(Key::Esc);
+        } else {
+            let mut closed = journal.clone();
+            closed.set_readonly(true);
+            std::fs::set_permissions(&path, closed).unwrap();
+            answer();
+            shell.prompt("/compact");
+        }
+        shell.wait(|s| !s.conversation.busy());
+        std::fs::set_permissions(&path, journal).unwrap();
+        let screen = shell.screen();
+        for line in ["❯ Alpha", "❯ Bravo"] {
+            assert!(screen.iter().any(|r| r == line), "{save}: {screen:#?}");
+        }
+        assert!(
+            !screen.iter().any(|r| r.contains("Conversation compacted")),
+            "{save}: {screen:#?}"
+        );
+        let said = screen.iter().any(|r| r.contains("Could not save"));
+        assert_eq!(said, !save, "{screen:#?}");
+    }
+}
+
 /// rewind-edges-120x40.json, oneprompt.
 #[test]
 fn rewind_empty_and_one_prompt() {

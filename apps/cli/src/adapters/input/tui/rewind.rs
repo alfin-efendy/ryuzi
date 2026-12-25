@@ -423,6 +423,11 @@ pub fn is_compacted_banner(entry: &Transcript) -> bool {
     matches!(entry, Transcript::Rows(rows) if rows.first().is_some_and(|row| row == COMPACTED_BANNER))
 }
 
+/// Whether the classic renderer's screen starts at a compaction.
+pub(super) fn starts_at_compaction(entries: &[Transcript]) -> bool {
+    matches!(entries.first(), Some(Transcript::Compacted { .. }))
+}
+
 /// The line under the banner that names the journal shown as `location`.
 pub(super) fn saved_line(location: &str) -> String {
     format!("Earlier messages are saved in {location}")
@@ -444,7 +449,8 @@ pub fn replace_compacted(
     let head = [compacted, Transcript::Summary(summary)];
     let shift = head.len();
     entries.splice(..start, head);
-    points.retain(|point| point.transcript >= start);
+    // A prompt that a rewind summary covered has no entry left: it points at the end.
+    points.retain(|point| point.transcript > start);
     for point in points {
         point.transcript = point.transcript - start + shift;
     }
@@ -498,19 +504,22 @@ pub fn show_summary(
         return;
     }
     entries.truncate(points[at].transcript);
-    let mut banner = vec![COMPACTED_BANNER.into()];
-    if let Some(path) = path {
-        let location = super::view::shown_workspace(path, home);
-        let line = saved_line(&location);
-        banner.extend(
-            super::wrap::graphemes(&line, 57)
-                .into_iter()
-                .map(|row| format!("  {row}")),
-        );
-    }
-    entries.insert(0, Transcript::Rows(banner));
-    for point in &mut points[..at] {
-        point.transcript += 1;
+    // A compaction's banner stays the only one.
+    if !starts_at_compaction(entries) {
+        let mut banner = vec![COMPACTED_BANNER.into()];
+        if let Some(path) = path {
+            let location = super::view::shown_workspace(path, home);
+            let line = saved_line(&location);
+            banner.extend(
+                super::wrap::graphemes(&line, 57)
+                    .into_iter()
+                    .map(|row| format!("  {row}")),
+            );
+        }
+        entries.insert(0, Transcript::Rows(banner));
+        for point in &mut points[..at] {
+            point.transcript += 1;
+        }
     }
     entries.push(Transcript::Rows(rows));
     entries.push(Transcript::Summary(boundary.summary.clone()));
