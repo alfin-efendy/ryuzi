@@ -572,3 +572,26 @@ fn the_job_is_named_after_the_last_prompt() {
     assert!(launch.resumed.is_some());
     assert_eq!(named(&launch), ("(backgrounded)", Some("BANG_REPLY")));
 }
+
+/// `listed`: Left on the footer's selected agent list, and in the view of a sub-agent, does
+/// nothing.
+#[test]
+fn left_does_nothing_on_the_footers_list() {
+    let mut boot = Boot::default();
+    let (mut shell, _record, _release) = subagent_recordings::held_kill_agent(&mut boot);
+    shell.conversation.service = |_, _| panic!("the Session was left");
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    let selected = shell.screen();
+    assert!(
+        selected.iter().any(|row| row.starts_with("❯ ◯")),
+        "{selected:#?}"
+    );
+    shell.key(Key::Left);
+    assert_eq!(shell.screen()[36..], selected[36..]);
+    shell.key(Key::Enter);
+    assert!(shell.conversation.viewed_agent().is_some());
+    shell.key(Key::Left);
+    assert!(shell.conversation.viewed_agent().is_some());
+    assert!(!shell.conversation.modal());
+}
