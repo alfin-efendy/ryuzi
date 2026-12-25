@@ -45,6 +45,17 @@ impl CredentialMask {
         }
     }
 
+    /// A mask that knows `secret`, for the tests of what a record keeps.
+    #[cfg(test)]
+    pub(crate) fn knowing(secret: &str) -> CredentialMask {
+        let mask = CredentialMask::default();
+        mask.0
+            .write()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(secret);
+        mask
+    }
+
     pub fn redact(&self, text: &str) -> String {
         self.redact_with_field(None, text)
     }

@@ -36,7 +36,19 @@ pub struct ToolResult {
     /// Read returns only an image. For a captioned MCP image, `content` holds
     /// the caption and a final line naming the saved file.
     pub image: Option<Image>,
+    /// A tool server's result that holds pictures, block by block in the server's order, each
+    /// picture followed by the text that names its saved file. Empty for every other result
+    /// and for one a journal wrote before this member: `content` and `image` then say it all.
+    /// `content` stays the text blocks joined and `image` the first picture.
+    pub blocks: Vec<ResultBlock>,
     pub outcome: Outcome,
+}
+
+/// One block of a tool server's result as the Model gets it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResultBlock {
+    Text(String),
+    Image(Image),
 }
 
 /// An image as a result carries it: its media type and its bytes in base64, unchanged.
@@ -76,6 +88,7 @@ impl ToolResult {
             content: content.into(),
             text_block: false,
             image: None,
+            blocks: Vec::new(),
             outcome: Outcome::NotRun,
         }
     }
@@ -92,8 +105,24 @@ impl ToolResult {
             content: content.into(),
             text_block: false,
             image: None,
+            blocks: Vec::new(),
             outcome: Outcome::Ran(is_error),
         }
+    }
+
+    /// Every picture the result holds, in the order it holds them: those of its blocks, or
+    /// its one `image` when it has no blocks.
+    pub fn pictures(&self) -> impl Iterator<Item = &Image> {
+        let blocks = self.blocks.iter().filter_map(|block| match block {
+            ResultBlock::Image(image) => Some(image),
+            ResultBlock::Text(_) => None,
+        });
+        let single = self
+            .blocks
+            .is_empty()
+            .then_some(self.image.as_ref())
+            .flatten();
+        blocks.chain(single)
     }
 
     /// The result of a call whose outcome is unknown.
@@ -103,6 +132,7 @@ impl ToolResult {
             content: UNKNOWN_OUTCOME.to_owned(),
             text_block: false,
             image: None,
+            blocks: Vec::new(),
             outcome: Outcome::Unknown,
         }
     }

@@ -1365,13 +1365,23 @@ impl Effects for Local {
         self.save_result(folder, file, output.as_bytes())
     }
 
-    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+    fn save_mcp_picture(
+        &mut self,
+        folder: &Path,
+        server: &str,
+        extension: &str,
+        data: &[u8],
+    ) -> io::Result<PathBuf> {
         let server = server.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        let file = folder.join(format!("mcp-{server}-blob-{now}-{}.png", random_id("", 6)));
+        // Two pictures of one millisecond keep two names by the random suffix.
+        let file = folder.join(format!(
+            "mcp-{server}-blob-{now}-{}.{extension}",
+            random_id("", 6)
+        ));
         self.save_result(folder, file, data)
     }
 
@@ -2819,6 +2829,53 @@ mod tests {
         assert!(!second.exists());
         drop(local);
         assert!(!profile.exists());
+    }
+
+    /// Pictures of one result are saved one after the other, many in one millisecond: each gets
+    /// a file of its own with its own bytes and the extension of its format.
+    #[test]
+    fn pictures_saved_in_the_same_millisecond_get_files_of_their_own() {
+        let root = Scratch::new("mcp-pictures");
+        let folder = root.0.join("tool-results");
+        let mut local = Local::new(|_| None, false);
+        let saved: Vec<_> = (0..200u8)
+            .map(|n| {
+                let extension = ["png", "jpg", "gif", "webp"][usize::from(n) % 4];
+                let path = local
+                    .save_mcp_picture(&folder, "probe", extension, &[n])
+                    .unwrap();
+                (n, extension, path)
+            })
+            .collect();
+        let names: std::collections::HashSet<_> = saved.iter().map(|(_, _, p)| p).collect();
+        assert_eq!(names.len(), saved.len());
+        // Saves are not told apart by their millisecond, which two can share, but by the six
+        // random characters after it (chunk-bh762e2f.js `If`): they differ between saves.
+        let mut suffixes = std::collections::HashSet::new();
+        for (n, extension, path) in &saved {
+            assert_eq!(fs::read(path).unwrap(), [*n]);
+            assert_eq!(path.extension().unwrap(), *extension);
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            let rest = name.strip_prefix("mcp-probe-blob-").expect(name);
+            let (stamp, suffix) = rest.split_once('-').expect(name);
+            assert!(
+                stamp.len() == 13 && stamp.bytes().all(|b| b.is_ascii_digit()),
+                "{name}"
+            );
+            assert!(
+                suffix.len() == 6
+                    && suffix
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
+                "{name}"
+            );
+            suffixes.insert(suffix.to_owned());
+        }
+        assert!(
+            suffixes.len() > 150,
+            "{} different suffixes in 200 saves",
+            suffixes.len()
+        );
     }
 
     #[test]

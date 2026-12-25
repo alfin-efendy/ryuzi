@@ -3,7 +3,7 @@
 use serde_json::{json, Map, Value};
 
 use super::writer::SYNTHETIC;
-use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
+use crate::domain::action::{Content, Image, Outcome, ResultBlock, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Count, Reading};
 use crate::domain::journal::{self, ModeOrigin, PlanDecision, PlanReview, Record};
 use crate::domain::permission::Mode;
@@ -300,6 +300,21 @@ pub(super) fn blocks_json(blocks: &[Content]) -> Value {
             if let Some(image) = &result.image {
                 block["image"] = json!({"media_type": image.media_type, "data": image.data});
             }
+            // `content` and `image` stay as a result of one picture has always had them; the
+            // blocks say the order of every text and picture of a tool server's result.
+            if !result.blocks.is_empty() {
+                block["blocks"] = Value::Array(
+                    result
+                        .blocks
+                        .iter()
+                        .map(|block| match block {
+                            ResultBlock::Text(text) => json!({"type": "text", "text": text}),
+                            ResultBlock::Image(image) => json!({"type": "image",
+                                "media_type": image.media_type, "data": image.data}),
+                        })
+                        .collect(),
+                );
+            }
             block
         }
         Content::Image(image) => json!({
@@ -372,6 +387,27 @@ pub(super) fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                             media_type: image.get("media_type")?.as_str()?.to_owned(),
                             data: image.get("data")?.as_str()?.to_owned(),
                         }),
+                    },
+                    // A journal written before the blocks has none: `content` and `image` then
+                    // say the whole result.
+                    blocks: match block.get("blocks") {
+                        None => Vec::new(),
+                        Some(blocks) => blocks
+                            .as_array()?
+                            .iter()
+                            .map(|block| {
+                                Some(match block.get("type")?.as_str()? {
+                                    "text" => {
+                                        ResultBlock::Text(block.get("text")?.as_str()?.to_owned())
+                                    }
+                                    "image" => ResultBlock::Image(Image {
+                                        media_type: block.get("media_type")?.as_str()?.to_owned(),
+                                        data: block.get("data")?.as_str()?.to_owned(),
+                                    }),
+                                    _ => return None,
+                                })
+                            })
+                            .collect::<Option<_>>()?,
                     },
                     outcome: match block.get("outcome")?.as_str()? {
                         "ran" => Outcome::Ran(match block.get("is_error") {
@@ -458,6 +494,71 @@ mod tests {
         assert!(blocks_json(&[Content::ToolResult(plain)])[0]
             .get("text_block")
             .is_none());
+    }
+
+    /// A tool server's result of two pictures with a text between them is kept block by block
+    /// and read back as it was, so the request after reopening carries the same blocks.
+    #[test]
+    fn a_result_of_two_pictures_is_kept_and_read_back_in_order() {
+        use crate::adapters::output::anthropic::tool_result_json;
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..ToolResult::ran("t1", "[Image: source: one.png]\nBETWEEN", None)
+        };
+        let content = [Content::ToolResult(result)];
+        let saved = blocks_json(&content);
+        // The two members a result of one picture has always had stay beside the blocks.
+        assert_eq!(saved[0]["image"]["data"], "AAA");
+        assert_eq!(saved[0]["content"], "[Image: source: one.png]\nBETWEEN");
+        let read = blocks_from(saved.as_array().unwrap()).unwrap();
+        assert_eq!(read, content);
+        let (Content::ToolResult(was), Content::ToolResult(is)) = (&content[0], &read[0]) else {
+            panic!("expected a tool result")
+        };
+        assert_eq!(tool_result_json(is), tool_result_json(was));
+        assert_eq!(
+            serde_json::from_str::<Value>(&tool_result_json(is)).unwrap()["content"]
+                .as_array()
+                .unwrap()
+                .len(),
+            5
+        );
+    }
+
+    /// A journal written before a result kept its blocks holds one picture, `content` with its
+    /// caption and a last line naming the file, and no blocks: it opens and sends that picture.
+    #[test]
+    fn a_result_of_one_picture_written_before_blocks_still_opens() {
+        use crate::adapters::output::anthropic::tool_result_json;
+        let old = json!([{
+            "type":"tool_result", "tool_use_id":"t1", "outcome":"ran",
+            "content":"CAPTION\n[Image: source: one.png]",
+            "image":{"media_type":"image/png","data":"AAA"}
+        }]);
+        let read = blocks_from(old.as_array().unwrap()).unwrap();
+        let Content::ToolResult(result) = &read[0] else {
+            panic!("expected a tool result")
+        };
+        assert_eq!(result.image.as_ref().unwrap().data, "AAA");
+        assert_eq!(
+            serde_json::from_str::<Value>(&tool_result_json(result)).unwrap()["content"],
+            json!([
+                {"type":"text","text":"CAPTION"},
+                {"type":"image","source":{"type":"base64","data":"AAA","media_type":"image/png"}},
+                {"type":"text","text":"[Image: source: one.png]"},
+            ])
+        );
     }
 
     /// A pasted image is kept as the request carries it, and read back.
@@ -595,5 +696,58 @@ mod tests {
             !scratch.0.join("projects/ws/s1.lock").exists(),
             "the lock goes with its writer"
         );
+    }
+
+    /// A Session whose journal holds a result of two pictures, written to its file and opened
+    /// again, sends the same blocks in its next request.
+    #[test]
+    fn a_reopened_session_sends_the_blocks_of_a_result_of_two_pictures() {
+        use crate::adapters::output::anthropic::tool_result_json;
+        let scratch = Scratch::new("journal-two-pictures");
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..ToolResult::ran("t1", "[Image: source: one.png]\nBETWEEN", None)
+        };
+        let written = vec![
+            prompt("Look."),
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
+                id: "t1".into(),
+                name: "mcp__probe__two_shots".into(),
+                input: Map::new(),
+            })])),
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(
+                result.clone(),
+            )])),
+        ];
+        let mut writer = writer(&scratch);
+        for record in &written {
+            writer.append(record).unwrap();
+        }
+        drop(writer);
+        let reopened = journal::reopen(records(&scratch));
+        // The reopened conversation ends with the reply a Session owes a result nobody answered.
+        let Some(Message::UserBlocks(blocks)) = reopened
+            .history
+            .iter()
+            .find(|message| matches!(message, Message::UserBlocks(_)))
+        else {
+            panic!("the results: {:?}", reopened.history)
+        };
+        let Content::ToolResult(back) = &blocks[0] else {
+            panic!("a result")
+        };
+        assert_eq!(back, &result);
+        assert_eq!(tool_result_json(back), tool_result_json(&result));
     }
 }

@@ -947,7 +947,14 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
                         return mask.redact(thinking) == *thinking
                             && mask.redact(signature) == *signature
                     }
-                    Content::ToolResult(result) => redact(&mut result.content),
+                    Content::ToolResult(result) => {
+                        redact(&mut result.content);
+                        for block in &mut result.blocks {
+                            if let crate::domain::action::ResultBlock::Text(text) = block {
+                                redact(text);
+                            }
+                        }
+                    }
                     Content::ToolUse(call) => {
                         for (field, value) in &mut call.input {
                             protect_input(Some(field), value, mask);
@@ -986,6 +993,52 @@ mod tests {
     use crate::domain::context::Reading;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
+
+    /// The texts of a tool server's result, beside its pictures, are masked block by block: the
+    /// durable copy holds no connected key in `content` or in `blocks`.
+    #[test]
+    fn a_results_blocks_are_masked_like_its_text() {
+        use crate::domain::action::{Image, ResultBlock, ToolResult};
+        const KEY: &str = "sk-ant-mock-not-a-real-key";
+        let mask = CredentialMask::knowing(KEY);
+        let picture = Image {
+            media_type: "image/png".into(),
+            data: "AAA".into(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Text(format!("env: {KEY} end")),
+                ResultBlock::Image(picture.clone()),
+                ResultBlock::Text(format!("[Image: source: {KEY}.png]")),
+            ],
+            image: Some(picture.clone()),
+            ..ToolResult::ran(
+                "t1",
+                format!("env: {KEY} end\n[Image: source: {KEY}.png]"),
+                None,
+            )
+        };
+        let mut record = Record::Message(Message::UserBlocks(vec![Content::ToolResult(result)]));
+        protect_record(&mut record, &mask);
+        let Record::Message(Message::UserBlocks(blocks)) = &record else {
+            panic!("the results")
+        };
+        let Content::ToolResult(kept) = &blocks[0] else {
+            panic!("a result")
+        };
+        assert_eq!(
+            kept.content,
+            "env: <token> end\n[Image: source: <token>.png]"
+        );
+        assert_eq!(
+            kept.blocks,
+            [
+                ResultBlock::Text("env: <token> end".into()),
+                ResultBlock::Image(picture),
+                ResultBlock::Text("[Image: source: <token>.png]".into()),
+            ]
+        );
+    }
 
     /// A journal in memory, shared with the test.
     #[derive(Clone, Default)]

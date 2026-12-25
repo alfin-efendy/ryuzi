@@ -7,7 +7,7 @@ use crate::application::tools::{
     web_search::{Domains, Search},
     ToolSpec,
 };
-use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::action::{Content, Image, Outcome, ResultBlock, ToolResult, ToolUse};
 use crate::domain::context::Context;
 use crate::domain::session::Message;
 use crate::domain::turn::reminder;
@@ -409,14 +409,28 @@ fn tool_result(result: &ToolResult) -> Value {
         content,
         text_block,
         image,
+        blocks,
         outcome,
     } = result;
+    let picture = |image: &Image| {
+        json!({
+            "type": "image",
+            "source": {"type": "base64", "data": image.data, "media_type": image.media_type},
+        })
+    };
     let content = match image {
+        // A tool server's result: every text and picture, in the server's order.
+        _ if !blocks.is_empty() => Value::Array(
+            blocks
+                .iter()
+                .map(|block| match block {
+                    ResultBlock::Text(text) => json!({"type": "text", "text": text}),
+                    ResultBlock::Image(image) => picture(image),
+                })
+                .collect(),
+        ),
         Some(image) => {
-            let block = json!({
-                "type": "image",
-                "source": {"type": "base64", "data": image.data, "media_type": image.media_type},
-            });
+            let block = picture(image);
             match content.rsplit_once('\n') {
                 Some((caption, source)) => json!([
                     {"type":"text","text":caption}, block, {"type":"text","text":source}
@@ -798,6 +812,39 @@ mod tests {
         assert_eq!(
             block.keys().collect::<Vec<_>>(),
             ["type", "media_type", "data"]
+        );
+    }
+
+    /// fixtures/protocols/mcp-image-result-blocks-print.json, case c: a tool server's result of
+    /// two pictures with a text between them is sent block by block in the server's order.
+    #[test]
+    fn a_result_of_two_pictures_sends_both_in_order() {
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..ToolResult::ran("t1", "[Image: source: one.png]\nBETWEEN", None)
+        };
+        let source = |data: &str| serde_json::json!({"type": "image", "source": {"type": "base64", "data": data, "media_type": "image/png"}});
+        let sent = tool_result(&result);
+        assert_eq!(
+            sent["content"],
+            serde_json::json!([
+                source("AAA"),
+                {"type": "text", "text": "[Image: source: one.png]"},
+                {"type": "text", "text": "BETWEEN"},
+                source("BBB"),
+                {"type": "text", "text": "[Image: source: two.png]"},
+            ])
         );
     }
 

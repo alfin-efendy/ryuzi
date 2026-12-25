@@ -359,7 +359,17 @@ pub trait Effects {
     fn save_output(&mut self, _folder: &Path, _output: &str) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    fn save_mcp_png(&mut self, _folder: &Path, _server: &str, _data: &[u8]) -> io::Result<PathBuf> {
+    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+        self.save_mcp_picture(folder, server, "png", data)
+    }
+    /// As [`Effects::save_mcp_png`], the file's extension the one of the picture's format.
+    fn save_mcp_picture(
+        &mut self,
+        _folder: &Path,
+        _server: &str,
+        _extension: &str,
+        _data: &[u8],
+    ) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn save_mcp_json(&mut self, _folder: &Path, _id: &str, _data: &[u8]) -> io::Result<PathBuf> {
@@ -809,8 +819,14 @@ impl Effects for Box<dyn Effects + Send> {
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
         (**self).save_output(folder, output)
     }
-    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
-        (**self).save_mcp_png(folder, server, data)
+    fn save_mcp_picture(
+        &mut self,
+        folder: &Path,
+        server: &str,
+        extension: &str,
+        data: &[u8],
+    ) -> io::Result<PathBuf> {
+        (**self).save_mcp_picture(folder, server, extension, data)
     }
     fn make_worktree(
         &mut self,

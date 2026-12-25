@@ -3596,13 +3596,14 @@ mod tests {
             Ok(file)
         }
 
-        fn save_mcp_png(
+        fn save_mcp_picture(
             &mut self,
             folder: &Path,
             server: &str,
+            extension: &str,
             data: &[u8],
         ) -> io::Result<PathBuf> {
-            let file = folder.join(format!("{server}.png"));
+            let file = folder.join(format!("{server}.{extension}"));
             self.files.insert(file.clone(), data.to_vec());
             Ok(file)
         }
