@@ -813,7 +813,7 @@ impl Agents {
         let mut rows = match self.focus {
             Some(0) if viewing => "  ↑/↓ to select · enter to view".into(),
             Some(0) => "  ↑/↓ to select".into(),
-            Some(_) if viewing => "  ↑/↓ to select".into(),
+            Some(_) if self.pointed() == self.view => "  ↑/↓ to select".into(),
             Some(_)
                 if self.selected().is_some_and(|task| {
                     self.failed_elapsed.contains_key(&task.task.id)
@@ -1050,6 +1050,11 @@ impl Conversation {
         {
             return false;
         }
+        // The agent on whose row `x` is a key: on the viewed one's own, on `main` and without a
+        // pointer it is a letter for the composer (subagent-row-ends-120x40.json,
+        // view-other-x-run-2 and view-stopped-run-1; teammate-view-tools-120x40.json,
+        // mate-view-other-x-run-1 and mate-view-x-run-1).
+        let other = (agents.pointed()).filter(|id| agents.view.as_ref() != Some(id));
         match input {
             Input::Key(Key::Esc)
                 if agents.focus.is_none()
@@ -1102,12 +1107,8 @@ impl Conversation {
             // The detailed transcript of a view leaves the list's pointer
             // (subagent-view-activity-120x40.json and teammate-view-tools-120x40.json).
             Input::Key(Key::CtrlO) if agents.view.is_some() => return false,
-            // With a view open `x` is a letter for the composer (view-stopped-run-1 and
-            // mate-view-x-run-1).
-            Input::Key(Key::Char('x'))
-                if agents.focus.is_some_and(|i| i > 0) && agents.view.is_none() =>
-            {
-                if let Some(id) = agents.selected().map(|task| task.task.id.clone()) {
+            Input::Key(Key::Char('x')) if other.is_some() => {
+                if let Some(id) = other {
                     // A stopped teammate's row keeps the pointer; x again clears it
                     // (team-in-process-120x40.json, t-kill).
                     if agents.mates.member(&id).is_some() {
@@ -1127,7 +1128,10 @@ impl Conversation {
                         return true;
                     }
                 }
-                agents.focus = None;
+                // The pointer goes to the row above, `main`'s for the first, while there is one
+                // (subagent-row-ends-120x40.json, view-other-x-run-2 and two-clear-run-1).
+                let above = agents.focus.and_then(|at| at.checked_sub(1));
+                agents.focus = above.filter(|_| agents.listed() > 0);
             }
             _ => {
                 agents.focus = None;

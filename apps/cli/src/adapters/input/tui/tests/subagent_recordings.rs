@@ -2598,6 +2598,95 @@ fn subagent_view_of_a_running_sub_agent_takes_escape_in_steps() {
     }
 }
 
+/// The shell whose two sub-agents of `run` each made the recording's Read and wait for their next
+/// replies, with no Turn running.
+fn two_rows_after_a_read<'a>(
+    boot: &'a mut Boot,
+    run: &RowEnds,
+) -> (Shell<'a>, ToolRecord, [Sender<Vec<Content>>; 2]) {
+    let mut turns = vec![run.main(0), run.main(1)];
+    turns.extend(vec![vec![]; 4]);
+    turns.extend([run.main(2), run.main(3)]);
+    let mut provider = row_provider(1200, turns);
+    let children = ["CHILD_ALPHA", "CHILD_BETA"];
+    let first = children
+        .map(|child| provider.hold_prompt(&format!("{child}: read note.txt, then report.")));
+    let next = ["toolu_a1", "toolu_b1"].map(|call| provider.hold_prompt(call));
+    let (mut shell, record, _open) = row_shell(boot, provider);
+    let note = Path::new(r"D:\p\ws\note.txt");
+    put_file(&record.files, note, b"alpha\nbeta\n");
+    shell.enter("Start the work.");
+    for (child, first) in children.into_iter().zip(first) {
+        first.send(run.child(child, 0)).unwrap();
+    }
+    shell.wait(|s| {
+        let rows = s.screen();
+        let counted = rows.iter().filter(|row| row.ends_with("tokens")).count();
+        !s.conversation.busy() && record.provider.requests().len() == 6 && counted == 2
+    });
+    (shell, record, next)
+}
+
+/// F12 R8: with a sub-agent's view open, `x` stops the other one the pointer is on and then clears
+/// its row, and is a letter for the composer on the viewed one's own row and on `main`
+/// (view-other-x-run-2).
+#[test]
+fn subagent_view_leaves_x_to_the_row_of_another_sub_agent() {
+    let run = RowEnds::new("view-other-x-run-2");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = two_rows_after_a_read(&mut boot, &run);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "view", &[33, 37, 38, 39]);
+    shell.key(Key::Down);
+    let screen = shell.screen();
+    run.compare(&screen, "beta", &[33, 37, 38, 39]);
+    // The recorded row goes on with ` · ctrl+x ctrl+k to stop all agents`.
+    assert_eq!(screen[35], "  enter to view · x to stop");
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "beta-x", &[33, 35, 37, 38, 39]);
+    assert_eq!(shell.conversation.agent_count(), 1);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    for (key, step) in [
+        (Key::Char('x'), "beta-x-2"),
+        (Key::Char('x'), "own-x"),
+        (Key::Backspace, "erased"),
+        (Key::Down, "again-main"),
+        (Key::Char('x'), "main-x"),
+    ] {
+        shell.key(key);
+        run.compare(&shell.screen(), step, &[34, 36, 38, 39]);
+    }
+    assert_eq!(shell.conversation.agent_count(), 1);
+}
+
+/// F12 R8: `x` on a stopped sub-agent's row takes it away and leaves the pointer on the row above,
+/// `main` for the first one, and nowhere with no row left (two-clear-run-1).
+#[test]
+fn subagent_row_cleared_with_x_leaves_the_pointer_on_the_row_above() {
+    let run = RowEnds::new("two-clear-run-1");
+    let mut boot = Boot::default();
+    let (mut shell, record, _next) = two_rows_after_a_read(&mut boot, &run);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "alpha", &[37, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "alpha-x", &[35, 37, 38, 39]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "alpha-x-2", &[36, 38, 39]);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "beta", &[36, 38, 39]);
+    shell.key(Key::Char('x'));
+    run.compare(&shell.screen(), "beta-x", &[36, 38, 39]);
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 8);
+    shell.key(Key::Char('x'));
+    assert!(!shows(&shell, "● main"), "{:#?}", shell.screen());
+    shell.key(Key::Char('x'));
+    assert_eq!(shell.composer.draft().text(), "x");
+}
+
 /// F12 R8: `x` while a Turn runs stops the sub-agent at once, and that Turn's end sends the
 /// notification (stopped-busy-run-2).
 #[test]
