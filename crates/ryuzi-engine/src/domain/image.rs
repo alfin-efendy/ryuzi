@@ -568,21 +568,31 @@ fn replace(messages: &mut [Message], mut with: impl FnMut(&Image) -> Option<Stri
                     }
                 }
                 Content::ToolResult(result) if !result.blocks.is_empty() => {
+                    let mut changed = false;
                     for block in &mut result.blocks {
                         if let ResultBlock::Image(image) = block {
                             if let Some(text) = with(image) {
                                 *block = ResultBlock::Text(text);
-                                replaced = true;
+                                changed = true;
                             }
                         }
                     }
-                    // `image` is the first picture of the blocks, and none once it is replaced.
-                    if result.image.as_ref().is_some_and(|first| {
-                        !result.blocks.iter().any(
-                            |block| matches!(block, ResultBlock::Image(image) if image == first),
-                        )
-                    }) {
-                        result.image = None;
+                    if changed {
+                        replaced = true;
+                        // `content` is the texts of the blocks joined, which the requests that
+                        // send no blocks carry, and `image` the first picture still sent.
+                        result.content = result
+                            .blocks
+                            .iter()
+                            .filter_map(|block| match block {
+                                ResultBlock::Text(text) => Some(text.as_str()),
+                                ResultBlock::Image(_) => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let first = result.pictures().next().cloned();
+                        result.image = first;
+                        result.text_block = true;
                     }
                 }
                 Content::ToolResult(result) => {
@@ -1024,11 +1034,85 @@ mod tests {
                 ResultBlock::Image(small.clone()),
                 ResultBlock::Text("[Image: source: one.png]".into()),
                 ResultBlock::Text("BETWEEN".into()),
-                ResultBlock::Text(text),
+                ResultBlock::Text(text.clone()),
                 ResultBlock::Text("[Image: source: two.png]".into()),
             ]
         );
         assert_eq!(result.image, Some(small));
+        // The text the chat, Cloud Code and Gemini requests send is the blocks' texts joined,
+        // the replacement in its place.
+        assert_eq!(
+            result.content,
+            format!("[Image: source: one.png]\nBETWEEN\n{text}\n[Image: source: two.png]")
+        );
+    }
+
+    /// When the first of two pictures is replaced, `image` is the one still sent: the second.
+    #[test]
+    fn the_first_picture_of_a_result_is_replaced_and_the_second_becomes_its_image() {
+        let (wide, small) = (image(&png(3200, 100)), image(&png(10, 10)));
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(wide.clone()),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Image(small.clone()),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(wide),
+            ..ToolResult::ran("mcp", "[Image: source: one.png]\n[Image: source: two.png]", None)
+        };
+        let mut messages = vec![Message::UserBlocks(vec![Content::ToolResult(result)])];
+        assert!(Removed::default().over(&mut messages, 3000, REASON));
+        let Message::UserBlocks(blocks) = &messages[0] else {
+            panic!("the results")
+        };
+        let Content::ToolResult(result) = &blocks[0] else {
+            panic!("a result")
+        };
+        assert_eq!(result.image, Some(small));
+        assert_eq!(
+            result.content,
+            format!("{}\n[Image: source: one.png]\n[Image: source: two.png]", removed(REASON))
+        );
+    }
+
+    /// A result of one picture, as a tool server's now holds it: replaced, it says what the one
+    /// before the blocks said, the removal between its caption and its source.
+    #[test]
+    fn the_one_picture_of_a_result_of_blocks_is_replaced_as_a_result_without_them() {
+        let wide = image(&png(3200, 100));
+        let blocks = vec![
+            ResultBlock::Text("CAPTION".into()),
+            ResultBlock::Image(wide.clone()),
+            ResultBlock::Text("[Image: source: one.png]".into()),
+        ];
+        let with_blocks = ToolResult {
+            blocks,
+            image: Some(wide.clone()),
+            ..ToolResult::ran("mcp", "CAPTION\n[Image: source: one.png]", None)
+        };
+        let without = ToolResult {
+            image: Some(wide),
+            ..ToolResult::ran("mcp", "CAPTION\n[Image: source: one.png]", None)
+        };
+        let mut results = [with_blocks, without].map(|result| {
+            let mut messages = vec![Message::UserBlocks(vec![Content::ToolResult(result)])];
+            assert!(Removed::default().over(&mut messages, 3000, REASON));
+            let Message::UserBlocks(blocks) = messages.remove(0) else {
+                panic!("the results")
+            };
+            let Content::ToolResult(result) = blocks.into_iter().next().unwrap() else {
+                panic!("a result")
+            };
+            result
+        });
+        let [with_blocks, without] = &mut results;
+        assert_eq!(with_blocks.image, None);
+        assert_eq!(with_blocks.content, without.content);
+        assert_eq!(
+            with_blocks.content,
+            format!("CAPTION\n{}\n[Image: source: one.png]", removed(REASON))
+        );
     }
 
     /// The API names one of the two pictures of a result as refused: that one is replaced, the
