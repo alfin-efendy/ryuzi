@@ -87,6 +87,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 4 | 71 Register a Session inbox for local peers | story | 17 | M | high | review |
 | 4 | 76 Apply a definition's permission mode and skills to a sub-agent | story | 05 | M | high | review |
 | 4 | 81 Resume a Session in the worktree it was in | story | 80 | S | high | review |
+| 4 | 82 Move any server's slow call and send the next one at once | story | 62 | M | high | review |
 | 5 | 08 Agent views, expansion and sub-agent permission prompts in the shell | story | 07 | M | medium | review |
 | 5 | 10 Sessions on one machine exchange messages | story | 09, 71 | M | high | review |
 | 5 | 11 /subtask, /agents and /tasks in the shell | story | 03, 07 | M | low | review |
@@ -163,7 +164,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R33 | 13 |
 | R34 | 13, 79 |
 | R35 | 14 |
-| R36 | 15, 60, 61, 62 |
+| R36 | 15, 60, 61, 62, 82 |
 | R37 | 36 |
 | R39 | 16, 63 |
 | R40 | 16, 17, 63, 64, 75 |
