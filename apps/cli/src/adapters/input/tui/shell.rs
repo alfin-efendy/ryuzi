@@ -3370,7 +3370,9 @@ impl Shell<'_> {
     fn over_agent_rows(&self, hint: &str, width: usize) -> String {
         let footer = self.mode_footer(width, false).unwrap_or_default();
         match footer.split_once('\n') {
-            Some((_, rows)) if self.composer.interrupt_hint().is_some() => format!("{hint}\n{rows}"),
+            Some((_, rows)) if self.composer.interrupt_hint().is_some() => {
+                format!("{hint}\n{rows}")
+            }
             _ => hint.to_owned(),
         }
     }

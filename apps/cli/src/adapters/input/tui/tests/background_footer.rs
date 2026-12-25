@@ -830,6 +830,9 @@ fn a_ctrl_c_or_escape_stops_a_notification_turn_before_its_reply() {
             sent.contains(&format!("<task-id>{TASK}</task-id>")),
             "{key:?}: {sent}"
         );
-        assert!(sent.contains("[Request interrupted by user]"), "{key:?}: {sent}");
+        assert!(
+            sent.contains("[Request interrupted by user]"),
+            "{key:?}: {sent}"
+        );
     }
 }

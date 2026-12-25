@@ -1262,7 +1262,9 @@ fn assert_stopped_and_armed(shell: &mut Shell, at: Instant) {
     assert_eq!(shell.conversation.agent_count(), 0);
     let screen = shell.screen();
     assert!(
-        screen.iter().any(|row| row == "∷ Background agents stopped"),
+        screen
+            .iter()
+            .any(|row| row == "∷ Background agents stopped"),
         "{screen:?}"
     );
     for (row, expected) in second_interrupt_rows() {
