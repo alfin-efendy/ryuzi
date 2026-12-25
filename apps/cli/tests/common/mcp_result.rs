@@ -35,7 +35,11 @@ pub fn named(transport: &str, names: &[&str]) -> Vec<Value> {
     let find = |name: &&str| cases.iter().find(|case| case["name"] == **name);
     names
         .iter()
-        .map(|name| find(name).unwrap_or_else(|| panic!("no case {name}")).clone())
+        .map(|name| {
+            find(name)
+                .unwrap_or_else(|| panic!("no case {name}"))
+                .clone()
+        })
         .collect()
 }
 
@@ -208,7 +212,9 @@ fn check_result(case: &Value, content: &Value, recorded: &Value, files: &[PathBu
             let (head, tail) = (&peer[..size("head")], &peer[peer.len() - size("tail")..]);
             let rest = text
                 .strip_prefix(&format!("{head}\n\n{cut}\n\n{tail}"))
-                .unwrap_or_else(|| panic!("{name}: not cut in the middle: {} characters", text.len()));
+                .unwrap_or_else(|| {
+                    panic!("{name}: not cut in the middle: {} characters", text.len())
+                });
             check_hint(name, case, rest);
             String::new()
         }
@@ -238,7 +244,10 @@ fn check_block(name: &str, block: &Value, wanted: &Value, sent: &Value, files: &
         "peer text" => {
             let size = wanted["characters"].as_u64().unwrap() as usize;
             assert_eq!(text.len(), size, "{name}");
-            assert!(sent[0]["text"].as_str().unwrap().starts_with(text), "{name}");
+            assert!(
+                sent[0]["text"].as_str().unwrap().starts_with(text),
+                "{name}"
+            );
         }
         "image source line" => {
             let line = wanted["template"].as_str().unwrap();
@@ -257,7 +266,11 @@ fn check_block(name: &str, block: &Value, wanted: &Value, sent: &Value, files: &
             // The words after the marker are Ryuzi's own (ADR 0025).
             assert_ne!(json!(text.len()), wanted["characters"], "{name}");
             let masked = text.replace(&format!("exceeded {limit} "), "exceeded {limit} ");
-            assert_ne!(json!(digest(&masked)), wanted["digestWithLimitMasked"], "{name}");
+            assert_ne!(
+                json!(digest(&masked)),
+                wanted["digestWithLimitMasked"],
+                "{name}"
+            );
         }
         other => panic!("{name}: no check of {other}"),
     }
@@ -303,7 +316,11 @@ fn check_file(name: &str, file: &Path, wanted: &Value, sent: &Value) {
         return;
     };
     let saved: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(serde_json::to_string_pretty(&saved).unwrap(), text, "{name}");
+    assert_eq!(
+        serde_json::to_string_pretty(&saved).unwrap(),
+        text,
+        "{name}"
+    );
     let saved = saved.as_array().unwrap();
     assert_eq!(saved.len(), blocks.len(), "{name}");
     let cut = |block: &&Value| block["text"].as_str().unwrap().contains("OUTPUT TRUNCATED");
@@ -344,7 +361,10 @@ fn masked_name(file: &Path) -> String {
     let [random, clock, start] = parts[..] else {
         panic!("{name}")
     };
-    assert!(clock.len() == 13 && clock.bytes().all(|c| c.is_ascii_digit()), "{name}");
+    assert!(
+        clock.len() == 13 && clock.bytes().all(|c| c.is_ascii_digit()),
+        "{name}"
+    );
     let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
     assert!(random.len() == 6 && random.bytes().all(plain), "{name}");
     format!("{start}-{{ms}}-{{rand}}.{extension}")
@@ -353,6 +373,9 @@ fn masked_name(file: &Path) -> String {
 /// The digest the fixtures give: the first 16 hexadecimal digits of the text's SHA-256.
 fn digest(text: &str) -> String {
     let whole = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
-    let start: String = whole.as_ref()[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let start: String = whole.as_ref()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     format!("sha256:{start}")
 }

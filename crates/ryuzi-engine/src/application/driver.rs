@@ -1354,13 +1354,7 @@ fn run<E: Effects>(
                 &mut messages,
                 &mut |request| {
                     match request {
-                        TurnRequest::Conversation(
-                            wire,
-                            denials,
-                            ends,
-                            added,
-                            save_compaction,
-                        ) => {
+                        TurnRequest::Conversation(wire, denials, ends, added, save_compaction) => {
                             // A background reply can exhaust the Session budget between
                             // Turns. The notification still gets its result, with zero
                             // usage and one prevented round (budget-after).
