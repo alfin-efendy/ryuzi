@@ -114,14 +114,16 @@ impl Printed {
     /// and what tells of the rest. The file is closed.
     ///
     /// [`ShellRun`]: crate::application::tools::ShellRun
-    pub(super) fn finish(self) -> (String, Option<Long>) {
-        let long = (self.bytes > START).then(|| Long {
-            file: match self.whole {
-                Whole::File(task, _) => Some(task.file),
-                _ => None,
-            },
-            bytes: self.bytes,
-            end: text(&self.end),
+    pub(super) fn finish(self) -> (String, Option<Box<Long>>) {
+        let long = (self.bytes > START).then(|| {
+            Box::new(Long {
+                file: match self.whole {
+                    Whole::File(task, _) => Some(task.file),
+                    _ => None,
+                },
+                bytes: self.bytes,
+                end: text(&self.end),
+            })
         });
         (text(&self.start), long)
     }

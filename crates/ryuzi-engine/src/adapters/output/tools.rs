@@ -2414,7 +2414,7 @@ mod tests {
                 false => String::new(),
             };
             assert!(run.output == told, "{} bytes told", run.output.len());
-            assert_eq!(files(&folder), [task.file.clone()]);
+            assert_eq!(files(&folder), std::slice::from_ref(&task.file));
             assert!(is_long(&fs::read(&task.file).unwrap()));
             fs::write(go, "").unwrap();
             let ended = local.ended_task(Some(Duration::from_secs(10)));

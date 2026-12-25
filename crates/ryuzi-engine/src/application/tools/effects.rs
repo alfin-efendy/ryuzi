@@ -252,7 +252,7 @@ pub struct ShellCommand<'a> {
 pub struct ShellRun {
     pub moved: Option<Task>,
     pub output: String,
-    pub long: Option<Long>,
+    pub long: Option<Box<Long>>,
     pub code: Option<i32>,
     pub interrupted: bool,
     pub timed_out: bool,

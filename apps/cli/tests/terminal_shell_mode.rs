@@ -994,7 +994,7 @@ fn long_output(name: &str, more: Vec<Step>) -> (Launch, Json) {
             assert_eq!(*sent, wanted);
             let saved = fs::read_to_string(path).unwrap();
             let recorded = &expect["savedFile"];
-            assert_eq!(saved.len() as i64, recorded["characters"].integer() as i64);
+            assert_eq!(saved.len() as i64, recorded["characters"].integer());
             assert!(saved.starts_with(recorded["startsWith"].str()));
             assert!(saved.ends_with(recorded["endsWith"].str()));
         }

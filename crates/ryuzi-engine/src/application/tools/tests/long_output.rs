@@ -12,10 +12,12 @@ const SPILLED: &str = r"D:\t\b1.output";
 fn ended(code: i32, spilled: bool) -> ShellRun {
     ShellRun {
         output: "x".repeat(40_000),
-        long: spilled.then(|| Long {
-            file: Some(PathBuf::from(SPILLED)),
-            bytes: 200_000,
-            end: "end\n".to_owned(),
+        long: spilled.then(|| {
+            Box::new(Long {
+                file: Some(PathBuf::from(SPILLED)),
+                bytes: 200_000,
+                end: "end\n".to_owned(),
+            })
         }),
         code: Some(code),
         ..ShellRun::default()
