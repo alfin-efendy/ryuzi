@@ -320,7 +320,11 @@ fn a_cwd_leaves_the_sub_agent_in_the_workspace() {
     let posix = format!("/{}{}", ws[..1].to_lowercase(), ws[2..].replace('\\', "/"));
     let (text, error) = result_text(&bash, 2);
     assert!(!error);
-    assert_eq!(text, posix);
+    // Git Bash prints /tmp/... when its /tmp is the test root.
+    assert!(
+        text == posix || text == bash.dirs.workspace_in_bash_tmp(),
+        "{text}"
+    );
 }
 
 /// model and effort, which the offer lists, launch the sub-agent in the background as the call

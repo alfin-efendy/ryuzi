@@ -3530,6 +3530,13 @@ mod tests {
         pub(super) unwritable: Vec<PathBuf>,
         /// Why a background job cannot be written.
         pub(super) unrecorded: Option<String>,
+        /// What a check of the Session's worktree finds, when git can tell.
+        pub(super) tree_changes: Option<crate::domain::worktree::Changes>,
+        /// Why git refuses to remove the Session's worktree, once.
+        pub(super) removal_refused: Option<crate::domain::worktree::RemovalError>,
+        /// The worktrees whose lock was released, and why releasing it fails.
+        pub(super) unlocked: Vec<PathBuf>,
+        pub(super) unlock_refused: Option<String>,
         pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
@@ -3552,6 +3559,35 @@ mod tests {
             _worktree: Option<(&Path, &str)>,
         ) -> Result<(), String> {
             self.unrecorded.clone().map_or(Ok(()), Err)
+        }
+
+        fn worktree_changes(
+            &self,
+            _path: &Path,
+            _base: &str,
+        ) -> Option<crate::domain::worktree::Changes> {
+            self.tree_changes
+        }
+
+        fn unlock_worktree(
+            &mut self,
+            session: &crate::domain::worktree::Session,
+        ) -> Result<(), String> {
+            self.unlocked.push(session.path.clone());
+            self.unlock_refused.clone().map_or(Ok(()), Err)
+        }
+
+        /// Git refuses, for the reason in `removal_refused`.
+        fn remove_worktree(
+            &mut self,
+            _session: &crate::domain::worktree::Session,
+            _discard: bool,
+        ) -> Result<(), crate::domain::worktree::RemovalError> {
+            Err(self.removal_refused.take().unwrap_or_else(|| {
+                crate::domain::worktree::RemovalError::Worktree(
+                    "Worktrees are not available".to_owned(),
+                )
+            }))
         }
 
         fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {

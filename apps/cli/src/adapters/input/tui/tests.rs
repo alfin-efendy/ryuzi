@@ -9504,6 +9504,73 @@ fn screen_reader_permission_words_keep_a_typed_digit() {
     }
 }
 
+/// In the screen-reader mode Backspace takes a character from the text field that has the focus
+/// and Enter sends its words; Enter on an empty field answers nothing (chunk-yvcsrpsf.js, `L$e`).
+/// The words of a No, then the plan's feedback.
+#[test]
+fn screen_reader_permission_words_take_backspace_and_enter() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.reader = Some(shell::Reader::new(
+        reader::Settings::read(true, |_| None).unwrap(),
+    ));
+    shell.enter("Ping it.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell.conversation.show_waiting_prompt();
+    shell.conversation.drawn();
+    shell.key(Key::Up);
+    shell.key(Key::Tab);
+    shell.key(Key::Enter);
+    assert!(
+        shell.conversation.numbered_panel().is_some(),
+        "an empty field sends nothing"
+    );
+    for c in "nox".chars() {
+        shell.key(Key::Char(c));
+    }
+    shell.key(Key::Backspace);
+    let screen = shell.screen();
+    assert!(
+        screen.iter().any(|row| row.trim_end().ends_with("No, no")),
+        "{screen:#?}"
+    );
+    shell.key(Key::Enter);
+    assert!(shell.conversation.numbered_panel().is_none());
+    shell.wait(|s| !s.conversation.busy());
+    assert!(record.ran().is_empty());
+}
+
+#[test]
+fn screen_reader_plan_feedback_takes_backspace_and_enter() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    shell.reader = Some(shell::Reader::new(
+        reader::Settings::read(true, |_| None).unwrap(),
+    ));
+    publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert!(
+        shell.conversation.numbered_panel().is_some(),
+        "an empty field sends nothing"
+    );
+    for c in "add testsx".chars() {
+        shell.key(Key::Char(c));
+    }
+    shell.key(Key::Backspace);
+    let screen = shell.screen();
+    assert!(
+        screen
+            .iter()
+            .any(|row| row.trim_end().ends_with("add tests")),
+        "{screen:#?}"
+    );
+    shell.key(Key::Enter);
+    assert!(shell.conversation.numbered_panel().is_none());
+    shell.wait(|s| !s.conversation.busy());
+}
+
 /// The same source: the plan's feedback field takes a typed digit in the screen-reader mode.
 #[test]
 fn screen_reader_plan_feedback_keeps_a_typed_digit() {

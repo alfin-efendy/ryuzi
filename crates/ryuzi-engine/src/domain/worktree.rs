@@ -255,8 +255,10 @@ pub enum Unmade {
     Failed(String),
 }
 
-/// A failed worktree removal leaves the Session in place. If only deleting the branch
-/// failed, the directory is already gone and the Session must move back.
+/// Why a worktree removal did not finish. ExitWorktree brings the Session back in both cases and
+/// the call succeeds, as the comparator's does. With `Worktree` the worktree stays
+/// ([`not_removed`]); with `Branch` the directory is already gone, only the branch stays, and the
+/// comparator counts that as removed ([`removed`]).
 #[derive(Debug)]
 pub enum RemovalError {
     Worktree(String),
@@ -448,6 +450,19 @@ pub fn removed(path: &Path, discarded: Changes, original: &Path) -> String {
     };
     format!(
         "Exited and removed worktree at {}.{discarded} Session is now back in {}.",
+        quoted(&path.display().to_string()),
+        quoted(&original.display().to_string())
+    )
+}
+
+/// ExitWorktree's result for `remove` when the worktree could not be removed and stays: the
+/// Session is back in `original` all the same (chunk-706v46py.js, "could not remove it", by static
+/// reading). The comparator adds the reason it recorded, a line about another session running in
+/// the worktree, and other words for an original directory that now leads elsewhere; Ryuzi has
+/// none of these facts there, and git's own reason is not in it, as it is not in the comparator's.
+pub fn not_removed(path: &Path, original: &Path) -> String {
+    format!(
+        "Exited worktree but could not remove it. It is kept at {}. Session is now back in {}.",
         quoted(&path.display().to_string()),
         quoted(&original.display().to_string())
     )

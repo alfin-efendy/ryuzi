@@ -30,6 +30,17 @@ pub(super) struct Said {
     look: spinner::Look,
     /// The tokens the last reply occupied: its input, with what the cache held, and its output.
     tokens: u64,
+    /// Whether a reply asked for a call so far.
+    called: bool,
+}
+
+/// What the footer row of a sub-agent ends its time with: the tokens of its last reply, none
+/// before one came. The arrow is `↓` once the sub-agent asked for a call and `↑` until then
+/// (subagent-view-activity-120x40.json and subagent-navigation-120x40.json; chunk-7efwbsvy.js,
+/// `slt`).
+pub(super) fn row_count(tokens: u64, called: bool) -> Option<String> {
+    let arrow = if called { '↓' } else { '↑' };
+    (tokens > 0).then(|| format!("{arrow} {} tokens", super::workflows::thousands(tokens)))
 }
 
 impl Said {
@@ -43,12 +54,22 @@ impl Said {
             since: Instant::now(),
             look,
             tokens: 0,
+            called: false,
         }
+    }
+
+    /// The count of the running sub-agent's footer row.
+    pub(super) fn count(&self) -> Option<String> {
+        row_count(self.tokens, self.called)
     }
 
     fn push(&mut self, message: &Message, detail: Option<&RecordDetail<'_>>) {
         if let Some(RecordDetail::Message(MessageDetail::Reply(usage))) = detail {
             self.tokens = usage.tokens().unwrap_or(self.tokens);
+        }
+        if let Message::AssistantBlocks(blocks) = message {
+            let call = |block: &Content| matches!(block, Content::ToolUse(_));
+            self.called = self.called || blocks.iter().any(call);
         }
         if let (
             Message::UserBlocks(blocks),

@@ -365,8 +365,12 @@ fn a_different_git_directory_is_not_a_clean_owned_checkout() {
     assert!(other.join("README.md").exists());
 }
 
+/// The folder is gone and git will not delete the branch. The reference's removal counts the
+/// worktree as removed whatever its branch delete gives and only logs it (chunk-nxp9v23a.js, `jSe`,
+/// `ht`, by static reading), so the result names no worktree and carries no cleanup line; the
+/// branch stays.
 #[test]
-fn failed_branch_deletion_reports_only_the_remaining_branch() {
+fn failed_branch_deletion_is_not_reported() {
     let mut run = Held::new(&[], &[]);
     put(
         &run.dirs
@@ -377,10 +381,7 @@ fn failed_branch_deletion_reports_only_the_remaining_branch() {
     let result = run.finish();
     assert!(!run.path.exists() && run.branches().contains(&run.branch));
     assert!(!result.contains("worktreePath:"), "{result}");
-    assert!(
-        result.contains(&format!("could not delete branch {}", run.branch)),
-        "{result}"
-    );
+    assert!(!result.contains("Worktree cleanup"), "{result}");
 }
 
 #[test]

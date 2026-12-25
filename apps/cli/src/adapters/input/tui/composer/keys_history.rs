@@ -145,6 +145,7 @@ impl Composer {
         effects
             .into_iter()
             .filter(|effect| match effect {
+                Effect::History(text) if enter_run_menu::kept_out(text) => false,
                 Effect::History(text) => {
                     let new = self.history.last() != Some(text);
                     if new {
@@ -298,6 +299,11 @@ impl Composer {
                 self.last_esc = None;
                 self.esc = None;
                 self.restart_effort(now);
+                // The reference reads a cleared shell draft with its '!' (`P$t`,
+                // chunk-7efwbsvy.js).
+                if self.shell && secret::holds(&text.text()) {
+                    return Vec::new();
+                }
                 return vec![Effect::History(text)];
             }
             Key::Esc => {

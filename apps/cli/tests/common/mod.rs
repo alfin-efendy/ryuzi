@@ -250,6 +250,15 @@ impl FreshDirs {
         &self.root
     }
 
+    /// The workspace as Git Bash spells it when /tmp is the test root: `/tmp/` and the path of the
+    /// workspace below `test_root()`. A test process whose own keeper held the account's mount
+    /// table (`keep_bash_tmp`) sees it so; when another Git Bash process held the table, `pwd`
+    /// prints the drive form, `/d/...`, and a test that compares a path accepts both.
+    pub fn workspace_in_bash_tmp(&self) -> String {
+        let below = self.workspace.strip_prefix(test_root()).unwrap();
+        format!("/tmp/{}", below.to_string_lossy().replace('\\', "/"))
+    }
+
     /// The observed directory `name`, one of `OBSERVED`.
     pub fn dir(&self, name: &str) -> &Path {
         let index = OBSERVED.iter().position(|observed| *observed == name);

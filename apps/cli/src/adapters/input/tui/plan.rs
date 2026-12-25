@@ -158,8 +158,9 @@ impl Dialog {
         }
     }
 
-    pub fn on_feedback(&self) -> bool {
-        self.has_plan() && self.focus == 2
+    /// The feedback typed so far, while its field has the focus.
+    pub fn focused_feedback(&self) -> Option<&str> {
+        (self.has_plan() && self.focus == 2).then_some(self.feedback.as_str())
     }
 
     pub fn invalidate(&mut self) {

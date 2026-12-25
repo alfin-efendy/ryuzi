@@ -1670,6 +1670,37 @@ impl Viewed {
     }
 }
 
+impl Viewed {
+    /// Asserts that the sub-agent's footer row (row 39) of `screen` is the recording's step
+    /// `label` one but for the seconds, and ends at the same column.
+    #[track_caller]
+    fn compare_footer(&self, screen: &[String], label: &str) {
+        let steps = self.fixture["launches"][self.launch]["steps"].as_array();
+        let step = (steps.unwrap().iter())
+            .find(|step| step["label"] == label)
+            .unwrap();
+        let recorded = expanded(step["rows"]["39"].as_str().unwrap());
+        assert_eq!(
+            footer_row(&screen[39]),
+            footer_row(&recorded),
+            "{label}: {screen:#?}"
+        );
+        let (drawn, written) = (screen[39].chars().count(), recorded.chars().count());
+        assert_eq!(drawn, written, "{label}: {screen:#?}");
+    }
+}
+
+/// A sub-agent's footer row as what stands before its status and the status, with the seconds
+/// of its time left out: the recording's pad is as wide as its time is short.
+fn footer_row(row: &str) -> (String, String) {
+    let (left, status) = row.trim_end().rsplit_once("   ").unwrap();
+    let time = regex::Regex::new(r"^(\d+m )?\d+s").unwrap();
+    (
+        left.trim_end().to_owned(),
+        time.replace(status, "Ns").into_owned(),
+    )
+}
+
 /// A recorded row with its `{padN}` as spaces.
 fn expanded(row: &str) -> String {
     let pad = regex::Regex::new(r"\{pad(\d+)\}").unwrap();
@@ -2013,7 +2044,9 @@ fn subagent_progress_summary_is_filtered_and_cut_to_its_row() {
             s.conversation.agent_label(task) == label
         });
         let screen = shell.screen();
-        let row = regex::Regex::new(&format!(r"^❯ ● general-purpose  {drawn}\d+s$")).unwrap();
+        // The count is on the row since the first reply (subagent-view-activity-120x40.json).
+        let row = format!(r"^❯ ● general-purpose  {drawn}\d+s · ↓ 17 tokens$");
+        let row = regex::Regex::new(&row).unwrap();
         let found = screen.iter().find(|line| line.starts_with("❯ ●")).unwrap();
         assert!(row.is_match(found.trim_end()), "{label:?}: {screen:#?}");
         open.send(()).unwrap();
@@ -2039,6 +2072,78 @@ fn subagent_progress_summaries_stay_off_with_the_disable_switch() {
     open.send(()).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
     assert!(shows(&shell, "❯ ● general-purpose  Say SUB_VIEW "));
+}
+
+/// F12 R8: once a reply came, the footer row of a running sub-agent ends with the tokens of its
+/// last reply after its time, and the arrow is `↓` for a sub-agent that asked for a call
+/// (subagent-view-activity-120x40.json, the step enter).
+#[test]
+fn subagent_footer_row_counts_the_tokens_of_the_last_reply_while_it_runs() {
+    let viewed = Viewed::new(0);
+    let mut boot = Boot::default();
+    let (mut shell, _record, release, open) = viewing(&mut boot, &viewed, None);
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    viewed.compare_footer(&shell.screen(), "enter");
+    open.send(()).unwrap();
+}
+
+/// F12 R8: the finished row keeps its time and the tokens of its last reply, with `↓` for a
+/// sub-agent that asked for a call, as the label that replaced its description does
+/// (subagent-view-activity-120x40.json, the step ended).
+#[test]
+fn subagent_footer_row_ends_with_a_down_arrow_and_its_tokens_for_a_sub_agent_that_called() {
+    let viewed = Viewed::new(0);
+    let clock = Stepped::new();
+    let mut boot = Boot::default();
+    let on = summaries(&clock, &[]);
+    let (mut shell, record, release, open) = viewing_with(&mut boot, &viewed, None, on, Some("ok"));
+    release.send(viewed.reply(2)).unwrap();
+    shell.wait(|s| shows(s, "sub-one (2s)"));
+    clock.advance(Duration::from_secs(30));
+    shell.wait(|s| shows(s, "❯ ● general-purpose  ok "));
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    viewed.compare_footer(&shell.screen(), "ended");
+}
+
+/// F12 R8: a sub-agent that asked for no call has no count before its first reply, and its
+/// finished row draws `↑` (subagent-navigation-120x40.json, the steps after-enter and
+/// reopen-left; the source's arrow follows the last activity it recorded, chunk-7efwbsvy.js
+/// `slt`).
+#[test]
+fn subagent_footer_row_draws_an_up_arrow_for_a_sub_agent_that_made_no_call() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/subagent-navigation-120x40.json"
+    ))
+    .unwrap();
+    let run = &fixture["launches"][1];
+    let status = |label: &str| {
+        let step = (run["steps"].as_array().unwrap().iter())
+            .find(|step| step["label"] == label)
+            .unwrap();
+        footer_row(&expanded(step["rows"]["39"].as_str().unwrap())).1
+    };
+    let (mut provider, release) = held_agent(run, fixture["argv"][1].as_str().unwrap());
+    (provider.input_tokens, provider.output_tokens) = (12, 5);
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.enter(run["steps"][0]["input"][0]["text"].as_str().unwrap());
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    // The row of a sub-agent that ended stays while its view is open.
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    assert_eq!(footer_row(&shell.screen()[39]).1, status("after-enter"));
+    release.send(text("SUB_DOWN done")).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    shell.wait(|s| shows(s, "tokens"));
+    let screen = shell.screen();
+    assert_eq!(
+        footer_row(&screen[39]).1,
+        status("reopen-left"),
+        "{screen:#?}"
+    );
 }
 
 /// The calls of a group that returned are counted with the one that runs, and a Read before the

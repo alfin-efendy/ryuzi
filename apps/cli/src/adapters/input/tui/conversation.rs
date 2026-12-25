@@ -2761,17 +2761,16 @@ impl Conversation {
         }
     }
 
-    /// Whether the focus of a numbered prompt is on a text field: a permission choice's words
-    /// or the plan's feedback.
-    pub fn field_focused(&self) -> bool {
+    /// The words of the text field that has the focus in a numbered prompt: a permission
+    /// choice's words or the plan's feedback.
+    pub fn focused_field(&self) -> Option<&str> {
         match &self.panel {
-            Some(Panel::Permission(prompt)) => {
-                let rule_words = prompt.is_rule(prompt.focus)
-                    && matches!(&prompt.question.offer, Offer::Rule(rule) if rule.content.is_some());
-                rule_words || prompt.input(prompt.focus).is_some()
-            }
-            Some(Panel::Plan(dialog)) => dialog.on_feedback(),
-            _ => false,
+            Some(Panel::Permission(prompt)) => match &prompt.question.offer {
+                Offer::Rule(rule) if prompt.is_rule(prompt.focus) => rule.content.as_deref(),
+                _ => prompt.input(prompt.focus).map(|input| input.words.as_str()),
+            },
+            Some(Panel::Plan(dialog)) => dialog.focused_feedback(),
+            _ => None,
         }
     }
 
