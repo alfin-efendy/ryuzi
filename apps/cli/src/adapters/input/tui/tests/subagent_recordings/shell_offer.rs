@@ -1,6 +1,7 @@
 //! What the shell's Agent tool offers and starts: the fork type, a call that waits for its
-//! sub-agent, and a sub-agent whose Model needs consent (F12 R11 and R61). The recorded cases are
-//! those of fixtures/background/agent-shell-offer-120x40.json.
+//! sub-agent, isolation outside a repository, and a sub-agent whose Model needs consent (F12 R11,
+//! R12 and R61). The recorded cases are those of
+//! fixtures/background/agent-shell-offer-120x40.json.
 
 use super::*;
 use crate::domain::action::Outcome;
@@ -286,6 +287,27 @@ fn a_fork_with_isolation_remote_is_refused() {
     assert!(shell.screen().iter().any(|row| row.starts_with(shown)));
 }
 
+/// Isolation worktree outside a git repository starts nothing and says so under the call's row
+/// (R61), in Ryuzi's words: the comparator's name hooks that Ryuzi does not run.
+#[test]
+fn isolation_outside_a_repository_is_refused_under_its_row() {
+    let case = case("worktree-nogit");
+    let mut boot = Boot::default();
+    let (mut shell, record, _release) = delegating(&mut boot, &case);
+    shell.prompt("Delegate it.");
+    let id = case["agentCall"]["id"].as_str().unwrap();
+    let (refused, error) = answer(&record.provider.requests(), id);
+    let words = "the working directory is not in a git repository";
+    assert!(error && refused.contains(words), "{refused}");
+    assert_eq!(shell.conversation.agent_count(), 0);
+    let shown = |rows: &[String]| {
+        let title = rows.iter().position(|row| row == "● Agent(Side task)");
+        title.is_some_and(|at| rows[at + 1].starts_with("  ⎿ \u{a0}Error: "))
+    };
+    assert!(shown(&rows(&case, "launched")));
+    assert!(shown(&shell.screen()), "{:#?}", shell.screen());
+}
+
 /// A fork starts no fork, and its call of another type starts that sub-agent in the background.
 #[test]
 fn a_fork_starts_no_fork_of_its_own() {
@@ -360,7 +382,7 @@ fn a_call_waits_for_its_sub_agent_only_with_the_variable_false() {
 }
 
 /// A sub-agent whose Model another Provider serves is refused before it sends anything, in words
-/// of the shell, which is an interactive run (R61; ADR 0010).
+/// of the shell, which is an interactive run (R12; ADR 0010).
 #[test]
 fn a_sub_agents_model_that_needs_consent_is_refused_in_the_shells_words() {
     let call = json!({"id": "toolu_consent", "name": "Agent",
