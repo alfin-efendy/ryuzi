@@ -4182,7 +4182,7 @@ fn rewind_summary_attachment_starts_the_turn() {
         let mut boot = Boot::default();
         let (mut shell, _) =
             journal_shell(&mut boot, vec![text("Read.")], allow_bash(), None, &path);
-        shell.conversation = shell.conversation.with_attach(Box::new(|_| Mentioned {
+        shell.conversation = shell.conversation.with_attach(Box::new(|_, _| Mentioned {
             attached: vec![Attachment {
                 path: "notes.txt".into(),
                 reading: Reading::Whole,

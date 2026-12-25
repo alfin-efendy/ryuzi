@@ -499,7 +499,9 @@ impl Conversation {
         if self.busy()
             || !matches!(
                 self.panel,
-                None | Some(Panel::Background(_) | Panel::BackgroundExit(_))
+                None | Some(
+                    Panel::Background(_) | Panel::BackgroundExit(_) | Panel::WorktreeExit(_)
+                )
             )
         {
             return false;

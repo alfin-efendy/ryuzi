@@ -18,6 +18,7 @@ use super::unattended::{self, unattended_ssh, Unfinished};
 use crate::adapters::output::{files, process};
 use crate::domain::worktree::{self, Settings};
 
+pub mod leaving;
 pub(in crate::adapters::output) mod removal;
 
 /// Why no worktree was made.
@@ -271,8 +272,14 @@ fn prepare_folder(root: &Path, path: &Path) -> std::io::Result<()> {
 pub fn find(working: &Path, path: &Path) -> Option<worktree::Found> {
     let git = Git::here(working)?;
     let listed = git.registered(&working.join(path)).ok()??;
+    let runs = |lock: &String| {
+        let pid = crate::domain::removal::lock_pid(lock);
+        pid.is_some_and(|pid| pid != std::process::id() && !process::gone(pid))
+    };
     Some(worktree::Found {
         managed: listed.managed,
+        current: fs::canonicalize(working).ok() == fs::canonicalize(&listed.path).ok(),
+        held: listed.lock.filter(runs),
         path: listed.path,
         branch: listed.branch,
         repository: git.root,
@@ -448,27 +455,49 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
     if !discard && entry.head != base {
         return Err(Worktree(worktree::unverified(&session.path)));
     }
-    let target = session.path.to_string_lossy();
-    let mut args = vec!["worktree", "remove"];
-    if discard {
-        args.push("--force");
-    }
-    args.push(&target);
-    git.unlock(&session.path).map_err(Worktree)?;
-    // Git takes a junction for a folder of the worktree and deletes the files behind it, so the
-    // links go first; a link that cannot go keeps the worktree, as git's refusal does.
-    let removed = if removal::unlink_links(&session.path) {
-        git.run(repository, &args)
-    } else {
-        Err(removal::UNREMOVABLE_LINK.to_owned())
-    };
-    if let Err(error) = removed {
+    git.take_away(session, &entry, discard).map_err(Worktree)?;
+    // The reference counts the worktree as removed whatever comes of its branch
+    // (chunk-nxp9v23a.js, `ht`, by static reading). `Branch` only tells the caller which it was.
+    git.delete_branch(branch, &entry.head).map_err(|error| {
+        Branch(format!(
+            "Removed the worktree but could not delete branch {branch}: {error}"
+        ))
+    })?;
+    Ok(())
+}
+
+impl Git {
+    /// Takes the lock off the worktree `entry` of `session` and has git remove its folder.
+    fn take_away(
+        &self,
+        session: &worktree::Session,
+        entry: &Registration,
+        discard: bool,
+    ) -> Result<(), String> {
+        let repository = &session.repository;
+        let target = session.path.to_string_lossy();
+        let mut args = vec!["worktree", "remove"];
+        if discard {
+            args.push("--force");
+        }
+        args.push(&target);
+        self.unlock(&session.path)?;
+        // Git takes a junction for a folder of the worktree and deletes the files behind it, so
+        // the links go first; a link that cannot go keeps the worktree, as git's refusal does.
+        let removed = if removal::unlink_links(&session.path) {
+            self.run(repository, &args)
+        } else {
+            Err(removal::UNREMOVABLE_LINK.to_owned())
+        };
+        let Err(error) = removed else {
+            return Ok(());
+        };
         // A refused ExitWorktree leaves the Session here. Restore its lock for a retry
         // only if Git still lists the same checkout and nobody else has locked it.
         if session.path.join(".git").is_file() {
-            let current = git.registered(&session.path).map_err(|why| {
-                Worktree(format!("{error}. Could not check the worktree lock: {why}"))
-            })?;
+            let current = self
+                .registered(&session.path)
+                .map_err(|why| format!("{error}. Could not check the worktree lock: {why}"))?;
             if current.is_some_and(|now| {
                 now.managed
                     && now.path == entry.path
@@ -477,40 +506,31 @@ pub fn remove(session: &worktree::Session, discard: bool) -> Result<(), worktree
                     && now.lock.is_none()
             }) {
                 let reason = entry.lock.as_deref().expect("held lock");
-                git.run(
+                self.run(
                     repository,
                     &["worktree", "lock", "--reason", reason, &target],
                 )
-                .map_err(|why| {
-                    Worktree(format!(
-                        "{error}. Could not restore the worktree lock: {why}"
-                    ))
-                })?;
+                .map_err(|why| format!("{error}. Could not restore the worktree lock: {why}"))?;
             }
         }
-        return Err(Worktree(error));
+        Err(error)
     }
-    let reference = format!("refs/heads/{branch}");
-    let delete = || {
-        git.run(
-            repository,
-            &["update-ref", "--no-deref", "-d", &reference, &entry.head],
-        )
-    };
-    // The reference tries a branch git refused to delete once more after 100 ms, and counts the
-    // worktree as removed whatever comes of it (chunk-nxp9v23a.js, `Ai`, `ht`, by static
-    // reading). `Branch` only tells the caller which it was.
-    delete()
-        .or_else(|_| {
-            thread::sleep(BRANCH_PAUSE);
-            delete()
-        })
-        .map_err(|error| {
-            Branch(format!(
-                "Removed the worktree but could not delete branch {branch}: {error}"
-            ))
-        })?;
-    Ok(())
+
+    /// Deletes `branch` if it is still at `commit`. The reference tries a branch git refused to
+    /// delete once more after 100 ms (chunk-nxp9v23a.js, `Ai`, by static reading).
+    fn delete_branch(&self, branch: &str, commit: &str) -> Result<(), String> {
+        let reference = format!("refs/heads/{branch}");
+        let delete = || {
+            let args = ["update-ref", "--no-deref", "-d", &reference, commit];
+            self.run(&self.root, &args)
+        };
+        delete()
+            .or_else(|_| {
+                thread::sleep(BRANCH_PAUSE);
+                delete()
+            })
+            .map(|_| ())
+    }
 }
 
 /// Three random numbers for a generated name.
@@ -798,21 +818,60 @@ mod tests {
         assert_eq!(again(|| Err(met.to_owned())), Err(met.to_owned()));
     }
 
+    /// The ID of a process that has ended.
+    fn ended_process() -> u32 {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        child.id()
+    }
+
+    /// A worktree is found with the lock of another Ryuzi process that runs. This process's own
+    /// lock, that of a process that ended and one that is not Ryuzi's hold nothing.
+    #[test]
+    fn a_worktree_is_found_with_the_lock_that_holds_it() {
+        let scratch = Scratch::new("found-held");
+        let root = scratch.0.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let git = Git::at(&root).expect("git on PATH");
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "Probe"],
+            &["config", "user.email", "probe@example.invalid"],
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        ] {
+            git.run(&root, args).unwrap();
+        }
+        let made = make(&root, Some("c12wt"), &Settings::default(), 7).unwrap();
+        let target = made.path.to_string_lossy();
+        // The system's first process runs as long as the system does.
+        let first = if cfg!(windows) { 4 } else { 1 };
+        for (reason, holds) in [
+            (worktree::lock_reason("c12wt", first), true),
+            (worktree::agent_lock_reason("agent-a1", first), true),
+            (worktree::lock_reason("c12wt", std::process::id()), false),
+            (worktree::lock_reason("c12wt", ended_process()), false),
+            (format!("kept by hand (pid {first})"), false),
+        ] {
+            git.unlock(&made.path).unwrap();
+            git.run(&root, &["worktree", "lock", "--reason", &reason, &target])
+                .unwrap();
+            let found = find(&root, &made.path).unwrap();
+            assert_eq!(found.held, holds.then_some(reason));
+            assert!(!found.current);
+        }
+        // From the worktree itself, by a relative path too.
+        assert!(find(&made.path, &made.path).unwrap().current);
+        assert!(find(&made.path, Path::new(".")).unwrap().current);
+    }
+
     /// A resumed run's call makes the worktree its earlier attempt made: it is entered again only
     /// while nobody holds it and it is still on its own branch, with the commit it was made from.
     #[test]
     fn a_kept_agent_worktree_is_entered_only_unlocked_and_on_its_own_branch() {
-        /// The ID of a process that has ended.
-        fn ended_process() -> u32 {
-            let mut child = Command::new(std::env::current_exe().unwrap())
-                .arg("--list")
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
-            child.wait().unwrap();
-            child.id()
-        }
-
         let scratch = crate::adapters::output::profile::tests::Scratch::new("kept-worktree");
         let root = scratch.0.join("repo");
         fs::create_dir_all(&root).unwrap();

@@ -657,6 +657,40 @@ impl Running {
             }
             return;
         }
+        // A worktree call shows its own rows at once: where it moved the Session, or why not, and
+        // the interruption under a question that got no Yes
+        // (fixtures/background/worktree-shell-120x40.json, tools, rows and discard-no).
+        if let Some(title) = &call.moving {
+            let row = format!("● {title}");
+            let result = match report {
+                Report::Worktree { record, .. } if record.is_object() => {
+                    let mut rows = vec![row];
+                    for (index, shown) in tools::worktree::shown_rows(record).iter().enumerate() {
+                        let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+                        rows.push(format!("{lead}{}", web_permission_text(shown, false)));
+                    }
+                    transcript.push(Entry::SuccessfulCall(rows));
+                    self.call = None;
+                    // The words added to its Yes follow as a prompt row, as under a search.
+                    if let Some(line) = self.said.take() {
+                        transcript.push(Entry::prompt(line, Vec::new()));
+                    }
+                    return;
+                }
+                Report::Worktree { record, .. } => record.as_str().map(str::to_owned),
+                Report::Refused if !unwrapped(content).starts_with("InputValidationError") => {
+                    Some(format!("Error: {}", unwrapped(content)))
+                }
+                Report::Rejected => Some(INTERRUPTION.to_owned()),
+                _ => None,
+            };
+            if let Some(result) = result {
+                let result = vec![web_permission_text(&result, false).into_owned()];
+                transcript.push(Entry::Answered { row, result });
+                self.call = None;
+                return;
+            }
+        }
         // A monitor that started shows its call and its task with the timeout in force at once
         // (fixtures/background/bg-monitor-tty-120x40.json, MON_T1: '● Monitor(m)' and '⎿  Monitor
         // started · task {taskId} · timeout 10s').
@@ -966,6 +1000,8 @@ pub(super) struct Call {
     timeout: Option<String>,
     /// A Cron call's row, as it shows once it ran.
     scheduling: Option<String>,
+    /// An EnterWorktree or ExitWorktree call's row.
+    moving: Option<String>,
     /// A Workflow call's row, compact and as the detailed transcript shows it.
     workflow: Option<(String, String)>,
     /// The row of a call that is named and joins no group ([`own_calls`]).
@@ -1099,6 +1135,7 @@ impl Call {
             web_target: None,
             timeout: None,
             scheduling: None,
+            moving: None,
             workflow: None,
             own,
             pattern: None,
@@ -1167,6 +1204,10 @@ impl Call {
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
         self.scheduling = tools::cron::is_tool(&call.name).then(|| tools::cron::call_title(call));
+        self.moving = tools::worktree::is_tool(&call.name).then(|| {
+            let title = tools::worktree::call_title(call);
+            web_permission_text(&title, false).into_owned()
+        });
         self.timeout = (call.name == tools::monitor::SPEC.name)
             .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
             .flatten()
@@ -1251,6 +1292,10 @@ impl Call {
         // Its row alone, while it is reviewed and until it is answered
         // (workflow-shell-120x40.json, r-rich).
         if let Some((title, _)) = &self.workflow {
+            return view::call_rows(blink, title, width);
+        }
+        // So does a worktree call's (worktree-shell-120x40.json, rows, ask).
+        if let Some(title) = &self.moving {
             return view::call_rows(blink, title, width);
         }
         if let Some(server) = &self.server {

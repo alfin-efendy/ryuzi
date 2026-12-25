@@ -138,8 +138,11 @@ pub struct Judgement {
     pub persistent_loops: bool,
     /// The level of `--proactivity`, told to every conversation of the Session.
     pub(super) proactivity: Option<proactivity::Level>,
-    /// In a background Session's own process, what holds its writes; the worktree tools are
-    /// offered there (F12 R54). Sub-agents share it.
+    /// The worktree EnterWorktree put the Session in, or the launch with `-w`, until ExitWorktree
+    /// takes it out. The shell asks about it when it ends (F12 R58).
+    pub worktree: Option<crate::domain::worktree::Session>,
+    /// In a background Session's own process, what holds its writes (F12 R54). Sub-agents share
+    /// it.
     pub(super) background: Option<crate::domain::isolation::Isolation>,
 }
 
@@ -331,13 +334,6 @@ impl Judgement {
                 && (matches!(self.agents, agent::Scope::Child(_))
                     || self.shell_missing
                     || self.policy.disables("Bash", None)))
-            // EnterWorktree and ExitWorktree are print mode's and a background Session's (F12 R54):
-            // an interactive shell's are not built yet (F12 R58). A sub-agent is offered both, and
-            // refused what would move it (fixtures/background/subagent-worktree-print.json,
-            // child-enter).
-            || (worktree::is_tool(name)
-                && self.entrypoint == Entrypoint::Shell
-                && self.background.is_none())
             // ScheduleWakeup paces the main conversation's loop: no sub-agent is offered it.
             || (name == wakeup::NAME && matches!(self.agents, agent::Scope::Child(_)))
             // A sub-agent in the background is offered no Cron tool, one in the foreground is
@@ -798,6 +794,7 @@ impl<E: Effects> Actions<E> {
                 keep_loops: false,
                 persistent_loops: false,
                 proactivity: None,
+                worktree: None,
                 background: None,
             })),
             effects,
@@ -824,7 +821,7 @@ impl<E: Effects> Actions<E> {
             starter: None,
             mate_starter: None,
             arrivals: std::sync::mpsc::channel(),
-            worktree: None,
+            agreed: None,
             moved: None,
             pictured: None,
             workflows: Default::default(),
@@ -1032,7 +1029,8 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Replace grants in place so the policy editor and tool inventory see the
-    /// same launch settings as the next Turn.
+    /// same launch settings as the next Turn. `places` begin in the folder of the launch, so
+    /// the Session is in a worktree only when the launch made it with `-w`.
     pub fn restore_permissions(
         &mut self,
         policy: Policy,
@@ -1040,7 +1038,10 @@ impl<E: Effects> Actions<E> {
         service: web_search::Service,
     ) {
         self.proposed = None;
+        self.moved = None;
         let mut judged = self.judged();
+        let entered = judged.worktree.take();
+        judged.worktree = entered.filter(|entered| entered.launched_from.is_some());
         judged.policy = policy;
         judged.places = places;
         judged.web_search = service;

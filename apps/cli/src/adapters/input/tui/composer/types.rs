@@ -2,6 +2,7 @@
 //! and the @ list's paths and the index read for it.
 
 use std::fmt::Debug;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -224,8 +225,13 @@ pub(super) enum List {
 /// marker, then a 12-cell name column (fixtures/discovery/argument-rows-and-hidden-commands-120x40.json).
 pub(super) const CHOICE_COLUMN: usize = 16;
 
-/// Where the @ list finds paths. The shell gives the composer the Workspace's files.
+/// Where the @ list finds paths. The shell gives the composer the files of the folder the Session
+/// works in.
 pub trait Paths: Debug + Send + Sync {
+    /// The folder the paths are read from now.
+    fn folder(&self) -> PathBuf {
+        PathBuf::new()
+    }
     /// The entries a bare '@' lists.
     fn top_level(&self) -> Vec<String>;
     /// The index a query searches; it may take a while in a large Workspace.
@@ -260,21 +266,24 @@ pub(super) enum Look {
     Failed,
 }
 
-/// The source of the @ list's paths, and the index a query searches, read on a worker thread
-/// that the first '@' starts, so that no key waits for it. A query before the index is read
-/// finds only agents; the composer makes its list again when the index arrives.
+/// The source of the @ list's paths, and the index of `folder` a query searches, read on a worker
+/// thread that the first '@' there starts, so that no key waits for it. A query before the index
+/// is read finds only agents; the composer makes its list again when the index arrives.
 #[derive(Debug)]
 pub(super) struct Files {
     pub(super) source: Arc<dyn Paths>,
     pub(super) index: Reading,
+    pub(super) folder: PathBuf,
 }
 
 impl Files {
-    /// Starts reading the index at `now`, the first time.
+    /// Starts reading the index at `now`, the first time and after a move to another folder.
     pub(super) fn start(&mut self, now: Instant) {
-        if !matches!(self.index, Reading::Idle) {
+        let folder = self.source.folder();
+        if !matches!(self.index, Reading::Idle) && self.folder == folder {
             return;
         }
+        self.folder = folder;
         let (sender, receiver) = mpsc::channel();
         let source = Arc::clone(&self.source);
         let worker = thread::Builder::new()

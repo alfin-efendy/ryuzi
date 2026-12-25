@@ -126,7 +126,8 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .transcript_path()
 }
 
-/// Saves a rule a prompt's second choice allows from now on, in the workspace's local settings.
+/// Saves a rule a prompt's second choice allows from now on, in the local settings of the folder
+/// the Session works in.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
 
 /// The spinner's frames, played forward then back as the comparator plays its own on terminals
@@ -205,8 +206,8 @@ pub struct Pin {
 /// was not saved.
 pub type Save =
     Box<dyn FnMut(crate::adapters::output::settings::ModelEdit<'_>) -> Result<(), String>>;
-/// Reads what a prompt's mentions attach.
-pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
+/// Reads what a prompt's mentions attach from the folder the Session works in.
+pub type Attach = Box<dyn Fn(&str, &std::path::Path) -> Mentioned>;
 
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
@@ -1373,6 +1374,7 @@ struct Submission {
 enum Panel {
     Background(super::background_panel::Panel),
     BackgroundExit(super::background_exit::Dialog),
+    WorktreeExit(super::worktree_exit::Dialog),
     /// The offer of a trial of the fullscreen renderer.
     Offer(super::fullscreen_offer::Offer),
     Status {
@@ -2090,11 +2092,15 @@ impl Conversation {
         tools::judged(&self.judgement).shell_mode()
     }
 
-    /// The folder a background Session works in, which EnterWorktree and ExitWorktree move.
+    /// The worktree the Session is in, if it is in one.
+    pub(super) fn worktree(&self) -> Option<crate::domain::worktree::Session> {
+        tools::judged(&self.judgement).worktree.clone()
+    }
+
+    /// The folder the Session works in, which EnterWorktree and ExitWorktree move.
     pub(super) fn moved_folder(&self) -> Option<std::path::PathBuf> {
         let judged = tools::judged(&self.judgement);
-        let root = judged.places.root().filter(|_| self.hosted);
-        root.map(std::path::Path::to_path_buf)
+        judged.places.root().map(std::path::Path::to_path_buf)
     }
 
     pub(super) fn refresh_skills(&self, catalog: super::Catalog) -> super::Catalog {
@@ -2752,12 +2758,17 @@ impl Conversation {
     }
 
     pub(super) fn exit_on_interrupt(&self) -> bool {
-        self.background_exit_open()
+        self.exit_dialog_open()
             || matches!(&self.panel, Some(Panel::Rewind(picker)) if picker.exit_on_interrupt())
     }
 
     pub(super) fn background_exit_open(&self) -> bool {
         matches!(self.panel, Some(Panel::BackgroundExit(_)))
+    }
+
+    /// Whether the person is asked about what the end of the Session takes with it.
+    pub(super) fn exit_dialog_open(&self) -> bool {
+        self.background_exit_open() || self.worktree_exit_open()
     }
 
     pub(super) fn panel_open(&self) -> bool {
@@ -2836,7 +2847,7 @@ impl Conversation {
             Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
                 Some(true)
             }
-            Some(Panel::Plan(_) | Panel::BackgroundExit(_)) => Some(false),
+            Some(Panel::Plan(_) | Panel::BackgroundExit(_) | Panel::WorktreeExit(_)) => Some(false),
             _ => None,
         }
     }

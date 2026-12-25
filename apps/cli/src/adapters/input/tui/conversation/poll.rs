@@ -388,6 +388,8 @@ impl Conversation {
                     // under the call's rows (team-in-process-120x40.json, t-stop).
                     let stop = matches!(&event, Event::Answered { content, .. }
                         if tools::team::stopped_teammate(content).is_some());
+                    let moved = matches!(&event, Event::Answered { report, .. }
+                        if matches!(report, Report::Worktree { .. }));
                     running.tool_event(
                         event,
                         now,
@@ -401,6 +403,11 @@ impl Conversation {
                         transcript,
                         &mut self.usage,
                     );
+                    // The calls after a worktree call name their files from the folder it moved
+                    // to (worktree-shell-120x40.json, dirty-keep: 'Write(dirty.txt)').
+                    if moved {
+                        self.places = Some(tools::judged(&self.judgement).places.clone());
+                    }
                     if stop {
                         self.agents.refresh_mates(now);
                         transcript.extend(self.agents.mates.completion(&self.preferences));

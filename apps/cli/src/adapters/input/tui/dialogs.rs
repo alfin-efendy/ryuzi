@@ -184,10 +184,9 @@ impl Dialog<'_> {
 /// row below the cursor, as the comparator does.
 fn declined(code: u8) -> Answer {
     Answer::End(Ending {
-        code,
         message: view::declined().into(),
         spare_row: code == 1,
-        block: None,
+        ..quit(code)
     })
 }
 
