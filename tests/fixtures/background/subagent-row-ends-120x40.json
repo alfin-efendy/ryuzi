@@ -1,6 +1,6 @@
 {
   "case": "subagent-row-ends-120x40",
-  "evidenceId": "tip-row-recordings: driver/tr_cases.py, cases failed (run-1), stopped (run-2), resume-called, resume-nocall, resume-unnamed, resume-named, named-ended and two-rows (run-1); driver/rv_cases.py, cases two-rows-second and two-rows-failed (run-1); tip-t-agent-rows: driver/ar_cases.py, cases stopped-busy (run-2), stopped-view, stopped-launch, view-stopped and view-escape (run-1); driver/rvw_cases.py, cases view-other-x, stopped-interrupt and stopped-clear (run-2), stopped-lasts, stopped-view-lasts, failed-lasts, view-escape-busy, two-lasts, two-clear and taskstop-x (run-1), pin 22c67de30d21ccd5",
+  "evidenceId": "tip-row-recordings: driver/tr_cases.py, cases failed (run-1), stopped (run-2), resume-called, resume-nocall, resume-unnamed, resume-named, named-ended and two-rows (run-1); driver/rv_cases.py, cases two-rows-second and two-rows-failed (run-1); tip-t-agent-rows: driver/ar_cases.py, cases stopped-busy (run-2), stopped-view, stopped-launch, view-stopped and view-escape (run-1); driver/rvw_cases.py, cases view-other-x, stopped-interrupt and stopped-clear (run-2), stopped-lasts, stopped-view-lasts, failed-lasts, view-escape-busy, two-lasts, two-clear, taskstop-x and stopped-clear (run-1), pin 22c67de30d21ccd5",
   "family": "F12",
   "status": "characterized",
   "platform": "Windows",
@@ -5905,6 +5905,209 @@
         }
       ],
       "end": "The two Ctrl+C did not end the program while its view or row was focused; the harness ended it."
+    },
+    {
+      "label": "stopped-clear-run-1",
+      "case": "stopped-clear",
+      "note": "/clear with the stopped row there: it waits for the notification's Turn, and the row stays in the cleared conversation, whose first request, What now?, holds no notification.",
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "env": {},
+      "queue": {
+        "CHILD_ALPHA": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_a1",
+                "name": "Read",
+                "input": {
+                  "file_path": "{ws}\\note.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 1200,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "ALPHA_DONE"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 60000
+          }
+        ],
+        "main": [
+          {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ag",
+                "name": "Agent",
+                "input": {
+                  "description": "Worker Alpha",
+                  "prompt": "CHILD_ALPHA: read note.txt, then report.",
+                  "subagent_type": "general-purpose",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "LAUNCHED"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            },
+            "heldMs": 40000
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_1"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_2"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_3"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_4"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "text": "MAIN_TAIL_5"
+              }
+            ],
+            "usage": {
+              "input_tokens": 12,
+              "output_tokens": 5
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "stopped",
+          "atMs": 35138,
+          "input": "Down, Down, x; the sub-agent's reply after its Read is held, and so is the main conversation's next reply",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Start the work.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "31": "· Zesting… (29s · ↓ 5 tokens)",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  enter to view · x to clear",
+            "38": "  ● main",
+            "39": "❯ ◯ general-purpose  Worker Alpha{pad56}stopped · 26s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "cleared",
+          "atMs": 51391,
+          "input": "Escape, then /clear and Enter, once that reply came and the notification's Turn began",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ /clear",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad56}stopped · 26s · ↓ 1.2k tokens"
+          }
+        },
+        {
+          "label": "next",
+          "atMs": 56847,
+          "input": "What now? and Enter",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ /clear",
+            "8": "❯ What now?",
+            "10": "● MAIN_TAIL_2",
+            "12": "✻ Cogitated for 0s · done {clock}",
+            "33": "{rule120}",
+            "34": "❯",
+            "35": "{rule120}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Worker Alpha{pad56}stopped · 26s · ↓ 1.2k tokens"
+          }
+        }
+      ]
     },
     {
       "label": "two-lasts-run-1",
