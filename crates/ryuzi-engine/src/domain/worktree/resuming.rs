@@ -45,7 +45,7 @@ pub enum Place {
     /// A checkout of the repository whose main one is at `repository`.
     Checkout {
         repository: PathBuf,
-        /// The lock an earlier process of the Session left on it.
+        /// The lock an ended process left on it.
         left: Option<String>,
     },
 }
@@ -104,13 +104,14 @@ pub fn start(stay: Stay, place: Place) -> Start {
         Place::Checkout { repository, left } => {
             // A journal gives no right to a branch that does not carry the worktree's name.
             let own = made_on(&path);
+            let made_from = stay.made_from.filter(|_| stay.branch == own);
             return Start::In(Session {
                 original: stay.original,
                 path,
-                made_from: stay.made_from.filter(|_| stay.branch == own),
                 branch: stay.branch,
                 repository,
-                lock: left,
+                lock: left.filter(|_| made_from.is_some()),
+                made_from,
             });
         }
     };

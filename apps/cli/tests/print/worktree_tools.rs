@@ -21,6 +21,8 @@ use std::process::Stdio;
 
 #[path = "worktree_tools/resuming.rs"]
 mod resuming;
+#[path = "worktree_tools/sharing.rs"]
+mod sharing;
 
 const TOOLS: [&str; 2] = ["EnterWorktree", "ExitWorktree"];
 

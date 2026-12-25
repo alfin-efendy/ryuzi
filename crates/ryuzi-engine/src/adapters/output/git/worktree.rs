@@ -840,7 +840,7 @@ mod tests {
     }
 
     /// The ID of a process that has ended.
-    fn ended_process() -> u32 {
+    pub(super) fn ended_process() -> u32 {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .arg("--list")
             .stdout(Stdio::null())

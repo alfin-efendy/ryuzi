@@ -1,0 +1,169 @@
+//! Two Sessions at one worktree (f12-background-and-delegated-work/81): while a Session works in
+//! it, another Session, a second launch or `ryuzi rm` neither takes it over nor removes it.
+//! Ryuzi's own rules, not recorded.
+
+use super::*;
+use std::path::PathBuf;
+use std::process::{Child, Command};
+
+/// A repository and the Provider all its Sessions send to, which answers with the calls `calls`
+/// in order; None is a text that ends the Turn.
+struct Shared {
+    dirs: FreshDirs,
+    mock: MockProvider,
+}
+
+type Reply = Option<(&'static str, Value)>;
+
+const DONE: Reply = None;
+
+fn select() -> Reply {
+    let query = json!({"query": "select:EnterWorktree,ExitWorktree"});
+    Some(("ToolSearch", query))
+}
+
+fn exit_remove() -> Reply {
+    Some(("ExitWorktree", json!({"action": "remove"})))
+}
+
+impl Shared {
+    fn new(replies: &[Reply]) -> Shared {
+        let dirs = FreshDirs::new();
+        repository(&dirs, &[]);
+        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        let mut args = Vec::new();
+        for (n, reply) in replies.iter().enumerate() {
+            let message = format!("msg_{n}");
+            let script = match reply {
+                Some((name, input)) => {
+                    tool_use_script(&message, &call(n), name, &input.to_string())
+                }
+                None => text_script(&message, "Done."),
+            };
+            let file = dirs.harness().join(format!("reply-{n}.sse"));
+            fs::write(&file, script).unwrap();
+            args.push("--queue-events".to_owned());
+            args.push(file.to_string_lossy().into_owned());
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(dirs.harness(), &args);
+        Shared { dirs, mock }
+    }
+
+    fn tree(&self) -> PathBuf {
+        folders_path(&self.dirs, "c12wt")
+    }
+
+    fn start(&self, args: &[&str]) -> Child {
+        let mut command: Command = self.dirs.command(args);
+        command
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", self.mock.base_url())
+            .env("PATH", path_with_git())
+            .envs(git_environment(&self.dirs))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command.spawn().unwrap()
+    }
+
+    /// A print launch with `args`.
+    fn session(&self, args: &[&str]) -> Child {
+        let print = ["-p", "Go on.", "--output-format", "stream-json"];
+        let print = [&print[..], &["--verbose", "--allowedTools", "Bash"], args];
+        self.start(&print.concat())
+    }
+
+    /// The Session that made the worktree c12wt, for the first three replies.
+    fn made(&self) -> String {
+        let records = records(self.session(&[]));
+        records[0]["session_id"].as_str().unwrap().to_owned()
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        git(&self.dirs, &self.dirs.workspace, args)
+    }
+
+    /// The lock git lists on the only worktree.
+    fn lock(&self) -> Option<String> {
+        let listed = self.git(&["worktree", "list", "--porcelain"]);
+        let mut lines = listed.lines();
+        lines.find_map(|line| line.strip_prefix("locked ").map(str::to_owned))
+    }
+}
+
+/// The id of the call in the reply `n`.
+fn call(n: usize) -> String {
+    format!("toolu_{n}")
+}
+
+/// What a launch printed until it ended.
+fn records(child: Child) -> Vec<Value> {
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines = stdout.lines();
+    lines
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// The result of the call in the reply `n`.
+fn said(records: &[Value], n: usize) -> String {
+    content(&answer("sharing", records, &call(n))["message"]["content"][0])
+}
+
+/// The resumed Session locks its worktree for its own process. A launch with `-w` of that name
+/// enters the worktree without a right to it, and `rm` of a job that names it leaves it.
+#[test]
+fn a_resumed_session_keeps_others_off_its_worktree() {
+    let wait = "for n in $(seq 300); do [ -f ../../../../go ] && break; sleep 0.1; done; pwd";
+    let shared = Shared::new(&[
+        select(),
+        Some(("EnterWorktree", json!({"name": "c12wt"}))),
+        DONE,
+        Some(("Bash", json!({"command": wait}))),
+        select(),
+        exit_remove(),
+        DONE,
+        DONE,
+    ]);
+    let session = shared.made();
+    let first = shared.session(&["--resume", &session]);
+    super::super::wait_for_mock_request(&shared.mock, 4, "the resumed Session");
+    let pid = first.id();
+    let held = format!("ryuzi session c12wt (pid {pid})");
+    assert_eq!(shared.lock().as_ref(), Some(&held));
+
+    let second = records(shared.session(&["-w", "c12wt"]));
+    let refused = said(&second, 5);
+    assert!(refused.contains("not the owner"), "{refused}");
+
+    let job = shared.dirs.dir("config").join("jobs").join("0c12c12c");
+    fs::create_dir_all(&job).unwrap();
+    let ws = &shared.dirs.workspace;
+    let record = json!({
+        "short": "0c12c12c", "sessionId": session, "cwd": ws, "originCwd": ws,
+        "state": "stopped", "tempo": "idle", "detail": "stopped", "template": "bg",
+        "intent": "Say hello.", "createdAt": 1, "updatedAt": 1,
+        "worktreePath": shared.tree(), "worktreeBranch": "worktree-c12wt",
+    });
+    fs::write(job.join("state.json"), record.to_string()).unwrap();
+    let kept = shared
+        .start(&["rm", "0c12c12c"])
+        .wait_with_output()
+        .unwrap();
+    let kept = String::from_utf8(kept.stdout).unwrap();
+    assert!(
+        kept.contains(&format!("still running (pid {pid})")),
+        "{kept}"
+    );
+
+    assert_eq!(shared.lock(), Some(held));
+    assert!(shared.tree().join("README.md").is_file());
+    fs::write(shared.dirs.harness().join("go"), "").unwrap();
+    let folder = said(&records(first), 3);
+    assert!(folder.trim_end().ends_with("/c12wt"), "{folder}");
+}

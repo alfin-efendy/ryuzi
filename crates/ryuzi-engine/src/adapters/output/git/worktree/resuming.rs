@@ -12,7 +12,10 @@ use crate::domain::removal::lock_pid;
 use crate::domain::worktree::resuming::{self, Place, Start, Stay};
 use crate::domain::worktree::{self, Session};
 
-/// Where the Session whose journal keeps `stay` starts, resumed from `launch`.
+/// Where the Session whose journal keeps `stay` starts, resumed from `launch` by this process. Its
+/// own worktree is locked for this process unless another holds it: the lock of the ended one would
+/// hold nobody off, and `-w` of that name or `rm` could take the worktree away under the Session.
+/// The comparator leaves that lock (print-kept-twice).
 pub fn start(mut stay: Stay, launch: &Path) -> Start {
     let place = place(&stay, launch);
     // A journal does not say where the Session may write once it leaves the worktree: that is
@@ -26,7 +29,14 @@ pub fn start(mut stay: Stay, launch: &Path) -> Start {
     if !within && !same(&stay.original, launch) {
         stay.original = back;
     }
-    resuming::start(stay, place)
+    let mut start = resuming::start(stay, place);
+    if let Start::In(session) = &mut start {
+        if let Some(git) = Git::at(&session.repository).filter(|_| session.owned()) {
+            // One that cannot be locked is entered all the same.
+            let _ = git.lock_for(session, std::process::id());
+        }
+    }
+    start
 }
 
 fn place(stay: &Stay, launch: &Path) -> Place {
@@ -127,14 +137,8 @@ pub(super) fn existing(working: &Path, name: &str, pid: u32) -> Result<Option<Se
     if entry.held() {
         return Ok(Some(session));
     }
-    if entry.lock.is_some() {
-        git.unlock(&session.path).map_err(Refusal::Creating)?;
-    }
-    let lock = worktree::lock_reason(name, pid);
-    let target = session.path.to_string_lossy();
-    git.run(&git.root, &["worktree", "lock", "--reason", &lock, &target])
-        .map_err(Refusal::Creating)?;
-    session.lock = Some(lock);
+    session.lock.clone_from(&entry.lock);
+    git.lock_for(&mut session, pid).map_err(Refusal::Creating)?;
     session.made_from = (entry.branch == resuming::made_on(&session.path))
         .then(|| git.started_at(&session.path, &entry.head))
         .flatten();
@@ -142,6 +146,23 @@ pub(super) fn existing(working: &Path, name: &str, pid: u32) -> Result<Option<Se
 }
 
 impl Git {
+    /// Locks the worktree of `session` for the process `pid`, in place of the lock `session` has.
+    fn lock_for(&self, session: &mut Session, pid: u32) -> Result<(), String> {
+        if session.lock.is_some() {
+            self.unlock(&session.path)?;
+            session.lock = None;
+        }
+        let name = worktree::name(&session.path).unwrap_or_default();
+        let lock = worktree::lock_reason(&name, pid);
+        let target = session.path.to_string_lossy();
+        self.run(
+            &self.root,
+            &["worktree", "lock", "--reason", &lock, &target],
+        )?;
+        session.lock = Some(lock);
+        Ok(())
+    }
+
     /// The commit the worktree at `path` with the HEAD `head` was made from: the one recorded
     /// with it, or else the last one it shares with the main checkout, so that all its own
     /// commits count as work.
@@ -161,7 +182,8 @@ impl Git {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::super::{create, tests::junction, Settings};
+    use super::super::tests::{ended_process, junction};
+    use super::super::{create, Settings};
     use super::*;
     use crate::adapters::output::journal::{Entrypoint, Projects, Writer};
     use crate::adapters::output::profile::tests::Scratch;
@@ -191,6 +213,12 @@ mod tests {
 
         fn git(&self, args: &[&str]) {
             Git::at(&self.root).unwrap().run(&self.root, args).unwrap();
+        }
+
+        /// The reason git lists for the lock on the worktree at `path`.
+        fn lock(&self, path: &Path) -> Option<String> {
+            let git = Git::at(&self.root).unwrap();
+            git.registered(path).unwrap().unwrap().lock
         }
 
         /// git removes the worktree, and the branch stays.
@@ -257,7 +285,7 @@ mod tests {
         root.to_path_buf()
     }
 
-    /// The worktree itself is entered as the Session's own, with the lock its last process left.
+    /// The worktree itself is entered as the Session's own.
     #[test]
     fn a_registered_worktree_is_entered_again() {
         let bench = Bench::new("resumed-kept");
@@ -266,6 +294,74 @@ mod tests {
         };
         assert_eq!(entered, bench.made);
         assert!(entered.owned() && entered.lock.is_some());
+    }
+
+    /// Its own worktree is locked for the process that resumes the Session, where the one before
+    /// left its lock or none is there. Another running process keeps its own.
+    #[test]
+    fn the_sessions_own_worktree_is_locked_for_the_process_that_resumes_it() {
+        let bench = Bench::new("resumed-locked");
+        let path = bench.made.path.clone();
+        let shown = path.to_string_lossy().into_owned();
+        let lock = || bench.lock(&path);
+        let relock = |reason: &str| {
+            if lock().is_some() {
+                bench.git(&["worktree", "unlock", &shown]);
+            }
+            bench.git(&["worktree", "lock", "--reason", reason, &shown]);
+        };
+        let resumed = || match bench.resumed(&path) {
+            Start::In(session) => session,
+            Start::Out(out) => panic!("{out:?}"),
+        };
+        let ours = worktree::lock_reason("c12wt", std::process::id());
+
+        relock(&worktree::lock_reason("c12wt", ended_process()));
+        assert_eq!(resumed().lock.as_ref(), Some(&ours));
+        assert_eq!(lock().as_ref(), Some(&ours));
+
+        bench.git(&["worktree", "unlock", &shown]);
+        assert_eq!(resumed().lock.as_ref(), Some(&ours));
+        assert_eq!(lock().as_ref(), Some(&ours));
+
+        let mut other = std::process::Command::new("cmd")
+            .args(["/D", "/Q", "/K"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        for theirs in [
+            worktree::lock_reason("c12wt", other.id()),
+            "kept by hand".to_owned(),
+        ] {
+            relock(&theirs);
+            let session = resumed();
+            assert_eq!(session.lock, None);
+            assert_eq!(lock(), Some(theirs));
+            assert!(super::super::remove(&session, true).is_err());
+            assert!(path.join(".git").is_file());
+        }
+        other.kill().unwrap();
+        other.wait().unwrap();
+    }
+
+    /// The lock of a worktree the Session only entered is not its to take or to release.
+    #[test]
+    fn the_lock_of_a_worktree_that_is_not_the_sessions_own_stays() {
+        let bench = Bench::new("resumed-lock-of-another");
+        let git = Git::at(&bench.root).unwrap();
+        let far = bench.scratch.0.join("far");
+        let path = far.to_string_lossy();
+        bench.git(&["worktree", "add", "-q", "-b", "far", &path, "HEAD"]);
+        let left = worktree::lock_reason("far", ended_process());
+        git.run(&bench.root, &["worktree", "lock", "--reason", &left, &path])
+            .unwrap();
+        let Start::In(entered) = bench.resumed(&far) else {
+            panic!("not entered");
+        };
+        assert_eq!(entered.lock, None);
+        super::super::unlock(&entered).unwrap();
+        assert_eq!(bench.lock(&far), Some(left));
     }
 
     /// A changed journal does not lead the Session into a folder of the repository that is no
