@@ -2694,6 +2694,14 @@ fn dialog_clicks_on_the_fullscreen_offer() {
     dialog_clicks::offer();
 }
 
+/// permissions-answer-clicks-120x40.json, the questions of /permissions (f02-terminal-interaction
+/// R22).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dialog_clicks_on_the_answers_of_permissions() {
+    dialog_clicks::permissions_answers();
+}
+
 /// window-activation-clicks-120x40.json, perm_early (f02-terminal-interaction R65): the click
 /// that comes with the window's focus leaves the Bash prompt as it was, and the next one answers
 /// it. The focus report and the click are one write, so that no wait separates them.

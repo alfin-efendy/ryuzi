@@ -203,11 +203,20 @@ impl Launch {
 
     /// The last `--permission-mode <mode>` among its options, if any.
     fn permission_mode_option(&self) -> Vec<String> {
-        (self.options.iter())
-            .rposition(|word| word == "--permission-mode")
-            .and_then(|at| self.options.get(at..at + 2))
-            .map(<[String]>::to_vec)
-            .unwrap_or_default()
+        permission_mode_option(&self.options)
+    }
+
+    /// Starts it in the permission mode its job `job` keeps, which the person may have changed in
+    /// the Session, in place of its own.
+    pub fn take_kept_mode(&mut self, job: &Value) {
+        let kept = permission_mode_option(&kept_options(job));
+        let own = (self.options.iter()).rposition(|word| word == "--permission-mode");
+        match (own, kept.last()) {
+            (Some(at), Some(mode)) if at + 1 < self.options.len() => {
+                self.options[at + 1].clone_from(mode);
+            }
+            _ => self.options.extend(kept),
+        }
     }
 
     /// The arguments a crashed Session's process starts again with (chunk-dmyq58fg.js `gt`): with
@@ -364,6 +373,38 @@ impl Launch {
         }
         job
     }
+}
+
+/// The last `--permission-mode <mode>` among `options`, if any.
+fn permission_mode_option(options: &[String]) -> Vec<String> {
+    (options.iter())
+        .rposition(|word| word == "--permission-mode")
+        .and_then(|at| options.get(at..at + 2))
+        .map(<[String]>::to_vec)
+        .unwrap_or_default()
+}
+
+/// The permission mode among the options `job` keeps, if any.
+pub fn kept_mode(job: &Value) -> Option<String> {
+    permission_mode_option(&kept_options(job)).pop()
+}
+
+/// Keeps `mode`, the one the person changed the Session of `job` to, as the last of the options
+/// it starts with again, in place of an earlier one, the agent view's inherited one included
+/// (background-wake-120x40.json `expected.mode`). A word that only reads like the option, as the
+/// value of another one, is followed by no mode and stays.
+pub fn keep_mode(job: &mut Value, mode: Mode) {
+    let mut options = kept_options(job);
+    while let Some(at) = options.windows(2).position(|pair| {
+        matches!(
+            &pair[0][..],
+            "--permission-mode" | "--inherit-permission-mode"
+        ) && Mode::parse(&pair[1]).is_some()
+    }) {
+        options.drain(at..at + 2);
+    }
+    options.extend(["--permission-mode", mode.name()].map(str::to_owned));
+    job["respawnFlags"] = options.into();
 }
 
 /// The Session options a background launch hands to its Session's process
@@ -532,7 +573,7 @@ pub fn resumption(value: &str, holding: Holding) -> Resumption {
 }
 
 /// Only 8 lowercase hexadecimal digits name a job (chunk-06334fgv.js `Fe`).
-pub(crate) fn is_short(short: &str) -> bool {
+pub fn is_short(short: &str) -> bool {
     short.len() == 8
         && short
             .bytes()
@@ -735,6 +776,22 @@ fn label_of_name(job: &Value) -> String {
     listed_text(job["name"].as_str().unwrap_or_default())
 }
 
+/// The conversation the Session of `job` was last in, which a wake and a restart open: its own, or
+/// the one /clear or /resume took it to (background-wake-120x40.json `expected.conversation`).
+pub fn conversation(job: &Value) -> Option<&str> {
+    match job.get("resumeSessionId") {
+        Some(id) => id.as_str(),
+        None => job["sessionId"].as_str(),
+    }
+}
+
+/// Puts on `job` that its Session went on to `conversation`, with the `seal` that shows the
+/// Session's own process says so. The job keeps its Session's id.
+pub fn went_on_to(job: &mut Value, conversation: &str, seal: String) {
+    job["resumeSessionId"] = conversation.into();
+    job["resumeSeal"] = seal.into();
+}
+
 /// Whether the job `job` has ended and nothing runs for it (chunk-fhsb242g.js `Fu`).
 pub fn settled(job: &Value) -> bool {
     matches!(job["state"].as_str(), Some("done" | "failed" | "stopped")) && job["tempo"] != "active"
@@ -820,11 +877,14 @@ pub fn woken(job: &Value, now: u64) -> Value {
     job
 }
 
-/// The job `job` once its conversation goes on at `now` (`--bg --resume`): woken, and with a
-/// `prompt` busy with it, the prompt its detail and nothing left that it waited for
+/// The job `job` once its Session's own conversation goes on at `now` (`--bg --resume`): woken,
+/// and with a `prompt` busy with it, the prompt its detail and nothing left that it waited for
 /// (chunk-yw9syv6a.js `YEn`).
 pub fn continued(job: &Value, prompt: Option<&str>, now: u64) -> Value {
     let mut job = woken(job, now);
+    if conversation(&job) != job["sessionId"].as_str() {
+        job["resumeSessionId"] = job["sessionId"].clone();
+    }
     if let Some(prompt) = prompt {
         job["detail"] = shown(prompt).into();
         job["tempo"] = "active".into();
@@ -903,6 +963,13 @@ fn job_directory(job: &Value) -> &str {
     }
     let cwd = job["cwd"].as_str().unwrap_or_default();
     above_worktrees(cwd).unwrap_or(cwd)
+}
+
+/// Whether the job `job` belongs to the Workspace `workspace` itself: the agent view starts on
+/// such a Session (agent-view-open-120x40.json, `arrows`; agents-filters-120x40.json).
+pub fn started_in(job: &Value, workspace: &str) -> bool {
+    let directory = job_directory(job);
+    within(workspace, directory) && within(directory, workspace)
 }
 
 /// The folder above the `.ryuzi\worktrees` folder that `path` lies in, if it lies in one.
@@ -1324,6 +1391,24 @@ pub fn is_session_id(value: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The folder a Session was started in, the one above its worktree or its own one is the
+    /// Workspace itself: a folder below or above it is another one.
+    #[test]
+    fn a_session_is_of_the_workspace_it_was_started_in() {
+        let ws = r"C:\Home\ws";
+        for (job, want) in [
+            (json!({"cwd": r"c:\home\ws\"}), true),
+            (json!({"cwd": r"C:\Home\ws\.ryuzi\worktrees\one"}), true),
+            (json!({"cwd": r"C:\Home\ws2", "originCwd": ws}), true),
+            (json!({"cwd": ws, "originCwd": r"C:\Home\ws2"}), false),
+            (json!({"cwd": r"C:\Home\ws2"}), false),
+            (json!({"cwd": r"C:\Home\ws\below"}), false),
+            (json!({"cwd": r"C:\Home"}), false),
+        ] {
+            assert_eq!(started_in(&job, ws), want, "{job}");
+        }
+    }
+
     /// chunk-06334fgv.js `Cn` and `St`: a conversation goes on under its own id only when its
     /// value is a whole lowercase id and nothing holds it; a background registration or worker
     /// is running, any other holder is elsewhere, and a job of its short id that is another
@@ -1489,6 +1574,101 @@ mod tests {
             })
         );
         assert_eq!(continued(&stopped, None, 9), woken(&stopped, 9));
+    }
+
+    /// The conversation /clear or /resume took a Session to is the one its job goes on in, until
+    /// `--bg --resume` goes on with the Session's own.
+    #[test]
+    fn a_job_names_the_conversation_its_session_was_last_in() {
+        let mut job = launch(None).job(7);
+        assert_eq!(conversation(&job), Some(ID));
+        let other = "75000000-1111-4222-8333-000000000075";
+        went_on_to(&mut job, other, "seal".into());
+        assert_eq!(conversation(&job), Some(other));
+        assert_eq!(
+            (&job["sessionId"], &job["resumeSeal"]),
+            (&json!(ID), &json!("seal"))
+        );
+        assert_eq!(conversation(&continued(&job, None, 9)), Some(ID));
+        // An older job names its Session only, and one with anything else names nothing.
+        assert_eq!(conversation(&json!({"sessionId": ID})), Some(ID));
+        assert_eq!(
+            conversation(&json!({"sessionId": ID, "resumeSessionId": 7})),
+            None
+        );
+    }
+
+    /// background-wake-120x40.json `expected.mode`: the changed mode comes last and an earlier one
+    /// leaves, with the other options as they were.
+    #[test]
+    fn a_changed_mode_takes_the_launchs_place_among_the_kept_options() {
+        for (flags, kept) in [
+            (json!(null), json!([])),
+            (json!(["--permission-mode", "plan"]), json!([])),
+            (
+                json!(["--model", "m", "--permission-mode", "default"]),
+                json!(["--model", "m"]),
+            ),
+            (
+                json!([
+                    DISPATCHED,
+                    "--inherit-permission-mode",
+                    "plan",
+                    "--agent",
+                    "a"
+                ]),
+                json!([DISPATCHED, "--agent", "a"]),
+            ),
+            // A value that reads like the option.
+            (
+                json!(["--agent", "--permission-mode", "--permission-mode", "plan"]),
+                json!(["--agent", "--permission-mode"]),
+            ),
+        ] {
+            let mut job = json!({"respawnFlags": flags});
+            keep_mode(&mut job, Mode::AcceptEdits);
+            let mut expected = kept.as_array().unwrap().clone();
+            expected.extend([json!("--permission-mode"), json!("acceptEdits")]);
+            assert_eq!(job["respawnFlags"], json!(expected));
+        }
+    }
+
+    /// A Session without a conversation starts again as it was launched, in the mode its job
+    /// keeps.
+    #[test]
+    fn a_launch_takes_the_mode_its_job_keeps() {
+        let launched = Launch {
+            options: ["-w", "tree", "--permission-mode", "plan"]
+                .map(str::to_owned)
+                .into(),
+            ..launch(None)
+        };
+        let mut job = launched.job(7);
+        let mut again = launched.clone();
+        again.take_kept_mode(&job);
+        assert_eq!(again, launched);
+        keep_mode(&mut job, Mode::Default);
+        again.take_kept_mode(&job);
+        assert_eq!(
+            again.options,
+            ["-w", "tree", "--permission-mode", "default"]
+        );
+        again.take_kept_mode(&json!({}));
+        assert_eq!(
+            again.options,
+            ["-w", "tree", "--permission-mode", "default"]
+        );
+        let mut plain = launch(None);
+        plain.take_kept_mode(&job);
+        assert_eq!(plain.options, ["--permission-mode", "default"]);
+        // A handed-over Session's request to answer again stays the last word.
+        plain.options.push(REPLY_ON_RESUME.into());
+        keep_mode(&mut job, Mode::Plan);
+        plain.take_kept_mode(&job);
+        assert_eq!(
+            plain.options,
+            ["--permission-mode", "plan", REPLY_ON_RESUME]
+        );
     }
 
     /// chunk-5kmbjrwz.js `Psi`: the variable's two values win over the setting, any other value

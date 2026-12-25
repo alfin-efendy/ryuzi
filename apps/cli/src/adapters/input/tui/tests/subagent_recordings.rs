@@ -1,11 +1,12 @@
 //! Interactive Agent replays, including the foreground runner in isolation.
 
 use super::*;
-use crate::application::tools::agent::{Pace, Summaries};
+use crate::application::tools::agent::{Defaults, Fork, Pace, Summaries, Switches};
 use crate::application::tools::{self, search};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
+mod shell_offer;
 mod teammates;
 mod wraps;
 
@@ -88,8 +89,29 @@ impl Effects for Offline {
     }
 }
 
+/// What a test sets for a shell with the Agent tool.
+#[derive(Default)]
+struct Setup {
+    policy: Policy,
+    switches: Switches,
+    defaults: Defaults,
+    /// The Providers beside the one the conversation goes to.
+    others: Vec<Arc<Recording>>,
+}
+
+/// A shell whose Agent calls run within their Turn: with the fork type off, a call with
+/// run_in_background false waits for its sub-agent.
 fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'_>, ToolRecord) {
-    agent_shell_with(boot, provider, policy, false)
+    let switches = Switches {
+        fork: Fork::Off,
+        ..Switches::default()
+    };
+    let setup = Setup {
+        policy,
+        switches,
+        ..Setup::default()
+    };
+    agent_shell_from(boot, provider, setup)
 }
 
 /// [`agent_shell`] with agent teams on or off.
@@ -99,6 +121,19 @@ fn agent_shell_with(
     policy: Policy,
     teams: bool,
 ) -> (Shell<'_>, ToolRecord) {
+    let switches = Switches {
+        teams,
+        ..Switches::default()
+    };
+    let setup = Setup {
+        policy,
+        switches,
+        ..Setup::default()
+    };
+    agent_shell_from(boot, provider, setup)
+}
+
+fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shell<'_>, ToolRecord) {
     let ran = Arc::default();
     let files = Files::default();
     let effects: Box<dyn Effects + Send> = Box::new(Offline {
@@ -106,13 +141,10 @@ fn agent_shell_with(
         files: files.clone(),
         gate: None,
     });
-    let mut actions = Actions::new(policy, read_places(), effects)
+    let mut actions = Actions::new(setup.policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    let switches = tools::agent::Switches {
-        teams,
-        ..Default::default()
-    };
-    actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
+    actions.enable_agents_with(&Default::default(), Vec::new(), None, setup.switches);
+    actions.set_subagent_defaults(setup.defaults);
     let record = ToolRecord {
         provider: provider.shared(),
         judgement: actions.judgement(),
@@ -122,12 +154,12 @@ fn agent_shell_with(
         ended: Default::default(),
     };
     let saved = record.rules.clone();
-    let conversation = talk(chat(std::slice::from_ref(&record.provider)))
-        .0
-        .with_actions(
-            Arc::new(Mutex::new(actions)),
-            Box::new(move |rule| saved.lock().unwrap().push(rule.text())),
-        );
+    let mut providers = vec![record.provider.clone()];
+    providers.extend(setup.others);
+    let conversation = talk(chat(&providers)).0.with_actions(
+        Arc::new(Mutex::new(actions)),
+        Box::new(move |rule| saved.lock().unwrap().push(rule.text())),
+    );
     let mut shell = shell(boot, conversation);
     shell.login_recording("anthropic");
     shell.transcript.clear();
@@ -182,7 +214,23 @@ fn background_shell_with(
     provider: Recording,
     teams: bool,
 ) -> (Shell<'_>, ToolRecord) {
-    let (mut shell, record) = agent_shell_with(boot, provider, Policy::default(), teams);
+    let switches = Switches {
+        teams,
+        ..Switches::default()
+    };
+    let setup = Setup {
+        switches,
+        ..Setup::default()
+    };
+    background_shell_from(boot, provider, setup)
+}
+
+fn background_shell_from(
+    boot: &mut Boot,
+    provider: Recording,
+    setup: Setup,
+) -> (Shell<'_>, ToolRecord) {
+    let (mut shell, record) = agent_shell_from(boot, provider, setup);
     let ran = record.ran.clone();
     let files = record.files.clone();
     shell.conversation.background_agents(move || {
@@ -2258,6 +2306,356 @@ fn subagent_footer_row_draws_an_up_arrow_for_a_sub_agent_that_made_no_call() {
         status("reopen-left"),
         "{screen:#?}"
     );
+}
+
+/// A launch of fixtures/background/subagent-row-ends-120x40.json, replayed. Its sub-agents' calls
+/// are commands the test holds, where the recording's are Reads.
+struct RowEnds {
+    launch: Value,
+}
+
+impl RowEnds {
+    fn new(label: &str) -> Self {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/background/subagent-row-ends-120x40.json"
+        ))
+        .unwrap();
+        let launch = (fixture["launches"].as_array().unwrap().iter())
+            .find(|launch| launch["label"] == label)
+            .unwrap()
+            .clone();
+        Self { launch }
+    }
+
+    /// The content blocks of the main conversation's reply `index`.
+    fn main(&self, index: usize) -> Vec<Content> {
+        let blocks = &self.launch["queue"]["main"][index]["content"];
+        (blocks.as_array().unwrap().iter())
+            .map(|block| match block["type"].as_str().unwrap() {
+                "text" => Content::Text(block["text"].as_str().unwrap().into()),
+                _ => tool_call(
+                    block["id"].as_str().unwrap(),
+                    block["name"].as_str().unwrap(),
+                    block["input"].clone(),
+                ),
+            })
+            .collect()
+    }
+
+    /// Asserts that each of `rows` of `screen` is the recording's step `label` one, but for the
+    /// seconds of a time and the blanks that a time's width moves, and ends at the same column.
+    #[track_caller]
+    fn compare(&self, screen: &[String], label: &str, rows: &[usize]) {
+        let step = (self.launch["steps"].as_array().unwrap().iter())
+            .find(|step| step["label"] == label)
+            .unwrap();
+        let time = regex::Regex::new(r"\b\d+s\b").unwrap();
+        let blanks = regex::Regex::new(r"  +").unwrap();
+        let shown = |row: &str| {
+            let row = row.trim_end();
+            let kept = blanks.replace_all(row, "  ");
+            (
+                time.replace_all(&kept, "Ns").into_owned(),
+                row.chars().count(),
+            )
+        };
+        for &row in rows {
+            let recorded = expanded(step["rows"][row.to_string()].as_str().unwrap());
+            assert_eq!(
+                shown(&screen[row]),
+                shown(&recorded),
+                "{label} row {row}: {screen:#?}"
+            );
+        }
+    }
+}
+
+const ROW_ALPHA: &str = "CHILD_ALPHA: read note.txt, then report.";
+
+/// The one call of a replayed sub-agent.
+fn row_call() -> Vec<Content> {
+    vec![tool_call(
+        "toolu_a1",
+        "Bash",
+        serde_json::json!({"command": "echo note"}),
+    )]
+}
+
+/// A Provider whose replies each occupy `input` tokens and 5 more, as the recording's sub-agent
+/// replies do.
+fn row_provider(input: u64, turns: Vec<Vec<Content>>) -> Recording {
+    let mut provider = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["claude-opus-5-5"],
+        Some("claude-opus-5-5"),
+    )
+    .turns(turns);
+    (provider.input_tokens, provider.output_tokens) = (input, 5);
+    provider
+}
+
+/// A shell whose background sub-agents' commands each wait for the returned sender.
+fn row_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord, Sender<()>) {
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash(*)").unwrap()],
+        ..Default::default()
+    };
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = agent_shell_with(boot, provider, policy, false);
+    let (open, gate) = std::sync::mpsc::channel();
+    let gate = Arc::new(Mutex::new(gate));
+    let (ran, files) = (record.ran.clone(), record.files.clone());
+    shell.conversation.background_agents(move || {
+        Box::new(Offline {
+            ran: ran.clone(),
+            files: files.clone(),
+            gate: Some(gate.clone()),
+        })
+    });
+    (shell, record, open)
+}
+
+/// One sub-agent that asked for a call, its next request waiting for its command: the row's
+/// count is that of its one reply.
+fn row_after_a_call<'a>(
+    boot: &'a mut Boot,
+    run: &RowEnds,
+    failure: Option<TurnError>,
+) -> (Shell<'a>, ToolRecord, Sender<()>) {
+    let mut provider = row_provider(1200, vec![run.main(0), run.main(1), vec![]]);
+    let reply = provider.hold_prompt(ROW_ALPHA);
+    if let Some(failure) = failure {
+        provider.fail_prompt("toolu_a1", failure);
+    }
+    let (mut shell, record, open) = row_shell(boot, provider);
+    shell.enter("Run the sub-agent.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+    reply.send(row_call()).unwrap();
+    shell.wait(|s| shows(s, "tokens"));
+    run.compare(&shell.screen(), "running", &[39]);
+    (shell, record, open)
+}
+
+/// F12 R8: the row of a sub-agent that failed after a reply keeps the tokens of that reply.
+#[test]
+fn subagent_footer_row_keeps_its_tokens_once_failed() {
+    let run = RowEnds::new("failed-run-1");
+    let failure = TurnError::Answered(Box::new(Answer {
+        status: 403,
+        message: "BOOM_ROW".into(),
+        ..Answer::default()
+    }));
+    let mut boot = Boot::default();
+    let (mut shell, record, open) = row_after_a_call(&mut boot, &run, Some(failure));
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
+    shell.wait(|s| shows(s, "failed · "));
+    run.compare(&shell.screen(), "failed", &[39]);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    run.compare(&shell.screen(), "selected", &[39]);
+}
+
+/// F12 R8: the row of a sub-agent stopped after a reply keeps the tokens of that reply. The
+/// stop chord stands for the recording's `x`, which in Ryuzi leaves no row.
+#[test]
+fn subagent_footer_row_keeps_its_tokens_once_stopped() {
+    let run = RowEnds::new("stopped-run-2");
+    let mut boot = Boot::default();
+    let (mut shell, _record, _open) = row_after_a_call(&mut boot, &run, None);
+    // The chord asks once before it stops.
+    let now = Instant::now();
+    stop_chord(&mut shell, now);
+    stop_chord(&mut shell, now);
+    run.compare(&shell.screen(), "escape", &[39]);
+}
+
+/// What a resumed run's first request ends with.
+const ROW_MESSAGE: &str = "The conversation that started you sent you a message while you \
+    worked:\nMARKER_ROW: read it again.\n\nDeal with it before you finish your current task.";
+
+/// F12 R8: until its first new reply, the row of a resumed sub-agent counts the tokens of the
+/// earlier run's last reply, with that run's arrow; from then on it counts that reply's, `↓` for
+/// one that called.
+#[test]
+fn subagent_footer_row_of_a_resumed_sub_agent_carries_the_earlier_runs_count() {
+    for called in [true, false] {
+        let run = RowEnds::new(if called {
+            "resume-called-run-1"
+        } else {
+            "resume-nocall-run-1"
+        });
+        let mut turns = vec![run.main(0), run.main(1), run.main(2)];
+        turns.extend(called.then(|| vec![Content::Text("ALPHA_REPORT_1".into())]));
+        turns.extend([run.main(3), run.main(4), vec![], vec![]]);
+        let mut provider = row_provider(4000, turns);
+        let first = provider.hold_prompt(ROW_ALPHA);
+        let resumed = provider.hold_prompt(ROW_MESSAGE);
+        provider.prompt_tokens.insert(ROW_MESSAGE.into(), 2000);
+        let mut boot = Boot::default();
+        let (mut shell, record, open) = row_shell(&mut boot, provider);
+        shell.enter("Run the sub-agent.");
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+        if called {
+            first.send(row_call()).unwrap();
+            shell.wait(|s| shows(s, "tokens"));
+            run.compare(&shell.screen(), "first-run", &[39]);
+            open.send(()).unwrap();
+        } else {
+            run.compare(&shell.screen(), "first-run", &[39]);
+            first.send(text("ALPHA_REPORT_1")).unwrap();
+        }
+        let requests = if called { 8 } else { 7 };
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == requests);
+        shell.wait(|s| shows(s, "  Worker Alpha  "));
+        run.compare(&shell.screen(), "resumed-before", &[39]);
+        resumed.send(row_call()).unwrap();
+        shell.wait(|s| shows(s, "2.0k tokens"));
+        run.compare(&shell.screen(), "resumed-after", &[39]);
+    }
+}
+
+/// F12 R8: a resumed sub-agent whose new reply is text alone keeps the earlier run's `↓` beside
+/// that reply's tokens, and its row stands still once it ended.
+#[test]
+fn subagent_footer_row_of_a_resumed_sub_agent_that_ended_keeps_its_arrow_and_time() {
+    let run = RowEnds::new("resume-unnamed-run-1");
+    // The agent ID in the recording's SendMessage is the run's own, so the test sends that call
+    // once it knows the ID, as the reply to a prompt.
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        run.main(2),
+        vec![Content::Text("ALPHA_REPORT_1".into())],
+        run.main(5),
+        vec![],
+        run.main(4),
+        vec![],
+        vec![],
+    ];
+    let mut provider = row_provider(4000, turns);
+    let first = provider.hold_prompt(ROW_ALPHA);
+    let send = provider.hold_prompt("Go on.");
+    let resumed = provider.hold_prompt(ROW_MESSAGE);
+    provider.prompt_tokens.insert(ROW_MESSAGE.into(), 2000);
+    let mut boot = Boot::default();
+    let (mut shell, record, open) = row_shell(&mut boot, provider);
+    shell.enter("Run the sub-agent.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    first.send(row_call()).unwrap();
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 6);
+    let mut call = run.main(3);
+    let Content::ToolUse(message) = &mut call[0] else {
+        panic!("{call:?}");
+    };
+    message.input["to"] = shell.conversation.agent_tasks()[0].id.clone().into();
+    send.send(call).unwrap();
+    shell.enter("Go on.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 9);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    run.compare(&shell.screen(), "resumed-before", &[39]);
+    resumed.send(text("ALPHA_REPORT_2")).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 10);
+    shell.wait(|s| shows(s, "2.0k tokens"));
+    let ended = shell.screen();
+    run.compare(&ended, "resumed-ended", &[39]);
+    shell.conversation.age_viewed_agent(Duration::from_secs(31));
+    assert_eq!(shell.screen()[39], ended[39]);
+}
+
+/// F12 R8: a sub-agent given a name has it on its row in place of its type, keeps its count when
+/// resumed, its view's spinner row included, and reads `idle` once it ended.
+#[test]
+fn subagent_footer_row_of_a_named_sub_agent_shows_its_name_and_idle() {
+    let run = RowEnds::new("resume-named-run-1");
+    let report = vec![Content::Text("ALPHA_REPORT_1".into())];
+    let turns = vec![
+        run.main(0),
+        run.main(1),
+        run.main(2),
+        report,
+        run.main(3),
+        run.main(4),
+        vec![],
+        vec![],
+    ];
+    let mut provider = row_provider(4000, turns);
+    let first = provider.hold_prompt(ROW_ALPHA);
+    let resumed = provider.hold_prompt(ROW_MESSAGE);
+    let mut boot = Boot::default();
+    let (mut shell, record, open) = row_shell(&mut boot, provider);
+    shell.enter("Run the sub-agent.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    first.send(row_call()).unwrap();
+    shell.wait(|s| shows(s, "↓ 4.0k tokens"));
+    run.compare(&shell.screen(), "first-running", &[39]);
+    open.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 8);
+    shell.wait(|s| shows(s, "↑ 4.0k tokens)"));
+    run.compare(&shell.screen(), "resumed-before", &[39]);
+    resumed.send(text("ALPHA_REPORT_2")).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 9);
+    shell.wait(|s| shows(s, "idle"));
+    run.compare(&shell.screen(), "resumed-ended", &[39]);
+}
+
+/// F12 R8: two rows with titles too long for them: each title is cut for the widest status that
+/// stands on any row, the word of a stopped row left out of that width.
+#[test]
+fn subagent_footer_rows_cut_their_titles_for_the_widest_status() {
+    let run = RowEnds::new("two-rows-run-1");
+    let mut provider = row_provider(1200, vec![run.main(0), run.main(1), vec![], vec![]]);
+    let alpha = provider.hold_prompt(ROW_ALPHA);
+    let bravo = provider.hold_prompt("CHILD_BETA: read note.txt, then report.");
+    let mut boot = Boot::default();
+    let (mut shell, record, _open) = row_shell(&mut boot, provider);
+    shell.enter("Run the sub-agents.");
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+    alpha.send(row_call()).unwrap();
+    shell.wait(|s| shows(s, "tokens"));
+    run.compare(&shell.screen(), "running", &[37, 38, 39]);
+    // The stop chord stops both, where the recording's `x` stops the first: the first row is the
+    // recording's, its title cut shorter by the word before its status.
+    let now = Instant::now();
+    stop_chord(&mut shell, now);
+    stop_chord(&mut shell, now);
+    run.compare(&shell.screen(), "escape", &[38]);
+    drop(bravo);
+}
+
+/// F12 R8: a row that failed without a reply is narrower than the running row's time and count,
+/// its word included, so its title is cut where that row's is.
+#[test]
+fn subagent_footer_row_that_failed_without_a_reply_is_cut_as_the_running_one() {
+    let run = RowEnds::new("two-rows-failed-run-1");
+    let mut provider = row_provider(1200, vec![run.main(0), run.main(1), vec![]]);
+    let alpha = provider.hold_prompt(ROW_ALPHA);
+    let failure = TurnError::Answered(Box::new(Answer {
+        status: 403,
+        message: "BOOM_ROW".into(),
+        ..Answer::default()
+    }));
+    provider.fail_prompt("CHILD_BETA: read note.txt, then report.", failure);
+    let mut boot = Boot::default();
+    let (mut shell, _record, _open) = row_shell(&mut boot, provider);
+    shell.enter("Run the sub-agents.");
+    shell.wait(|s| !s.conversation.busy() && shows(s, "failed · "));
+    alpha.send(row_call()).unwrap();
+    shell.wait(|s| shows(s, "tokens"));
+    // As old as the recording's, whose time has two digits.
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    shell.conversation.age_viewed_agent(Duration::from_secs(11));
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "failed", &[37, 38, 39]);
 }
 
 /// The calls of a group that returned are counted with the one that runs, and a Read before the

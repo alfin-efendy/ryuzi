@@ -26,6 +26,8 @@ Project agent files count in an untrusted Workspace, as in the comparator: they 
 
 **Amended 2026-12-22 — a type left without a tool (ADR 0094).** The sentences above that refuse a sub-agent whose offer ends empty hold no longer where `disallowedTools` names, without rule content, the tool of every entry of the `tools` list, or where the type has no `tools` list: that sub-agent runs without tools. An unreadable `tools` or `disallowedTools` value refuses as before.
 
+**Amended 2026-12-25 — the shell's Agent offer follows print mode's (ticket f12-background-and-delegated-work/78).** The sentence above that names `agent::SHELL` no longer holds: the shell offers the Agent tool of print mode, with the `fork` type and `isolation` (`SPEC` and its variants in the same file). While `RYUZI_FORK_SUBAGENT` is unset or true it has no `run_in_background`, and every call launches a background sub-agent; with the variable false it has `run_in_background` and no `fork`, and a call that sets it false waits for its sub-agent. Beside a deny rule for `Agent(fork)` the description leaves `fork` out. Evidence: `tests/fixtures/background/agent-shell-offer-120x40.json`.
+
 ## Options not chosen
 
 None recorded.

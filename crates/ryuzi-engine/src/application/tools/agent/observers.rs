@@ -448,6 +448,7 @@ impl Pairing {
             description: description.clone(),
             started: self.started,
             kind: self.kind.clone(),
+            name: None,
             built_in: blueprint.built_in,
             prompt: String::new(),
             context: blueprint.context.clone(),
@@ -741,6 +742,8 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     let mut runner = actions.agents.for_worker();
     runner.observing = None;
     runner.summaries = None;
+    // An observer outlives the checkout of the sub-agent that started the one it observes.
+    runner.worktree_root = None;
     Blueprint {
         places: actions.places(),
         runner,

@@ -170,6 +170,425 @@ fn replay_skill(resume: bool) {
     }
 }
 
+/// The decorated classic launches of compact-classic-120x40.json: after `/compact` the screen
+/// holds the header, the banner, the saved-file rows of Ryuzi's journal, the last reply where the
+/// recording keeps it and the command, and what follows comes under them. A second `/compact`
+/// leaves one banner, `/export` writes the entries the screen holds, and `/rewind` offers the
+/// `/compact` command and what came after it, whose restore keeps the summary. The tool round of
+/// an interrupted Turn stays as a last reply does.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_classic_renderer_replaces_the_compacted_turns() {
+    let long = (1..=30)
+        .map(|n| format!("Line {n:02}.\n\n"))
+        .collect::<String>()
+        + "Reply one.";
+    let one = [
+        ("one", "First prompt.", "Reply one."),
+        ("two", "Second prompt.", "Reply two."),
+    ];
+    let compact = |line| ("compact", line, "Compacted (ctrl+o to see full summary)");
+    let third = ("third", "Third prompt.", "Reply three.");
+    let export = ("export", "/export first.txt", "Conversation exported to");
+    let read = ("two", "Read notes.txt.", "Before the call.");
+    // The Turn is interrupted once its call has run, while the next reply is awaited.
+    let interrupted = ("interrupt", "Read notes.txt.", "{escape}");
+    for (name, replies, typed) in [
+        (
+            "classic-instructions",
+            vec![
+                "Reply one.",
+                "Reply two.",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+                "Reply four.",
+            ],
+            vec![
+                one[0],
+                one[1],
+                compact("/compact Keep the outcome."),
+                ("export", "/export after.txt", "Conversation exported to"),
+                third,
+                // /rewind up to its oldest entry and a restore of the conversation, after which
+                // the draft is cleared.
+                ("rewind", "{restore}", ""),
+                ("fourth", "Fourth prompt.", "Reply four."),
+            ],
+        ),
+        (
+            "classic-plain",
+            vec![
+                "Reply one.",
+                "Reply two.",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+                "<summary>SUMMARY-TWO</summary>",
+                "Reply four.",
+            ],
+            vec![
+                one[0],
+                one[1],
+                compact("/compact"),
+                third,
+                export,
+                // "-": the step ends when the text has left the screen.
+                ("compact2", "/compact", "-● Reply two."),
+                ("fourth", "Fourth prompt.", "Reply four."),
+            ],
+        ),
+        (
+            "classic-long",
+            vec![
+                &long,
+                "Reply two.",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+            ],
+            vec![one[0], one[1], compact("/compact"), third],
+        ),
+        (
+            "classic-one",
+            vec!["Reply one.", "<summary>SUMMARY-ONE</summary>", "Reply two."],
+            vec![
+                one[0],
+                compact("/compact"),
+                export,
+                ("third", "Third prompt.", "Reply two."),
+            ],
+        ),
+        (
+            "classic-three",
+            vec![
+                "Reply one.",
+                "Reply two.",
+                "Reply three.",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply four.",
+            ],
+            vec![
+                one[0],
+                one[1],
+                ("three", "Third prompt.", "Reply three."),
+                compact("/compact"),
+                ("fourth", "Fourth prompt.", "Reply four."),
+            ],
+        ),
+        (
+            "classic-tool",
+            vec![
+                "Reply one.",
+                "{read}",
+                "Before the call.",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+            ],
+            vec![one[0], read, compact("/compact"), third],
+        ),
+        (
+            "classic-one-tool",
+            vec![
+                "{read}",
+                "Before the call.",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+            ],
+            vec![
+                ("one", "Read notes.txt.", "Before the call."),
+                compact("/compact"),
+                third,
+            ],
+        ),
+        (
+            "classic-twice",
+            vec![
+                "Reply one.",
+                "Reply two.",
+                "<summary>SUMMARY-ONE</summary>",
+                "<summary>SUMMARY-TWO</summary>",
+                "Reply three.",
+            ],
+            vec![
+                one[0],
+                one[1],
+                compact("/compact"),
+                ("compact2", "/compact", "-● Reply two."),
+                third,
+            ],
+        ),
+        (
+            "classic-interrupted",
+            vec![
+                "Reply one.",
+                "{read}",
+                "{held}",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+            ],
+            vec![one[0], interrupted, compact("/compact"), third],
+        ),
+        (
+            "classic-interrupted-one",
+            vec![
+                "{read}",
+                "{held}",
+                "<summary>SUMMARY-ONE</summary>",
+                "Reply three.",
+            ],
+            vec![interrupted, compact("/compact"), third],
+        ),
+    ] {
+        replay_classic(name, &replies, &typed);
+    }
+}
+
+/// The launch `name` of compact-classic-120x40.json: each of `typed` is a snapshot's label, the
+/// line sent and the text that ends the step, and `replies` the Model's, `{read}` standing for a
+/// Read of notes.txt and `{held}` for a reply that does not come. The labels after `/compact` are
+/// compared with the recording.
+fn replay_classic(name: &str, replies: &[&str], typed: &[(&str, &str, &str)]) {
+    use common::shell::{sleep, tree, wait_gone};
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/compact-classic-120x40.json"
+    ))
+    .unwrap();
+    let recorded = fixture["launches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|launch| launch["name"] == name)
+        .unwrap();
+    let mut probe = Probe::new();
+    // Deep enough that the journal's path is longer than a row, as the recorded one is.
+    let profile = r"a-folder-deep-enough-to-wrap\profile";
+    probe.profile = probe.dir(&format!(r"home\{profile}"));
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"tui":"default"}"#);
+    let notes = ws.join("notes.txt");
+    fs::write(&notes, "TOOL-CONTENT\n").unwrap();
+    let read = serde_json::json!({"file_path": notes}).to_string();
+    let scripts: Vec<String> = replies
+        .iter()
+        .enumerate()
+        .map(|(i, reply)| {
+            let path = probe.dir("mock").join(format!("classic-{i}.sse"));
+            let script = match *reply {
+                "{read}" => common::mock::tool_use_script("read", "toolu_read", "Read", &read),
+                "{held}" => {
+                    let never = probe.dir("mock").join("never");
+                    let reply = common::mock::text_script("held", "Never shown.");
+                    format!("@hold {}\n\n{reply}", never.display())
+                }
+                reply => common::mock::text_script("reply", reply),
+            };
+            fs::write(&path, script).unwrap();
+            path.display().to_string()
+        })
+        .collect();
+    let queue: Vec<&str> = scripts
+        .iter()
+        .flat_map(|path| ["--queue-events", path.as_str()])
+        .collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &queue);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    // The snapshots from `/compact` on are compared.
+    let mut compared = Vec::new();
+    for (label, line, until) in typed {
+        if *line == "{restore}" {
+            steps.extend([
+                text("type-rewind", "/rewind"),
+                keys("send-rewind", &["Enter"]),
+                wait_for("picker", "(current)"),
+                keys("up", &["Up"; 3]),
+                wait_for("up4", "❯ /compact Keep the outcome."),
+                keys("choose", &["Enter"]),
+                wait_for("choices", "Restore conversation"),
+                keys("restore", &["Enter"]),
+                wait_gone("restored", "Restore conversation"),
+                sleep("confirm", 500),
+                keys("clear", &["Ctrl+A", "Ctrl+K"]),
+            ]);
+            compared.extend(["up4", "confirm"]);
+            continue;
+        }
+        if *label == "compact" || !compared.is_empty() {
+            compared.push(*label);
+        }
+        steps.push(text(&format!("type-{label}"), line));
+        steps.push(keys(&format!("send-{label}"), &["Enter"]));
+        if *until == "{escape}" {
+            steps.push(wait_for("called", "Reading 1 file"));
+            steps.push(keys("escape", &["Esc"]));
+        }
+        steps.push(match until.strip_prefix('-') {
+            Some(gone) => wait_gone(&format!("end-{label}"), gone),
+            None if *until == "{escape}" => wait_for(&format!("end-{label}"), "Interrupted"),
+            None => wait_for(&format!("end-{label}"), until),
+        });
+        steps.push(wait_gone(&format!("idle-{label}"), "esc to interrupt"));
+        steps.push(sleep(label, 500));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    assert_eq!(cap.exit_code(), 0, "{name}");
+    let requests = mock.finish();
+    assert_eq!(requests.len(), replies.len(), "{name}");
+    // The restore of `/compact` leaves the summary at the start of what the Model is sent.
+    if typed.iter().any(|(_, line, _)| *line == "{restore}") {
+        let last = requests.last().unwrap()["bodyUtf8"].str();
+        assert!(last.contains("SUMMARY-ONE") && last.contains("Fourth prompt."));
+        assert!(!last.contains("First prompt.") && !last.contains("Third prompt."));
+    }
+
+    let root = probe.profile.join("projects");
+    let journal = tree(&root)
+        .into_iter()
+        .find(|file| file.ends_with(".jsonl"))
+        .unwrap();
+    // The saved-file line wraps in a column two cells in that ends at the right edge.
+    let saved = format!(
+        "Earlier messages are saved in ~\\{profile}\\projects\\{}",
+        journal.replace('/', "\\")
+    );
+    let saved: Vec<String> = saved
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(SIZE.0 - 2)
+        .map(|chunk| format!("  {}", chunk.iter().collect::<String>()))
+        .collect();
+
+    let banner = "∷ Conversation compacted (ctrl+o for the summary)";
+    for label in compared {
+        let snapshot = recorded["snapshots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|snapshot| snapshot["label"] == label)
+            .unwrap();
+        let mut want = vec![String::new(); SIZE.1];
+        for (at, line) in snapshot["rows"].as_object().unwrap() {
+            let line = line.as_str().unwrap().replace("{assistantName}", PRODUCT);
+            want[at.parse::<usize>().unwrap()] = line;
+        }
+        // The header's rows are Ryuzi's own logo, name and Model (ADR 0001).
+        for (at, line) in common::shell::composer_header(0, SIZE.0, r"~\ws") {
+            want[at] = match at {
+                1 => format!("{line}   claude-opus-5-5 · API Usage Billing"),
+                _ => line,
+            };
+        }
+        if label == "up4" {
+            // The entries the panel lists: its own rows are those of every renderer.
+            let panel = |rows: Vec<String>| {
+                let from = rows.iter().position(|line| line == "  Rewind").unwrap();
+                let to = rows.iter().position(|line| line.ends_with("(current)"));
+                rows[from..=to.unwrap()].to_vec()
+            };
+            let shown = (0..SIZE.1).map(|i| row(cap.screen(label), i)).collect();
+            // Ryuzi's list holds no local command but `/compact` and `/clear`: the recorded
+            // entry of the export and its two rows below are not in it.
+            let mut want = panel(want);
+            let export = want
+                .iter()
+                .position(|line| line == "    /export after.txt")
+                .expect("the recorded export");
+            want.drain(export..export + 3);
+            assert_eq!(panel(shown), want, "{name} {label}");
+            continue;
+        }
+        // The reference also names the file it read under the result; Ryuzi draws no such row.
+        want.retain(|line| line != "  ⎿ \u{a0}Read notes.txt (1 line)");
+        let at = want
+            .iter()
+            .position(|line| line == "  Earlier messages are saved in {transcriptPath}")
+            .unwrap();
+        want.splice(at..at + 2, saved.iter().cloned());
+        let want = folded(want.into_iter());
+        let shown = folded((0..SIZE.1).map(|i| row(cap.screen(label), i)));
+        assert_eq!(shown.len(), want.len(), "{name} {label}: {shown:#?}");
+        for (at, (shown_row, want)) in shown.iter().zip(&want).enumerate() {
+            assert!(
+                same_row(want, shown_row),
+                "{name} {label} row {at}: {shown_row:?}, recorded {want:?}: {shown:#?}"
+            );
+        }
+        assert_eq!(
+            shown.iter().filter(|line| *line == banner).count(),
+            1,
+            "{name} {label}"
+        );
+    }
+    let Some(exports) = recorded["exports"].as_object() else {
+        return;
+    };
+    for (file, rows) in exports {
+        // classic-plain's second export is not driven here.
+        let Ok(written) = fs::read_to_string(ws.join(file)) else {
+            assert_eq!((name, file.as_str()), ("classic-plain", "second.txt"));
+            continue;
+        };
+        // The header aside: the entries, from the two blank rows above the banner.
+        let history = "∷ Conversation compacted (ctrl+o for history)";
+        let from_banner = |rows: Vec<String>| {
+            let at = rows
+                .iter()
+                .position(|line| line == history)
+                .unwrap_or_else(|| panic!("{name} {file}: no banner: {rows:#?}"));
+            folded(rows.into_iter().skip(at - 2))
+        };
+        let want = from_banner(
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|line| line.as_str().unwrap().to_owned())
+                .collect(),
+        );
+        let shown = from_banner(written.lines().map(str::to_owned).collect());
+        assert_eq!(shown.len(), want.len(), "{name} {file}: {shown:#?}");
+        for (shown_row, want) in shown.iter().zip(&want) {
+            assert!(same_row(want, shown_row), "{name} {file}: {shown:#?}");
+        }
+    }
+}
+
+/// The rows up to the last one that is not blank, an export's result folded into one row: its
+/// path is the run's own and wraps with its length.
+fn folded(rows: impl Iterator<Item = String>) -> Vec<String> {
+    let export = "  ⎿ \u{a0}Conversation exported to";
+    let mut out: Vec<String> = Vec::new();
+    let mut in_export = false;
+    for line in rows {
+        // The launch's effort notice stays beside the footer for a time.
+        let line = line.trim_end().trim_end_matches("◐ medium · /effort");
+        let line = line.trim_end().to_owned();
+        if in_export && line.starts_with("     ") {
+            continue;
+        }
+        in_export = line.starts_with(export);
+        out.push(match in_export {
+            true => export.to_owned(),
+            false => line,
+        });
+    }
+    while out.last().is_some_and(String::is_empty) {
+        out.pop();
+    }
+    out
+}
+
+/// Whether `shown` is the recorded row `want`. A completion row's verb, seconds and clock are
+/// the run's own.
+fn same_row(want: &str, shown: &str) -> bool {
+    match want.starts_with("✻ {pastVerb}") {
+        true => shown.starts_with("✻ ") && shown.contains(" for ") && shown.contains(" · done "),
+        false => want == shown,
+    }
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn memory_lists_only_loaded_sources_and_closes_without_dispatch() {
@@ -358,6 +777,14 @@ fn compact_changes_future_requests_and_survives_a_restart() {
     // instead of row 10 because the comparator's startup notice is absent.
     assert_eq!(row(compacted, 6), "❯ First prompt.");
     let drawn = (0..SIZE.1).map(|i| row(compacted, i)).collect::<Vec<_>>();
+    // The fullscreen renderer keeps the earlier Turns and draws neither line of the classic one.
+    assert!(
+        !drawn
+            .iter()
+            .any(|line| line.contains("Conversation compacted")
+                || line.contains("Earlier messages are saved in")),
+        "{drawn:#?}"
+    );
     assert_eq!(
         row(compacted, 18),
         "❯ /compact Keep the outcome.",
@@ -727,9 +1154,17 @@ fn failed_compaction_exhaustion(partial: bool) {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn an_incomplete_summary_leaves_the_original_history_intact() {
+    // The default renderer is fullscreen.
+    for settings in ["{}", r#"{"tui":"default"}"#] {
+        incomplete_summary(settings);
+    }
+}
+
+fn incomplete_summary(settings: &str) {
     let probe = Probe::new();
     let ws = probe.dir("home/work");
     probe.seed_profile(&[&ws]);
+    probe.write_settings(settings);
     let mock = MockProvider::start_with(
         &probe.dir("mock"),
         &[
@@ -765,6 +1200,21 @@ fn an_incomplete_summary_leaves_the_original_history_intact() {
         ],
     );
     assert_eq!(cap.exit_code(), 0);
+    let drawn = (0..SIZE.1)
+        .map(|i| row(cap.screen("next reply"), i))
+        .collect::<Vec<_>>();
+    assert!(
+        drawn.iter().any(|line| line == "❯ Original prompt.")
+            && !drawn
+                .iter()
+                .any(|line| line.contains("Conversation compacted")),
+        "{settings}: {drawn:#?}"
+    );
+    assert_eq!(
+        cap.screen("next reply")["modes"]["alternateScreen"].bool(),
+        settings == "{}",
+        "{settings}: the renderer"
+    );
     let requests = mock.finish();
     assert_eq!(requests.len(), 3);
     let next = requests[2]["bodyUtf8"].str();

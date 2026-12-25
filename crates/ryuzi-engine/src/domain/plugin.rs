@@ -8,6 +8,7 @@
 
 pub mod json;
 pub mod market;
+pub mod market_address;
 pub mod market_source;
 pub mod name;
 pub mod remove;

@@ -499,13 +499,13 @@ pub enum Unloadable {
     Invalid { first: String, others: usize },
 }
 
-/// Declares the directory marketplace `name` at `path` in the settings file `file`'s
+/// Declares the marketplace `name` from `source` in the settings file `file`'s
 /// `extraKnownMarketplaces`, keeping every other key in its place
-/// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep). An
-/// `extraKnownMarketplaces` that is not an object starts anew (evidence
-/// 658ce079-33e2-4c9d-bda6-35eca8539af4: c47, d13, d14). See `change_plugins` for the file's other
-/// forms.
-pub fn add_marketplace(file: &Path, name: &str, path: &str) -> io::Result<Option<Unloadable>> {
+/// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep). A declaration
+/// from the same source stays as it is, with what else it holds. An `extraKnownMarketplaces` that is
+/// not an object starts anew (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4: c47, d13, d14). See
+/// `change_plugins` for the file's other forms.
+pub fn add_marketplace(file: &Path, name: &str, source: &Value) -> io::Result<Option<Unloadable>> {
     change_plugins(file, |settings| {
         let known = settings
             .entry("extraKnownMarketplaces")
@@ -514,8 +514,10 @@ pub fn add_marketplace(file: &Path, name: &str, path: &str) -> io::Result<Option
             *known = Value::Object(Map::new());
         }
         if let Value::Object(known) = known {
-            let source = serde_json::json!({"source": {"source": "directory", "path": path}});
-            known.insert(name.to_owned(), source);
+            let before = known.get(name).and_then(|entry| entry.get("source"));
+            if before != Some(source) {
+                known.insert(name.to_owned(), serde_json::json!({"source": source}));
+            }
         }
     })
 }
@@ -3031,7 +3033,8 @@ mod tests {
                 "sparsePaths": ["a"], "path": "p.json", "ref": "v1", "url": "u", "source": "git"}}}}"#,
         )
         .unwrap();
-        add_marketplace(&file, "m", "D:\\m").unwrap();
+        let folder = serde_json::json!({"source": "directory", "path": r"D:\m"});
+        add_marketplace(&file, "m", &folder).unwrap();
         let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(
             written["extraKnownMarketplaces"]["kit"].to_string(),
@@ -3136,9 +3139,10 @@ mod tests {
         let error = enable_plugin(&file, "p@m").unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(fs::read_to_string(&file).unwrap(), "{");
+        let folder = serde_json::json!({"source": "directory", "path": r"D:\m"});
         for known in ["[1]", "\"ab\"", "{}"] {
             fs::write(&file, format!("{{\"extraKnownMarketplaces\": {known}}}")).unwrap();
-            assert_eq!(add_marketplace(&file, "m", "D:\\m").unwrap(), None);
+            assert_eq!(add_marketplace(&file, "m", &folder).unwrap(), None);
             assert_eq!(
                 fs::read_to_string(&file).unwrap(),
                 "{\n  \"extraKnownMarketplaces\": {\n    \"m\": {\n      \"source\": {\n        \
@@ -3157,9 +3161,10 @@ mod tests {
         assert_eq!((keys[0], keys[202]), ("$schema", "agentPushNotifEnabled"));
         let scratch = profile::tests::Scratch::new("plugin-settings-order");
         let file = scratch.0.join("settings.json");
+        let folder = serde_json::json!({"source": "directory", "path": r"D:\m"});
         let add = |text: &str| {
             fs::write(&file, text).unwrap();
-            add_marketplace(&file, "m", "D:\\m").unwrap();
+            add_marketplace(&file, "m", &folder).unwrap();
             let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
             let keys: Vec<String> = written.as_object().unwrap().keys().cloned().collect();
             keys

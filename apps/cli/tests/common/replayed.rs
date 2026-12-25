@@ -205,8 +205,13 @@ fn body_styles(screen: &Json) -> Vec<(i64, i64, String)> {
             let shown = text
                 .get(column as usize)
                 .is_some_and(|c| !c.is_whitespace());
-            if shown || style.contains("bg=") {
+            if shown {
                 cells.push((at, column, style.to_owned()));
+            } else if style.contains("bg=") {
+                // A blank cell shows no text colour, and the pseudo-console does not always keep
+                // it there.
+                let kept: Vec<&str> = style.split(',').filter(|s| !s.starts_with("fg=")).collect();
+                cells.push((at, column, kept.join(",")));
             }
         }
     }

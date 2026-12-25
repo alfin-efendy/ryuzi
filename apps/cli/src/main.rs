@@ -15,7 +15,7 @@ use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::{OpenCode, OpenCodeGo};
-use adapters::output::plugins::Installed;
+use adapters::output::plugins::{marketplaces, Installed};
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
@@ -58,8 +58,9 @@ fn main() -> ExitCode {
             carried,
             reply,
         }) => {
+            // It names a job, or this is no background Session (cli::background).
+            let job = env::var(adapters::output::daemon::JOB_VARIABLE).unwrap_or_default();
             env::remove_var(adapters::output::daemon::JOB_VARIABLE);
-            let job = domain::background::short_id(&session_id).to_owned();
             let words: Vec<&str> = carried.iter().map(String::as_str).collect();
             let view = cli::view_options::taken(&words);
             let shell = cli::background::shell(session_id, resume, fork_of, options, &carried);
@@ -726,21 +727,15 @@ fn main() -> ExitCode {
             };
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
+            let updates = marketplaces::update_in_background(&workspace);
             let code = print::run(launch, &notices, configured, &plugins, &attach);
+            drop(updates);
             drop(assembled);
             debug::log(Level::Debug, "Print mode finished");
             code
         }
-        Ok(Invocation::MarketplaceAdd(form)) => {
-            let workspace = env::current_dir().unwrap_or_default();
-            let reply = cli::plugin::marketplace_add(&workspace, &form, figures());
-            match reply.refused {
-                Some(reason) => {
-                    let _ = cli::answer(&reply.stdout);
-                    cli::refuse(&reason, 1)
-                }
-                None => cli::answer(&reply.stdout),
-            }
+        Ok(Invocation::Marketplace(form)) => {
+            form.run(&env::current_dir().unwrap_or_default(), figures())
         }
         Ok(Invocation::PluginRemoval(removal)) => {
             removal.run(&env::current_dir().unwrap_or_default(), figures())

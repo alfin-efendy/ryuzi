@@ -10,6 +10,7 @@ use super::files;
 use crate::domain::context::GitStatus;
 
 mod local;
+pub(super) mod unattended;
 pub mod worktree;
 pub use local::local_settings_tracked;
 

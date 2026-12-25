@@ -47,11 +47,10 @@ pub struct Judgement {
     pub(super) agents: agent::Scope,
     /// The agent whose tools the shell is currently judging.
     pub active_agent: Option<String>,
-    pub background_agents: bool,
     /// The list of agent types a request carries while it offers the Agent tool.
     pub(super) agent_list: String,
-    /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
-    /// agent types give it.
+    /// The Agent tool offered in the place of [`agent::SPEC`], as the switches of the agent types
+    /// give it.
     pub(super) agent_spec: Option<ToolSpec>,
     /// Workflow with the guidance the sub-agent variables give its agent() options.
     pub(super) workflow_spec: Option<ToolSpec>,
@@ -487,11 +486,10 @@ impl Judgement {
                     .filter(|_| !self.structured_for_agent()),
             )
             .collect::<Vec<_>>();
-        let mut spec = match self.background_agents {
+        let mut spec = match self.teammate {
             // A teammate's sub-agents run within their calls, and theirs too.
-            _ if self.teammate.is_some() => Some(agent::WITHIN),
-            true => Some(agent::SHELL),
-            false => self.agent_spec,
+            Some(_) => Some(agent::WITHIN),
+            None => self.agent_spec,
         };
         if self.teams {
             spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
@@ -753,7 +751,6 @@ impl<E: Effects> Actions<E> {
             judgement: Arc::new(Mutex::new(Judgement {
                 agents: agent::Scope::Disabled,
                 active_agent: None,
-                background_agents: false,
                 agent_list: String::new(),
                 agent_spec: None,
                 workflow_spec: None,
@@ -995,7 +992,7 @@ impl<E: Effects> Actions<E> {
             if let Some(root) = &self.agents.worktree_root {
                 match child.places.working.first_mut() {
                     Some(place) => place.clone_from(root),
-                    None => child.places.working.push(root.clone()),
+                    None => child.places.working.push(root.to_path_buf()),
                 }
             }
             child.mode_revision = session.mode_revision;

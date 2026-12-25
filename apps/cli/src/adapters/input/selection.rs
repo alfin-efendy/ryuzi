@@ -65,11 +65,21 @@ fn either(items: &[String]) -> String {
 
 /// Why a headless run did not select a Model.
 pub fn refused(refused: &Refused) -> String {
+    unselected(refused, "a non-interactive run cannot give")
+}
+
+/// Why the shell started no sub-agent on the Model its call, its type or the environment names.
+pub fn sub_agent_refused(refused: &Refused) -> String {
+    unselected(refused, "a sub-agent cannot ask for")
+}
+
+/// Why no Model was selected, where consent is what `lacking` says.
+fn unselected(refused: &Refused, lacking: &str) -> String {
     match refused {
         Refused::Unresolved(why) => unresolved(why),
         Refused::Consent { model, name } => format!(
-            "Sending this conversation to {name} ({}::{}) needs your confirmation, which a \
-             non-interactive run cannot give. Nothing was sent.",
+            "Sending this conversation to {name} ({}::{}) needs your confirmation, which \
+             {lacking}. Nothing was sent.",
             model.provider, model.id
         ),
     }

@@ -10,6 +10,7 @@ use crate::application::chat::{Chat, Credential, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::hooks::{Blocked, Context, Responses};
 use crate::application::session::Opened;
+use crate::application::tools::agent::{Fork, Switches};
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::{web_fetch, ShellCommand, ShellRun};
 use crate::domain::journal::Reopened;
@@ -77,6 +78,7 @@ impl Effects for Ran {
         &mut self,
         root: &Path,
         name: &str,
+        _: &Cancel,
     ) -> Result<tools::agent::Checkout, worktree::Unmade> {
         let made = worktree::Made {
             path: root.join(".ryuzi/worktrees").join(name),
@@ -236,6 +238,17 @@ fn shell_actions(ran: &Ran) -> SharedActions<Ran> {
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     actions.enable_agents(&Default::default(), Vec::new(), None);
     Arc::new(Mutex::new(actions))
+}
+
+/// `actions` without the fork type: only then does a call of the shell wait for its sub-agent
+/// (agent-shell-offer-120x40.json, foreground-unset and foreground-false-running).
+fn waiting<E: Effects>(actions: SharedActions<E>) -> SharedActions<E> {
+    let switches = Switches {
+        fork: Fork::Off,
+        ..Switches::default()
+    };
+    (actions.lock().unwrap()).enable_agents_with(&Default::default(), Vec::new(), None, switches);
+    actions
 }
 
 fn call(id: &str, name: &str, input: serde_json::Value) -> Content {
@@ -556,7 +569,7 @@ fn a_sub_agent_goes_out_isolated_and_a_web_fetch_prompt_goes_to_the_helper_model
     let turn = turn(
         &mut chat,
         "check",
-        Some((shell_actions(&Ran::default()), None)),
+        Some((waiting(shell_actions(&Ran::default())), None)),
         &kept,
     );
     let (events, _) = start(turn);
@@ -598,7 +611,6 @@ fn the_shell_runs_stop_before_handing_the_queued_sub_agent_to_the_client() {
     ]);
     let mut chat = signed_in(&provider);
     let actions = shell_actions(&Ran::default());
-    tools::judged(&actions.lock().unwrap().judgement()).background_agents = true;
     let seen = Seen {
         stop_notice: true,
         ..Seen::default()
@@ -2887,7 +2899,7 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
             held: None,
         }));
         let mut handle = Handle::new(environment());
-        let actions = actions_for_client(&Ran::default());
+        let actions = waiting(actions_for_client(&Ran::default()));
         let (seen, result, _, _) =
             limited(&mut handle, &mut chat, "check", actions, Options::default());
         let turn = result.unwrap().expect("a Turn with Actions");
@@ -2905,7 +2917,7 @@ fn a_failed_sub_agent_request_fails_its_call_or_the_turn_as_the_session_says() {
             held: Some(Mutex::new(out)),
         }));
         let mut handle = Handle::new(environment());
-        let actions = Some((actions_for_client(&Ran::default()), None));
+        let actions = Some((waiting(actions_for_client(&Ran::default())), None));
         let submitted = handle.submit(turn(&mut chat, "check", actions, &Kept::default()));
         sent.recv_timeout(WAIT).expect("the sub-agent's request");
         handle.interrupt();
@@ -3128,7 +3140,7 @@ fn a_picture_over_the_many_image_limit_is_replaced_and_the_sub_agents_request_se
             refused: Mutex::default(),
         });
         let mut chat = signed_in_to(refusing.clone());
-        let actions = Some((bash_actions(Pictures::default(), print), None));
+        let actions = Some((waiting(bash_actions(Pictures::default(), print)), None));
         let turn = turn_of(&mut chat, "check", actions, None);
         let mut handle = Handle::new(environment());
         let submitted = handle.submit(turn);
@@ -3180,7 +3192,7 @@ fn a_picture_a_sub_agent_reads_reaches_the_provider_scaled_to_the_limit() {
         });
         let mut chat = signed_in_to(refusing.clone());
         let effects = Pictures(Ran::default(), true);
-        let actions = Some((bash_actions(effects, print), None));
+        let actions = Some((waiting(bash_actions(effects, print)), None));
         let turn = turn_of(&mut chat, "check", actions, None);
         let mut handle = Handle::new(environment());
         let submitted = handle.submit(turn);
@@ -3274,7 +3286,7 @@ fn a_refusal_with_no_picture_left_to_replace_fails_the_sub_agents_call_with_the_
             refused: Mutex::default(),
         });
         let mut chat = signed_in_to(refusing.clone());
-        let actions = Some((bash_actions(Pictures::default(), print), None));
+        let actions = Some((waiting(bash_actions(Pictures::default(), print)), None));
         let turn = turn_of(&mut chat, "check", actions, None);
         let mut handle = Handle::new(environment());
         let submitted = handle.submit(turn);
