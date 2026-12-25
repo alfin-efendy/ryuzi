@@ -280,21 +280,8 @@ impl Bench {
     }
 
     /// Sends `request` with the control key on the profile's control pipe and returns the answer.
-    pub(super) fn control(&self, mut request: Value) -> Value {
-        let key =
-            |name: &str| fs::read_to_string(self.term.profile.join("daemon").join(name)).unwrap();
-        let name = format!(r"\\.\pipe\ryuzi-daemon-{}-control", key("pipe.key").trim());
-        request["proto"] = 1.into();
-        request["auth"] = key("control.key").trim().into();
-        let mut pipe = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&name)
-            .unwrap();
-        writeln!(pipe, "{request}").unwrap();
-        let mut line = String::new();
-        BufReader::new(&pipe).read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap()
+    pub(super) fn control(&self, request: Value) -> Value {
+        asked(&self.term.profile, request)
     }
 
     /// The text of the Session `short`'s console as its service kept it.
@@ -318,6 +305,24 @@ impl Bench {
             &format!("{}/__mock/tick?n={n}", self.mock.base_url()),
         ))
     }
+}
+
+/// The answer of the service of `profile` to `request`, sent with the control key on its control
+/// pipe.
+fn asked(profile: &Path, mut request: Value) -> Value {
+    let key = |name: &str| fs::read_to_string(profile.join("daemon").join(name)).unwrap();
+    let name = format!(r"\\.\pipe\ryuzi-daemon-{}-control", key("pipe.key").trim());
+    request["proto"] = 1.into();
+    request["auth"] = key("control.key").trim().into();
+    // The pipe is busy while another Client's request is taken.
+    let mut pipe = wait_for(Duration::from_secs(10), "the control pipe", || {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).open(&name).ok()
+    });
+    writeln!(pipe, "{request}").unwrap();
+    let mut line = String::new();
+    BufReader::new(&pipe).read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
 }
 
 /// A recorded text.
@@ -790,7 +795,9 @@ fn a_session_wakes_in_a_resumed_conversation_once_a_turn_ended_there() {
 }
 
 /// Only the Session's own process may say which conversation it went on to: another id beside its
-/// mark, or that conversation without the mark, wakes and restarts nothing.
+/// mark, or that conversation without the mark, wakes and restarts nothing. Nor does the right one
+/// once its journal is gone, where the reference starts an empty conversation under its id
+/// (chunk-jf5bp8cv.js `Aqi`, not measured).
 #[test]
 fn a_conversation_the_session_did_not_write_itself_is_refused() {
     let (bench, short, second) = Bench::cleared();
@@ -813,6 +820,12 @@ fn a_conversation_the_session_did_not_write_itself_is_refused() {
         );
         assert_eq!(bench.job(&short), job);
     }
+    bench.overwrite(&short, &written);
+    fs::remove_file(bench.journal(&second).unwrap().0).unwrap();
+    let capture = bench.launch(&["attach", &short], &[wait_exit("refused")]);
+    let gone = format!("Couldn't wake {short} — No conversation found with session ID: {second}");
+    assert_eq!(row(capture.screen("refused"), 1), gone);
+    assert_eq!(bench.job(&short), written);
     bench.owned.end();
 }
 
@@ -905,9 +918,11 @@ fn a_mode_changed_before_the_first_prompt_is_kept() {
 }
 
 /// A Session that never had a prompt has no conversation to open: it is woken as it was launched.
+/// One that a stop ended before it sent its prompt sends it then, as after `respawn`
+/// (chunk-jf5bp8cv.js `Aqi`, `intent`; not measured).
 #[test]
 fn a_session_without_a_conversation_is_woken_as_it_was_launched() {
-    let mut bench = Bench::replying(&[]);
+    let mut bench = Bench::replying(&["KEPT_DONE"]);
     let run = bench.piped(&["--bg"]);
     bench.owned.record();
     let short = short_of(&utf8(&run.stdout));
@@ -921,6 +936,50 @@ fn a_session_without_a_conversation_is_woken_as_it_was_launched() {
     let worker = &bench.read("daemon/roster.json")["workers"][&short];
     assert_eq!(worker["attempt"], 1, "{worker}");
     assert_eq!(bench.job(&short)["state"], "working");
+
+    let id = "75000001-1111-4222-8333-000000000075";
+    let (short, unsent) = (&id[..8], "KEPT_PROMPT");
+    let hold = bench.term.profile.join(format!("hold-{short}"));
+    fs::write(&hold, "").unwrap();
+    let answer = bench.control(json!({"op": "dispatch", "d": {
+        "proto": 1, "short": short, "sessionId": id, "cwd": bench.workspace, "prompt": unsent,
+        "options": [], "createdAt": 1, "source": "shell",
+    }}));
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert!(bench.piped(&["stop", short]).status.success());
+    fs::remove_file(hold).unwrap();
+    assert!(bench.journal(id).is_none());
+    assert!(main_requests(&bench.mock).is_empty());
+    bench.attached(short, "KEPT_DONE");
+    bench.owned.record();
+    let turns = main_requests(&bench.mock);
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert!(last_user_text(&turns[0]).contains(unsent), "{turns:?}");
+    bench.owned.end();
+}
+
+/// A wake and a respawn of one stopped Session at the same moment leave it one process, which
+/// alone has its journal (one writer per Session, ADR 0010), and send nothing.
+#[test]
+fn a_wake_and_a_respawn_at_once_leave_one_process() {
+    let (mut bench, short) = Bench::idle();
+    let session = s(&bench.job(&short)["sessionId"]).to_owned();
+    for _ in 0..3 {
+        assert!(bench.piped(&["stop", &short]).status.success());
+        let ask = |op: &str| {
+            let (profile, short) = (bench.term.profile.clone(), short.clone());
+            let request = json!({"op": op, "short": short, "cols": 120, "rows": 40});
+            thread::spawn(move || asked(&profile, request))
+        };
+        for answer in [ask("wake"), ask("respawn")] {
+            let answer = answer.join().unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+        }
+        let record = bench.status(&short, "idle");
+        assert_eq!(bench.sessions(&short), [record.clone()]);
+        assert_eq!(bench.journal_owner(&session), record["pid"].as_u64());
+    }
+    assert_eq!(main_requests(&bench.mock).len(), 1);
     bench.owned.end();
 }
 

@@ -17,7 +17,7 @@
 
 use super::*;
 use common::json::Json;
-use common::shell::{self, keys, row, wait_exit, LOGO, PRODUCT, VERSION};
+use common::shell::{self, keys, row, text, wait_exit, Step, LOGO, PRODUCT, VERSION};
 
 const RECORDING: &str =
     include_str!("../../../../tests/fixtures/background/bg-worktree-permission.json");
@@ -52,7 +52,21 @@ struct Bench {
 }
 
 impl Bench {
+    /// The recording's mock: the reply to other Models, then the Bash call's command and
+    /// description and the text reply, as its conditions quote them.
     fn new() -> Bench {
+        let recording = recorded(RECORDING);
+        let [reply, command, description, text] = quoted(s(&recording["conditions"][3]))[..] else {
+            panic!("the recording's mock")
+        };
+        let call = json!({"command": command, "description": description}).to_string();
+        let bash = common::mock::tool_use_script("msg_bash", TOOL_ID, "Bash", &call);
+        Bench::answering(reply, &[bash, common::mock::text_script("msg_done", text)])
+    }
+
+    /// A Workspace that is a git repository, and a mock that answers the main Model's requests
+    /// with `scripts`, in order, and other Models with `reply`.
+    fn answering(reply: &str, scripts: &[String]) -> Bench {
         let term = shell::Probe::new();
         let folder = term.dir("mock");
         // The wrap of choice 2 depends on the worktree's length, measured from 68 characters
@@ -63,31 +77,19 @@ impl Bench {
             false => term.dir("ws"),
         };
         term.seed_profile(&[&workspace]);
-        // The recording's mock: the reply to other Models, then the Bash call's command and
-        // description and the text reply, as its conditions quote them.
-        let recording = recorded(RECORDING);
-        let [reply, command, description, text] = quoted(s(&recording["conditions"][3]))[..] else {
-            panic!("the recording's mock")
-        };
-        let call = json!({"command": command, "description": description}).to_string();
-        let bash = folder.join("bash.sse");
-        let tool = common::mock::tool_use_script("msg_bash", TOOL_ID, "Bash", &call);
-        fs::write(&bash, tool).unwrap();
-        let done = folder.join("done.sse");
-        fs::write(&done, common::mock::text_script("msg_done", text)).unwrap();
-        let mock = MockProvider::start_with(
-            &folder,
-            &[
-                "--target-model",
-                MAIN_MODEL,
-                "--reply",
-                reply,
-                "--queue-events",
-                bash.to_str().unwrap(),
-                "--queue-events",
-                done.to_str().unwrap(),
-            ],
-        );
+        let mut args = ["--target-model", MAIN_MODEL, "--reply", reply]
+            .map(str::to_owned)
+            .to_vec();
+        for (n, script) in scripts.iter().enumerate() {
+            let path = folder.join(format!("reply-{n}.sse"));
+            fs::write(&path, script).unwrap();
+            args.extend([
+                "--queue-events".to_owned(),
+                path.to_str().unwrap().to_owned(),
+            ]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&folder, &args);
         // The recording's egress guard: file remotes only, no prompt, and an ssh stub that fails.
         let stub = term.dir("guard").join("ssh-stub.sh");
         fs::write(&stub, "#!/bin/sh\nexit 255\n").unwrap();
@@ -367,6 +369,95 @@ fn a_woken_worktree_session_runs_in_its_worktree_while_it_exists() {
     assert!(!Path::new(&wt).exists());
     woken(&mut bench, "wake-gone", &ws);
     assert_eq!(main_requests(&bench.mock).len(), 1);
+    assert!(bench.piped(&["stop", &short]).status.success());
+    bench.owned.end();
+}
+
+/// A Session whose Model entered a worktree is woken in it, and there too in the conversation
+/// that /clear began, which has no Turn yet (background-wake-120x40.json
+/// `scenarios.enteredWorktree` and `clearWithoutATurn`).
+#[test]
+fn a_session_that_entered_a_worktree_is_woken_in_it_also_after_clear() {
+    let recording = recorded(attach::WAKE);
+    let input = r#"{"name":"wake-tree"}"#;
+    let mut bench = Bench::answering(
+        "ok",
+        &[
+            common::mock::tool_use_script("msg_enter", "toolu_enter", "EnterWorktree", input),
+            common::mock::text_script("msg_done", "ENTER_DONE"),
+            common::mock::text_script("msg_second", "SECOND_DONE"),
+        ],
+    );
+    let wt = format!(
+        r"{}\.ryuzi\worktrees\wake-tree",
+        bench.workspace.to_string_lossy()
+    );
+    let run = bench.piped(&["--bg", "ENTER_PROMPT"]);
+    assert_eq!(run.status.code(), Some(0));
+    let short = short_of(&String::from_utf8(run.stdout).unwrap());
+    let first = bench.status(&short, "idle");
+    let attached = |bench: &mut Bench, session: &Value, steps: &[Step]| {
+        let capture = (bench.term).launch_with(
+            &["attach", &short],
+            &bench.workspace,
+            SIZE,
+            steps,
+            &bench.extra(),
+        );
+        let screen = capture.screen("attached").clone();
+        let (index, expected) = header(3, &wt);
+        assert_eq!(row(&screen, index), expected, "{}", rows_of(&screen));
+        let record = bench.status(&short, "idle");
+        assert_eq!(
+            (s(&record["cwd"]), &record["sessionId"]),
+            (&wt[..], session)
+        );
+        screen
+    };
+    let job = |bench: &Bench| bench.read(&format!("jobs/{short}/state.json"));
+
+    assert!(bench.piped(&["stop", &short]).status.success());
+    attached(
+        &mut bench,
+        &first["sessionId"],
+        &[
+            shell::wait_for("attached", "ENTER_DONE"),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+    );
+    let clear = [
+        shell::wait_for("shown", "ENTER_DONE"),
+        text("clear-type", "/clear"),
+        keys("clear-enter", &["Enter"]),
+        shell::wait_gone("cleared", "ENTER_DONE"),
+        keys("detach", &["Ctrl+Z"]),
+        wait_exit("detached"),
+    ];
+    let args = ["attach", &short];
+    (bench.term).launch_with(&args, &bench.workspace, SIZE, &clear, &bench.extra());
+    let cleared = job(&bench)["resumeSessionId"].clone();
+    assert_ne!(cleared, first["sessionId"]);
+
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let screen = attached(
+        &mut bench,
+        &cleared,
+        &[
+            shell::wait_for("ready", "❯ /clear"),
+            text("second-type", "SECOND_PROMPT"),
+            keys("second-enter", &["Enter"]),
+            shell::wait_for("attached", "SECOND_DONE"),
+            keys("detach", &["Ctrl+Z"]),
+            wait_exit("detached"),
+        ],
+    );
+    let rows = attach::recorded_screen(&recording, "clearWithoutATurn", "last", "second");
+    for index in [6, 8, 10] {
+        assert_eq!(row(&screen, index), s(&rows[index.to_string()]));
+    }
+    assert_eq!(s(&job(&bench)["worktreePath"]), wt);
+    assert_eq!(main_requests(&bench.mock).len(), 3);
     assert!(bench.piped(&["stop", &short]).status.success());
     bench.owned.end();
 }
