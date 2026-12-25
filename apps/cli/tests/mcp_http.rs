@@ -671,6 +671,97 @@ fn mcp_http_stateless_tool_print() {
     assert_eq!(result["content"], recorded["content"][0]["text"]);
 }
 
+/// fixtures/protocols/mcp-image-result-blocks-print.json, case f: the result of case b from a
+/// Streamable HTTP server reaches the Model as it does from a stdio one: the picture, the note
+/// that names its saved file, the text, in the server's order. The server answers the recorded
+/// handshake of the lifecycle fixture as mcp_http_stateless_tool_print does.
+#[test]
+fn mcp_http_image_result_print() {
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
+    let all: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/protocols/mcp-image-result-blocks-print.json"
+    ))
+    .unwrap();
+    let case = all["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "f")
+        .unwrap()
+        .clone();
+    let (tool, id) = (case["tool"].as_str().unwrap(), case["toolUseId"].as_str().unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = {
+        let (case, tool) = (case.clone(), tool.to_owned());
+        std::thread::spawn(move || {
+            let wire: Value = serde_json::from_str(LIFECYCLE).unwrap();
+            let mut peer = accept_peer(&listener);
+            for (i, exchange) in wire["wire"]["exchanges"].as_array().unwrap().iter().enumerate() {
+                let (head, body) = read_request(&mut peer);
+                let mut headers = vec![format!("{} HTTP/1.1", exchange["request"].as_str().unwrap())];
+                for line in exchange["headers"].as_array().unwrap() {
+                    let line = line.as_str().unwrap();
+                    headers.push(match line.split_once(':').unwrap().0 {
+                        "mcp-session-id" => continue,
+                        "Content-Length" => format!("Content-Length: {}", body.len()),
+                        "User-Agent" => format!("User-Agent: ryuzi/{}", env!("CARGO_PKG_VERSION")),
+                        _ => line.replace("{peerPort}", &port.to_string()),
+                    });
+                }
+                assert_eq!(head, headers);
+                let reply = |value: Value| value.to_string();
+                let (status, reply) = match i {
+                    0 | 1 => {
+                        let response = exchange["response"].as_str().unwrap();
+                        ("200 OK", response[response.find('{').unwrap()..].to_owned())
+                    }
+                    2 => ("202 Accepted", String::new()),
+                    3 => ("405 Method Not Allowed", String::new()),
+                    4 => ("200 OK", reply(json!({"jsonrpc":"2.0","id":1,"result":{"tools":[
+                        {"name":tool,"description":"Return a result.",
+                         "inputSchema":{"type":"object","properties":{}}}]}}))),
+                    5 => {
+                        let call: Value = serde_json::from_str(&body).unwrap();
+                        assert_eq!(call["params"]["name"], tool);
+                        ("200 OK", reply(json!({"jsonrpc":"2.0","id":2,"result":case["peerResult"]})))
+                    }
+                    _ => unreachable!(),
+                };
+                write!(peer.get_mut(), "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}", reply.len()).unwrap();
+            }
+        })
+    };
+    let fixture = json!({
+        "peer": {"config": {"mcpServers": {"probe": {"type": "http", "url": "http://127.0.0.1:{peerPort}/mcp"}}}},
+        "provider": {"scripts": [
+            {"messageId": "msg_http_1", "tool": format!("mcp__probe__{tool}"), "id": id, "input": {}},
+            {"messageId": "msg_http_2", "text": "Done."}]},
+        "argv": case["argv"],
+        "expected": {"stderrUtf8": "", "exitCode": 0, "providerRequests": 2,
+            "result": {"subtype": "success", "is_error": false, "result": "Done."}}
+    });
+    let requests = recorded_print(&fixture, port);
+    server.join().unwrap();
+    let sent = requests[1]["messages"][3]["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["tool_use_id"] == id)
+        .unwrap();
+    let blocks = sent["content"].as_array().unwrap_or_else(|| panic!("{sent}"));
+    let recorded = case["expect"]["secondRequestToolResult"]["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), recorded.len(), "{sent}");
+    assert_eq!(blocks[0], recorded[0]);
+    assert_eq!(blocks[2], recorded[2]);
+    let note = blocks[1]["text"].as_str().unwrap();
+    let path = note.strip_prefix("[Image: source: ").and_then(|rest| rest.strip_suffix(']')).unwrap();
+    assert!(path.contains("mcp-probe-blob-") && path.ends_with(".png"), "{note}");
+    // The picture sent is the one the server sent, which is small enough to go as it is.
+    assert_eq!(blocks[0]["source"]["data"], case["peerResult"]["content"][0]["data"]);
+    assert!(STANDARD.decode(blocks[0]["source"]["data"].as_str().unwrap()).is_ok());
+}
+
 fn headers(index: usize) {
     let cases: Value = serde_json::from_str(HEADERS).unwrap();
     let case = &cases["cases"][index];
