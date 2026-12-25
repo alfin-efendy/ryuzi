@@ -31,7 +31,7 @@
     "other/note.txt": "note\n"
    },
    "tree-3": {
-    ".claude-plugin/marketplace.json": "{\n  \"name\": \"C10-Market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    ".claude-plugin/marketplace.json": "{\n  \"name\": \"c10-MARKET\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
     "README.md": "market 3.0.0\n",
     "plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}",
     "other/note.txt": "note\n"
@@ -524,7 +524,7 @@
       "--from-link"
      ],
      "stdoutUtf8": "{\"refused\":{\"kind\":\"declared\",\"name\":\"c10-market\"}}\n",
-     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"C10-Market\" from this source: your settings list \"c10-market\" under extraKnownMarketplaces with another source (github:acme/tools), and the two names would clash in the marketplaces folder, so it can't be added while that entry is listed.\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-MARKET\" from this source: your settings list \"c10-market\" under extraKnownMarketplaces with another source (github:acme/tools), and the two names would clash in the marketplaces folder, so it can't be added while that entry is listed.\n",
      "exitCode": 1
     }
    ],
@@ -668,8 +668,8 @@
        ]
       }
      ],
-     "stdoutUtf8": "{\"refused\":{\"kind\":\"name_taken\",\"name\":\"c10-market\",\"requested\":\"C10-Market\"}}\n",
-     "stderrUtf8": "× Failed to add marketplace: Marketplace name \"C10-Market\" collides with the registered marketplace \"c10-market\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\n",
+     "stdoutUtf8": "{\"refused\":{\"kind\":\"name_taken\",\"name\":\"c10-market\",\"requested\":\"c10-MARKET\"}}\n",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace name \"c10-MARKET\" collides with the registered marketplace \"c10-market\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\n",
      "exitCode": 1
     },
     {
@@ -681,8 +681,8 @@
       "--from-link",
       "--json"
      ],
-     "stdoutUtf8": "{\"refused\":{\"kind\":\"name_taken\",\"name\":\"c10-market\",\"requested\":\"C10-Market\"}}\n{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Marketplace name \\\"C10-Market\\\" collides with the registered marketplace \\\"c10-market\\\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\",\"failureCode\":\"name_taken\"}\n",
-     "stderrUtf8": "× Failed to add marketplace: Marketplace name \"C10-Market\" collides with the registered marketplace \"c10-market\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\n",
+     "stdoutUtf8": "{\"refused\":{\"kind\":\"name_taken\",\"name\":\"c10-market\",\"requested\":\"c10-MARKET\"}}\n{\"command\":\"marketplace-add\",\"outcome\":\"failed\",\"message\":\"Marketplace name \\\"c10-MARKET\\\" collides with the registered marketplace \\\"c10-market\\\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\",\"failureCode\":\"name_taken\"}\n",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace name \"c10-MARKET\" collides with the registered marketplace \"c10-market\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\n",
      "exitCode": 1
     }
    ],
@@ -815,7 +815,7 @@
       "other/hub"
      ],
      "stdoutUtf8": "Adding marketplace…\n",
-     "stderrUtf8": "× Failed to add marketplace: Marketplace name \"C10-Market\" collides with the registered marketplace \"c10-market\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\n",
+     "stderrUtf8": "× Failed to add marketplace: Marketplace name \"c10-MARKET\" collides with the registered marketplace \"c10-market\": the two names fold onto one marketplaces/ entry (the same key up to letter case and filesystem-ignorable characters, or the same directory on this filesystem); refusing to publish over it. Remove that marketplace first (claude plugin marketplace remove), or ask the author to rename.\n",
      "exitCode": 1
     }
    ],
@@ -2537,7 +2537,7 @@
       "--from-link"
      ],
      "stdoutUtf8": "{\"refused\":{\"kind\":\"declared\",\"name\":\"c10-market\"}}\n",
-     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"C10-Market\" from this source: your settings list \"c10-market\" under extraKnownMarketplaces with another source (github:acme/tools), and the two names would clash in the marketplaces folder, so it can't be added while that entry is listed.\n",
+     "stderrUtf8": "× Failed to add marketplace: Cannot add marketplace \"c10-MARKET\" from this source: your settings list \"c10-market\" under extraKnownMarketplaces with another source (github:acme/tools), and the two names would clash in the marketplaces folder, so it can't be added while that entry is listed.\n",
      "exitCode": 1
     }
    ],
@@ -2604,25 +2604,25 @@
       "add",
       "other/hub"
      ],
-     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/other/hub.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/other/hub.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: C10-Market (declared in user settings)\n",
+     "stdoutUtf8": "Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/other/hub.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/other/hub.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n√ Successfully added marketplace: c10-MARKET (declared in user settings)\n",
      "stderrUtf8": "",
      "exitCode": 0
     }
    ],
    "expect": {
     "files": {
-     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    },\n    \"C10-Market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"other/hub\"\n      }\n    }\n  }\n}\n",
-     "profile/plugins/known_marketplaces.json": "{\n  \"C10-Market\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"other/hub\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\C10-Market\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
-     "profile/plugins/marketplaces/C10-Market/README.md": "market 3.0.0\n",
-     "profile/plugins/marketplaces/C10-Market/.claude-plugin/marketplace.json": "{\n  \"name\": \"C10-Market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
-     "profile/plugins/marketplaces/C10-Market/other/note.txt": "note\n",
-     "profile/plugins/marketplaces/C10-Market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
+     "profile/settings.json": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"acme/tools\"\n      }\n    },\n    \"c10-MARKET\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"other/hub\"\n      }\n    }\n  }\n}\n",
+     "profile/plugins/known_marketplaces.json": "{\n  \"c10-MARKET\": {\n    \"source\": {\n      \"source\": \"github\",\n      \"repo\": \"other/hub\"\n    },\n    \"installLocation\": \"{profileDir}\\\\plugins\\\\marketplaces\\\\c10-MARKET\",\n    \"lastUpdated\": \"{isoTime}\"\n  }\n}",
+     "profile/plugins/marketplaces/c10-MARKET/README.md": "market 3.0.0\n",
+     "profile/plugins/marketplaces/c10-MARKET/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-MARKET\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+     "profile/plugins/marketplaces/c10-MARKET/other/note.txt": "note\n",
+     "profile/plugins/marketplaces/c10-MARKET/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"3.0.0\"\n}"
     },
     "folders": [
      "profile/plugins",
      "profile/plugins/marketplaces",
-     "profile/plugins/marketplaces/C10-Market",
-     "profile/plugins/marketplaces/C10-Market/.git"
+     "profile/plugins/marketplaces/c10-MARKET",
+     "profile/plugins/marketplaces/c10-MARKET/.git"
     ],
     "git": [
      "clone --depth 1 --no-recurse-submodules -- https://github.com/other/hub.git '{profileDir}\\plugins\\marketplaces\\other-hub..~{random}'"
