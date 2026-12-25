@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
+use super::name::{operand, Operand};
 use super::{deciding, EnabledPlugins, Scope};
 
 /// An install record, as far as a removal reads it.
@@ -60,6 +61,19 @@ pub fn dependencies(manifest: &Value, field: &str, market: &str) -> Vec<String> 
         .collect()
 }
 
+/// The one of `keys` that is `key`, else the first that is `key` in another case.
+pub fn spelled<'a>(keys: impl Iterator<Item = &'a str> + Clone, key: &str) -> Option<&'a str> {
+    let mut exact = keys.clone();
+    let mut folded = keys;
+    exact
+        .find(|found| *found == key)
+        .or_else(|| folded.find(|found| same(found, key)))
+}
+
+fn same(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
+}
+
 /// Why `plugin uninstall` removes nothing at the scope asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wrong {
@@ -72,69 +86,70 @@ pub enum Wrong {
     EnabledAtProject,
 }
 
-/// The key `operand` (`name@market`, or a bare name, in any case) names for an uninstall at
+/// The key `wanted` (`name@market`, or a bare name, in any case) names for an uninstall at
 /// `scope`.
 pub fn target(
-    operand: &str,
+    wanted: &str,
     scope: Scope,
     records: &[Record],
     values: &EnabledPlugins,
     loaded: &[Loaded],
 ) -> Result<String, Wrong> {
-    let full = operand.contains('@');
-    let part = |key: &str| if full { key } else { name(key) }.to_owned();
-    // The keys that match, the exact spelling first.
-    let matching = |keys: Vec<&str>| -> Vec<String> {
-        let folded = operand.to_lowercase();
-        let mut keys: Vec<String> = keys
-            .into_iter()
-            .filter(|key| part(key).to_lowercase() == folded)
-            .map(str::to_owned)
-            .collect();
-        keys.sort_by_key(|key| part(key) != operand);
-        keys
-    };
-    let installed = |key: &str, scope: Scope| {
+    let installed = |key: &str| {
         records
             .iter()
             .any(|record| record.key == key && record.scope == scope && record.here)
     };
-    let known = matching(loaded.iter().map(|plugin| plugin.key.as_str()).collect());
-    let key = match known.first() {
-        Some(key) if full && records.iter().any(|record| &record.key == key) => key.clone(),
-        // A plugin that loads is looked for under the names the scope's own settings give it.
-        Some(loaded) => {
-            let entries = values.iter().filter(|(file, _)| *file == scope);
-            let mut keys = matching(
-                entries
-                    .flat_map(|(_, entries)| entries.iter().map(|(key, _)| key.as_str()))
-                    .collect(),
-            );
-            keys.push(match full {
-                true => loaded.clone(),
-                false => operand.to_owned(),
-            });
-            let at_scope = keys.iter().find(|key| installed(key, scope));
-            at_scope.unwrap_or(&keys[0]).clone()
-        }
-        None => {
-            let keys = matching(records.iter().map(|record| record.key.as_str()).collect());
-            let at_scope = keys.iter().find(|key| installed(key, scope));
-            at_scope.or(keys.first()).cloned().ok_or(Wrong::NotFound)?
-        }
+    let wanted_name = match operand(wanted) {
+        Operand::Plugin { name, .. } => name,
+        Operand::Unbacked(_) => name(wanted).to_owned(),
     };
-    if installed(&key, scope) {
+    let loads = loaded
+        .iter()
+        .any(|plugin| same(name(&plugin.key), &wanted_name));
+    let key = if wanted.contains('@') {
+        let keys = records.iter().map(|record| record.key.as_str());
+        match spelled(keys, wanted) {
+            Some(key) => key.to_owned(),
+            // The plugin that loads can be another marketplace's.
+            None if loads => wanted.to_owned(),
+            None => return Err(Wrong::NotFound),
+        }
+    } else {
+        // The keys with that name, the exact spelling first.
+        let matching = |keys: Vec<&str>| -> Vec<String> {
+            let mut keys: Vec<String> = keys
+                .into_iter()
+                .filter(|key| same(name(key), wanted))
+                .map(str::to_owned)
+                .collect();
+            keys.sort_by_key(|key| name(key) != wanted);
+            keys
+        };
+        let keys = if loads {
+            // A plugin that loads is looked for under the names the scope's own settings give it.
+            let entries = values.iter().filter(|(file, _)| *file == scope);
+            let entries = entries.flat_map(|(_, entries)| entries.iter());
+            let mut keys = matching(entries.map(|(key, _)| key.as_str()).collect());
+            keys.push(wanted.to_owned());
+            keys
+        } else {
+            matching(records.iter().map(|record| record.key.as_str()).collect())
+        };
+        let at_scope = keys.iter().find(|key| installed(key));
+        at_scope.or(keys.first()).cloned().ok_or(Wrong::NotFound)?
+    };
+    if installed(&key) {
         return Ok(key);
     }
+    // The scope to name: one that counts here, else the first record's.
+    let installs = || records.iter().filter(|record| record.key == key);
     let other = [Scope::Local, Scope::Project, Scope::User]
         .into_iter()
-        .filter(|&other| other != scope)
-        .find(|&other| {
-            records
-                .iter()
-                .any(|record| record.key == key && record.scope == other)
-        });
+        .find(|&other| installs().any(|record| record.scope == other && record.here))
+        .or_else(|| installs().next().map(|record| record.scope));
     Err(match other {
+        Some(other) if other == scope => Wrong::NotAtScope,
         Some(Scope::Project) if on(values, Scope::Project).any(|on| on == key) => {
             Wrong::EnabledAtProject
         }
