@@ -186,8 +186,94 @@ fn the_last_run_of_a_recurring_job_says_that_it_ends() {
     }
 }
 
-/// A shell on a Workspace with jobs in the durable file looks at it each second, also while it
-/// has none to run itself: another shell's end leaves it the jobs.
+/// A drive that does not answer holds no frame: the durable file is looked at beside the shell,
+/// which takes what the user types meanwhile. Its job runs once it answers, and leaves the draft.
+#[test]
+fn no_frame_waits_for_the_durable_file() {
+    let scratch = Scratch::new("scheduled-slow-drive");
+    let folder = scratch.0.join(".ryuzi");
+    std::fs::create_dir(&folder).unwrap();
+    let job = serde_json::json!({"id": "00000001", "cron": "* * * * *", "prompt": PROMPT,
+        "createdAt": process::now_ms() as i64 - HOUR, "recurring": true});
+    let tasks = serde_json::json!({ "tasks": [job] }).to_string();
+    std::fs::write(folder.join("scheduled_tasks.json"), tasks).unwrap();
+    let (answer, held) = std::sync::mpsc::channel();
+    let (mut local, _) = tools::Local::for_task_test(&scratch.0);
+    local.hold_beside = Some(held);
+    let effects: Box<dyn Effects + Send> = Box::new(local);
+    let places = Places {
+        working: vec![scratch.0.clone()],
+        home: None,
+    };
+    let actions = Actions::new(Policy::default(), places, effects)
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    let provider = anthropic().turns(vec![text("It ran.")]).shared();
+    let conversation = talk(chat(std::slice::from_ref(&provider)))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.login_recording("anthropic");
+    for c in "Draft".chars() {
+        shell.key(Key::Char(c));
+        shell.tick(Instant::now());
+    }
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft");
+    assert!(provider.requests().is_empty() && !shell.conversation.busy());
+    answer.send(()).unwrap();
+    shell.wait(|shell| provider.requests().len() == 1 && !shell.conversation.busy());
+    assert_eq!(
+        rows_with(&shell, "∷ Running scheduled task (").len(),
+        1,
+        "{:?}",
+        shell.transcript
+    );
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft");
+    let lock = folder.join("scheduled_tasks.lock");
+    assert!(lock.exists());
+    drop(shell);
+    assert!(!lock.exists());
+}
+
+/// The note on missed jobs and a job of an earlier Session wait for an open dialog, and leave
+/// what the user typed as it is.
+#[test]
+fn durable_jobs_wait_for_a_dialog_and_leave_the_draft() {
+    let mut boot = Boot::default();
+    let now = process::now_ms() as i64;
+    let cron = crate::domain::cron::pinning(now - HOUR, &|_| 0);
+    let mut late = saved("00000002", "* * * * *", "Say it again.", now - HOUR);
+    late["recurring"] = true.into();
+    let missed = saved("00000001", &cron, PROMPT, now - 2 * HOUR);
+    let turns = vec![text("Shall I still say it?"), text("Again.")];
+    let (mut shell, record) = shell_with_tasks(&mut boot, turns, serde_json::json!([missed, late]));
+    for c in "Draft".chars() {
+        shell.key(Key::Char(c));
+    }
+    shell.key(Key::Meta('p'));
+    let dialog = shell.screen();
+    assert!(shell.conversation.panel(WIDTH).is_some(), "{dialog:?}");
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert_eq!(shell.screen(), dialog);
+    assert!(record.provider.requests().is_empty());
+    shell.key(Key::Esc);
+    shell.wait(|shell| record.provider.requests().len() == 2 && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert!(
+        matches!(requests[0].messages.last(), Some(Message::User(note))
+            if crate::domain::cron::is_missed_note(note)),
+        "{:?}",
+        requests[0].messages
+    );
+    assert_eq!(rows_with(&shell, "Running scheduled task (").len(), 1);
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft");
+}
+
+/// A shell on a Workspace with jobs in the durable file looks at it as it opens, before its first
+/// Turn, and each second from then on, also while it has none to run itself: another shell's end
+/// leaves it the jobs.
 #[test]
 fn the_shell_looks_each_second_while_the_file_holds_jobs() {
     let mut elsewhere = saved("00000001", "* * * * *", PROMPT, 0);
@@ -197,8 +283,7 @@ fn the_shell_looks_each_second_while_the_file_holds_jobs() {
         (serde_json::json!([]), false),
     ] {
         let mut boot = Boot::default();
-        let (mut shell, record) = shell_with_tasks(&mut boot, vec![], tasks);
-        shell.tick(Instant::now());
+        let (shell, record) = shell_with_tasks(&mut boot, vec![], tasks);
         let now = Instant::now();
         let next = shell.conversation.deadline(now);
         let soon = next.is_some_and(|at| at <= now + Duration::from_secs(1));

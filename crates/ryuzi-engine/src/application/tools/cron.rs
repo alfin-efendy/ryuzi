@@ -4,7 +4,7 @@
 //! members, the job ID, the schedule a person reads, the list and the errors follow
 //! fixtures/background/cron-print.json; descriptions and the guidance of a result are Ryuzi's own
 //! (ADR 0025, ADR 0079). A durable job is also kept in `.ryuzi/scheduled_tasks.json` (ADR 0005),
-//! from where a later Session's shell takes it on ([`Actions::look`],
+//! from where a later Session's shell takes it on ([`Actions::look_for_jobs`],
 //! fixtures/background/cron-durable-120x40.json).
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -18,7 +18,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::search::switch;
-use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse};
+use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse, Work};
 use crate::domain::cron::{self, Maker, Zone};
 use crate::domain::permission::{same_path, Ask, Decision, Denial, Kind, Mode, Policy};
 
@@ -174,13 +174,29 @@ struct Watch {
     /// Whether it does: when the file held a job at the first look, or once a durable job is
     /// made here.
     on: bool,
-    /// When it looked last.
+    /// When it looked last, or took on what it found.
     looked: Option<i64>,
+    /// Whether a look goes on beside the shell.
+    looking: bool,
+    /// What the last look found, until that is taken on.
+    found: Option<Found>,
+    /// Whether jobs were taken on before: the first look at them finds the missed ones.
+    begun: bool,
     /// The jobs it is done with, run for the last time or missed: one that a failed write left
     /// in the file is not taken on again.
     done: Vec<String>,
     /// The missed one-shot jobs the Model is still to be told of.
     missed: Vec<Job>,
+}
+
+/// What a look at the durable file found.
+#[derive(Debug)]
+struct Found {
+    /// When the shell looked.
+    at: i64,
+    /// Whether it held the Workspace's lock.
+    holds_lock: bool,
+    tasks: Vec<Map<String, Value>>,
 }
 
 /// How the Model last paced a dynamic /loop, for the keepalive.
@@ -343,6 +359,40 @@ fn read_tasks(bytes: Option<Vec<u8>>) -> Option<Saved> {
     Some(saved)
 }
 
+/// What the durable file at `path` holds; `None` when it cannot be read as a list of tasks.
+fn saved_in(effects: &mut (impl Effects + ?Sized), path: &Path) -> Option<Saved> {
+    let bytes = match effects.read(path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return None,
+    };
+    read_tasks(bytes)
+}
+
+/// Whether a link stands in the place of the durable file `path` or of its folder.
+fn linked(effects: &(impl Effects + ?Sized), path: &Path) -> bool {
+    let real = |path: &Path| {
+        let resolved = effects.resolved(path);
+        resolved.unwrap_or_else(|| path.to_path_buf())
+    };
+    let (Some(folder), Some(root)) = (path.parent(), path.ancestors().nth(FILE.len())) else {
+        return true;
+    };
+    let plain = match effects.exists(folder) {
+        true => same_path(&real(folder), &real(root).join(FILE[0])),
+        false => effects.missing_or_regular_file(folder),
+    };
+    !plain || !effects.missing_or_regular_file(path)
+}
+
+/// Whether this process holds the Workspace's lock on scheduled jobs, taken now if it is free:
+/// `.ryuzi/scheduled_tasks.lock`, beside the durable `file` (ADR 0005). What stands there and is
+/// no file is not touched.
+fn hold_lock(effects: &mut (impl Effects + ?Sized), file: &Path) -> bool {
+    let lock = file.with_extension("lock");
+    !linked(effects, file) && effects.missing_or_regular_file(&lock) && effects.hold_lock(&lock)
+}
+
 /// The task an entry of the durable file holds, its members in the order the comparator reads
 /// them back.
 fn read_task(entry: &Value) -> Option<Map<String, Value>> {
@@ -422,20 +472,15 @@ impl<E: Effects> Actions<E> {
 
     /// What the durable file holds; `None` when it cannot be read as a list of tasks.
     fn saved(&mut self) -> Option<Saved> {
-        let Some(path) = self.tasks_file() else {
-            return Some(Saved::default());
-        };
-        let bytes = match self.effects.read(&path) {
-            Ok(bytes) => Some(bytes),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => return None,
-        };
-        read_tasks(bytes)
+        match self.tasks_file() {
+            Some(path) => saved_in(&mut self.effects, &path),
+            None => Some(Saved::default()),
+        }
     }
 
     fn save(&mut self, saved: Saved) -> std::io::Result<()> {
         let path = self.tasks_file().ok_or(std::io::ErrorKind::NotFound)?;
-        if self.linked(&path) {
+        if linked(&self.effects, &path) {
             return Err(std::io::Error::other("its path goes through a link"));
         }
         let tasks = saved.tasks.into_iter().map(Value::Object);
@@ -443,22 +488,6 @@ impl<E: Effects> Actions<E> {
         let mut text = serde_json::to_string_pretty(&json!({ "tasks": tasks }))?;
         text.push('\n');
         self.effects.replace(&path, text.as_bytes())
-    }
-
-    /// Whether a link stands in the place of the durable file `path` or of its folder.
-    fn linked(&self, path: &Path) -> bool {
-        let real = |path: &Path| {
-            let resolved = self.effects.resolved(path);
-            resolved.unwrap_or_else(|| path.to_path_buf())
-        };
-        let (Some(folder), Some(root)) = (path.parent(), path.ancestors().nth(FILE.len())) else {
-            return true;
-        };
-        let plain = match self.effects.exists(folder) {
-            true => same_path(&real(folder), &real(root).join(FILE[0])),
-            false => self.effects.missing_or_regular_file(folder),
-        };
-        !plain || !self.effects.missing_or_regular_file(path)
     }
 
     /// Who made a task of the durable file.
@@ -487,56 +516,46 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// Whether this process holds the Workspace's lock on scheduled jobs, taken now if it is
-    /// free: `.ryuzi/scheduled_tasks.lock`, beside the durable file (ADR 0005).
-    fn hold_lock(&mut self) -> bool {
-        let Some(file) = self.tasks_file() else {
-            return false;
-        };
-        !self.linked(&file) && self.effects.hold_lock(&file.with_extension("lock"))
-    }
-
     /// Whether a task of the durable file runs in this shell.
     fn runs_here(&self, task: &Map<String, Value>, holds_lock: bool) -> bool {
         !made_under_sign_in(task) && self.maker(task).runs_here(holds_lock)
     }
 
-    /// Takes on the jobs of the durable file that run in this shell, at most once a second. The
-    /// first look decides whether the shell follows the file, and finds the one-shot jobs whose
-    /// time passed while no shell was open.
-    fn look(&mut self, now: i64) {
-        let store = self.judged().cron.clone();
-        let (first, on) = {
-            let mut watch = store.watch();
-            let soon = |looked: i64| now.abs_diff(looked) < LOOK_AGAIN_MS as u64;
-            if watch.looked.is_some_and(soon) || (watch.looked.is_some() && !watch.on) {
-                return;
-            }
-            (watch.looked.replace(now).is_none(), watch.on)
-        };
-        if !on {
-            if self.saved().is_none_or(|saved| saved.tasks.is_empty()) {
-                return;
-            }
-            store.watch().on = true;
+    /// Follows the durable file for the shell, with a look at it at most once a second, and takes
+    /// on its jobs that run in this shell. A look goes on beside the shell, which does not wait
+    /// for a slow drive: what it found is taken on at the next call. The first, as the shell
+    /// opens, decides whether the shell follows the file, and the first at jobs finds the one-shot
+    /// ones whose time passed while no shell was open.
+    pub fn look_for_jobs(&mut self, now: i64) {
+        if self.judged().no_cron {
+            return;
         }
-        // The lock before the file, which the shell that held it writes last.
-        let holds_lock = self.hold_lock();
-        let Some(saved) = self.saved() else {
+        let store = self.judged().cron.clone();
+        let mut found = store.watch().found.take();
+        if found.is_none() {
+            self.look(&store, now);
+            found = store.watch().found.take();
+        }
+        let Some(found) = found else {
             return;
         };
+        let first = {
+            let mut watch = store.watch();
+            watch.looked = Some(now);
+            !std::mem::replace(&mut watch.begun, true)
+        };
         // A job taken out of the file meanwhile does not run any more.
-        let kept = |job: &Job| saved.tasks.iter().any(|task| task["id"] == job.id.as_str());
+        let kept = |job: &Job| found.tasks.iter().any(|task| task["id"] == job.id.as_str());
         store.jobs().retain(|job| !job.durable || kept(job));
-        for task in &saved.tasks {
+        for task in &found.tasks {
             let mut job = job_of(task);
             let known = store.watch().done.contains(&job.id)
                 || store.jobs().iter().any(|own| own.id == job.id);
-            if known || !self.runs_here(task, holds_lock) {
+            if known || !self.runs_here(task, found.holds_lock) {
                 continue;
             }
-            if first && !job.recurring && cron::missed(&job.cron, job.created_at, now, &self.zone())
-            {
+            let missed = || cron::missed(&job.cron, job.created_at, found.at, &self.zone());
+            if first && !job.recurring && missed() {
                 let mut watch = store.watch();
                 watch.done.push(job.id.clone());
                 watch.missed.push(job);
@@ -547,14 +566,58 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// Looks at the durable file beside the shell, unless a look still goes on, the last one was
+    /// less than a second ago, or the first found no job.
+    fn look(&mut self, store: &Store, now: i64) {
+        let Some(file) = self.tasks_file() else {
+            return;
+        };
+        let on = {
+            let mut watch = store.watch();
+            let soon = |looked: i64| now.abs_diff(looked) < LOOK_AGAIN_MS as u64;
+            let rests = watch.looked.is_some_and(|looked| !watch.on || soon(looked));
+            if watch.looking || rests {
+                return;
+            }
+            watch.looking = true;
+            watch.looked = Some(now);
+            watch.on
+        };
+        let store = store.clone();
+        let work: Work = Box::new(move |effects| {
+            let holds_jobs = |saved: Saved| !saved.tasks.is_empty();
+            let on = on || saved_in(effects, &file).is_some_and(holds_jobs);
+            // The lock before the file, which the shell that held it writes last.
+            let found = on.then(|| (hold_lock(effects, &file), saved_in(effects, &file)));
+            let mut watch = store.watch();
+            watch.looking = false;
+            watch.on |= on;
+            watch.found = found.and_then(|(holds_lock, saved)| {
+                let tasks = saved?.tasks;
+                Some(Found {
+                    at: now,
+                    holds_lock,
+                    tasks,
+                })
+            });
+        });
+        if let Some(work) = self.effects.beside(work) {
+            work(&mut self.effects);
+        }
+    }
+
+    /// Whether the shell has to come back soon for what a look at the durable file finds.
+    pub fn looks_for_jobs(&self) -> bool {
+        let judged = self.judged();
+        let watch = judged.cron.watch();
+        watch.looking || watch.found.is_some()
+    }
+
     /// The one-shot jobs of the durable file whose time passed while no shell was open, once: the
     /// Model is told of them and asks the user, and they do not run by themselves
     /// (fixtures/background/cron-durable-120x40.json, missed and missed-two).
     pub fn missed_scheduled(&mut self, now: i64) -> Option<Missed> {
-        if self.judged().no_cron {
-            return None;
-        }
-        self.look(now);
+        self.look_for_jobs(now);
         let store = self.judged().cron.clone();
         let missed = std::mem::take(&mut store.watch().missed);
         if missed.is_empty() {
@@ -874,10 +937,12 @@ impl<E: Effects> Actions<E> {
     /// longest age runs this last time and is removed. The jobs this process made run here, and
     /// those of the durable file that no other shell runs ([`Maker::runs_here`]). A durable one
     /// runs as its file holds it now, one gone from its file is dropped instead, and one whose
-    /// file cannot be read is looked at again in a second.
+    /// file cannot be read is looked at again in a second. None runs before the Model was told of
+    /// the missed ones ([`Actions::missed_scheduled`]).
     pub fn due_scheduled(&mut self, now: i64) -> Option<Fired> {
-        if !self.judged().no_cron {
-            self.look(now);
+        self.look_for_jobs(now);
+        if !self.judged().cron.watch().missed.is_empty() {
+            return None;
         }
         self.take_due(now, |_| true)
     }
@@ -888,11 +953,13 @@ impl<E: Effects> Actions<E> {
             return None;
         }
         let store = self.judged().cron.clone();
+        // While the durable file is looked at, its drive may not answer: its jobs wait for that.
+        let looking = store.watch().looking;
         let mut due = {
             let jobs = store.jobs();
             let due = jobs
                 .iter()
-                .filter(|job| among(job))
+                .filter(|job| among(job) && !(job.durable && looking))
                 .filter_map(|job| Some((job.next.filter(|&at| at <= now as f64)?, job)));
             due.min_by(|(a, _), (b, _)| a.total_cmp(b))?.1.clone()
         };
@@ -907,7 +974,8 @@ impl<E: Effects> Actions<E> {
         if due.durable {
             let id = due.id.clone();
             let _change = file_change();
-            let holds_lock = self.hold_lock();
+            let file = self.tasks_file();
+            let holds_lock = file.is_some_and(|file| hold_lock(&mut self.effects, &file));
             let Some(mut saved) = self.saved() else {
                 if let Some(job) = store.jobs().iter_mut().find(|job| job.id == id) {
                     job.next = Some((now + LOOK_AGAIN_MS) as f64);
@@ -1839,6 +1907,80 @@ mod tests {
         assert!(actions.due_scheduled(180_000).is_some());
     }
 
+    /// The shell waits for no look at the file, which a slow drive may keep: what it found is
+    /// taken on at the next call, and no second one begins before. A durable job that comes due
+    /// waits for the look; one of the Session does not.
+    #[test]
+    fn the_shell_does_not_wait_for_a_look_at_the_file() {
+        let mut memory = Memory::default();
+        memory.beside = Some(Vec::new());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        put(&mut actions, json!([earlier("00000000", "* * * * *", 0)]));
+        let answer = |actions: &mut Actions<&mut Memory>| {
+            let works = actions.effects.beside.replace(Vec::new()).unwrap();
+            assert_eq!(works.len(), 1);
+            works
+                .into_iter()
+                .for_each(|work| work(&mut actions.effects));
+        };
+        let opened = 60_000;
+        assert_eq!(actions.missed_scheduled(opened), None);
+        assert_eq!(actions.due_scheduled(opened + 5_000), None);
+        assert!(actions.looks_for_jobs());
+        answer(&mut actions);
+        assert!(actions.looks_for_jobs());
+        let fired = actions.due_scheduled(opened + 5_001).unwrap();
+        assert_eq!(fired.prompt, "Earlier.");
+        assert!(!actions.looks_for_jobs());
+        let at = 180_000;
+        let own = json!({"id": "00000001", "cron": "* * * * *", "prompt": "Own.",
+            "createdAt": 0});
+        let own = job_of(own.as_object().unwrap());
+        actions.judged().plant_job(Job {
+            durable: false,
+            next: Some(at as f64),
+            ..own
+        });
+        assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Own.");
+        assert_eq!(actions.due_scheduled(at + 2_000), None);
+        answer(&mut actions);
+        assert_eq!(
+            actions.due_scheduled(at + 2_001).unwrap().prompt,
+            "Earlier."
+        );
+    }
+
+    /// chunk-9rh1ezv6.js, `Pe(!0)`: a one-shot job is missed when its time passed before the
+    /// shell opened. One that came due while the shell's first Turn ran runs after that.
+    #[test]
+    fn a_one_shot_job_due_during_the_first_turn_is_not_missed() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let members = json!({"recurring": null, "maxAgeMs": null});
+        let once = with(earlier("00000001", "7 1 1 1 *", 0), members);
+        put(&mut actions, json!([once]));
+        actions.look_for_jobs(HOUR);
+        let idle = HOUR + 600_000;
+        assert_eq!(actions.missed_scheduled(idle), None);
+        assert_eq!(actions.due_scheduled(idle).unwrap().prompt, "Earlier.");
+        assert!(kept(&mut actions).is_empty());
+    }
+
+    /// A lock file that is a link, which a repository may carry, is not written through: the shell
+    /// runs no job of the file.
+    #[test]
+    fn a_lock_that_is_a_link_is_not_taken() {
+        let lock = file().with_extension("lock");
+        for link in [None, Some((lock, PathBuf::from(r"D:\elsewhere\place")))] {
+            let runs = link.is_none();
+            let mut memory = Memory::default();
+            memory.links.extend(link);
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            put(&mut actions, json!([earlier("00000000", "* * * * *", 0)]));
+            assert_eq!(actions.due_scheduled(60_000).is_some(), runs);
+        }
+    }
+
     /// cron-durable-120x40.json, missed and missed-two: one-shot jobs whose time passed while no
     /// shell was open are told to the Model at once and do not run; they leave the file when they
     /// were told, and nothing else does.
@@ -1990,6 +2132,11 @@ mod tests {
             for second in from * 60..to * 60 {
                 let now = START + second * 1_000;
                 for (shell, ran) in shells.iter_mut().zip(&mut ran) {
+                    shell.look_for_jobs(now);
+                    while shell.looks_for_jobs() {
+                        std::thread::yield_now();
+                        shell.look_for_jobs(now);
+                    }
                     assert_eq!(shell.missed_scheduled(now), None);
                     ran.extend(
                         shell

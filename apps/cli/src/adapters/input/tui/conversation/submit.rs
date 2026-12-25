@@ -436,7 +436,7 @@ impl Conversation {
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) -> bool {
-        if self.busy() || !matches!(self.panel, None | Some(Panel::Background(_))) {
+        if self.busy() {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
@@ -448,6 +448,11 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
+        // An open dialog keeps what is due, and not the look at the durable file.
+        actions.look_for_jobs(at);
+        if !matches!(self.panel, None | Some(Panel::Background(_))) {
+            return false;
+        }
         let missed = actions.missed_scheduled(at);
         let fired = match missed {
             Some(_) => None,
@@ -547,10 +552,11 @@ impl Conversation {
     }
 
     /// When the shell must look again for a job that comes due while it waits for input: at the
-    /// job's time, within a second, or soon while a Turn's thread holds the Actions; within a
-    /// second too while the durable file holds jobs that another shell may leave to this one. The
-    /// comparator looks every second too (chunk-9rh1ezv6.js, `tn=1000`): a wait for the whole time
-    /// would not count the time the machine sleeps, nor follow a clock that is set.
+    /// job's time, within a second, or soon while a Turn's thread holds the Actions or the durable
+    /// file is looked at; within a second too while that holds jobs that another shell may leave
+    /// to this one. The comparator looks every second too (chunk-9rh1ezv6.js, `tn=1000`): a wait
+    /// for the whole time would not count the time the machine sleeps, nor follow a clock that is
+    /// set.
     pub(super) fn scheduled_deadline(&self, now: Instant) -> Option<Instant> {
         let (actions, _) = self.actions.as_ref()?;
         let actions = match actions.try_lock() {
@@ -559,7 +565,10 @@ impl Conversation {
             Err(TryLockError::WouldBlock) => return Some(now + POLL),
         };
         let watched = actions.watches_jobs().then_some(f64::MAX);
-        let next = actions.next_scheduled().or(watched)?;
+        let next = match actions.looks_for_jobs() {
+            true => 0.0,
+            false => actions.next_scheduled().or(watched)?,
+        };
         let wait = (next - process::now_ms() as f64).max(0.0);
         let wait = Duration::from_millis(wait.ceil() as u64);
         Some(now + wait.clamp(POLL, SCHEDULED_LOOK))

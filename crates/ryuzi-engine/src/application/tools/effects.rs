@@ -253,6 +253,9 @@ pub struct ShellRun {
     pub timed_out: bool,
 }
 
+/// Work on the Workspace's files that goes on beside the Session ([`Effects::beside`]).
+pub type Work = Box<dyn FnOnce(&mut dyn Effects) + Send>;
+
 /// A command started in the background: its ID and the file its output goes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
@@ -451,6 +454,12 @@ pub trait Effects {
     /// that runs holds it. It is given up when the effects are dropped, or for another path.
     fn hold_lock(&mut self, _path: &Path) -> bool {
         true
+    }
+    /// Does `work` on a thread of its own, one after another, and returns at once, so that no
+    /// frame waits for a slow drive. The effects it is given hold the same lock file. Gives
+    /// `work` back where there is no such thread.
+    fn beside(&mut self, work: Work) -> Option<Work> {
+        Some(work)
     }
     /// Makes the worktree an EnterWorktree call asks for in the repository that holds `working`,
     /// named `name` or a generated name, with the `worktree` settings of `working`'s project, and
@@ -969,6 +978,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn hold_lock(&mut self, path: &Path) -> bool {
         (**self).hold_lock(path)
+    }
+
+    fn beside(&mut self, work: Work) -> Option<Work> {
+        (**self).beside(work)
     }
 }
 

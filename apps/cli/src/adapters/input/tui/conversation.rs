@@ -2419,6 +2419,9 @@ impl Conversation {
             self.places = Some(shared.places());
             let launch = shared.mode();
             shared.set_shell_mode(launch);
+            // Whether a one-shot job was missed is decided as the shell opens, not once its first
+            // Turn ended.
+            shared.look_for_jobs(process::now_ms() as i64);
             self.judgement = shared.judgement();
             self.workflows
                 .follow(shared.launched_workflows(), shared.orchestration());
