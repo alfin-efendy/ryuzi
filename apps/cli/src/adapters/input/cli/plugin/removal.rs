@@ -49,7 +49,7 @@ struct Words<'a> {
 }
 
 /// The words after the verb of the form that lists `options`, or what the launch answers instead.
-fn words<'a>(options: &[&'static str], rest: &[&'a str]) -> Result<Words<'a>, Invocation> {
+fn words<'a>(options: &[&'static str], rest: &[&'a str]) -> Result<Words<'a>, Box<Invocation>> {
     let mut found = Words {
         operand: None,
         flags: Vec::new(),
@@ -69,7 +69,7 @@ fn words<'a>(options: &[&'static str], rest: &[&'a str]) -> Result<Words<'a>, In
         match word {
             "--" => operands_only = true,
             // The help and the hosted account's option are not answered yet.
-            "-h" | "--help" | "--cowork" => return Err(Invocation::Unsupported),
+            "-h" | "--help" | "--cowork" => return Err(Box::new(Invocation::Unsupported)),
             "-s" | "--scope" if scoped => match rest.next() {
                 Some(value) => found.scope = Some(value),
                 None => return Err(refused(&UsageError::MissingValue("-s, --scope <scope>"))),
@@ -97,15 +97,15 @@ fn words<'a>(options: &[&'static str], rest: &[&'a str]) -> Result<Words<'a>, In
 }
 
 /// A launch that ends with `message` on stderr and status 1.
-fn refused(message: &impl ToString) -> Invocation {
-    Invocation::Refused {
+fn refused(message: &impl ToString) -> Box<Invocation> {
+    Box::new(Invocation::Refused {
         message: message.to_string(),
         status: 1,
         set_up: false,
-    }
+    })
 }
 
-fn scope(value: Option<&str>) -> Result<Scope, Invocation> {
+fn scope(value: Option<&str>) -> Result<Scope, Box<Invocation>> {
     match value {
         None | Some("user") => Ok(Scope::User),
         Some("project") => Ok(Scope::Project),
@@ -116,7 +116,7 @@ fn scope(value: Option<&str>) -> Result<Scope, Invocation> {
     }
 }
 
-fn plugin(operand: Option<&str>) -> Result<String, Invocation> {
+fn plugin(operand: Option<&str>) -> Result<String, Box<Invocation>> {
     operand
         .map(str::to_owned)
         .ok_or_else(|| refused(&"error: missing required argument 'plugin'"))
@@ -158,7 +158,7 @@ pub fn parse(verb: &str, rest: &[&str]) -> Option<Invocation> {
     };
     Some(match parsed {
         Ok(removal) => Invocation::PluginRemoval(removal),
-        Err(invocation) => invocation,
+        Err(invocation) => *invocation,
     })
 }
 
