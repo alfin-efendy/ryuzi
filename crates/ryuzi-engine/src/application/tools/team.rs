@@ -299,6 +299,8 @@ impl Teammate {
             running: Vec::new(),
             launched: Some(Launched {
                 kind: self.name.clone(),
+                // Its kind is its name already.
+                name: None,
                 built_in: false,
                 prompt: self.prompt.clone(),
                 end: None,

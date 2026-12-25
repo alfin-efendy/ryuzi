@@ -990,6 +990,8 @@ struct Child {
     description: String,
     started: Instant,
     kind: String,
+    /// The name its Agent call gave it.
+    name: Option<String>,
     built_in: bool,
     prompt: String,
     context: Arc<Context>,
@@ -1040,6 +1042,8 @@ pub(super) struct Queued {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launched {
     pub kind: String,
+    /// The name its Agent call gave it, which its footer row has in place of its type.
+    pub name: Option<String>,
     pub built_in: bool,
     pub prompt: String,
     pub end: Option<Result<Final, String>>,
@@ -1183,6 +1187,7 @@ impl Child {
             running: Vec::new(),
             launched: Some(Launched {
                 kind: self.kind.clone(),
+                name: self.name.clone(),
                 built_in: self.built_in,
                 prompt: self.prompt.clone(),
                 end,
@@ -2186,6 +2191,9 @@ fn prepare<E: Effects>(
         description: call.text("description").unwrap_or_default().to_owned(),
         started,
         kind: name.to_owned(),
+        name: (call.text("name"))
+            .filter(|given| !given.is_empty())
+            .map(str::to_owned),
         built_in: built_in.is_some(),
         prompt: prompt.to_owned(),
         context: Arc::new(context),
@@ -2398,6 +2406,7 @@ impl Template {
             description: label.to_owned(),
             started,
             kind: ready.kind,
+            name: None,
             built_in: ready.built_in,
             prompt,
             context: Arc::new(ready.context),
@@ -2467,6 +2476,7 @@ fn fork_child<E: Effects>(
         description: description.to_owned(),
         started,
         kind: kind.to_owned(),
+        name: None,
         built_in: true,
         prompt: prompt.to_owned(),
         context: Arc::new(actions.agents.context.clone()),

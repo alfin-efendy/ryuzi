@@ -133,7 +133,8 @@ impl Recording {
         send
     }
 
-    /// Fail the request with `prompt` with `error`, whenever it arrives: it takes no turn.
+    /// Fail the request with `prompt`, or the one that carries the result of the call of that ID,
+    /// with `error`, whenever it arrives: it takes no turn.
     pub fn fail_prompt(&mut self, prompt: &str, error: TurnError) {
         let failing = self.failing.get_mut().unwrap();
         failing.insert(prompt.into(), error);
@@ -228,10 +229,16 @@ impl Provider for Recording {
             requests.push(request.clone());
             requests.len()
         };
-        if let Some(crate::domain::session::Message::User(prompt)) = request.messages.last() {
-            if let Some(error) = self.failing.lock().unwrap().remove(prompt) {
-                return Err(error);
-            }
+        let asked = match request.messages.last() {
+            Some(crate::domain::session::Message::User(prompt)) => Some(prompt),
+            Some(crate::domain::session::Message::UserBlocks(blocks)) => match blocks.first() {
+                Some(Content::ToolResult(result)) => Some(&result.tool_use_id),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(error) = asked.and_then(|asked| self.failing.lock().unwrap().remove(asked)) {
+            return Err(error);
         }
         let held = match request.messages.last() {
             Some(crate::domain::session::Message::User(prompt)) => {

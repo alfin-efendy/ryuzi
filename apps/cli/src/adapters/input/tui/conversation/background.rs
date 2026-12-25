@@ -466,6 +466,8 @@ pub(super) struct Agents {
     summaries: HashMap<String, tools::agent::Summaries>,
     /// What each listed agent said and did so far, for its view, by Task id.
     pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
+    /// What the row of each agent whose `said` was dropped counted ([`Said::counted`]).
+    counted: HashMap<String, (u64, bool)>,
     /// The viewed agent's conversation as laid out.
     pub(super) viewed: Viewed,
 }
@@ -478,6 +480,7 @@ impl Default for Agents {
             launched: Vec::new(),
             summaries: HashMap::new(),
             said: HashMap::new(),
+            counted: HashMap::new(),
             viewed: Viewed::default(),
             factory: None,
             active: Vec::new(),
@@ -608,6 +611,11 @@ impl Agents {
         let listed = listed.map(|task| &task.task.id).chain(&self.view);
         let failed = self.known.iter().filter(|task| task.status == "failed");
         let kept: Vec<&String> = listed.chain(failed.map(|task| &task.id)).collect();
+        // A message may resume one of the others, whose row goes on from its count.
+        for (id, said) in self.said.iter().filter(|(id, _)| !kept.contains(id)) {
+            let said = said.lock().unwrap_or_else(|p| p.into_inner());
+            self.counted.insert(id.clone(), said.counted());
+        }
         self.said.retain(|id, _| kept.contains(&id));
         self.summaries
             .retain(|id, _| kept.contains(&id) || self.known.iter().any(|task| task.id == *id));
@@ -654,6 +662,55 @@ impl Agents {
                     .get(&task.task.id)
                     .is_some_and(String::is_empty)
             })
+    }
+
+    /// What ends the footer row of the agent `task`: its state, its time and its count.
+    fn row_status(&self, task: &tools::Background) -> String {
+        let Some(agent) = &task.launched else {
+            return String::new();
+        };
+        let mate = self.mates.member(&task.task.id);
+        let stopped_mate = self.mates.stopped.get(&task.task.id);
+        // The tokens of its last reply, a sub-agent's whether it runs or has ended.
+        let count = (self.said.get(&task.task.id))
+            .and_then(|said| said.lock().unwrap_or_else(|p| p.into_inner()).count());
+        match &agent.end {
+            _ if stopped_mate.is_some() => stopped_mate.map_or_else(String::new, Stopped::word),
+            // A teammate between Turns, or the time of its running one and the tokens of its
+            // last reply (team-in-process-120x40.json, t-life `again`).
+            _ if mate.is_some_and(|mate| mate.idle) => "idle".to_owned(),
+            _ if mate.is_some_and(|mate| mate.tokens > 0) => {
+                let elapsed = duration(task.shell.started.elapsed());
+                let tokens = mate.map_or(0, |mate| mate.tokens);
+                format!("{elapsed} · ↑ {tokens} tokens")
+            }
+            Some(Ok(_)) if agent.name.is_some() => "idle".to_owned(),
+            Some(Ok(report)) => {
+                let elapsed = duration(task.shell.started.elapsed());
+                timed(elapsed, row_count(report.tokens, report.tool_uses > 0))
+            }
+            Some(Err(_)) if self.failed_elapsed.contains_key(&task.task.id) => {
+                let elapsed = duration(self.failed_elapsed[&task.task.id]);
+                format!("failed · {}", timed(elapsed, count))
+            }
+            _ => match self
+                .stopped
+                .iter()
+                .find(|(row, _)| row.task.id == task.task.id)
+            {
+                Some((_, elapsed)) => format!("stopped · {}", timed(duration(*elapsed), count)),
+                None => {
+                    let elapsed = duration(task.shell.started.elapsed());
+                    let status = timed(elapsed, count);
+                    // The messages that wait for its next tool round, after the count
+                    // (fixtures/background/send-message-delivery-120x40.json, t-send).
+                    match agent.inbox.waiting() {
+                        0 => status,
+                        queued => format!("{status} · {queued} queued"),
+                    }
+                }
+            },
+        }
     }
 
     pub(super) fn footer(
@@ -709,9 +766,23 @@ impl Agents {
         };
         let main = if viewing { glyphs().circle } else { "●" };
         rows.push_str(&format!("\n\n{} {main} main", pointer(0)));
-        for (index, task) in self.visible().enumerate() {
+        // Titles are cut for the widest status of the rows drawn, the word of a stopped or a
+        // failed one left out of it (subagent-row-ends-120x40.json, two-rows-run-1;
+        // chunk-7efwbsvy.js, `slt` and `axe`).
+        let statuses: Vec<(&tools::Background, String)> = (self.visible())
+            .map(|task| (task, self.row_status(task)))
+            .collect();
+        let widest = (statuses.iter())
+            .filter(|(task, _)| !self.decorations.contains_key(&task.task.id))
+            .map(|(_, status)| wrap::cells(after_word(status)))
+            .max()
+            .unwrap_or(0);
+        for (index, (task, status)) in statuses.into_iter().enumerate() {
             let agent = task.launched.as_ref()?;
-            let mut kind = web_permission_text(&agent.kind, false).into_owned();
+            // A sub-agent given a name goes by it on its row, and reads `idle` once it ended
+            // (subagent-row-ends-120x40.json, resume-named-run-1 and named-ended-run-1).
+            let named = agent.name.as_ref();
+            let mut kind = web_permission_text(named.unwrap_or(&agent.kind), false).into_owned();
             let mate = self.mates.member(&task.task.id);
             let stopped_mate = self.mates.stopped.get(&task.task.id);
             // Teammates' names are padded to the widest (team-in-process-120x40.json, t-names).
@@ -741,53 +812,23 @@ impl Agents {
                 ));
                 continue;
             }
-            let status = match &agent.end {
-                _ if stopped_mate.is_some() => stopped_mate.map_or_else(String::new, Stopped::word),
-                // A teammate between Turns, or the time of its running one and the tokens of its
-                // last reply (team-in-process-120x40.json, t-life `again`).
-                _ if mate.is_some_and(|mate| mate.idle) => "idle".to_owned(),
-                _ if mate.is_some_and(|mate| mate.tokens > 0) => {
-                    let elapsed = duration(task.shell.started.elapsed());
-                    let tokens = mate.map_or(0, |mate| mate.tokens);
-                    format!("{elapsed} · ↑ {tokens} tokens")
-                }
-                Some(Ok(report)) => {
-                    let elapsed = duration(task.shell.started.elapsed());
-                    timed(elapsed, row_count(report.tokens, report.tool_uses > 0))
-                }
-                Some(Err(_)) if self.failed_elapsed.contains_key(&task.task.id) => {
-                    format!("failed · {}", duration(self.failed_elapsed[&task.task.id]))
-                }
-                _ => match self
-                    .stopped
-                    .iter()
-                    .find(|(row, _)| row.task.id == task.task.id)
-                {
-                    Some((_, elapsed)) => format!("stopped · {}", duration(*elapsed)),
-                    None => {
-                        let elapsed = duration(task.shell.started.elapsed());
-                        let count = self.said.get(&task.task.id).and_then(|said| {
-                            said.lock().unwrap_or_else(|p| p.into_inner()).count()
-                        });
-                        let status = timed(elapsed, count);
-                        // The messages that wait for its next tool round, after the count
-                        // (fixtures/background/send-message-delivery-120x40.json, t-send).
-                        match agent.inbox.waiting() {
-                            0 => status,
-                            queued => format!("{status} · {queued} queued"),
-                        }
-                    }
-                },
-            };
             let mut left = format!("{} {icon} {kind}  ", pointer(index + 1));
             // A long title is cut before the status (`axe`), a cell apart.
-            let taken = wrap::cells(&left) + wrap::cells(&status) + 2;
+            let word = wrap::cells(&status) - wrap::cells(after_word(&status));
+            let taken = wrap::cells(&left) + word + widest + 2;
             left.push_str(&decoration(&title, width.saturating_sub(taken + 1)));
             let pad = width.saturating_sub(wrap::cells(&left) + wrap::cells(&status) + 2);
             rows.push_str(&format!("\n{left}{}{status}", " ".repeat(pad)));
         }
         Some(rows)
     }
+}
+
+/// A footer row's status without the word that says it ended early.
+fn after_word(status: &str) -> &str {
+    (["failed · ", "stopped · "].iter())
+        .find_map(|word| status.strip_prefix(word))
+        .unwrap_or(status)
 }
 
 /// The time of a footer row, followed by its count where it has one.
@@ -1242,7 +1283,17 @@ impl Conversation {
             .with_label_writer(self.chat.label_writer(outgoing));
         let model = task_model.unwrap_or_else(|| outgoing.model().id);
         let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
-        let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone(), look)));
+        let mut said = Said::new(model, self.preferences.clone(), look);
+        // A resumed run counts what its earlier one did until a reply of its own
+        // (subagent-row-ends-120x40.json, resume-called-run-1; chunk-7efwbsvy.js, `slt`).
+        let earlier = match self.agents.said.get(&id) {
+            Some(said) => Some(said.lock().unwrap_or_else(|p| p.into_inner()).counted()),
+            None => self.agents.counted.remove(&id),
+        };
+        if let Some(earlier) = earlier {
+            said.go_on_from(earlier);
+        }
+        let said = Arc::new(Mutex::new(said));
         self.agents.said.insert(id, said.clone());
         child = child.with_transcript(Box::new(Watched {
             said,
