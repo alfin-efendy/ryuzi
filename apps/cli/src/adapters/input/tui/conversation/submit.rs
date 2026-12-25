@@ -290,7 +290,7 @@ impl Conversation {
     pub(super) fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         if !matches!(
             self.panel,
-            None | Some(Panel::Background(_) | Panel::BackgroundExit(_))
+            None | Some(Panel::Background(_) | Panel::BackgroundExit(_) | Panel::WorktreeExit(_))
         ) {
             return false;
         }
@@ -310,7 +310,7 @@ impl Conversation {
         let hooks = self.turn_hooks();
         // The reply arrives while the exit dialog stays open
         // (fixtures/terminal/composer-shell-background-120x40.json, wait-exit).
-        if !self.background_exit_open() {
+        if !self.exit_dialog_open() {
             self.panel = None;
         }
         // A monitor's event ends nothing.

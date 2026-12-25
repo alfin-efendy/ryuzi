@@ -756,6 +756,41 @@ pub(super) fn permission_rows_from(
                 format!("Do you want to make this edit to {file}?")
             }
         },
+        // worktree-shell-120x40.json, path-registered and rows: what the call does and why it
+        // asks, or what the removal would discard, which is the question.
+        "EnterWorktree" | "ExitWorktree"
+            if matches!(prompt.question.ask, Ask::Worktree(_) | Ask::Rule) =>
+        {
+            margin = false;
+            let gutter = |text: &str| {
+                let text = web_permission_text(text, false);
+                let lines = wrap::words(&text, width.saturating_sub(4).max(1)).into_iter();
+                lines.map(|line| format!(" │ {line}")).collect::<Vec<_>>()
+            };
+            let rule = "╌".repeat(width);
+            match &prompt.question.ask {
+                Ask::Worktree(at_stake) if call.name == "ExitWorktree" => {
+                    rows.push(" Remove this worktree?".to_owned());
+                    rows.push(rule.clone());
+                    rows.extend(gutter(at_stake));
+                    rows.push(rule);
+                    String::new()
+                }
+                ask => {
+                    rows.push(" Tool use".to_owned());
+                    rows.extend(gutter(tools::worktree::about(&call.name)));
+                    rows.push(rule.clone());
+                    rows.extend(gutter(&tools::worktree::call_title(call)));
+                    rows.push(rule);
+                    if let Ask::Worktree(asked) = ask {
+                        let reason = tools::worktree::denial_reason(&call.name, asked);
+                        rows.extend(reason.map_or_else(Vec::new, |(_, why)| gutter(&why)));
+                    }
+                    rows.push(String::new());
+                    "Do you want to proceed?".to_owned()
+                }
+            }
+        }
         tool => {
             rows.push(format!(" {tool}"));
             rows.extend(call.file_path().map(|path| format!(" {path}")));
@@ -768,7 +803,9 @@ pub(super) fn permission_rows_from(
         title.push_str(&format!(" · {from}"));
     }
     rows.extend(margin.then(String::new));
-    rows.push(format!(" {question}"));
+    if !question.is_empty() {
+        rows.push(format!(" {question}"));
+    }
     for (index, label) in prompt.choices().iter().enumerate() {
         let from = rows.len();
         rows.extend(choice_layout(prompt, index, label, width).0);

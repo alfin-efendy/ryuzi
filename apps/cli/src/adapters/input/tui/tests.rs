@@ -49,6 +49,7 @@ use crate::domain::renderer::Renderer;
 use crate::domain::session::{Login, Message};
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 use crate::domain::workspace::{SettingsError, TrustRoot};
+use crate::domain::worktree as worktree_rules;
 
 mod argument_rows;
 #[cfg(windows)]
@@ -103,6 +104,8 @@ mod table_wraps;
 mod vim_turn_keys;
 mod window_activation;
 mod workflow_rows;
+#[cfg(windows)]
+mod worktree;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -523,6 +526,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         draft_press: None,
         right_press: None,
         clipboard_text: || None,
+        see_worktree: |_| panic!("a test would ask git"),
         workflow_warnings: Vec::new(),
     }
 }
@@ -4837,6 +4841,7 @@ impl Effects for MemoryEffects {
             output: match command {
                 "cat rejection.txt" => REJECTION.into(),
                 "cat missing.txt" => "cat: missing.txt: No such file or directory\n".into(),
+                "pwd" => format!("{}\n", shell.cwd.display()),
                 // What a test stored under the command's own text is what it prints.
                 _ => file(&self.files, Path::new(command))
                     .map(|bytes| String::from_utf8(bytes).unwrap())
@@ -4850,6 +4855,58 @@ impl Effects for MemoryEffects {
             interrupted: cancel.is_cancelled(),
             ..Default::default()
         })
+    }
+
+    /// A worktree of the checkout `working`, which holds the files written under it. Its removal
+    /// is recorded among the commands run.
+    fn make_worktree(
+        &mut self,
+        working: &Path,
+        name: Option<&str>,
+    ) -> Result<worktree_rules::Made, worktree_rules::Unmade> {
+        let name = name.unwrap_or("made-up-name");
+        Ok(worktree_rules::Made {
+            path: working.join(".ryuzi").join("worktrees").join(name),
+            branch: worktree_rules::branch(name),
+            repository: working.to_path_buf(),
+            base: "base".into(),
+            lock: "lock".into(),
+        })
+    }
+
+    /// The one worktree outside the managed folder is `far`.
+    fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree_rules::Found> {
+        path.ends_with("far").then(|| worktree_rules::Found {
+            path: path.to_path_buf(),
+            branch: Some("far".into()),
+            repository: working.to_path_buf(),
+            managed: false,
+        })
+    }
+
+    fn unlock_worktree(&mut self, _session: &worktree_rules::Session) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn worktree_changes(&self, path: &Path, _base: &str) -> Option<worktree_rules::Changes> {
+        let files = self.files.lock().unwrap();
+        Some(worktree_rules::Changes {
+            files: files
+                .iter()
+                .filter(|(file, _)| file.starts_with(path))
+                .count(),
+            commits: 0,
+        })
+    }
+
+    fn remove_worktree(
+        &mut self,
+        session: &worktree_rules::Session,
+        _discard: bool,
+    ) -> Result<(), worktree_rules::RemovalError> {
+        let removed = format!("git worktree remove {}", session.path.display());
+        self.ran.lock().unwrap().push(removed);
+        Ok(())
     }
 
     fn start_task(

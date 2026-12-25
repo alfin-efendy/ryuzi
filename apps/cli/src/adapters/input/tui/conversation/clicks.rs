@@ -25,6 +25,7 @@ impl Conversation {
                 ..
             })
             | Panel::BackgroundExit(_)
+            | Panel::WorktreeExit(_)
             | Panel::Offer(_) => 0,
             Panel::AddDir { dialog, .. } => dialog.question()?,
             Panel::Permissions { panel, .. } if panel.saving() => 0,
@@ -85,6 +86,9 @@ impl Conversation {
                 panel.rows_in(width, self.host(), &mut options);
             }
             Some(Panel::BackgroundExit(dialog)) => {
+                dialog.rows_in(width, &mut options);
+            }
+            Some(Panel::WorktreeExit(dialog)) => {
                 dialog.rows_in(width, &mut options);
             }
             Some(Panel::Offer(offer)) => {
@@ -196,6 +200,10 @@ impl Conversation {
                 return Clicked::Enter;
             }
             Some(Panel::BackgroundExit(dialog)) => {
+                dialog.focus_on(option);
+                return Clicked::Enter;
+            }
+            Some(Panel::WorktreeExit(dialog)) => {
                 dialog.focus_on(option);
                 return Clicked::Enter;
             }

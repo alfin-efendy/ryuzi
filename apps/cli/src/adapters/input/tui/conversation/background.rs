@@ -1,6 +1,6 @@
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
-use super::super::{background_panel, printable, Input};
+use super::super::{background_panel, printable, worktree_exit, Input};
 use super::subagent_view::{row_count, Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
@@ -66,6 +66,11 @@ impl Conversation {
         if self.turn_running() || self.modal() {
             return false;
         }
+        // The worktree's question, if there is one, takes this one's place
+        // (worktree-shell-120x40.json, background-dirty).
+        if self.worktree().is_some() && !self.hosted {
+            return false;
+        }
         self.snapshot_shells();
         if self.footer_shells.is_empty() && self.footer_mcp.is_empty() {
             return false;
@@ -98,6 +103,24 @@ impl Conversation {
 
     pub(in super::super) fn exit_confirmed(&self) -> bool {
         matches!(&self.panel, Some(Panel::BackgroundExit(dialog)) if dialog.confirmed)
+            || self.worktree_answer().is_some()
+    }
+
+    /// Asks what becomes of the Session's worktree.
+    pub(in super::super) fn ask_worktree_exit(&mut self, dialog: worktree_exit::Dialog) {
+        self.panel = Some(Panel::WorktreeExit(dialog));
+    }
+
+    /// The person's answer to that question.
+    pub(in super::super) fn worktree_answer(&self) -> Option<worktree_exit::Parting> {
+        match &self.panel {
+            Some(Panel::WorktreeExit(dialog)) => dialog.answer(),
+            _ => None,
+        }
+    }
+
+    pub(in super::super) fn worktree_exit_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::WorktreeExit(_)))
     }
 
     pub(in super::super) fn show_tasks(&mut self, now: Instant) {
