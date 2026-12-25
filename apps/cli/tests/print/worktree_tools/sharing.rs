@@ -1,6 +1,6 @@
 //! Two Sessions at one worktree (f12-background-and-delegated-work/81): while a Session works in
 //! it, another Session, a second launch or `ryuzi rm` neither takes it over nor removes it.
-//! Ryuzi's own rules, not recorded.
+//! Ryuzi's own rules, not recorded. And what a Session there keeps of its launch's folder.
 
 use super::*;
 use std::path::PathBuf;
@@ -189,6 +189,35 @@ fn a_relative_profile_folder_is_named_from_the_launch_folder() {
     let session = shared.made();
     let resumed = records(shared.session(&["--resume", &session]));
     assert_eq!(resumed[0]["cwd"], json!(shared.tree()));
+}
+
+/// What the launch folder's settings allow runs in the worktree. What only the worktree's own
+/// settings allow does not (measured on the pinned 2.1.337 on 2026-12-26).
+#[test]
+fn a_resumed_session_keeps_the_rules_of_the_launch_folder() {
+    let touch = |file: &str| Some(("Bash", json!({"command": format!("touch {file}")})));
+    let shared = Shared::new(&[
+        select(),
+        Some(("EnterWorktree", json!({"name": "c12wt"}))),
+        DONE,
+        touch("launch-1"),
+        touch("tree-1"),
+        DONE,
+    ]);
+    let session = shared.made();
+    let tree = shared.tree();
+    for (folder, file) in [(&shared.dirs.workspace, "launch"), (&tree, "tree")] {
+        let rule = format!("Bash(touch {file}-*)");
+        let settings = json!({"permissions": {"allow": [rule]}});
+        put(&folder.join(".ryuzi/settings.json"), &settings.to_string());
+    }
+    let print = ["-p", "Go on.", "--output-format", "stream-json"];
+    let print = [&print[..], &["--verbose", "--resume", &session]].concat();
+    let resumed = records(shared.start(&print));
+    let refused = said(&resumed, 4);
+    assert!(refused.contains("needs approval"), "{refused}");
+    assert!(tree.join("launch-1").is_file());
+    assert!(!tree.join("tree-1").exists());
 }
 
 /// The hooks of the launch's settings guard every call of a Session that leaves its worktree and
