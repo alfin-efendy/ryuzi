@@ -975,7 +975,14 @@ pub fn attach(words: &[String]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             daemon::Attached::NoSession if !woken => {
-                if let Some(why) = given_up(&profile, &short) {
+                // One the service gave up is not woken (chunk-06334fgv.js, the failed job), unless
+                // its Workspace was not trusted: the service checks that again.
+                let why = daemon::failure(&profile, &short);
+                if let Some(why) = why.filter(|why| why != background::UNTRUSTED) {
+                    let why = match why.is_empty() {
+                        true => "it crashed repeatedly",
+                        false => &why,
+                    };
                     return refuse(&format!("Session {short} can't start — {why}"), 1);
                 }
                 if named.is_some() {
@@ -1088,24 +1095,11 @@ fn serving(profile: &daemon::Profile) -> Result<(), daemon::Failure> {
     daemon::start(profile, &workspace, "transient")
 }
 
-/// Why the service gave the Session `short` up, when it did: such a one is not woken
-/// (chunk-06334fgv.js, the failed job), unless its Workspace was not trusted, which the service
-/// checks again.
-fn given_up(profile: &daemon::Profile, short: &str) -> Option<String> {
-    let why = daemon::failure(profile, short).filter(|why| why != background::UNTRUSTED)?;
-    Some(match why.is_empty() {
-        true => "it crashed repeatedly".into(),
-        false => why,
-    })
-}
-
 /// Has the service run the Session `short`, which the agent view opens: one that no worker holds
-/// is woken as [`attach`] wakes it. Why it cannot, as the view says it.
+/// is woken, one the service gave up too (agent-view-open-120x40.json, `crashed`). Why it cannot,
+/// as the view says it.
 pub fn ready(profile: &daemon::Profile, short: &str) -> Result<(), String> {
-    match given_up(profile, short) {
-        Some(why) => Err(format!("Session can't start — {why}")),
-        None => wake(profile, short).map_err(|reason| format!("Couldn't wake {short} — {reason}")),
-    }
+    wake(profile, short).map_err(|reason| format!("Couldn't wake {short} — {reason}"))
 }
 
 /// Wakes the stopped Session `short`, asking again while the service is starting or shutting

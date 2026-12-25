@@ -883,43 +883,58 @@ fn a_session_stopped_or_ended_from_within_is_selected_and_woken_again() {
     case.stop(&second);
 }
 
-/// A Session the service gave up stays in the view, which says why it does not open, in the words
-/// of `attach` (chunk-yw9syv6a.js `Gr`), until the next key. No service is started.
+/// AC3 against agent-view-open-120x40.json `crashed`: Enter starts a Session the service gave up
+/// again, with its conversation. One that is refused, here because its job names another
+/// conversation, stays in the view, which says why until the next key.
 #[test]
 #[ignore = "needs the pseudo-console harness"]
-fn a_session_that_was_given_up_tells_the_view_why() {
-    let case = Case::new("unused");
-    let ws2 = case.probe.home.join("ws2");
-    fs::create_dir_all(&ws2).unwrap();
-    let shorts = seed_filters(&case, &ws2, Stage::Before);
-    let [first, second] = [0, 1].map(|n| format!("jobs/{}/state.json", shorts[n]));
-    let mut job = case.read(&first).unwrap();
+fn enter_starts_a_given_up_session_again_or_says_why_it_cannot() {
+    let case = Case::new("AVO_DONE");
+    let short = started(&case, "AVO_PROMPT", 1);
+    let running = started(&case, "AVO_OTHER", 2);
+    assert_eq!(case.piped(&["stop", &short]).0, 0);
+    let path = format!("jobs/{short}/state.json");
+    let mut job = case.read(&path).unwrap();
     job["state"] = "failed".into();
-    job["detail"] = "its job record is gone".into();
-    fs::write(case.probe.profile.join(first), job.to_string()).unwrap();
-    fs::remove_file(case.probe.profile.join(second)).unwrap();
-    fs::remove_dir_all(case.probe.profile.join("sessions")).unwrap();
-    fs::remove_file(case.probe.profile.join("daemon/roster.json")).unwrap();
+    job["detail"] = "exit 1 within 5s of spawn ×3".into();
+    let write = |job: &Value| fs::write(case.probe.profile.join(&path), job.to_string()).unwrap();
+    let given_up = job.clone();
+    job["resumeSessionId"] = "0c12c12c-1111-4222-8333-c12c12c00001".into();
+    write(&job);
     let steps = [
-        wait_for("view", "enter to resume"),
+        wait_for("view", "1 working · 1 completed"),
+        keys("down", &["Down", "Down"]),
+        wait_for("chosen", "❯ ∙ AVO_PROMPT    exit 1 within 5s of spawn ×3"),
         keys("open", &["Enter"]),
-        wait_for("refused", "Session can't start — its job record is gone"),
-        keys("up", &["Up"]),
-        wait_for("heading", "enter to collapse"),
-        keys("collapse", &["Enter"]),
-        wait_for("collapsed", "❯ Completed 1"),
+        checkpoint(wait_for("refused", "Couldn't wake")),
+        keys("open-again", &["Enter"]),
+        wait_for("woken", "● AVO_DONE"),
+        keys("leave", &["Ctrl+Z"]),
+        wait_for("back", "enter to return"),
         keys("exit-view", &["Esc"]),
         wait_exit("exit"),
     ];
-    let capture = case.launch(&[], &steps, |_| {});
+    let capture = case.launch(&[], &steps, |record| {
+        if record["label"].str() == "refused" {
+            write(&given_up);
+        }
+    });
     assert_eq!(capture.exit_code(), 0);
-    assert!(row(capture.screen("refused"), 6).starts_with("❯ ∙ ok"));
-    assert_view_modes(&capture, "refused");
+    let refused = capture.screen("refused");
     assert_eq!(
-        row(capture.screen("collapsed"), 39),
-        "  enter to expand · ctrl+x to remove all · ? for shortcuts"
+        row(refused, 39),
+        format!("  Couldn't wake {short} — the job and its conversation name different Sessions")
     );
-    assert!(!case.probe.profile.join("daemon.lock").exists());
+    assert!(row(refused, 9).starts_with("❯ ∙ AVO_PROMPT    exit 1 within 5s"));
+    let back = capture.screen("back");
+    assert!(row(back, 3).ends_with(" 2 working"));
+    assert!(row(back, 6).starts_with("❯ ✻ AVO_PROMPT"));
+    for label in ["refused", "back"] {
+        assert_view_modes(&capture, label);
+    }
+    assert_eq!(case.main_requests().len(), 2);
+    assert_eq!(case.piped(&["stop", &short]).0, 0);
+    case.stop(&running);
 }
 
 #[test]
