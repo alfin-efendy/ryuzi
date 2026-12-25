@@ -106,14 +106,22 @@ pub(super) fn requested_folders(
     folders
 }
 
-/// Saves a prompt's lasting rule in `workspace`'s local settings file and lists that file in the
+/// Saves a prompt's lasting rule in `folder`'s local settings file and lists that file in the
 /// global git ignore file, as the comparator does for its own
 /// (fixtures/authorization/bash-repeat-approval-120x40.json).
-pub(super) fn rule_saver(workspace: &Path) -> SaveRule {
-    let workspace = workspace.to_path_buf();
-    Box::new(move |rule: &Rule| {
-        if settings::add_local_allow_rule(&workspace, rule).is_ok() {
-            let _ = git_ignore::ignore_local_settings();
+pub(super) fn save_rule(folder: &Path, rule: &Rule) {
+    if settings::add_local_allow_rule(folder, rule).is_ok() {
+        let _ = git_ignore::ignore_local_settings();
+    }
+}
+
+/// Saves each rule in the folder the Session works in then: one given in a worktree is the
+/// worktree's (fixtures/background/worktree-shell-120x40.json, rule).
+fn rule_saver(session: SharedJudgement) -> SaveRule {
+    Box::new(move |rule| {
+        let folder = judged(&session).places.root().map(PathBuf::from);
+        if let Some(folder) = folder {
+            save_rule(&folder, rule);
         }
     })
 }
@@ -608,6 +616,10 @@ pub(super) fn session<P: Profile>(
     }
     let tool_servers = assembled.tool_servers;
     let startup_actions = assembled.actions.clone();
+    let judgement = startup_actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .judgement();
     let mut conversation = conversation(
         Conversation::with_turns(chat, pin, save, assembled.turns),
         selected,
@@ -618,7 +630,7 @@ pub(super) fn session<P: Profile>(
     .with_announcement(&settings::company_announcements(&workspace))
     .with_powerup_banner(offer == Some(powerup::Offer::Banner))
     .with_tmux(|name| std::env::var(name).ok())
-    .with_actions(assembled.actions, rule_saver(&workspace))
+    .with_actions(assembled.actions, rule_saver(judgement.clone()))
     .with_attach(Box::new(files::attachments))
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.hosted = hosted.is_some();
@@ -747,10 +759,6 @@ pub(super) fn session<P: Profile>(
             .into_iter()
             .map(|failure| Entry::Notice(conversation::login_failed(failure))),
     );
-    let judgement = startup_actions
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .judgement();
     let paths = SessionFiles(judgement);
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
     if bypass_blocked {

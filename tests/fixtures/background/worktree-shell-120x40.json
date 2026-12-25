@@ -49,7 +49,7 @@
       "paths": "The worktree folder .claude\\worktrees\\<name>, the command name claude and the lock reason carry the comparator's name; Ryuzi's spellings are those of ADR 0087."
     }
   },
-  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands, the files `@` offers and attaches, /export, /status, the Session's registration, a status line command and the hooks; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change (a file git ignores is none), no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. A command that still works in the worktree ends with the Session and does not keep a removal from working. /resume leaves the worktree as it is. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
+  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands, the files `@` offers and attaches, /export, the settings file that takes a rule, /status, the Session's registration, a status line command and the hooks; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change (a file git ignores is none), no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. A command that still works in the worktree ends with the Session and does not keep a removal from working. /resume leaves the worktree as it is. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
   "deferredTools": [
     "CronCreate",
     "CronDelete",
@@ -6957,6 +6957,383 @@
         "branches": ["main first", "worktree-c12wt first"],
         "folders": {"c12wt": [".git", "README.md", "out.txt"]},
         "status": {"c12wt": ["?? out.txt"]}
+      }
+    },
+    "rule": {
+      "note": "The second choice of a command's question, which saves a rule: a command in the worktree saves it in the worktree's .claude/settings.local.json, one after ExitWorktree in that of the launch folder.",
+      "queue": [
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {"text": "ENTERED-DONE"},
+        {
+          "toolUse": {
+            "id": "toolu_w_bash1",
+            "name": "Bash",
+            "input": {"command": "ping -n 1 127.0.0.1", "description": "Ping the machine"}
+          }
+        },
+        {"text": "PINGED-DONE"},
+        {"text": "SHELL-IN-DONE"},
+        {"toolUse": {"id": "toolu_w_exit1", "name": "ExitWorktree", "input": {"action": "keep"}}},
+        {"text": "LEFT-DONE"},
+        {
+          "toolUse": {
+            "id": "toolu_w_bash2",
+            "name": "Bash",
+            "input": {"command": "openssl version", "description": "Show a version"}
+          }
+        },
+        {"text": "SHOWN-DONE"},
+        {"text": "SHELL-OUT-DONE"},
+        {"text": "SPARE-DONE"}
+      ],
+      "argv": ["--permission-mode", "default", "--allowedTools", "Read,Write"],
+      "runs": 1,
+      "runPathCells": 65,
+      "providerRequests": 11,
+      "steps": [
+        {
+          "label": "enter",
+          "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {verb} for {time} · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "ask",
+          "input": [{"text": "Ping it."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {verb} for {time} · done {clock}",
+            "16": "❯ Ping it.",
+            "18": "  Pinging the machine",
+            "19": "  ⎿  $ ping -n 1 127.0.0.1",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": " Bash command",
+            "27": " Ping the machine",
+            "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "30": " ping -n 1 127.0.0.1",
+            "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "33": " Do you want to proceed?",
+            "34": " ❯ 1. Yes",
+            "35": "   2. Yes, and don’t ask again for: ping *",
+            "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+            "37": "   4. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        },
+        {
+          "label": "second",
+          "input": [{"keys": ["Down"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {verb} for {time} · done {clock}",
+            "16": "❯ Ping it.",
+            "18": "  Pinging the machine",
+            "19": "  ⎿  $ ping -n 1 127.0.0.1",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": " Bash command",
+            "27": " Ping the machine",
+            "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "30": " ping -n 1 127.0.0.1",
+            "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "33": " Do you want to proceed?",
+            "34": "   1. Yes",
+            "35": " ❯ 2. Yes, and don’t ask again for: ping *",
+            "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+            "37": "   4. No",
+            "39": " Esc to cancel"
+          }
+        },
+        {
+          "label": "pinged",
+          "input": [{"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {verb} for {time} · done {clock}",
+            "16": "❯ Ping it.",
+            "18": "  Ran 1 shell command",
+            "20": "● PINGED-DONE",
+            "22": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "saved",
+          "input": [
+            {"text": "!(cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)"},
+            {"keys": ["Enter"]}
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● ENTERED-DONE",
+            "14": "✻ {verb} for {time} · done {clock}",
+            "16": "❯ Ping it.",
+            "18": "  Ran 1 shell command",
+            "20": "● PINGED-DONE",
+            "22": "✻ {verb} for {time} · done {clock}",
+            "24": "! (cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)",
+            "25": "  ⎿  .claude/worktrees/c12wt/.claude/settings.local.json:      \"Bash(ping *)\"",
+            "27": "● SHELL-IN-DONE",
+            "29": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "leave",
+          "input": [{"text": "Leave it."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": "❯ Work in a worktree.",
+            "3": "● Creating worktree(c12wt)",
+            "4": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "5": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "7": "● ENTERED-DONE",
+            "9": "✻ {verb} for {time} · done {clock}",
+            "11": "❯ Ping it.",
+            "13": "  Ran 1 shell command",
+            "15": "● PINGED-DONE",
+            "17": "✻ {verb} for {time} · done {clock}",
+            "19": "! (cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)",
+            "20": "  ⎿  .claude/worktrees/c12wt/.claude/settings.local.json:      \"Bash(ping *)\"",
+            "22": "● SHELL-IN-DONE",
+            "24": "✻ {verb} for {time} · done {clock}",
+            "26": "❯ Leave it.",
+            "28": "● Exiting worktree",
+            "29": "  ⎿  Kept worktree (branch worktree-c12wt)",
+            "30": "     Returned to {run}\\ws",
+            "32": "● LEFT-DONE",
+            "34": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ask-out",
+          "input": [{"text": "Show it."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": "✻ {verb} for {time} · done {clock}",
+            "3": "! (cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)",
+            "4": "  ⎿  .claude/worktrees/c12wt/.claude/settings.local.json:      \"Bash(ping *)\"",
+            "6": "● SHELL-IN-DONE",
+            "8": "✻ {verb} for {time} · done {clock}",
+            "10": "❯ Leave it.",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-c12wt)",
+            "14": "     Returned to {run}\\ws",
+            "16": "● LEFT-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "20": "❯ Show it.",
+            "22": "● Showing a version",
+            "23": "  ⎿  $ openssl version",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": " Bash command",
+            "27": " Show a version",
+            "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "30": " openssl version",
+            "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "33": " Do you want to proceed?",
+            "34": " ❯ 1. Yes",
+            "35": "   2. Yes, and don’t ask again for: openssl version *",
+            "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+            "37": "   4. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        },
+        {
+          "label": "second-out",
+          "input": [{"keys": ["Down"]}],
+          "rows": {
+            "1": "✻ {verb} for {time} · done {clock}",
+            "3": "! (cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)",
+            "4": "  ⎿  .claude/worktrees/c12wt/.claude/settings.local.json:      \"Bash(ping *)\"",
+            "6": "● SHELL-IN-DONE",
+            "8": "✻ {verb} for {time} · done {clock}",
+            "10": "❯ Leave it.",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-c12wt)",
+            "14": "     Returned to {run}\\ws",
+            "16": "● LEFT-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "20": "❯ Show it.",
+            "22": "● Showing a version",
+            "23": "  ⎿  $ openssl version",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": " Bash command",
+            "27": " Show a version",
+            "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "30": " openssl version",
+            "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "33": " Do you want to proceed?",
+            "34": "   1. Yes",
+            "35": " ❯ 2. Yes, and don’t ask again for: openssl version *",
+            "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+            "37": "   4. No",
+            "39": " Esc to cancel"
+          }
+        },
+        {
+          "label": "shown-out",
+          "input": [{"keys": ["Enter"]}],
+          "rows": {
+            "1": "✻ {verb} for {time} · done {clock}",
+            "3": "❯ Ping it.",
+            "5": "  Ran 1 shell command",
+            "7": "● PINGED-DONE",
+            "9": "✻ {verb} for {time} · done {clock}",
+            "11": "! (cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)",
+            "12": "  ⎿  .claude/worktrees/c12wt/.claude/settings.local.json:      \"Bash(ping *)\"",
+            "14": "● SHELL-IN-DONE",
+            "16": "✻ {verb} for {time} · done {clock}",
+            "18": "❯ Leave it.",
+            "20": "● Exiting worktree",
+            "21": "  ⎿  Kept worktree (branch worktree-c12wt)",
+            "22": "     Returned to {run}\\ws",
+            "24": "● LEFT-DONE",
+            "26": "✻ {verb} for {time} · done {clock}",
+            "28": "❯ Show it.",
+            "30": "  Ran 1 shell command",
+            "32": "● SHOWN-DONE",
+            "34": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "saved-out",
+          "input": [
+            {"text": "!(cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)"},
+            {"keys": ["Enter"]}
+          ],
+          "rows": {
+            "1": "✻ {verb} for {time} · done {clock}",
+            "3": "! (cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)",
+            "4": "  ⎿  .claude/worktrees/c12wt/.claude/settings.local.json:      \"Bash(ping *)\"",
+            "6": "● SHELL-IN-DONE",
+            "8": "✻ {verb} for {time} · done {clock}",
+            "10": "❯ Leave it.",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Kept worktree (branch worktree-c12wt)",
+            "14": "     Returned to {run}\\ws",
+            "16": "● LEFT-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "20": "❯ Show it.",
+            "22": "  Ran 1 shell command",
+            "24": "● SHOWN-DONE",
+            "26": "✻ {verb} for {time} · done {clock}",
+            "28": "! (cd \"$(git rev-parse --git-common-dir)/..\" && grep -r \"Bash(\" .claude)",
+            "29": "  ⎿  .claude/settings.local.json:      \"Bash(openssl version *)\"",
+            "30": "     .claude/worktrees/c12wt/.claude/settings.local.json:      \"Bash(ping *)\"",
+            "32": "● SHELL-OUT-DONE",
+            "34": "✻ {verb} for {time} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "after",
+          "input": [{"keys": ["Ctrl+C"]}, {"keys": ["Ctrl+C"]}],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --worktree \"c12wt\" --resume {sessionId}"
+          },
+          "cursor": [3, 0]
+        }
+      ],
+      "toolResults": {
+        "toolu_w_sel": {
+          "content": [
+            {"type": "tool_reference", "tool_name": "EnterWorktree"},
+            {"type": "tool_reference", "tool_name": "ExitWorktree"}
+          ]
+        },
+        "toolu_w_enter1": {
+          "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        "toolu_w_bash1": {
+          "content": "Pinging 127.0.0.1 with 32 bytes of data:\r\nReply from 127.0.0.1: bytes=32 time<1ms TTL=128\r\n\r\nPing statistics for 127.0.0.1:\r\n    Packets: Sent = 1, Received = 1, Lost = 0 (0% loss),\r\nApproximate round trip times in milli-seconds:\r\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms",
+          "is_error": false
+        },
+        "toolu_w_exit1": {
+          "content": "Exited worktree. Your work is preserved at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. Session is now back in “{run}\\ws”."
+        },
+        "toolu_w_bash2": {
+          "content": "OpenSSL 3.2.4 11 Feb 2025 (Library: OpenSSL 3.2.4 11 Feb 2025)",
+          "is_error": false
+        }
+      },
+      "exitCode": 0,
+      "after": {
+        "worktreeList": [
+          "worktree {runSlash}/ws",
+          "HEAD {commit1}",
+          "branch refs/heads/main",
+          "",
+          "worktree {runSlash}/ws/.claude/worktrees/c12wt",
+          "HEAD {commit1}",
+          "branch refs/heads/worktree-c12wt",
+          ""
+        ],
+        "branches": ["main first", "worktree-c12wt first"],
+        "folders": {"c12wt": [".claude", ".git", "README.md"]},
+        "status": {"c12wt": []}
       }
     },
     "ignored": {

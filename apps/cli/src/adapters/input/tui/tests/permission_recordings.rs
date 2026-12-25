@@ -86,12 +86,11 @@ fn offline_shell<'a>(
     let judgement = actions.judgement();
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();
-    let mut persist = rule_saver(directory);
     let workspace = directory.to_owned();
     let save: SaveRule = Box::new(move |rule| {
         // The unit test home is isolated, but an explicit XDG path may not be.
         if rule.tool == "WebSearch" && std::env::var_os("XDG_CONFIG_HOME").is_none() {
-            persist(rule);
+            save_rule(&workspace, rule);
             let ignore = crate::adapters::output::profile::home_dir()
                 .unwrap()
                 .join(".config/git/ignore");

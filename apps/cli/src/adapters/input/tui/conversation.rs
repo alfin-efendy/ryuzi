@@ -126,7 +126,8 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .transcript_path()
 }
 
-/// Saves a rule a prompt's second choice allows from now on, in the workspace's local settings.
+/// Saves a rule a prompt's second choice allows from now on, in the local settings of the folder
+/// the Session works in.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
 
 /// The spinner's frames, played forward then back as the comparator plays its own on terminals

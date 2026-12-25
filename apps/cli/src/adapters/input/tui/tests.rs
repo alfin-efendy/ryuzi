@@ -14,7 +14,7 @@ use ratatui::Terminal;
 
 use self::session_setup::{shell_actions, shell_permissions, shell_policy};
 use super::building::{
-    confirm_bypass, launched, requested_folders, rule_saver, unsaved, SettingsFiles, WorkspaceFiles,
+    confirm_bypass, launched, requested_folders, save_rule, unsaved, SettingsFiles, WorkspaceFiles,
 };
 use super::composer::{Paths, Resume};
 use super::conversation::{Conversation, Pin, Save, SaveRule};

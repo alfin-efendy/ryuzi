@@ -159,7 +159,8 @@ impl Bench {
             let entries = entries.map(|entry| entry.unwrap().file_name());
             let mut entries: Vec<String> =
                 entries.map(|name| name.into_string().unwrap()).collect();
-            entries.sort();
+            // In the recording's order, with the comparator's folder name.
+            entries.sort_by_key(|name| name.replace(".ryuzi", ".claude"));
             let name = folder.file_name().into_string().unwrap();
             folders.insert(name.clone(), entries.into());
             let changes = self.git_in(&folder.path(), &["status", "--porcelain"]);
@@ -193,7 +194,7 @@ impl Bench {
         for step in steps {
             let label = step["label"].as_str().unwrap();
             let rows = self.rows(step);
-            typed.extend(input(label, &step["input"]));
+            typed.extend(input(label, &in_run(step["input"].clone(), &self.run)));
             typed.extend(waits(label, &before, &rows, !step["cursor"].is_null()));
             before = rows;
         }
@@ -215,8 +216,10 @@ impl Bench {
                 assert_eq!(folder(&shown), folder(&recorded), "{context}");
                 continue;
             }
-            // The rows of a running command are another test's.
-            if recorded.iter().any(|row| row.contains(RUNNING)) {
+            // The rows of a running command are another test's, and so is a question with the
+            // choice of auto mode, which Ryuzi leaves out.
+            let others = [RUNNING, "Yes, and switch to auto mode"];
+            if (recorded.iter()).any(|row| others.iter().any(|text| row.contains(text))) {
                 continue;
             }
             for row in &mut recorded {
@@ -403,6 +406,14 @@ fn a_mention_reads_the_file_of_the_worktree() {
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn an_export_is_written_in_the_worktree() {
     Bench::new("export").replay("export");
+}
+
+/// rule: the rule that a question's second choice saves goes into the settings of the worktree, and
+/// after ExitWorktree into those of the original folder. A command prints both files' rules.
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn a_rule_is_saved_in_the_worktree() {
+    Bench::new("rule").replay("rule");
 }
 
 /// registration: the folder the other Sessions list for the shell is the worktree from
