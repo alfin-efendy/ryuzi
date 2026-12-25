@@ -127,7 +127,8 @@ fn focus(shell: &mut Shell, from: usize, to: usize) {
 }
 
 /// Every answer, with the focus on it and off it: a click answers as Enter on it does, and only
-/// Yes gives access to a directory, deletes a rule or takes a directory away.
+/// Yes gives access to a directory, deletes a rule or takes a directory away. Esc is No, as in the
+/// source (chunk-ck6vdy5z.js `VT`).
 #[test]
 fn a_click_on_an_answer_answers_as_enter_on_it_does() {
     for question in QUESTIONS {
@@ -141,6 +142,12 @@ fn a_click_on_an_answer_answers_as_enter_on_it_does() {
             let keyed = state(&shell, &log);
             let changed = (&before.1, &before.2) != (&keyed.1, &keyed.2);
             assert_eq!(changed, answer.starts_with("Yes"), "{question:?} {answer}");
+            if !changed {
+                let mut boot = Boot::default();
+                let (mut shell, log, _) = asked(&mut boot, question);
+                shell.key(Key::Esc);
+                assert_eq!(state(&shell, &log), keyed, "{question:?} Esc");
+            }
 
             for on in [0, 1] {
                 let mut boot = Boot::default();
