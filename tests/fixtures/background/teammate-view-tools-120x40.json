@@ -651,9 +651,9 @@
       },
       "steps": [
         {
-          "label": "first-turn",
+          "label": "second-turn",
           "atMs": 18773,
-          "input": "Down, Down, Enter after SPAWNED; the reply after the Read is held",
+          "input": "Down, Down, Enter after SPAWNED; the first Turn has ended, and SendMessage started the second, whose reply is held",
           "rows": {
             "1": "Viewing @alpha · esc to return",
             "2": "MATE_ALPHA: report ready.",
@@ -672,29 +672,6 @@
             "36": "  ↑/↓ to select",
             "38": "  ◯ main",
             "39": "❯ ● alpha  Worker Alpha{pad77}8s · ↓ 1.2k tokens"
-          }
-        },
-        {
-          "label": "second-turn",
-          "atMs": 25694,
-          "input": "none; SendMessage started the teammate's second Turn, whose reply is held",
-          "rows": {
-            "1": "Viewing @alpha · esc to return",
-            "2": "MATE_ALPHA: report ready.",
-            "4": " ▐▛███▛█   Claude Code v2.1.337",
-            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
-            "6": " ▝▝   ▝▝   ~\\ws",
-            "10": "› Message from @team-lead (ctrl+o to expand)",
-            "12": "  Read 1 file",
-            "14": "● ALPHA-ONE",
-            "17": "› Message from @team-lead (ctrl+o to expand)",
-            "19": "● ALPHA-TWO",
-            "33": "{rule111} @alpha ─",
-            "34": "❯ Message @alpha…",
-            "35": "{rule120}",
-            "36": "  ↑/↓ to select",
-            "38": "  ◯ main",
-            "39": "❯ ● alpha  Worker Alpha{pad91}idle"
           }
         },
         {
@@ -721,34 +698,9 @@
           }
         },
         {
-          "label": "typed",
-          "atMs": 37725,
-          "input": "USER_NOTE_90 and Enter in the view; the reply is held",
-          "rows": {
-            "1": "Viewing @alpha · esc to return",
-            "2": "MATE_ALPHA: report ready.",
-            "4": " ▐▛███▛█   Claude Code v2.1.337",
-            "5": "▝▜██████▀  Opus 5.5 · API Usage Billing",
-            "6": " ▝▝   ▝▝   ~\\ws",
-            "10": "› Message from @team-lead (ctrl+o to expand)",
-            "12": "  Read 1 file",
-            "14": "● ALPHA-ONE",
-            "17": "› Message from @team-lead (ctrl+o to expand)",
-            "19": "● ALPHA-TWO",
-            "21": "❯ USER_NOTE_90",
-            "23": "● ALPHA-THREE",
-            "33": "{rule111} @alpha ─",
-            "34": "❯ Message @alpha…",
-            "35": "{rule120}",
-            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
-            "38": "  ◯ main",
-            "39": "  ● alpha  Worker Alpha{pad91}idle"
-          }
-        },
-        {
           "label": "third-ended",
           "atMs": 41070,
-          "input": "none; that reply came",
+          "input": "USER_NOTE_90 and Enter in the view, whose reply came",
           "rows": {
             "1": "Viewing @alpha · esc to return",
             "2": "MATE_ALPHA: report ready.",
