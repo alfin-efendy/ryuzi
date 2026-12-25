@@ -42,23 +42,25 @@ const RESTORE_OPTIONS: [&str; 1] = ["--discard"];
 
 /// The words after the verb: the operand, the flags in `options` that are there, and the last
 /// `--scope`.
-struct Words<'a> {
-    operand: Option<&'a str>,
+struct Words {
+    operand: Option<String>,
     flags: Vec<&'static str>,
-    scope: Option<&'a str>,
+    scope: Option<String>,
 }
 
 /// The words after the verb of the form that lists `options`, or what the launch answers instead.
-fn words<'a>(options: &[&'static str], rest: &[&'a str]) -> Result<Words<'a>, Box<Invocation>> {
+fn words(options: &[&'static str], rest: &[&str]) -> Result<Words, Box<Invocation>> {
     let mut found = Words {
         operand: None,
         flags: Vec::new(),
         scope: None,
     };
     let scoped = options.contains(&"--scope");
-    let mut rest = rest.iter().copied();
+    let confirmed = options.contains(&"--yes");
+    let mut rest = rest.iter().map(|&word| word.to_owned());
+    let mut joined = None;
     let mut operands_only = false;
-    while let Some(word) = rest.next() {
+    while let Some(word) = joined.take().or_else(|| rest.next()) {
         if operands_only || !word.starts_with('-') || word == "-" {
             found.operand.get_or_insert(word);
             continue;
@@ -66,7 +68,7 @@ fn words<'a>(options: &[&'static str], rest: &[&'a str]) -> Result<Words<'a>, Bo
         let attached = word
             .strip_prefix("--scope=")
             .or_else(|| word.strip_prefix("-s").filter(|value| !value.is_empty()));
-        match word {
+        match word.as_str() {
             "--" => operands_only = true,
             // The help and the hosted account's option are not answered yet.
             "-h" | "--help" | "--cowork" => return Err(Box::new(Invocation::Unsupported)),
@@ -74,19 +76,21 @@ fn words<'a>(options: &[&'static str], rest: &[&'a str]) -> Result<Words<'a>, Bo
                 Some(value) => found.scope = Some(value),
                 None => return Err(refused(&UsageError::MissingValue("-s, --scope <scope>"))),
             },
-            _ if scoped && attached.is_some() => found.scope = attached,
-            _ => {
-                let long = match word {
-                    "-y" => "--yes",
-                    word => word,
-                };
+            _ if scoped && attached.is_some() => found.scope = attached.map(str::to_owned),
+            "-y" if confirmed => found.flags.push("--yes"),
+            // `-ys user` is `-y -s user`.
+            joint if confirmed && joint.starts_with("-y") => {
+                found.flags.push("--yes");
+                joined = Some(format!("-{}", &joint[2..]));
+            }
+            long => {
                 let Some(flag) = options
                     .iter()
                     .find(|&&flag| flag == long && flag != "--scope")
                 else {
                     return Err(refused(&UsageError::UnknownOption {
-                        option: word.to_owned(),
-                        suggestions: suggest::closest(word, options.iter().copied()),
+                        option: long.to_owned(),
+                        suggestions: suggest::closest(long, options.iter().copied()),
                     }));
                 };
                 found.flags.push(flag);
@@ -105,8 +109,8 @@ fn refused(message: &impl ToString) -> Box<Invocation> {
     })
 }
 
-fn scope(value: Option<&str>) -> Result<Scope, Box<Invocation>> {
-    match value {
+fn scope(value: Option<String>) -> Result<Scope, Box<Invocation>> {
+    match value.as_deref() {
         None | Some("user") => Ok(Scope::User),
         Some("project") => Ok(Scope::Project),
         Some("local") => Ok(Scope::Local),
@@ -116,10 +120,8 @@ fn scope(value: Option<&str>) -> Result<Scope, Box<Invocation>> {
     }
 }
 
-fn plugin(operand: Option<&str>) -> Result<String, Box<Invocation>> {
-    operand
-        .map(str::to_owned)
-        .ok_or_else(|| refused(&"error: missing required argument 'plugin'"))
+fn plugin(operand: Option<String>) -> Result<String, Box<Invocation>> {
+    operand.ok_or_else(|| refused(&"error: missing required argument 'plugin'"))
 }
 
 /// `uninstall` (also `remove` and `rm`), `prune` (also `autoremove`) and `restore-set-aside`;
