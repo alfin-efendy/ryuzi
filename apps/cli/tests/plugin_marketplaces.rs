@@ -9,6 +9,8 @@
 mod common;
 #[path = "plugin_marketplaces/replay.rs"]
 mod replay;
+#[path = "plugin_marketplaces/unattended.rs"]
+mod unattended;
 
 use std::fs;
 use std::path::Path;

@@ -241,7 +241,7 @@ impl<'a> Run<'a> {
         git(&[&into, "fast-import", "--quiet", "--force"], &stream);
     }
 
-    fn port(&self) -> u16 {
+    pub fn port(&self) -> u16 {
         self.web.as_ref().map_or(0, |web| web.port)
     }
 
@@ -369,12 +369,7 @@ impl<'a> Run<'a> {
             .iter()
             .map(|launch| {
                 self.act(&launch["before"]);
-                let argv: Vec<String> = launch["argv"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|word| self.placed(word.as_str().unwrap(), false))
-                    .collect();
+                let argv = self.words(launch);
                 match argv[0] == "-p" {
                     true => self.print(&argv, text(launch, "stdoutUtf8").trim_end()),
                     false => self.said(self.command(&argv).output().unwrap()),
@@ -383,10 +378,41 @@ impl<'a> Run<'a> {
             .collect()
     }
 
-    /// A print run against the mock Provider, which replies `reply`. In a `-long` case the
-    /// automatic update begins at once and the reply is held until it is through; in the others it
-    /// waits as long as it ever does.
+    fn words(&self, launch: &Value) -> Vec<String> {
+        let words = launch["argv"].as_array().unwrap().iter();
+        words
+            .map(|word| self.placed(word.as_str().unwrap(), false))
+            .collect()
+    }
+
+    /// The arguments of the case's launch `index`.
+    pub fn argv(&self, index: usize) -> Vec<String> {
+        self.words(&self.case["launches"][index])
+    }
+
+    /// The recorded print run: a `-long` one goes on until its automatic update is through.
     fn print(&self, argv: &[String], reply: &str) -> (String, String, i64) {
+        self.print_until(argv, reply, |_| {
+            let forced = self.case["env"].get("FORCE_AUTOUPDATE_PLUGINS").is_some();
+            let old = self.path("profile/plugins/cache/c10-market/c10-plugin/1.0.0/.orphaned_at");
+            // The mark on the old copy is the last thing the pass writes. Without the variable
+            // nothing tells that it did not begin; the forced one is through in less than this.
+            let end = Instant::now() + Duration::from_secs(if forced { 30 } else { 4 });
+            while !old.is_file() && Instant::now() < end {
+                thread::sleep(Duration::from_millis(20));
+            }
+        })
+    }
+
+    /// A print run against the mock Provider, which replies `reply`. In a `-long` case the
+    /// automatic update begins at once and the reply is held until `released` returns; in the
+    /// others it waits as long as it ever does.
+    pub fn print_until(
+        &self,
+        argv: &[String],
+        reply: &str,
+        released: impl Fn(&mut Child),
+    ) -> (String, String, i64) {
         let harness = self.dirs.harness();
         let queue = harness.join("reply.jsonl");
         fs::write(&queue, text_script("msg_done", reply)).unwrap();
@@ -403,16 +429,9 @@ impl<'a> Run<'a> {
                 "RYUZI_TEST_PLUGIN_UPDATE_DELAY_MS",
                 if long { "0" } else { "600000" },
             );
-        let child = command.spawn().unwrap();
+        let mut child = command.spawn().unwrap();
         if long {
-            let forced = self.case["env"].get("FORCE_AUTOUPDATE_PLUGINS").is_some();
-            let old = self.path("profile/plugins/cache/c10-market/c10-plugin/1.0.0/.orphaned_at");
-            // The mark on the old copy is the last thing the pass writes. Without the variable
-            // nothing tells that it did not begin; the forced one is through in less than this.
-            let end = Instant::now() + Duration::from_secs(if forced { 30 } else { 4 });
-            while !old.is_file() && Instant::now() < end {
-                thread::sleep(Duration::from_millis(20));
-            }
+            released(&mut child);
             mock.tick(100);
         }
         let said = self.said(child.wait_with_output().unwrap());
