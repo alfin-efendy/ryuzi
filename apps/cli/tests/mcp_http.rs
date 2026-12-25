@@ -1576,6 +1576,11 @@ fn fault(index: usize) -> Run {
         block.as_object_mut().unwrap().remove("cache_control");
         assert_eq!(&block, expected);
     }
+    // A fault of the connection is no result of the tool: its record says so in one text.
+    if let Some(recorded) = cases["cases"][index]["expect"].get("tool_use_result") {
+        let user = run.records.iter().find(|record| record["type"] == "user");
+        assert_eq!(&user.unwrap()["tool_use_result"], recorded);
+    }
     assert_eq!(run.result(2)["content"], "echo: hello 2");
     let calls: Vec<_> = run
         .requests

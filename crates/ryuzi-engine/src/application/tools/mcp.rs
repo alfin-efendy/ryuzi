@@ -749,6 +749,8 @@ impl<E: Effects> Actions<E> {
                     // A failed call's text keeps its first and last characters, as a command's.
                     text = super::bash::cut_middle(text);
                 }
+                // The tool's own error, from either transport, may come from a call made without
+                // its schema (mcp-result-forms-print.json, c-error and d-error).
                 if reply.is_error && !plain_error {
                     let judged = self.judged();
                     if judged.searching(model)
