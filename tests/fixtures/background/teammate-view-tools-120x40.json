@@ -1316,7 +1316,7 @@
     {
       "label": "mate-view-other-x-run-1",
       "case": "mate-view-other-x",
-      "note": "x with an idle teammate's view open and the pointer on another idle one's row.",
+      "note": "x with an idle teammate's view open and the pointer on another idle one's row: the raw output draws that row as stopped for 0.06 s, then none.",
       "localSettings": {
         "permissions": {
           "allow": [
@@ -1894,7 +1894,7 @@
     {
       "label": "mate-idle-x-run-1",
       "case": "mate-idle-x",
-      "note": "x on the row of an idle teammate, no view open.",
+      "note": "x on the row of an idle teammate, no view open: the raw output draws the row as stopped for 0.35 s, then none.",
       "localSettings": {
         "permissions": {
           "allow": [
