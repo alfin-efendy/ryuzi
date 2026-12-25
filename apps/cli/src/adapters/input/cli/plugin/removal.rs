@@ -1,6 +1,7 @@
 //! `plugin uninstall`, `plugin prune` and `plugin restore-set-aside`: their options and the words
-//! they print (fixtures/extensions/plugin-uninstall-print.json, plugin-prune-print.json and
-//! plugin-restore-set-aside-print.json), with Ryuzi's names for the comparator's.
+//! they print (fixtures/extensions/plugin-uninstall-print.json, plugin-prune-print.json,
+//! plugin-prune-question-120x40.json and plugin-restore-set-aside-print.json), with Ryuzi's names
+//! for the comparator's.
 
 use std::io::{self, BufRead, IsTerminal};
 use std::path::Path;
@@ -11,6 +12,7 @@ use serde_json::{Map, Value};
 use super::super::{answer, answer_with, refuse, suggest, Invocation, UsageError};
 use super::{reason, Figures};
 use crate::adapters::output::plugins::remove::{self, Failed, Uninstalled};
+use crate::adapters::output::process;
 use crate::domain::plugin::remove::{name, Unused, Wrong};
 use crate::domain::plugin::{printable, Scope};
 
@@ -172,6 +174,7 @@ impl Removal {
     pub fn run(self, workspace: &Path, figures: Figures) -> ExitCode {
         let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
         let mut at_terminal = |listing: &str| {
+            process::end_on_ctrl_c();
             let _ = answer(&format!("{listing}\nRemove? [y/N] "));
             let mut line = String::new();
             let _ = io::stdin().lock().read_line(&mut line);
@@ -214,6 +217,9 @@ impl Removal {
                         ("message", message.into()),
                     ];
                     return answer(&line(record));
+                }
+                if io::stdout().is_terminal() && io::stderr().is_terminal() {
+                    message = message.replacen("Successfully uninstalled", "Uninstalled", 1);
                 }
                 let done = format!("{} {message}\n", figures.tick);
                 if !prune {
@@ -508,8 +514,8 @@ fn restored(plugin: &str, discard: bool, held: usize) -> String {
 mod tests {
     use super::*;
 
-    /// The question at a terminal is the comparator's `Remove? [y/N]`, read from its source and
-    /// not recorded.
+    /// The question's words are the recorded ones
+    /// (fixtures/extensions/plugin-prune-question-120x40.json).
     #[test]
     fn a_prune_without_yes_asks_at_a_terminal() {
         let unused = Unused::Orphans(vec![("p-dep@m".into(), "1.0.0".into())]);
