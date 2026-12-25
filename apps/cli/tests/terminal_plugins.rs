@@ -1,8 +1,9 @@
 //! A `--plugin-dir` plugin's commands and skills in the command menu on a Windows pseudo console
 //! (seam S2), driven through `tools/conpty-capture` and checked against
 //! fixtures/extensions/plugin-dir-120x40.json after Ryuzi's identity substitutions (ADR 0046:
-//! `.ryuzi-plugin/` for `.claude-plugin/`); and the question of `plugin prune` at a terminal
-//! (plugin-prune-question-120x40.json).
+//! `.ryuzi-plugin/` for `.claude-plugin/`); and the questions of `plugin prune` and
+//! `plugin install` at a terminal (plugin-prune-question-120x40.json,
+//! plugin-install-question-120x40.json).
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -222,6 +223,77 @@ fn a_prune_asks_at_a_terminal() {
         };
         let mut installed: Vec<&str> = installed.iter().map(|(key, _)| key.as_str()).collect();
         installed.sort_unstable();
+        assert_eq!(installed, case["installedAfter"].strings(), "{name}");
+    }
+}
+
+/// fixtures/extensions/plugin-install-question-120x40.json: at a terminal the command of an entry
+/// is shown and asked about; only a yes runs it, `--yes` asks nothing, and a hash that names another
+/// command asks all the same.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_entrys_command_is_asked_about_at_a_terminal() {
+    let fixture = common::fixture("extensions/plugin-install-question-120x40.json");
+    let recorded = common::fixture("extensions/plugin-install-options-print.json");
+    let mut cases = recorded["cases"].array().iter();
+    let seeded = cases.find(|case| case["name"].str() == "command-piped");
+    let Json::Object(seed) = &seeded.unwrap()["expect"]["files"] else {
+        panic!("no files")
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let profile = probe.global_state_path().parent().unwrap().to_path_buf();
+        for (path, text) in seed {
+            let path = path.replace(".claude-plugin", ".ryuzi-plugin");
+            let file = match path.split_once('/').unwrap() {
+                ("ws", rest) => workspace.join(rest),
+                ("profile", rest) => profile.join(rest),
+                _ => probe.dir("home").join(&path),
+            };
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let folder = workspace.to_string_lossy().replace('\\', "\\\\");
+            let text = text.str().replace("{ws}", &folder);
+            fs::write(file, text.replace("{isoTime}", "2026-01-01T00:00:00.000Z")).unwrap();
+        }
+        let mut steps = Vec::new();
+        if let Some(answer) = case.get("answer") {
+            steps.push(wait_for("asked", "Run this command now? [y/N]"));
+            steps.extend(match answer.str() {
+                "Enter" => vec![keys("answer", &["Enter"])],
+                "Ctrl+C" => vec![keys("answer", &["Ctrl+C"])],
+                typed => vec![
+                    text("typed", typed.strip_suffix(", Enter").unwrap()),
+                    keys("answer", &["Enter"]),
+                ],
+            });
+        }
+        steps.push(wait_exit("after"));
+        let args = case["args"].strings();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let capture = probe.launch_with(&args, &workspace, (120, 40), &steps, &[]);
+        for step in ["asked", "after"] {
+            let Some(expected) = case.get(step) else {
+                continue;
+            };
+            let shown = capture.screen(step)["rows"].strings();
+            let shown = shown.iter().map(|row| row.trim());
+            let shown: Vec<&str> = shown.filter(|row| !row.is_empty()).collect();
+            let expected = expected.strings();
+            let expected: Vec<&str> = expected.iter().map(|row| row.trim()).collect();
+            assert_eq!(shown, expected, "{name}: {step}");
+        }
+        assert_eq!(capture.exit_code(), case["exitCode"].integer(), "{name}");
+        let records = profile.join("plugins/installed_plugins.json");
+        let installed: Vec<String> = match fs::read_to_string(records) {
+            Ok(text) => match &Json::parse(&text)["plugins"] {
+                Json::Object(installed) => installed.iter().map(|(key, _)| key.clone()).collect(),
+                other => panic!("no records after {name}: {other:?}"),
+            },
+            Err(_) => Vec::new(),
+        };
         assert_eq!(installed, case["installedAfter"].strings(), "{name}");
     }
 }
