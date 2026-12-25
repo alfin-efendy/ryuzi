@@ -1031,7 +1031,7 @@ fn a_very_long_output_is_saved_and_previewed() {
     let command = at(recorded["6"].str());
     assert_eq!(rows[command + 1].trim_end(), recorded["7"].str());
     let saved = recorded["8"].str().split('{').next().unwrap();
-    assert_eq!(at(saved), command + 2);
+    assert_eq!(at(saved.trim_end()), command + 2);
     let preview = at(recorded["12"].str());
     assert_eq!(rows[preview - 1], "");
     assert_eq!(rows[preview + 1], recorded["13"].str());
