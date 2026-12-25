@@ -428,6 +428,8 @@ pub struct Answer {
     pub limit: Option<Limit>,
     /// The `host:port` of the server requests went to, when it is not the Provider's own.
     pub gateway: Option<String>,
+    /// The pictures of the request the error points at, when it refused one.
+    pub pictures: crate::domain::image::Pointed,
 }
 
 impl Answer {

@@ -2956,6 +2956,8 @@ impl Effects for Pictures {
             Some("wide.png") if self.1 => Ok(whole_png(3200, 100)),
             Some("wide.png") => Ok(png(3200, 100)),
             Some("small.png") => Ok(png(100, 100)),
+            Some("other.png") => Ok(png(200, 200)),
+            Some("third.png") => Ok(png(300, 300)),
             _ => self.0.read(path),
         }
     }
@@ -3290,6 +3292,168 @@ fn a_refusal_with_no_picture_left_to_replace_fails_the_sub_agents_call_with_the_
         assert_eq!(turn.reply.text, "Went on.", "{seen:?}");
         assert_eq!(*refusing.refused.lock().unwrap(), 3);
     }
+}
+
+/// A Provider that answers as `inner`, except a request that carries a picture of `bad`: it
+/// fails with [`MANY_IMAGES`] and points at the first of `bad` the request carries, by the
+/// error's `paths` when `listed`, else by the path its message names, as the Anthropic adapter
+/// reads them from the request it sent.
+struct RefusesPointed {
+    inner: Arc<Recording>,
+    bad: Vec<String>,
+    listed: bool,
+    refused: Mutex<usize>,
+}
+
+impl Provider for RefusesPointed {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        use crate::domain::image::{Key, Listed, Pointed};
+        let Some(bad) = self.bad.iter().find(|bad| carries(&request.messages, bad)) else {
+            return self
+                .inner
+                .stream(request, credential, delta, event, interrupt);
+        };
+        *self.refused.lock().unwrap() += 1;
+        let key = Key::of(bad);
+        let pictures = match self.listed {
+            true => Pointed {
+                listed: Some(Listed {
+                    pictures: vec![key],
+                    max_side: 3000,
+                }),
+                named: None,
+            },
+            false => Pointed {
+                listed: None,
+                named: Some(key),
+            },
+        };
+        Err(TurnError::Answered(Box::new(crate::domain::turn::Answer {
+            status: 400,
+            message: MANY_IMAGES.into(),
+            pictures,
+            ..Default::default()
+        })))
+    }
+}
+
+/// The base64 bytes of the picture [`Pictures`] reads as `png(width, height)`.
+fn encoded(width: u32, height: u32) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(png(width, height))
+}
+
+/// What a picture the error's `paths` list is replaced with: the text of any refused picture,
+/// with the side the error allows.
+const LISTED_REMOVED: &str = "[Image removed: the API could not process this image (a side of \
+                              it is over 3000 pixels). The file may be unsupported or corrupt; do \
+                              not retry reading it. If you need to inspect it, use a shell \
+                              command instead.]";
+
+/// A main Turn whose first reply reads `files` and whose Provider refuses each request that
+/// carries a picture of `bad`, pointing as `listed` says: the refusals, the requests that
+/// reached the Model and how the Turn ended.
+fn refused_turn(
+    files: &[&str],
+    bad: Vec<String>,
+    listed: bool,
+    print: bool,
+) -> (
+    usize,
+    Vec<crate::application::chat::Request>,
+    Result<String, TurnError>,
+) {
+    let reads = files.iter().map(|file| read(file, &format!("{file}.png")));
+    let inner = provider(vec![reads.collect(), vec![text("Seen.")]]);
+    let refusing = Arc::new(RefusesPointed {
+        inner: inner.clone(),
+        bad,
+        listed,
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(refusing.clone());
+    let actions = Some((bash_actions(Pictures::default(), print), None));
+    let turn = turn_of(&mut chat, "look", actions, None);
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    let refused = *refusing.refused.lock().unwrap();
+    let reply = result.map(|turn| turn.expect("a Turn with Actions").reply.text);
+    (refused, inner.requests(), reply)
+}
+
+/// The pictures the error's `paths` list are replaced before the rule by the header's size, so a
+/// picture over the limit that the error does not list stays (chunk-apeq4vjx.js, `xar`: `AZt`
+/// before `Q2`).
+#[test]
+fn a_picture_the_errors_paths_list_is_replaced_before_one_over_the_limit() {
+    for print in [true, false] {
+        let (refused, requests, reply) =
+            refused_turn(&["wide", "small"], vec![encoded(100, 100)], true, print);
+        assert_eq!(reply.as_deref(), Ok("Seen."));
+        assert_eq!(refused, 1);
+        let sent = &requests.last().unwrap().messages;
+        let small = result_of(sent, "small").expect("the small picture's result");
+        assert_eq!(small.content, LISTED_REMOVED);
+        assert!(carries(sent, &encoded(3200, 100)), "{sent:?}");
+    }
+}
+
+/// The picture at the path the error's message names is replaced after those over the limit and
+/// before the latest message's pictures, so another picture of that message stays
+/// (chunk-apeq4vjx.js, `xar`: `Q2`, then `bZt`, then `EZt`).
+#[test]
+fn a_picture_at_the_named_path_is_replaced_before_the_latest_pictures() {
+    for print in [true, false] {
+        let files = ["wide", "small", "other"];
+        let (refused, requests, reply) =
+            refused_turn(&files, vec![encoded(100, 100)], false, print);
+        assert_eq!(reply.as_deref(), Ok("Seen."));
+        assert_eq!(refused, 2);
+        let sent = &requests.last().unwrap().messages;
+        assert!(!carries(sent, &encoded(3200, 100)), "{sent:?}");
+        let small = result_of(sent, "small").expect("the small picture's result");
+        assert_eq!(small.content, WIDE_REMOVED);
+        assert!(carries(sent, &encoded(200, 200)), "{sent:?}");
+    }
+}
+
+/// A request goes again twice with the pictures the error's `paths` list; after that only the
+/// rule by the header's size is left, and with nothing over the limit the request fails rather
+/// than lose the latest pictures (chunk-apeq4vjx.js, `jir` and `xar`'s `if(Ci)return`).
+#[test]
+fn listed_pictures_are_replaced_twice_and_never_the_latest_ones() {
+    let files = ["wide", "small", "other", "third"];
+    let bad = vec![encoded(100, 100), encoded(200, 200), encoded(300, 300)];
+    let (refused, requests, reply) = refused_turn(&files, bad, true, true);
+    assert_eq!(refused, 4, "{reply:?}");
+    assert_eq!(requests.len(), 1);
+    assert!(
+        matches!(&reply, Err(TurnError::Answered(answer)) if answer.status == 400),
+        "{reply:?}"
+    );
 }
 
 /// Effects whose command waits as [`Ran`]'s does and then ends as interrupted when its Cancel was

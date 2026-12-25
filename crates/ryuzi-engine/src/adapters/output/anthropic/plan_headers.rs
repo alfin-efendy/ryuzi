@@ -1,8 +1,12 @@
 //! What an Anthropic reply's headers say: a subscription's limit levels, and the answer of an
 //! error response with its retry and rate-limit headers.
 
+use std::sync::OnceLock;
+
+use regex::{Captures, Regex};
 use serde_json::{json, Value};
 
+use crate::domain::image::{Key, Listed, Pointed};
 use crate::domain::turn::{Answer, Limit, TurnError};
 
 /// The headers of an error response that bear on a retry or on how the error is shown.
@@ -110,7 +114,72 @@ pub(crate) fn answered<'a>(
         should_retry: owned("x-should-retry"),
         limit,
         gateway,
+        pictures: Default::default(),
     }))
+}
+
+/// The pictures of the request `sent` that a 400's `answer` points at: the one at the path its
+/// message names (chunk-xprtf9ga.js, `qAa`), and, when it lists pictures over a side limit,
+/// those at its `error.details.paths` (chunk-1b4j8rqh.js `rec`, chunk-apeq4vjx.js `AZt`).
+pub(super) fn pointed(sent: &str, answer: &Answer) -> Pointed {
+    static NAMED: OnceLock<Regex> = OnceLock::new();
+    static LISTED: OnceLock<Regex> = OnceLock::new();
+    if answer.status != 400 {
+        return Pointed::default();
+    }
+    let body: Value = serde_json::from_str(&answer.body).unwrap_or_default();
+    let details = &body["error"]["details"];
+    let paths: Option<Vec<&str>> = details["paths"]
+        .as_array()
+        .filter(|paths| !paths.is_empty())
+        .filter(|_| details["error_code"] == "image_dimensions_too_large")
+        .and_then(|paths| paths.iter().map(Value::as_str).collect());
+    let listed = paths.zip(details["max_side_length_pixels"].as_u64());
+    let named = NAMED
+        .get_or_init(|| {
+            Regex::new(
+                r"messages[.\[](\d+)[\].]+content[.\[](\d+)[\].]+(?:tool_result[.\[]content[.\[](\d+)[\].]+)?image",
+            )
+            .expect("a valid pattern")
+        })
+        .captures(&answer.message);
+    // A request with pictures is large: it is read only for an error that points into it.
+    if named.is_none() && listed.is_none() {
+        return Pointed::default();
+    }
+    let sent: Value = serde_json::from_str(sent).unwrap_or_default();
+    let picture = |path: &Captures<'_>| {
+        let number = |at: usize| path.get(at).and_then(|found| found.as_str().parse().ok());
+        let message: usize = number(1)?;
+        let block: usize = number(2)?;
+        let block = &sent["messages"][message]["content"][block];
+        let block = match number(3) {
+            Some(nested) => &block["content"][nested as usize],
+            // A result's path without a place in its content names the picture it holds.
+            None if block["type"] == "tool_result" => {
+                let blocks = block["content"].as_array()?;
+                blocks.iter().find(|block| block["type"] == "image")?
+            }
+            None => block,
+        };
+        let data = block["source"]["data"].as_str();
+        data.filter(|_| block["type"] == "image").map(Key::of)
+    };
+    let listed = listed.map(|(paths, max_side)| {
+        let path = LISTED.get_or_init(|| {
+            Regex::new(r"^messages\.(\d+)\.content\.(\d+)(?:\.content\.(\d+))?$")
+                .expect("a valid pattern")
+        });
+        let found = paths.iter().filter_map(|listed| path.captures(listed));
+        Listed {
+            pictures: found.filter_map(|path| picture(&path)).collect(),
+            max_side,
+        }
+    });
+    Pointed {
+        listed,
+        named: named.as_ref().and_then(picture),
+    }
 }
 
 #[cfg(test)]
