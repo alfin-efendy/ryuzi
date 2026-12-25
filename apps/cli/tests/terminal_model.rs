@@ -685,3 +685,144 @@ fn configured_and_typed_models_do_not_request_a_catalog() {
     probe.launch(&ws, (120, 40), &steps);
     probe.assert_no_provider_request();
 }
+
+/// Answers every `GET /v1/models` on a loopback port with the Models `ids`.
+fn serve_catalog(ids: Vec<String>) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let data: Vec<_> = (ids.iter())
+        .map(|id| serde_json::json!({"id": id, "effortLevels": ["low", "high"], "defaultEffort": "high"}))
+        .collect();
+    let body = serde_json::json!({ "data": data }).to_string();
+    std::thread::spawn(move || {
+        for socket in server.incoming() {
+            let mut socket = BufReader::new(socket.unwrap());
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                if socket.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+            }
+            let _ = write!(socket.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    url
+}
+
+/// f02-terminal-interaction R22, fixtures/terminal/dialog-option-clicks-120x40.json: the cases
+/// `ml-more`, `ml-up`, `ml-moredrag`, `ml-first`, `ml-last` and `ml-d`, over Ryuzi's own Models.
+/// The list ends one row higher than the recorded one, for Ryuzi's second hint row, and its last
+/// page holds Ryuzi's rows for OpenCode Free and the Combos under the Models.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_click_on_a_more_row_pages_a_long_model_list() {
+    use common::shell::{exit_by_ctrl_c_twice, raw, row};
+
+    let fixture = common::fixture("terminal/dialog-option-clicks-120x40.json");
+    let column = |name: &str| {
+        let case = fixture["cases"].array().iter();
+        let case = case.clone().find(|case| case["name"].str() == name);
+        case.unwrap_or_else(|| panic!("no case {name}"))["cell"][1].integer()
+    };
+    let report = |button: i64, at: i64, column: i64, end: char| {
+        format!("\x1b[<{button};{};{}{end}", column + 1, at + 1)
+    };
+    let click = |name: &str, at: i64| {
+        report(0, at, column(name), 'M') + &report(0, at, column(name), 'm')
+    };
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"theme":"auto","model":"anthropic::row-01"}"#);
+    let url = serve_catalog((1..=20).map(|n| format!("row-{n:02}")).collect());
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+
+    let mut steps = vec![wait_for("ready", "for shortcuts")];
+    // Opens the picker and waits out the time in which it takes no click.
+    let open = |steps: &mut Vec<Step>, label: &str| {
+        steps.extend([
+            raw(&format!("{label}-open"), "/model\r"),
+            wait_for(&format!("{label}-shown"), "Select model"),
+            wait_gone(&format!("{label}-loaded"), "Reloading catalogs"),
+            sleep(&format!("{label}-settled"), 500),
+        ]);
+    };
+    let downs = ["Down"; 10];
+
+    open(&mut steps, "first");
+    // ml-moredrag: a drag along the row selects and pages nothing.
+    let drag = report(0, 34, column("ml-moredrag"), 'M')
+        + &report(32, 34, 20, 'M')
+        + &report(0, 34, 20, 'm');
+    steps.extend([
+        raw("drag", &drag),
+        sleep("dragged", 600),
+        raw("more", &click("ml-more", 34)),
+        wait_for("paged", "↑ 10 more"),
+        keys("close", &["Esc"]),
+    ]);
+    open(&mut steps, "up");
+    steps.extend([
+        keys("to-eleven", &downs),
+        wait_for("middle", "↑ 1 more"),
+        raw("back", &click("ml-up", 23)),
+        wait_for("paged-back", "❯ 10. row-10"),
+        keys("close-back", &["Esc"]),
+    ]);
+    open(&mut steps, "one");
+    steps.extend([
+        keys("down-one", &downs),
+        wait_for("at-first", "↑ 1 more"),
+        raw("first", &click("ml-first", 24)),
+        wait_for("chose-first", "Set model to row-02"),
+    ]);
+    open(&mut steps, "two");
+    steps.extend([
+        keys("down-two", &downs[1..]),
+        wait_for("at-last", "❯ 11. row-11"),
+        raw("last", &click("ml-last", 33)),
+        wait_for("chose-last", "Set model to row-11"),
+    ]);
+    open(&mut steps, "three");
+    steps.extend([
+        keys("up", &["Up"]),
+        wait_for("at-ten", "❯ 10. row-10"),
+        raw("d", &click("ml-d", 28)),
+        wait_for("chose-d", "Set model to row-06"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        (COLUMNS, ROWS),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", url),
+            ("HTTPS_PROXY", proxy.base_url()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    proxy.finish();
+
+    let at = |label: &str, index: usize| row(capture.screen(label), index).trim_end().to_owned();
+    assert_eq!(at("first-settled", 34), "    ↓ 10 more");
+    assert!(at("first-settled", 24).starts_with("  ❯ 1. row-01"));
+    assert!(at("first-settled", 33).starts_with("    10. row-10"));
+    assert_eq!(at("dragged", 34), "    ↓ 10 more");
+    assert!(at("dragged", 24).starts_with("  ❯ 1. row-01"));
+    assert_eq!(at("paged", 19), "    ↑ 10 more");
+    assert!(at("paged", 20).starts_with("  ❯ 11. row-11"));
+    assert!(at("paged", 29).starts_with("    20. row-20"));
+    assert_eq!(at("middle", 23), "    ↑ 1 more");
+    assert_eq!(at("middle", 34), "    ↓ 9 more");
+    assert!(at("middle", 24).starts_with("    2. row-02"));
+    assert!(at("middle", 33).starts_with("  ❯ 11. row-11"));
+    assert_eq!(at("paged-back", 34), "    ↓ 10 more");
+    assert!(at("paged-back", 33).starts_with("  ❯ 10. row-10"));
+    assert!(at("at-ten", 28).starts_with("    6. row-06"));
+    // Paging saved nothing: the three clicks on a Model did.
+    assert_eq!(probe.settings()["model"].str(), "anthropic::row-06");
+}

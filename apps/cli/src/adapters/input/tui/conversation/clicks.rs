@@ -4,6 +4,7 @@
 
 use std::mem::{discriminant, Discriminant};
 
+use super::super::model_picker::{MORE_ABOVE, MORE_BELOW};
 use super::panels::switch_rows;
 use super::*;
 
@@ -175,6 +176,10 @@ impl Conversation {
                 return Clicked::Enter;
             }
             Some(Panel::ModelPicker(picker)) => {
+                if matches!(option, MORE_ABOVE | MORE_BELOW) {
+                    picker.page(option, width, height);
+                    return Clicked::Taken;
+                }
                 picker.focus_on(option);
                 return Clicked::Enter;
             }

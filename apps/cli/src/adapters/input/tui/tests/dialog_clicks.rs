@@ -8,7 +8,7 @@ use super::*;
 use crate::domain::permission::Launch;
 
 /// Publishes the frame of the open dialog at `shown`.
-fn publish(shell: &mut Shell, shown: Instant) {
+pub(super) fn publish(shell: &mut Shell, shown: Instant) {
     shell.screen();
     shell.conversation.prompt_frame(PromptFrame::Visible);
     shell.conversation.drawn_at(1, shown);
@@ -232,15 +232,16 @@ fn a_click_in_a_scrolled_model_list_reaches_the_row_it_shows() {
     const SHORT: usize = 15;
     let scrolled = |shell: &mut Shell| {
         model_picker::open(shell);
-        for _ in 0..2 {
+        for _ in 0..4 {
             shell.key_at(Key::Down, WIDTH, SHORT);
+            shell.screen_at(WIDTH, SHORT);
         }
         let shown = Instant::now();
         shell.screen_at(WIDTH, SHORT);
         shell.conversation.drawn_at(1, shown);
         shown
     };
-    for (number, id) in [(1, "example-model-primary"), (5, "five")] {
+    for (number, id) in [(2, "two"), (5, "five")] {
         let mut boot = Boot::default();
         let (mut shell, _, saves) = model_picker::picker_with_output(&mut boot, 0);
         scrolled(&mut shell);

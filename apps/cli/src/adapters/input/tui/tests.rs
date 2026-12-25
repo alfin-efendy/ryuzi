@@ -76,6 +76,7 @@ mod mcp_task_check;
 mod mention_recordings;
 mod menu_recordings;
 mod mermaid;
+mod model_pages;
 mod model_picker;
 mod option_clicks;
 mod orchestration;
