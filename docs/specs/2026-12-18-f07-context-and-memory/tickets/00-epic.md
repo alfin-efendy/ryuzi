@@ -70,6 +70,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | M | low | review |
 | 2 | 33 A Turn recovers when the Provider refuses an oversized prompt | story | 24 | M | medium | review |
 | 2 | 34 The shell shows how much context remains before automatic compaction | story | 24 | S | low | review |
+| 2 | 36 An automatic compaction leaves the recorded screen | story | 35 | S | low | review |
 | 3 | 10 --system-prompt-snapshot reuses one system prompt for a conversation | story | 09 | M | medium | review |
 | 3 | 20 The prompt cache lifetime follows its settings, variables and account | story | 19 | S | low | review |
 | 3 | 30 Auto memory reads and saves the project memory folder | story | 29 | M | medium | review |
@@ -120,7 +121,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | R34 | 01 |
 | R35 | 01, 35 |
 | R36 | 23 |
-| R37 | 24, 33, 34 |
+| R37 | 24, 33, 34, 36 |
 | R38 | 25 |
 | R39 | 26 |
 | R40 | 27 |
