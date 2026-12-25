@@ -814,6 +814,7 @@ pub(super) fn session<P: Profile>(
         scroll: 0,
         anchor: None,
         panel_scroll: 0,
+        read_size: None,
         list_start: None,
         boot,
         status: None,

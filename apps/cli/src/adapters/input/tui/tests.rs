@@ -500,6 +500,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         scroll: 0,
         anchor: None,
         panel_scroll: 0,
+        read_size: None,
         list_start: None,
         boot,
         status: None,

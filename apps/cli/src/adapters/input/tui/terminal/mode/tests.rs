@@ -15,6 +15,7 @@ use ratatui::{
     layout::{Position, Size},
     Terminal, TerminalOptions, Viewport,
 };
+use std::rc::Rc;
 use std::time::Instant;
 
 mod pair_reads;
@@ -1360,8 +1361,43 @@ fn turn_keys_frame_refuse_clipped() {
     assert_ne!(recipient.logins().last().unwrap(), "synthetic");
 }
 
-/// The size changes between drawing and acting, without a Resize event.
-struct Resizing(Size, Size);
+/// Each question for the size is a round trip to the console host: a line typed in one read asks
+/// once for all its keys, not once for each, and the next read asks again.
+#[test]
+fn the_keys_of_one_read_ask_for_the_size_once() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = history_shell(&mut boot, false);
+    let mut console = console();
+    let size = Size::new(120, 40);
+    let asked = Rc::new(std::cell::Cell::new(0));
+    let terminal = Terminal::new(Resizing(size, size, Rc::clone(&asked))).unwrap();
+    let mut screen = Drawing {
+        screen: Screen::Fullscreen(Box::new(terminal)),
+        shown: None,
+        message: None,
+        printed: 0,
+    };
+    console.wake.send(Received::Wake).unwrap();
+    step(&mut shell, &mut console, &mut screen);
+    let mut reads = Vec::new();
+    let mut typed = String::new();
+    for line in ["a", "a line of many keys", "b"] {
+        deliver(&console, line);
+        asked.set(0);
+        for _ in line.chars() {
+            step(&mut shell, &mut console, &mut screen);
+        }
+        reads.push(asked.get());
+        typed.push_str(line);
+    }
+    assert_eq!(shell.composer.draft().text(), typed);
+    assert!(reads[2] >= 1, "{reads:?}");
+    assert!(reads[1] <= reads[2] + 1, "{reads:?}");
+}
+
+/// The size changes between drawing and acting, without a Resize event. Counts the questions for
+/// the size.
+struct Resizing(Size, Size, Rc<std::cell::Cell<usize>>);
 
 impl Backend for Resizing {
     fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
@@ -1392,6 +1428,7 @@ impl Backend for Resizing {
         Ok(())
     }
     fn size(&self) -> io::Result<Size> {
+        self.2.set(self.2.get() + 1);
         Ok(self.0)
     }
     fn window_size(&mut self) -> io::Result<WindowSize> {
@@ -1412,7 +1449,7 @@ fn turn_keys_frame_size_at_key() {
         let (mut shell, _) = history_shell(&mut boot, false);
         shell.conversation.ask_about_saved_account();
         let mut console = console();
-        let terminal = Terminal::new(Resizing(Size::new(120, 40), after)).unwrap();
+        let terminal = Terminal::new(Resizing(Size::new(120, 40), after, Rc::default())).unwrap();
         let mut screen = Drawing {
             screen: Screen::Fullscreen(Box::new(terminal)),
             shown: None,
@@ -1466,7 +1503,7 @@ fn turn_keys_frame_launch_grow() {
         let _ = wake.send(Received::Closed);
     });
     let mut terminal = Terminal::with_options(
-        Resizing(Size::new(8, 2), Size::new(120, 40)),
+        Resizing(Size::new(8, 2), Size::new(120, 40), Rc::default()),
         TerminalOptions {
             viewport: Viewport::Inline(6),
         },
