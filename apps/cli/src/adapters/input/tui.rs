@@ -14,6 +14,7 @@ mod combo_builder;
 mod composer;
 mod connect;
 mod conversation;
+mod departure;
 mod dialogs;
 mod draft;
 mod editor;

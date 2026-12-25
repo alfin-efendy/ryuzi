@@ -143,6 +143,7 @@ impl Conversation {
                     transcript.remove(shell.at);
                 }
                 self.restored_shell = Some(shell.command);
+                self.stop_departure();
                 self.chat.append_local(Message::UserBlocks(vec![caveat()]));
                 return true;
             }

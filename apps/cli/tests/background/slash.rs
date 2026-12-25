@@ -1155,7 +1155,8 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
 }
 
 /// Runs the shell with `args` through `steps`, leaves it for the agent view with Left, runs
-/// `check` while the view shows, and ends the view.
+/// `check` while the view shows, and ends the view. A call that waits for the file `release` in
+/// the Workspace ends at the step `waits`.
 fn left_for_the_view(
     bench: &Bench,
     args: &[&str],
@@ -1178,20 +1179,26 @@ fn left_for_the_view(
         SIZE,
         &steps,
         &bench.extra(),
-        |record| {
-            if record["label"].str() == "view" {
+        |record| match record["label"].str() {
+            "waits" => fs::write(bench.workspace.join("release"), "").unwrap(),
+            "view" => {
                 owned.record();
                 check();
                 owned.record();
             }
+            _ => {}
         },
     );
     assert_eq!(capture.exit_code(), 0);
     (capture, owned)
 }
 
-/// agent-view-actions-120x40.json, `shell-busy`: Left while a Turn runs opens the view at once, and
-/// the background Session asks again for the unanswered prompt.
+/// The row that says that a Left waits (agent-view-leaving-120x40.json).
+const WAITS: &str = "∷ Backgrounding after the current tool finishes…";
+
+/// agent-view-leaving-120x40.json, `ten-seconds`: Left while a Turn waits for its reply says that
+/// it waits; after ten seconds the view opens all the same, and the background Session asks again
+/// for the unanswered prompt.
 #[test]
 fn left_while_a_turn_runs_asks_again_in_the_background() {
     let bench = scripted(&["HELD-DONE", "SECOND-DONE"], &["--manual-ticks"]);
@@ -1201,8 +1208,9 @@ fn left_while_a_turn_runs_asks_again_in_the_background() {
         keys("hello-enter", &["Enter"]),
         wait_for("running", "esc to interrupt"),
     ];
+    let more = vec![wait_for("waits", WAITS)];
     let mut seen = None;
-    let (_, owned) = left_for_the_view(&bench, &[], steps, vec![], || {
+    let (capture, owned) = left_for_the_view(&bench, &[], steps, more, || {
         let session = wait_for_value(Duration::from_secs(60), "the background request", || {
             (main_requests(&bench.mock).len() == 2).then_some(())?;
             let entries = listed(&bench, &["agents", "--json", "--all"]);
@@ -1219,6 +1227,8 @@ fn left_while_a_turn_runs_asks_again_in_the_background() {
             },
         ));
     });
+    let waited = capture.snapshot_time("view") - capture.snapshot_time("waits");
+    assert!((9_000..30_000).contains(&waited), "waited for {waited} ms");
     let fork = seen.expect("the check ran");
     assert!(!fork.contains("HELD-DONE"), "{fork}");
     let requests = main_requests(&bench.mock);
@@ -1227,33 +1237,39 @@ fn left_while_a_turn_runs_asks_again_in_the_background() {
     owned.end();
 }
 
+/// Leaves a shell with Left while a call of its Turn runs, once the steps `before` have passed;
+/// the call ends when the shell says that it waits. The background Session's journal when it holds
+/// the last of `replies`, and the requests.
+fn left_in_a_call(before: &[Step], replies: &[&str]) -> (String, Vec<Value>) {
+    let bench = calling("until test -f release; do sleep 0.1; done", replies, &[]);
+    let mut steps = vec![
+        ready(),
+        text("run-type", "Run it."),
+        keys("run-enter", &["Enter"]),
+        wait_for("running", "until test -f release"),
+    ];
+    steps.extend_from_slice(before);
+    let more = vec![shell::quick(wait_for("waits", WAITS))];
+    let mut seen = None;
+    let args = ["--allowedTools", "Bash"];
+    let (_, owned) = left_for_the_view(&bench, &args, steps, more, || {
+        let entry = idle_or_working(&bench);
+        let session = entry["sessionId"].as_str().unwrap().to_owned();
+        seen = Some(journal_with(&bench, &session, replies.last().unwrap()));
+    });
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 1 + replies.len());
+    assert_eq!(tool_blocks(&requests[1]), ["tool_use", "tool_result"]);
+    assert_eq!(conversation(&requests[1]), [said("user", "Run it.")]);
+    owned.end();
+    (seen.expect("the check ran"), requests)
+}
+
 /// agent-view-actions-120x40.json, `shell-tool`: Left while a call runs says that it waits; once
 /// the call has ended the view opens, and the background Session goes on with its result. The shell
 /// sends no request after it.
 #[test]
 fn left_while_a_call_runs_takes_its_result_to_the_view() {
-    let bench = calling("ping -n 5 127.0.0.1", &["AFTER-TOOL"], &[]);
-    let steps = vec![
-        ready(),
-        text("run-type", "Run it."),
-        keys("run-enter", &["Enter"]),
-        wait_for("running", "ping -n 5"),
-    ];
-    let waits = "∷ Backgrounding after the current tool finishes…";
-    let more = vec![shell::quick(wait_for("waits", waits))];
-    let mut seen = None;
-    let args = ["--allowedTools", "Bash"];
-    let (capture, owned) = left_for_the_view(&bench, &args, steps, more, || {
-        let entry = idle_or_working(&bench);
-        let session = entry["sessionId"].as_str().unwrap().to_owned();
-        seen = Some(journal_with(&bench, &session, "AFTER-TOOL"));
-    });
-    assert!(has_row(capture.screen("waits"), waits));
-    let fork = seen.expect("the check ran");
+    let (fork, _) = left_in_a_call(&[], &["AFTER-TOOL"]);
     assert_eq!(fork.matches("\"tool_result\"").count(), 1, "{fork}");
-    let requests = main_requests(&bench.mock);
-    assert_eq!(requests.len(), 2);
-    assert_eq!(conversation(&requests[1]), [said("user", "Run it.")]);
-    assert_eq!(tool_blocks(&requests[1]), ["tool_use", "tool_result"]);
-    owned.end();
 }

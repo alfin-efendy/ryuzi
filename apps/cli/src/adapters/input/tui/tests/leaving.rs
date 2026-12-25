@@ -1,22 +1,114 @@
-//! Left on an empty composer, which leaves the Session for the agent view, where it does not or
-//! not yet (fixtures/background/agent-view-actions-120x40.json; the refusals by static reading of
-//! chunk-7efwbsvy.js). What it opens is checked in tests/terminal_agents.rs and tests/background.
+//! Left on an empty composer, which leaves the Session for the agent view: what it waits for,
+//! what keeps the Session here and what goes along
+//! (fixtures/background/agent-view-actions-120x40.json and agent-view-leaving-120x40.json). What
+//! it opens is checked in tests/terminal_agents.rs and tests/background.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde_json::Value;
 
 use super::*;
 use crate::adapters::output::daemon;
-use crate::domain::background::Launch;
+use crate::domain::background::{Launch, REPLY_ON_RESUME};
 
 /// Stands in for the background service: it refuses the Session and says which it was asked for.
 fn refused(_: &Path, launch: &Launch) -> Result<daemon::Accepted, String> {
     Err(launch.to_json().to_string())
 }
 
+/// A shell whose Provider sends each reply in three parts, its words, their end and its own, as
+/// they are released.
+fn released(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Sender<()>) {
+    let (provider, release) = anthropic().gated(&["The reply."]);
+    let provider = provider.shared();
+    let mut shell = shell(boot, talk(chat(std::slice::from_ref(&provider))).0);
+    shell.login_recording("anthropic");
+    shell.transcript.clear();
+    shell.conversation.service = refused;
+    (shell, provider, release)
+}
+
+/// A shell in which `wait`, typed as a command or called by the first reply, runs until it is
+/// released.
+fn calling(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Arc<AtomicBool>) {
+    let release = Arc::new(AtomicBool::new(false));
+    let turns = vec![vec![bash_call("a", "wait", "Wait")], text("Done.")];
+    let (mut shell, record) = tool_shell_with(
+        boot,
+        anthropic().turns(turns).shared(),
+        allow_bash(),
+        Some(("wait", release.clone())),
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell.conversation.service = refused;
+    (shell, record, release)
+}
+
+/// [`calling`], with the call running.
+fn in_a_call(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Arc<AtomicBool>) {
+    let (mut shell, record, release) = calling(boot);
+    shell.enter("TOOL_PROMPT");
+    shell.wait(|_| record.ran() == ["wait"]);
+    (shell, record, release)
+}
+
+/// The recorded row of the launch `label` that says `start`.
+fn recorded(label: &str, start: &str) -> String {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/agent-view-leaving-120x40.json"
+    ))
+    .unwrap();
+    let launch = (fixture["launches"].as_array().unwrap().iter())
+        .find(|launch| launch["label"] == label)
+        .unwrap();
+    let start = format!("∷ {start}");
+    (launch["steps"].as_array().unwrap().iter())
+        .flat_map(|step| step["rows"].as_object().unwrap().values())
+        .find_map(|row| row.as_str().filter(|row| row.starts_with(&start)))
+        .unwrap_or_else(|| panic!("{label} has no row {start:?}"))
+        .to_owned()
+}
+
+/// The rows of the screen that say something about leaving.
+fn told(shell: &Shell) -> Vec<String> {
+    let mut rows = shell.screen();
+    rows.retain(|row| {
+        let of = ["∷ Backgrounding", "∷ Still backgrounding", "∷ Cannot open"];
+        of.iter().any(|start| row.starts_with(start))
+    });
+    rows
+}
+
+fn waits() -> String {
+    recorded("ten-seconds", "Backgrounding after")
+}
+
+/// Checks that the shell isn't being left at `at`.
+fn stays(shell: &mut Shell, at: Instant) {
+    assert_eq!(shell.departed(at), None);
+    assert!(!shell.conversation.modal(), "{:#?}", shell.screen());
+}
+
 /// The Session that the service is asked for once the shell is left, which it refuses.
 fn asked_for(shell: &mut Shell) -> Launch {
     let until = Instant::now() + Duration::from_secs(10);
+    let moving = |shell: &Shell| {
+        shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("Moving to the"))
+    };
+    while !moving(shell) {
+        assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
+        shell.tick(Instant::now());
+        assert_eq!(shell.departed(Instant::now()), None);
+        thread::sleep(Duration::from_millis(2));
+    }
     while shell.conversation.modal() {
         assert!(Instant::now() < until, "no answer: {:#?}", shell.screen());
-        assert_eq!(shell.conversation.handed_off(&mut shell.transcript), None);
+        assert_eq!(shell.departed(Instant::now()), None);
         thread::sleep(Duration::from_millis(2));
     }
     let why = (shell.transcript.iter().rev()).find_map(|entry| match entry {
@@ -25,6 +117,13 @@ fn asked_for(shell: &mut Shell) -> Launch {
     });
     let launch = serde_json::from_str(why.expect("the service's reason")).unwrap();
     Launch::from_json(&launch).unwrap()
+}
+
+fn asks_again(launch: &Launch) -> bool {
+    launch
+        .options
+        .iter()
+        .any(|option| option == REPLY_ON_RESUME)
 }
 
 /// What names the job of `launch`, and the last reply it says.
@@ -48,48 +147,274 @@ fn left_moves_the_cursor_in_a_draft() {
     assert_eq!(shell.transcript, []);
 }
 
-/// While a tool call runs the key only says that the Session leaves once the call has ended
-/// (`shell-tool`), once however often it is pressed. A draft begun since keeps the Session here.
-#[cfg(windows)]
+/// `waits` and `words`: a Turn that waits for its reply is waited for, so that the reply goes
+/// along and is asked for once. While its words come in the shell is left at once, and the
+/// background Session asks again.
 #[test]
-fn left_waits_for_the_running_tool_call() {
-    let scratch = Scratch::new("left-tool");
+fn left_waits_for_a_reply_but_not_for_its_words() {
     let mut boot = Boot::default();
-    let (mut shell, _folder) = foreground_shell(&mut boot, &scratch.0);
+    let (mut shell, provider, release) = released(&mut boot);
+    shell.enter("HELD_PROMPT");
+    let start = Instant::now();
     shell.key(Key::Left);
+    // A key held down is one press.
+    shell.leave_for_agents(start + Duration::from_millis(30));
+    assert_eq!(told(&shell), [waits()]);
+    stays(&mut shell, start + Duration::from_secs(9));
+    (0..3).for_each(|_| release.send(()).unwrap());
+    let launch = asked_for(&mut shell);
+    assert_eq!(launch.prompt, None);
+    assert!(!asks_again(&launch));
+    assert_eq!(named(&launch), ("HELD_PROMPT", Some("The reply.")));
+    assert_eq!(provider.requests().len(), 1);
+
+    shell.enter("TEXT_PROMPT");
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.conversation.replying());
     shell.key(Key::Left);
-    let waits = "∷ Backgrounding after the current tool finishes…";
-    let said = |shell: &Shell| shell.screen().iter().filter(|row| *row == waits).count();
-    assert_eq!(said(&shell), 1, "{:#?}", shell.screen());
-    assert!(!shell.conversation.leaves_now());
-    assert!(!shell.conversation.modal());
-    std::fs::write(scratch.0.join("release"), "").unwrap();
-    shell.take_until(|shell| shell.conversation.leaves_now());
-    // The Turn waits where it is: no request follows the call's result here.
-    assert!(shell.conversation.turn_running());
-    shell.key(Key::Char('x'));
-    shell.leave_for_agents();
-    assert!(!shell.conversation.modal());
-    let kept = "Cannot open agents — you have unsent text in the input. Send it or clear it first (double-tap esc clears).";
-    assert_eq!(shell.transcript.last(), Some(&Entry::Notice(kept.into())));
+    let launch = asked_for(&mut shell);
+    assert!(asks_again(&launch));
+    assert_eq!(named(&launch).0, "TEXT_PROMPT");
+    assert_eq!(told(&shell), [waits()], "nothing was waited for");
+    // The service refused the Session: its Turn goes on here.
+    (0..2).for_each(|_| release.send(()).unwrap());
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(provider.requests().len(), 2);
+}
+
+/// `shell-tool` of the first fixture: a running call is waited for, and the shell sends no
+/// request after it. When the service refuses the Session, the Turn goes on here.
+#[test]
+fn left_waits_for_a_running_call() {
+    let mut boot = Boot::default();
+    let (mut shell, record, release) = in_a_call(&mut boot);
+    let start = Instant::now();
+    shell.key(Key::Left);
+    assert_eq!(told(&shell), [waits()]);
+    stays(&mut shell, start + Duration::from_secs(9));
+    release.store(true, Ordering::SeqCst);
+    let launch = asked_for(&mut shell);
+    assert!(asks_again(&launch));
+    assert_eq!(record.provider.requests().len(), 1);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 2);
+    assert!(shell.screen().contains(&"● Done.".to_owned()));
+}
+
+/// `again` and `ten-seconds`: a second Left ends the wait, and so do ten seconds.
+#[test]
+fn a_second_left_or_ten_seconds_end_the_wait() {
+    for again in [true, false] {
+        let mut boot = Boot::default();
+        let (mut shell, _record, release) = in_a_call(&mut boot);
+        let start = Instant::now();
+        shell.leave_for_agents(start);
+        stays(&mut shell, start + Duration::from_millis(9_999));
+        if again {
+            shell.leave_for_agents(start + Duration::from_secs(1));
+        } else {
+            assert_eq!(shell.departed(start + Duration::from_secs(10)), None);
+        }
+        assert!(shell.conversation.modal(), "again: {again}");
+        assert!(asks_again(&asked_for(&mut shell)));
+        release.store(true, Ordering::SeqCst);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// `late-question`: ten seconds after the key the shell says that a question waits; it is left
+/// once that is answered and the call has run.
+#[test]
+fn a_question_is_waited_for() {
+    let mut boot = Boot::default();
+    let mut provider = anthropic().turns(vec![vec![], text("Done.")]);
+    let answer = provider.hold_prompt("TOOL_PROMPT");
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell.conversation.service = refused;
+    shell.enter("TOOL_PROMPT");
+    let start = Instant::now();
+    shell.leave_for_agents(start);
+    answer
+        .send(vec![bash_call("ask", "mkdir open-marker", "Make a folder")])
+        .unwrap();
+    shell.wait(|shell| shell.conversation.asking());
+    for seconds in [9, 10, 11, 60] {
+        assert_eq!(shell.departed(start + Duration::from_secs(seconds)), None);
+        assert!(shell.conversation.asking());
+    }
+    let waiting = recorded("late-question", "Still backgrounding");
+    let notices =
+        |entry: &Entry| matches!(entry, Entry::Notice(text) if *text == waiting["∷ ".len()..]);
+    let said = shell.transcript.iter().filter(|entry| notices(entry));
+    assert_eq!(said.count(), 1, "{:?}", shell.transcript);
+    shell.key(Key::Enter);
+    assert!(asks_again(&asked_for(&mut shell)));
+    assert_eq!(record.ran(), ["mkdir open-marker"]);
     shell.wait(|shell| !shell.conversation.busy());
 }
 
-/// Prompts that wait for the running Turn would not go with the Session.
-#[cfg(windows)]
+/// The work of a sub-agent that the Turn waits for would begin again in the background Session,
+/// so it is waited for until the key is pressed again (chunk-5gvh4fmz.js, `N7l`; not recorded:
+/// the reference ran every sub-agent in the background).
 #[test]
-fn left_keeps_a_session_with_queued_prompts() {
-    let scratch = Scratch::new("left-queue");
+fn a_running_sub_agent_is_waited_for() {
+    let call = |id: &str, prompt: &str| {
+        let input = serde_json::json!({"description": "FG task", "prompt": prompt,
+            "subagent_type": "general-purpose", "run_in_background": false});
+        tool_call(id, "Agent", input)
+    };
     let mut boot = Boot::default();
-    let (mut shell, _folder) = foreground_shell(&mut boot, &scratch.0);
-    shell.enter("Later.");
-    assert_eq!(shell.queue.len(), 1);
-    shell.key(Key::Left);
-    assert!(!shell.conversation.modal());
-    let kept = "Cannot open agents — 1 queued command would be lost. Run or clear it first.";
-    assert_eq!(shell.transcript.last(), Some(&Entry::Notice(kept.into())));
-    std::fs::write(scratch.0.join("release"), "").unwrap();
+    let calls = vec![call("one", "Say hello.")];
+    let mut provider = anthropic().turns(vec![calls, vec![], text("Done.")]);
+    let answer = provider.hold_prompt("Say hello.");
+    let (mut shell, record) =
+        subagent_recordings::agent_shell(&mut boot, provider, Policy::default());
+    shell.conversation.service = refused;
+    shell.enter("AGENT_PROMPT");
+    shell.wait(|shell| {
+        shell.conversation.running_agents() == 1 && record.provider.requests().len() == 2
+    });
+    let start = Instant::now();
+    shell.leave_for_agents(start);
+    stays(&mut shell, start + Duration::from_secs(10));
+    let waiting = "Still backgrounding after the current tool — waiting for 1 running subagent so \
+                   the work carries over. Press ← again to skip ahead and restart it from the \
+                   beginning.";
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&Entry::Notice(waiting.into()))
+    );
+    stays(&mut shell, start + Duration::from_secs(60));
+    shell.leave_for_agents(start + Duration::from_secs(61));
+    assert!(asks_again(&asked_for(&mut shell)));
+    answer.send(text("Hello.")).unwrap();
     shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// `draft`: a draft that stands as the wait ends keeps the Session here, whether the ten seconds
+/// or the work ended it, and the Turn goes on.
+#[test]
+fn a_draft_keeps_the_session() {
+    for ended in [true, false] {
+        let mut boot = Boot::default();
+        let (mut shell, record, release) = in_a_call(&mut boot);
+        let start = Instant::now();
+        shell.leave_for_agents(start);
+        shell.key(Key::Char('a'));
+        let unsent = recorded("draft", "Backgrounding cancelled");
+        if ended {
+            release.store(true, Ordering::SeqCst);
+            shell.wait(|shell| shell.conversation.turn_running() && !shell.conversation.works());
+            stays(&mut shell, start + Duration::from_secs(1));
+        } else {
+            stays(&mut shell, start + Duration::from_secs(10));
+        }
+        assert_eq!(told(&shell), [waits(), unsent], "ended: {ended}");
+        // Nothing is waited for any more, and the next Left moves the cursor.
+        stays(&mut shell, start + Duration::from_secs(60));
+        shell.key(Key::Left);
+        shell.key(Key::Char('b'));
+        assert_eq!(shell.composer.draft().text(), "ba");
+        release.store(true, Ordering::SeqCst);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(record.provider.requests().len(), 2);
+        stays(&mut shell, start + Duration::from_secs(60));
+    }
+}
+
+/// `stopped` and `stopped-ctrl-c`: a stop keeps the Session here. The next Left leaves at once.
+#[test]
+fn a_stopped_turn_keeps_its_session() {
+    for (label, stop) in [("stopped", Key::Esc), ("stopped-ctrl-c", Key::CtrlC)] {
+        let mut boot = Boot::default();
+        let (mut shell, record, _release) = in_a_call(&mut boot);
+        shell.key(Key::Left);
+        shell.key(stop);
+        shell.wait(|shell| !shell.conversation.busy());
+        stays(&mut shell, Instant::now());
+        let cancelled = recorded(label, "Backgrounding cancelled");
+        assert_eq!(told(&shell), [waits(), cancelled], "{label}");
+        shell.key(Key::Left);
+        assert!(shell.conversation.modal(), "{label}");
+        assert_eq!(asked_for(&mut shell).prompt, None);
+        assert_eq!(record.provider.requests().len(), 1);
+    }
+}
+
+/// `queued-command`: a command that waits for the Turn would be lost, so the Session stays and
+/// says so once. One queued during the wait ends it.
+#[test]
+fn a_queued_command_keeps_the_session() {
+    let mut boot = Boot::default();
+    let (mut shell, _provider, release) = released(&mut boot);
+    shell.enter("BUSY_PROMPT");
+    shell.enter("/compact");
+    for _ in 0..2 {
+        shell.key(Key::Left);
+        stays(&mut shell, Instant::now() + Duration::from_secs(60));
+    }
+    assert_eq!(told(&shell), [recorded("queued-command", "Cannot open")]);
+    drop(release);
+    shell.wait(|shell| !shell.conversation.busy());
+
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = released(&mut boot);
+    shell.enter("BUSY_PROMPT");
+    shell.key(Key::Left);
+    shell.enter("/compact");
+    (0..3).for_each(|_| release.send(()).unwrap());
+    shell.wait(|shell| !shell.conversation.turn_running());
+    assert_eq!(provider.requests().len(), 1);
+    stays(&mut shell, Instant::now());
+    let lost = "∷ Backgrounding cancelled — 1 queued command would be lost. Press ← again once \
+                the queue clears.";
+    assert_eq!(told(&shell), [waits(), lost.to_owned()]);
+    drop(release);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(provider.requests().len(), 2, "the compaction follows");
+}
+
+/// `command` and `compaction`: a command typed in shell mode and a compaction are waited for as
+/// a Turn is, and the whole conversation goes along.
+#[test]
+fn left_waits_for_a_command_and_a_compaction() {
+    let mut boot = Boot::default();
+    let (mut shell, record, release) = calling(&mut boot);
+    shell.enter("!wait");
+    shell.wait(|_| record.ran() == ["wait"]);
+    let start = Instant::now();
+    shell.leave_for_agents(start);
+    assert_eq!(told(&shell), [waits()]);
+    stays(&mut shell, start + Duration::from_secs(9));
+    assert_eq!(shell.departed(start + Duration::from_secs(10)), None);
+    asked_for(&mut shell);
+    release.store(true, Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+
+    let mut boot = Boot::default();
+    let (mut shell, _provider, release) = released(&mut boot);
+    for prompt in ["One.", "Two."] {
+        (0..3).for_each(|_| release.send(()).unwrap());
+        shell.prompt(prompt);
+    }
+    shell.enter("/compact");
+    let start = Instant::now();
+    shell.leave_for_agents(start);
+    assert_eq!(told(&shell), [waits()]);
+    stays(&mut shell, start + Duration::from_secs(9));
+    shell.leave_for_agents(start + Duration::from_secs(2));
+    let launch = asked_for(&mut shell);
+    assert_eq!(launch.prompt, None);
+    assert!(!asks_again(&launch));
+    assert_eq!(named(&launch), ("Two.", Some("The reply.")));
 }
 
 /// `named` and `shell-only`: the job is named after the conversation's last prompt. A conversation

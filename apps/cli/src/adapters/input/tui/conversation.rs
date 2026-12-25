@@ -42,6 +42,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::connect::{self, accounts as account_panel};
+use super::departure::Departure;
 use super::draft::Draft;
 use super::effort_panel;
 use super::grouped;
@@ -249,8 +250,8 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
-    /// Whether the Session is being left for the agent view, once its running tool call ends.
-    pub(super) leaving: bool,
+    /// The Left key that waits for the Session's work to end.
+    pub(super) departure: Option<Departure>,
     /// Asks the background service for a Session, which the tests answer themselves.
     pub(super) service: hand_over::Service,
     /// What this background Session asks about itself after its Turns.
@@ -2098,7 +2099,7 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
-            leaving: false,
+            departure: None,
             service: super::agent_view::hand_over,
             job_reports: Default::default(),
             relaunch: Vec::new(),

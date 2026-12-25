@@ -701,6 +701,9 @@ impl Conversation {
         stop: Stop,
         transcript: &mut Vec<Entry>,
     ) -> Option<(Running, Vec<Message>)> {
+        if self.running.is_some() {
+            self.stop_departure();
+        }
         let running = self.running.as_mut()?;
         let saved = match self.turns.interrupt() {
             Interrupted::Stopping => {
@@ -1082,6 +1085,7 @@ impl Conversation {
     /// arrived, for a Turn a background command's end started, or with no Turn running.
     pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<(Draft, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
+            self.stop_departure();
             op.interrupt.set();
             self.track_interrupted(op.worker);
             match op.automatic {

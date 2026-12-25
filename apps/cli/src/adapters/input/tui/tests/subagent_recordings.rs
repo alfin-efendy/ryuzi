@@ -101,7 +101,11 @@ struct Setup {
 
 /// A shell whose Agent calls run within their Turn: with the fork type off, a call with
 /// run_in_background false waits for its sub-agent.
-fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'_>, ToolRecord) {
+pub(super) fn agent_shell(
+    boot: &mut Boot,
+    provider: Recording,
+    policy: Policy,
+) -> (Shell<'_>, ToolRecord) {
     let switches = Switches {
         fork: Fork::Off,
         ..Switches::default()

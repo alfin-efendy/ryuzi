@@ -17,8 +17,6 @@ use crate::domain::background::{self, Handed, Launch, Resumed, Source, REPLY_ON_
 const MOVING: &str = "Moving to the background…";
 /// What `/background` says before the Session's first prompt (`scenarios.nothingYet`).
 const NOTHING_YET: &str = "Nothing to background yet. Send a message first.";
-/// What Left says while a tool call runs (agent-view-actions-120x40.json, `shell-tool`).
-const FINISHING: &str = "∷ Backgrounding after the current tool finishes…";
 /// What the Session keeps of a command that prints nothing.
 const NO_CONTENT: &str = "(no content)";
 /// What names the job of a conversation without a prompt.
@@ -78,27 +76,18 @@ impl Conversation {
         self.hand_over(Some(line), launch);
     }
 
-    /// Leaves the Session `session` in `workspace` for the agent view, as Left asks on an empty
-    /// composer (agent-view-actions-120x40.json): a background Session gives its Client to the
-    /// view and runs on; any other shell hands its conversation over, or a Session that waits for
-    /// its first prompt where it has none yet, and becomes the view. A running tool call is waited
-    /// for, so that its result goes along.
-    pub(in super::super) fn leave_for_agents(
-        &mut self,
-        session: &str,
-        workspace: &Path,
-        transcript: &mut Vec<Entry>,
-    ) {
+    /// Sends the Client of this background Session to the agent view, as Left asks on an empty
+    /// composer: the Session runs on (agent-view-actions-120x40.json, `attached`).
+    pub(in super::super) fn give_client(&self, transcript: &mut Vec<Entry>) {
         if let Some(job) = &self.job {
-            return give_to_view(job, transcript);
+            give_to_view(job, transcript);
         }
-        let waits = std::mem::replace(&mut self.leaving, true);
-        if self.call_runs() {
-            if !waits {
-                transcript.push(Entry::Row(FINISHING.to_owned()));
-            }
-            return;
-        }
+    }
+
+    /// Hands the Session `session` in `workspace` over for a shell that becomes the agent view,
+    /// or a Session that waits for its first prompt where it has none yet
+    /// (agent-view-actions-120x40.json).
+    pub(in super::super) fn leave_for_agents(&mut self, session: &str, workspace: &Path) {
         let mut launch = self.handed_launch("", session, workspace);
         launch.source = Source::Left;
         if !self.begun() {
@@ -107,21 +96,34 @@ impl Conversation {
         self.hand_over(None, launch);
     }
 
-    /// Whether the Session, which was to leave once its running tool call ended, can now.
-    pub(in super::super) fn leaves_now(&self) -> bool {
-        self.leaving && self.panel.is_none() && !self.call_runs()
+    /// Whether work runs that a Session handed over now would lose or repeat: the running Turn,
+    /// until it waits before its next request ([`Running::handoff`]), a compaction or another
+    /// operation, and a command typed in shell mode.
+    pub(in super::super) fn works(&self) -> bool {
+        let turn = (self.running.as_ref()).is_some_and(|running| running.handoff.is_none());
+        turn || self.operation.is_some() || self.user_shell.is_some()
     }
 
-    /// Whether a tool call of the running Turn runs or is still to run. Once the last one has
-    /// ended, a Turn that is left waits before its next request ([`Running::handoff`]).
-    fn call_runs(&self) -> bool {
-        self.running.as_ref().is_some_and(|running| {
-            let mut calls = running.call.iter().chain(&running.pending);
-            running.handoff.is_none()
-                && calls.any(|call| {
-                    !matches!(call.phase, Phase::Streaming | Phase::Ran | Phase::Declined)
-                })
+    /// Whether the words of a reply come in now.
+    pub(in super::super) fn replying(&self) -> bool {
+        (self.running.as_ref()).is_some_and(|running| !running.block.is_empty())
+    }
+
+    /// How many sub-agents of the running Turn it waits for.
+    pub(in super::super) fn running_agents(&self) -> usize {
+        self.running.as_ref().map_or(0, |running| {
+            let calls = running.call.iter().chain(&running.pending);
+            calls
+                .filter(|call| call.tool == "Agent" && call.phase == Phase::Running)
+                .count()
         })
+    }
+
+    /// Keeps a Session here that waits to be left: its work was stopped, or failed.
+    pub(super) fn stop_departure(&mut self) {
+        if let Some(departure) = &mut self.departure {
+            departure.stopped = true;
+        }
     }
 
     /// Whether the conversation has something to hand over: a prompt, a command for the shell
@@ -201,8 +203,8 @@ impl Conversation {
         }
     }
 
-    /// Takes the service's answer to a handoff. Once it holds the Session, the running Turn stops
-    /// with nothing more recorded, and how the shell ends is returned. A failure leaves the
+    /// Takes the service's answer to a handoff. Once it holds the Session, the work of this one
+    /// stops with nothing more recorded, and how the shell ends is returned. A failure leaves the
     /// Session here and says why, under the command's line where there is one.
     pub(in super::super) fn handed_off(
         &mut self,
@@ -219,10 +221,9 @@ impl Conversation {
         let Some(Panel::Backgrounding(handoff)) = self.panel.take() else {
             return None;
         };
-        self.leaving = false;
         match (answer, handoff.line) {
             (Ok(held), line) => {
-                self.leave_turn();
+                self.leave_work();
                 drop(held);
                 Some(match line {
                     Some(_) => HandedOff::Block(crate::adapters::input::cli::background::block(
@@ -306,12 +307,16 @@ impl Conversation {
         self.running = Some(running);
     }
 
-    /// Ends the work that holds the Session's Actions as the shell ends: the running Turn and a
+    /// Ends the work of the Session as the shell ends: the running Turn, a compaction and a
     /// command typed in shell mode. A command of theirs would keep the worktree it works in from
     /// its removal (fixtures/background/worktree-shell-120x40.json, command-remove and
-    /// shell-remove). The work in the background ends as the Actions are dropped.
+    /// shell-remove), and run on under a shell that becomes the agent view. The work in the
+    /// background ends as the Actions are dropped.
     pub(in super::super) fn leave_work(&mut self) {
         self.leave_turn();
+        if let Some(op) = self.operation.take() {
+            op.interrupt.set();
+        }
         let deadline = Instant::now() + Duration::from_secs(5);
         self.leave_user_shell(deadline);
         while !self.turns.interrupted_ended() && Instant::now() < deadline {
