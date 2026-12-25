@@ -1,18 +1,22 @@
 //! ScheduleWakeup (F12 R74): the Model paces a dynamic /loop, one wake-up at a time, or ends it.
 //! The pending wake-up is a job of the Session beside the Cron tools' ([`cron::Job`]), so CronList
-//! lists it, the shell runs its prompt when it is due and a print run waits for it. The name, the
-//! input members, the errors and the words of a result that say what was done follow
-//! fixtures/background/wakeup-print.json; the description and the guidance are Ryuzi's own
-//! (ADR 0025, ADR 0079).
+//! lists it, the shell runs its prompt when it is due and a print run waits for it. A loop past
+//! its longest age gets no wake-up more. A process that takes over a background Session takes
+//! over its pending wake-up (loop-lifetime-120x40.json). The name, the input members, the errors
+//! and the words of a result that say what was done follow fixtures/background/wakeup-print.json;
+//! the description and the guidance are Ryuzi's own (ADR 0025, ADR 0079).
 use std::sync::atomic::Ordering;
 
 use serde_json::{json, Map, Value};
 
+use super::bash;
 use super::cron::{self, Fired, Job};
 use super::monitor::holds_number;
 use super::search::switch;
 use super::{Actions, Effects, Grant, Judgement, Report, ToolResult, ToolSpec, ToolUse};
-use crate::domain::wakeup::{delay, due};
+use crate::domain::session::Message;
+use crate::domain::turn;
+use crate::domain::wakeup::{delay, due, Chain, Pending, TakenOver};
 
 pub const SPEC: ToolSpec = ToolSpec {
     name: "ScheduleWakeup",
@@ -23,7 +27,8 @@ pub const SPEC: ToolSpec = ToolSpec {
                   give such a wait a long fallback of 1200 s or more. Poll only what nothing \
                   reports, such as a CI run, a deploy or a queue outside this session. Pass in \
                   `prompt` the same /loop input every time, word for word; for a /loop without a \
-                  task, pass <<autonomous-loop-dynamic>>. To end the loop, call with stop: true \
+                  task, pass the literal its instructions name, <<autonomous-loop-dynamic>> or \
+                  <<loop.md-dynamic>>. To end the loop, call with stop: true \
                   alone. Say whether the tick changed anything: noop: true when you checked and \
                   there is nothing to report, noop: false when something is worth keeping; \
                   consecutive noop ticks collapse in the user's view. To choose the wait: the \
@@ -31,7 +36,7 @@ pub const SPEC: ToolSpec = ToolSpec {
                   suits active polling), 300 s itself misses the cache without buying much, and \
                   1200 to 1800 s suits an idle check. The wait is kept within [60, 3600] seconds. \
                   Give a short, specific reason.",
-    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"delaySeconds":{"description":"Seconds from now to wake up, kept within [60, 3600]. Needed unless stop is true","type":"number"},"reason":{"description":"One short, specific sentence on why this wait. Needed unless stop is true","type":"string"},"prompt":{"description":"The /loop input to run on wake-up, the same every time; <<autonomous-loop-dynamic>> for a /loop without a task. Needed unless stop is true","type":"string"},"stop":{"description":"true ends the dynamic loop now instead of scheduling a wake-up; every other member is ignored","type":"boolean"},"noop":{"description":"true: nothing changed and there is nothing to report. false: something is worth keeping, such as an edit, a message, progress or a finding","type":"boolean"}},"additionalProperties":false}"#,
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"delaySeconds":{"description":"Seconds from now to wake up, kept within [60, 3600]. Needed unless stop is true","type":"number"},"reason":{"description":"One short, specific sentence on why this wait. Needed unless stop is true","type":"string"},"prompt":{"description":"The /loop input to run on wake-up, the same every time; for a /loop without a task <<autonomous-loop-dynamic>>, or <<loop.md-dynamic>> when loop.md holds its tasks. Needed unless stop is true","type":"string"},"stop":{"description":"true ends the dynamic loop now instead of scheduling a wake-up; every other member is ignored","type":"boolean"},"noop":{"description":"true: nothing changed and there is nothing to report. false: something is worth keeping, such as an edit, a message, progress or a finding","type":"boolean"}},"additionalProperties":false}"#,
 };
 
 pub const NAME: &str = SPEC.name;
@@ -47,10 +52,64 @@ const SCHEDULED: &str = "If the user should hear about this tick, give them the 
                          ordinary response text, then end your turn: you are called again when \
                          the wake-up fires or a task notification arrives.";
 
+/// What a call gets whose loop is past its longest age (chunk-706v46py.js, the result with
+/// `scheduledFor` 0).
+const ENDED: &str = "Wakeup not scheduled. This loop has run for 30 days, the longest a loop may, \
+                     and has ended: do not call ScheduleWakeup for it again. Tell the user as \
+                     ordinary text in your response that the loop ended and that a minute from now \
+                     they can start it again with the /loop command it was started with, which you \
+                     write out whole, its prompt included. Then end your turn.";
+
 /// What a result that stopped the loop says after what it did.
 const STOPPED: &str = "If you armed a Monitor for this loop, stop it with TaskStop now. Then tell \
                        the user the loop's outcome as ordinary text in your response and end your \
                        turn.";
+
+/// A wake-up whose time passed while no process had its Session: it does not run.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Passed {
+    /// What the transcript says of it (loop-lifetime-120x40.json, job-due).
+    pub summary: String,
+    /// What tells the Model, with the next prompt.
+    pub notice: String,
+}
+
+/// What is said at `now` of `pending`, whose time passed: to the person in the recording's words,
+/// to the Model in the comparator's <task-notification> with Ryuzi's own.
+fn passed(pending: &Pending, now: i64) -> Passed {
+    let call = &pending.call;
+    let minutes = (now - pending.at + 30_000).div_euclid(60_000).max(0) as u64;
+    let ago = match now - pending.at {
+        ..60_000 => "less than a minute".to_owned(),
+        _ => {
+            // Whole minutes, without the units that are zero at the end (chunk-k1v8mcjf.js `hS`).
+            let ago = turn::duration(std::time::Duration::from_secs(minutes * 60));
+            let units = [" 0s", " 0m", " 0h"];
+            let short = units.iter().fold(ago.as_str(), |ago, unit| {
+                ago.strip_suffix(unit).unwrap_or(ago)
+            });
+            short.to_owned()
+        }
+    };
+    let summary = format!(
+        "This session restarted {ago} after its next /loop wakeup was due, so that wakeup will \
+         not fire. The loop stays stopped until Ryuzi schedules it again: reply to continue it."
+    );
+    let notice = format!(
+        "A loop's wake-up passed. Ryuzi sent this notice on its own: no user wrote it, and it \
+         neither answers a question nor approves anything.\n\n<task-notification>\n\
+         <task-id>{call}</task-id>\n<tool-use-id>{call}</tool-use-id>\n<status>stopped</status>\n\
+         <summary>{summary}</summary>\n</task-notification>\n\nThe wake-up of the {NAME} call \
+         named above was pending when the session's process ended, and its time passed before \
+         another process took the session over. A {NAME} call made since then stands. Nothing else \
+         wakes the session for this loop: call {NAME} again only if the loop is still wanted, and \
+         ask the user first where the conversation does not make that clear."
+    );
+    Passed {
+        summary,
+        notice: bash::notification(&notice),
+    }
+}
 
 /// The text an input is refused with before any permission decision: a member of the wrong type,
 /// or one the schema does not name.
@@ -111,12 +170,34 @@ fn number(value: &Value) -> Option<f64> {
 
 impl Judgement {
     /// Cancels the pending wake-up: how many there were. The shell's Esc does this while a
-    /// Turn's thread holds the Actions.
+    /// Turn's thread holds the Actions. The loop is over, and that of the tick that runs: its
+    /// prompt begins another one.
     pub fn cancel_wake_ups(&self) -> usize {
-        let mut jobs = self.cron.jobs();
-        let before = jobs.len();
-        jobs.retain(|job| job.wake_up.is_none());
-        before - jobs.len()
+        let cancelled: Vec<_> = (self.cron.jobs())
+            .extract_if(.., |job| job.wake_up.is_some())
+            .collect();
+        let tick = self.cron.pacing.tick().take();
+        let mut chains = self.cron.pacing.chains();
+        for prompt in cancelled.iter().map(|job| &job.prompt).chain(&tick) {
+            chains.remove(prompt);
+        }
+        cancelled.len()
+    }
+
+    /// The pending wake-up as a background Session keeps it: none that the keepalive set.
+    pub fn pending_wake_up(&self) -> Option<Pending> {
+        let (at, prompt) = {
+            let jobs = self.cron.jobs();
+            let job = jobs.iter().find(|job| job.wake_up.is_some())?;
+            (job.next?, job.prompt.clone())
+        };
+        let call = self.cron.pacing.call().clone()?;
+        let began = self.cron.pacing.chains().get(&prompt)?.began;
+        Some(Pending {
+            call,
+            at: at as i64,
+            began,
+        })
     }
 }
 
@@ -124,8 +205,11 @@ impl<E: Effects> Actions<E> {
     /// Runs a ScheduleWakeup call, under `grant`: its result, and the record print mode's stream
     /// takes from it.
     pub(super) fn run_wakeup(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
-        let (text, record, failed) = match self.pace(&call.input) {
-            Ok((text, record)) => (text, record, None),
+        let (text, record, failed) = match self.pace(&call.input, cron::now()) {
+            Ok((text, record)) => {
+                *self.judged().cron.pacing.call() = Some(call.id.clone());
+                (text, record, None)
+            }
             Err(text) => (text.to_owned(), json!(format!("Error: {text}")), Some(true)),
         };
         (
@@ -134,8 +218,13 @@ impl<E: Effects> Actions<E> {
         )
     }
 
-    /// Stops the loop or sets its next wake-up, as `input` asks: the result's text and record.
-    fn pace(&mut self, input: &Map<String, Value>) -> Result<(String, Value), &'static str> {
+    /// Stops the loop or sets its next wake-up, as `input` asks at `now`: the result's text and
+    /// record.
+    fn pace(
+        &mut self,
+        input: &Map<String, Value>,
+        now: i64,
+    ) -> Result<(String, Value), &'static str> {
         let store = self.judged().cron.clone();
         if switch(input, "stop") == Some(true) {
             let cancelled = self.cancel_wakeups();
@@ -169,11 +258,17 @@ impl<E: Effects> Actions<E> {
             .and_then(Value::as_str)
             .ok_or(NO_PROMPT)?;
         let (seconds, clamped) = delay(seconds);
-        let now = cron::now();
-        let at = due(now, seconds);
-        self.wake(prompt, at, switch(input, "noop") == Some(true));
+        let set = self.wake(prompt, now, seconds, switch(input, "noop") == Some(true));
         store.pacing.paced.store(true, Ordering::Relaxed);
         store.pacing.kept.store(false, Ordering::Relaxed);
+        let Some(at) = set else {
+            let record = json!({
+                "scheduledFor": 0,
+                "clampedDelaySeconds": 0,
+                "wasClamped": false,
+            });
+            return Ok((ENDED.to_owned(), record));
+        };
         let local = (at + self.effects.local_offset_ms(at)).div_euclid(1000);
         let local = local.rem_euclid(86_400);
         let time = format!(
@@ -196,9 +291,27 @@ impl<E: Effects> Actions<E> {
         Ok((text, record))
     }
 
-    /// Puts the wake-up that runs `prompt` at `at` in place of the pending one, as a one-shot job
-    /// of the Session, which CronList lists with the time it runs at.
-    fn wake(&mut self, prompt: &str, at: i64, unchanged: bool) {
+    /// Puts the wake-up that runs `prompt` when `seconds` have passed since `now` in place of the
+    /// pending one, as a one-shot job of the Session, which CronList lists with the time it runs
+    /// at: that time. A loop past its longest age gets none.
+    fn wake(&mut self, prompt: &str, now: i64, seconds: i64, unchanged: bool) -> Option<i64> {
+        let store = self.judged().cron.clone();
+        store.jobs().retain(|job| job.wake_up.is_none());
+        *store.pacing.call() = None;
+        let at = due(now, seconds);
+        {
+            let mut chains = store.pacing.chains();
+            let chain = Chain::at(chains.get(prompt).copied(), now);
+            let set = chain.map(|began| Chain::new(began, at));
+            chains.insert(prompt.to_owned(), set.unwrap_or_else(|ended| ended));
+            set.ok()?;
+        }
+        self.arm(prompt, at, now, unchanged);
+        Some(at)
+    }
+
+    /// Adds the wake-up that runs `prompt` at `at`, asked for at `now`.
+    fn arm(&mut self, prompt: &str, at: i64, now: i64, unchanged: bool) {
         let local = (at + self.effects.local_offset_ms(at)).div_euclid(60_000);
         let job = Job {
             id: cron::new_id(),
@@ -208,7 +321,7 @@ impl<E: Effects> Actions<E> {
                 local.div_euclid(60).rem_euclid(24)
             ),
             prompt: prompt.to_owned(),
-            created_at: cron::now(),
+            created_at: now,
             recurring: false,
             max_age: None,
             durable: false,
@@ -216,10 +329,32 @@ impl<E: Effects> Actions<E> {
             next: Some(at as f64),
             wake_up: Some(unchanged),
         };
+        self.judged().cron.jobs().push(job);
+    }
+
+    /// Takes over the wake-up `pending` that the Session of the conversation `history` kept: one
+    /// still ahead at `now` is pending again, in the loop it belongs to. Gives what is said of
+    /// one whose time passed, which does not run.
+    pub fn take_over_wakeup(
+        &mut self,
+        pending: &Pending,
+        history: &[Message],
+        now: i64,
+    ) -> Option<Passed> {
         let store = self.judged().cron.clone();
-        let mut jobs = store.jobs();
-        jobs.retain(|job| job.wake_up.is_none());
-        jobs.push(job);
+        if self.judged().no_cron {
+            return None;
+        }
+        match pending.taken_over(history, now)? {
+            TakenOver::Ahead(prompt) => {
+                let chain = Chain::new(pending.began, pending.at);
+                store.pacing.chains().insert(prompt.clone(), chain);
+                *store.pacing.call() = Some(pending.call.clone());
+                self.arm(&prompt, pending.at, now, false);
+                None
+            }
+            TakenOver::Past => Some(passed(pending, now)),
+        }
     }
 
     /// When the pending wake-up is due, in milliseconds since the Unix epoch.
@@ -247,8 +382,7 @@ impl<E: Effects> Actions<E> {
         {
             return false;
         }
-        self.wake(prompt, due(now, FALLBACK_SECONDS), false);
-        true
+        self.wake(prompt, now, FALLBACK_SECONDS, false).is_some()
     }
 }
 
@@ -562,6 +696,154 @@ mod tests {
         actions.due_wakeup(i64::MAX);
         ran(&mut actions, &stop()).unwrap();
         assert!(!actions.keep_loop("check", at));
+    }
+
+    /// chunk-3cxhyny5.js `E` and chunk-706v46py.js, and loop-lifetime-120x40.json, job-aged: a loop
+    /// that goes on for 30 days gets no wake-up more. The call says that it ended and how the
+    /// user starts it again, and nor does the keepalive set one. Another loop is not held back,
+    /// and a minute later the same prompt begins a new one.
+    #[test]
+    fn a_loop_past_its_longest_age_schedules_nothing_more() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let ask = |actions: &mut Actions<&mut Memory>, prompt: &str, now: i64| {
+            let input = json!({"delaySeconds": 3600, "reason": "r", "prompt": prompt});
+            let (text, record) = actions.pace(input.as_object().unwrap(), now).unwrap();
+            (text, record["scheduledFor"].as_i64().unwrap(), record)
+        };
+        let began = 1_800_000_000_000;
+        let end = began + 30 * 86_400_000;
+        let mut now = began;
+        while now < end {
+            let (text, at, _) = ask(&mut actions, "/loop check", now);
+            assert!(text.starts_with("Next wakeup scheduled for "), "{text}");
+            assert_eq!(actions.due_wakeup(at).unwrap().prompt, "/loop check");
+            now = at;
+        }
+        let (text, _, record) = ask(&mut actions, "/loop check", now);
+        assert!(text.starts_with("Wakeup not scheduled. "), "{text}");
+        for fact in [
+            "30 days",
+            "has ended",
+            "a minute",
+            "/loop command",
+            "prompt",
+        ] {
+            assert!(text.contains(fact), "{fact}: {text}");
+        }
+        assert_eq!(
+            record,
+            json!({"scheduledFor": 0, "clampedDelaySeconds": 0, "wasClamped": false})
+        );
+        assert_eq!(actions.next_wakeup(), None);
+        assert!(!actions.keep_loop("/loop check", now));
+        assert!(ask(&mut actions, "/loop other", now).1 > 0);
+        assert_eq!(ask(&mut actions, "/loop check", now + 60_000).1, 0);
+        // The refused call took the place of the pending wake-up all the same.
+        assert_eq!(actions.next_wakeup(), None);
+        assert!(ask(&mut actions, "/loop check", now + 60_001).1 > 0);
+    }
+
+    /// chunk-3cxhyny5.js `YMe`, `i1t` and `s7l`: the keepalive's fallback is no way past the
+    /// longest age; a loop that was stopped, before or in its tick, is over: the same prompt
+    /// begins another one.
+    #[test]
+    fn a_stopped_loop_begins_anew_and_the_keepalive_ends_an_old_one() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let now = 1_800_000_000_000;
+        let aged = |actions: &mut Actions<&mut Memory>| {
+            let chain = Chain::new(now - 31 * 86_400_000, now);
+            let store = actions.judged().cron.clone();
+            store.pacing.chains().insert("check".into(), chain);
+        };
+        let input = json!({"delaySeconds": 60, "reason": "r", "prompt": "check"});
+        let input = input.as_object().unwrap();
+        let stop = json!({"stop": true});
+        let stop = stop.as_object().unwrap();
+
+        aged(&mut actions);
+        assert!(!actions.keep_loop("check", now));
+        assert_eq!(actions.next_wakeup(), None);
+
+        actions.judged().cron.pacing.chains().clear();
+        actions.pace(input, now).unwrap();
+        aged(&mut actions);
+        actions.pace(stop, now).unwrap();
+        actions.pace(input, now).unwrap();
+        assert!(actions.next_wakeup().is_some());
+
+        // Its tick runs, and stops it.
+        assert!(actions.due_wakeup(i64::MAX).is_some());
+        aged(&mut actions);
+        actions.pace(stop, now).unwrap();
+        actions.pace(input, now).unwrap();
+        assert!(actions.next_wakeup().is_some());
+    }
+
+    /// loop-lifetime-120x40.json, job-pending: a wake-up that was taken over is the pending one, of
+    /// the loop that began before, whose longest age still holds. The keepalive's is not kept.
+    #[test]
+    fn a_wake_up_taken_over_goes_on_with_its_loop() {
+        use crate::domain::action::Content;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let now = cron::now();
+        assert_eq!(actions.judged().pending_wake_up(), None);
+        let (_, _, record) = ran(&mut actions, &pace("w", json!(600))).unwrap();
+        let pending = actions.judged().pending_wake_up().unwrap();
+        assert_eq!(pending.call, "w");
+        assert_eq!(record["scheduledFor"], pending.at);
+        assert!(pending.began >= now && pending.began < pending.at);
+
+        let result = ToolResult::ran("w", "Next wakeup", None);
+        let history = [
+            Message::AssistantBlocks(vec![Content::ToolUse(pace("w", json!(600)))]),
+            Message::UserBlocks(vec![Content::ToolResult(result)]),
+        ];
+        let kept = Pending {
+            began: now - 30 * 86_400_000,
+            ..pending
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert_eq!(actions.take_over_wakeup(&kept, &history, now), None);
+        assert_eq!(actions.judged().pending_wake_up().as_ref(), Some(&kept));
+        assert_eq!(actions.due_wakeup(kept.at).unwrap().prompt, "check");
+        assert_eq!(actions.judged().pending_wake_up(), None);
+        let (_, text, _) = ran(&mut actions, &pace("x", json!(600))).unwrap();
+        assert!(text.starts_with("Wakeup not scheduled. "), "{text}");
+
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert!(actions.keep_loop("another", now));
+        assert_eq!(actions.judged().pending_wake_up(), None);
+    }
+
+    /// loop-lifetime-120x40.json, job-due (2m), chunk-66kjg17e.js `pt` and chunk-k1v8mcjf.js `hS`:
+    /// how long ago the time passed is said in whole minutes.
+    #[test]
+    fn a_wake_up_that_passed_says_how_long_ago() {
+        let pending = Pending {
+            call: "w".into(),
+            at: 0,
+            began: 0,
+        };
+        for (now, ago) in [
+            (59_999, "less than a minute"),
+            (60_000, "1m"),
+            (149_000, "2m"),
+            (3_600_000, "1h"),
+            (600_000 + 3_600_000, "1h 10m"),
+            (2 * 86_400_000, "2d"),
+            (2 * 86_400_000 + 3_600_000, "2d 1h"),
+        ] {
+            let Passed { summary, notice } = passed(&pending, now);
+            let start =
+                format!("This session restarted {ago} after its next /loop wakeup was due,");
+            assert!(summary.starts_with(&start), "{now}: {summary}");
+            assert!(notice.contains(&format!("<summary>{summary}</summary>")));
+        }
     }
 
     /// wakeup-print.json, ask-rule and dont-ask: a rule that asks before ScheduleWakeup is asked;

@@ -1,11 +1,12 @@
 //! A marketplace manifest, `.ryuzi-plugin/marketplace.json` (ADR 0046), as the comparator's schema
 //! reads it: the issues that refuse it at add, in the schema's words and order, and the plugin
 //! entries it offers (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d; what no case
-//! measured is a static reading of the schema). Only what a directory marketplace's entries need
-//! is read: an entry's name, a source that is a path, and its version.
+//! measured is a static reading of the schema). Only what Ryuzi installs is read of an entry: its
+//! name, a source that is a path or a command, and its version.
 
 use serde_json::{Map, Value};
 
+use super::command_source::CommandSource;
 use super::name;
 
 /// The schema's issues with `manifest`, each `{path}: {message}`, in the schema's order; empty
@@ -121,10 +122,12 @@ pub enum EntrySource {
     /// folder's name keeps (evidence 1f29efce-6959-4b90-8109-ce8517823f23: g01, g19).
     Path { parts: Vec<String>, trailing: bool },
     /// A `./` path the comparator does not let stay inside the marketplace's folder: one with a
-    /// drive, or with a part of only dots and spaces that starts with a dot, even where it would
+    /// drive or, on Windows, with a ':', or with a part of only dots and spaces that starts with a dot, even where it would
     /// stay inside (evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e28, f04;
     /// 1f29efce-6959-4b90-8109-ce8517823f23: g03, g04, g05).
     Outside,
+    /// A command that makes the plugin's folder and prints its path.
+    Command(CommandSource),
     /// A source Ryuzi does not fetch (ADR 0046): a package or a repository.
     Elsewhere,
     /// An entry the schema refuses, with its words.
@@ -190,6 +193,12 @@ fn entry_source(source: Option<&Value>, root: Option<&str>) -> EntrySource {
     let path = match source {
         None => return EntrySource::Invalid("source: Invalid input".to_owned()),
         Some(Value::String(path)) => path.as_str(),
+        Some(Value::Object(source)) if source.get("source") == Some(&"command".into()) => {
+            return match CommandSource::read(source) {
+                Ok(source) => EntrySource::Command(source),
+                Err(issues) => EntrySource::Invalid(issues),
+            };
+        }
         Some(_) => return EntrySource::Elsewhere,
     };
     let path = match (is_bare(path), root) {
@@ -212,7 +221,10 @@ fn entry_source(source: Option<&Value>, root: Option<&str>) -> EntrySource {
         && drive.next() == Some(':')
         && drive.next().is_some_and(|c| SEPARATORS.contains(&c));
     let dots = |part: &str| part.starts_with('.') && part.chars().all(|c| matches!(c, '.' | ' '));
-    if drive || relative.split(SEPARATORS).any(dots) {
+    // On Windows a ':' names no folder, and no path with one is looked for
+    // (fixtures/extensions/plugin-marketplace-entry-paths-print.json, sf-colon and dj-drive-colon).
+    let stream = cfg!(windows) && relative.contains(':');
+    if drive || stream || relative.split(SEPARATORS).any(dots) {
         return EntrySource::Outside;
     }
     let parts: Vec<String> = relative
@@ -363,8 +375,13 @@ mod tests {
         assert_eq!(source(json!(".//a//b"), None), path(&["a", "b"], false));
         assert_eq!(source(json!("./a..b"), None), path(&["a..b"], false));
         assert_eq!(source(json!("./a/.b"), None), path(&["a", ".b"], false));
-        assert_eq!(source(json!("./a:b"), None), path(&["a:b"], false));
-        assert_eq!(source(json!("./C:"), None), path(&["C:"], false));
+        for colon in ["a:b", "C:"] {
+            let expected = match cfg!(windows) {
+                true => EntrySource::Outside,
+                false => path(&[colon], false),
+            };
+            assert_eq!(source(json!(format!("./{colon}")), None), expected);
+        }
         for outside in [
             "./a/../b",
             "./a/./b",

@@ -91,6 +91,7 @@ use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
+use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
@@ -102,8 +103,8 @@ pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT}
 pub(super) use running::MOVE_HINT;
 use running::{
     call_error, message_rows, no_such_task, resend_may_cure, search_error, single_bash,
-    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Running, Stop, Thinking,
-    Wait, INTERRUPTION, STILL_RUNNING,
+    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Progress, Running, Stop,
+    Thinking, Wait, INTERRUPTION, STILL_RUNNING,
 };
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
@@ -126,6 +127,21 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .transcript_path()
 }
 
+/// The entry the classic renderer's screen starts with after a compaction: it names the journal's
+/// file, when there is one, and the /rewind point of the `/compact` `command`.
+fn compacted_entry(
+    journal: Option<&SharedRecorder>,
+    places: Option<&Places>,
+    command: Option<usize>,
+) -> Entry {
+    let home = places.and_then(|p| p.home.as_deref());
+    let path = journal.and_then(transcript_path);
+    Entry::Compacted {
+        path: path.map(|path| super::view::shown_workspace(&path, home)),
+        command,
+    }
+}
+
 /// Saves a rule a prompt's second choice allows from now on, in the local settings of the folder
 /// the Session works in.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
@@ -143,11 +159,9 @@ const TIMER: Duration = Duration::from_millis(16_000);
 const POLL: Duration = Duration::from_millis(40);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
-/// How long the spinner says how long the thinking took once the next block starts, and how
-/// often a running group's first cells blink: Ryuzi's own periods, as the fixture does not
-/// compare them (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
+/// How often a running group's first cells blink: Ryuzi's own period, as the fixture does not
+/// compare it (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
-const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
 const BLINK: Duration = Duration::from_millis(500);
 /// The spinner's glyph under `prefersReducedMotion`, which also holds a running group's first
 /// cells still (fixtures/terminal/reduced-motion-120x40.json).
@@ -178,6 +192,26 @@ fn spinner_row(
         row.push_str(&format!(" ({}{note})", duration(elapsed)));
     }
     row
+}
+
+/// What a spinner row says of the Model's thinking: words that change as it goes on, then how
+/// long it took in whole seconds (fixtures/terminal/spinner-token-count-120x40.json).
+fn thinking_note(note: Option<Note>) -> String {
+    let words = match note {
+        None => return String::new(),
+        Some(Note::Thought(took)) => {
+            let seconds = (took.as_millis() + 500) / 1_000;
+            return format!(" · thought for {}s", seconds.max(1));
+        }
+        Some(Note::Thinks(so_far)) => match so_far.as_secs() {
+            0..10 => "thinking",
+            10..20 => "still thinking",
+            20..30 => "thinking more",
+            30..45 => "thinking some more",
+            _ => "deep in thought",
+        },
+    };
+    format!(" · {words}")
 }
 
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
@@ -891,6 +925,9 @@ pub(super) fn gerund(description: &str) -> String {
 }
 
 enum Event {
+    /// A compaction between the Turn's rounds left this summary and kept the round that the
+    /// Model's message starts.
+    Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
     /// A call needs approval; the answer goes back on the sender.
@@ -935,9 +972,10 @@ impl Event {
         Some(match event {
             // An automatic compaction's failure shows nothing (chunk-apeq4vjx.js, Dyo).
             driver::Event::Requesting
+            | driver::Event::Replied(_)
             | driver::Event::StopHookError
             | driver::Event::CompactionStarted
-            | driver::Event::CompactionFinished(_)
+            | driver::Event::CompactionFinished(Err(_))
             | driver::Event::Part(_)
             | driver::Event::AgentStarted(_)
             | driver::Event::AgentPart(_)
@@ -945,6 +983,9 @@ impl Event {
             | driver::Event::Fallback(_)
             | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
+            driver::Event::CompactionFinished(Ok(boundary)) => {
+                Event::Compacted(boundary.summary?, boundary.reply)
+            }
             driver::Event::StopBlock(text)
             | driver::Event::StopCapped(text)
             | driver::Event::Reminded(text)
@@ -1370,6 +1411,31 @@ struct Submission {
     recorded: Message,
 }
 
+/// The prompt `message` with `notice` as a text of its own before it.
+fn behind(notice: String, message: Message) -> Message {
+    match message {
+        Message::User(text) => Message::ExpandedPrompt {
+            line: text.clone(),
+            metadata: notice,
+            body: text,
+        },
+        Message::ExpandedPrompt {
+            line,
+            metadata,
+            body,
+        } => Message::ExpandedPrompt {
+            line,
+            metadata: format!("{notice}\n{metadata}"),
+            body,
+        },
+        Message::UserBlocks(mut blocks) => {
+            blocks.insert(0, Content::Text(notice));
+            Message::UserBlocks(blocks)
+        }
+        other => other,
+    }
+}
+
 /// What stands in the composer's place.
 enum Panel {
     Background(super::background_panel::Panel),
@@ -1658,7 +1724,7 @@ impl Conversation {
         };
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
-            let pending = op.automatic.unwrap();
+            let mut pending = op.automatic.unwrap();
             if let Ok(OperationResult::Automatic(summary)) = response {
                 let mut recorder = self
                     .journal
@@ -1667,6 +1733,7 @@ impl Conversation {
                 if let Some(recorder) = &mut recorder {
                     recorder.protect(self.chat.credential_mask());
                 }
+                let reply = journal::shown_reply(self.chat.history()).cloned();
                 let saved = summary.apply(
                     &mut self.chat,
                     recorder.as_deref_mut(),
@@ -1676,11 +1743,34 @@ impl Conversation {
                 match saved {
                     Ok((summary, _)) => {
                         self.compact_reads();
+                        if self.classic {
+                            let waits = match &pending {
+                                Waiting::Job(scheduled) => scheduled.row,
+                                Waiting::Prompt(_) => transcript.len(),
+                            };
+                            let compacted =
+                                compacted_entry(self.journal.as_ref(), self.places.as_ref(), None);
+                            let start = super::rewind::replace_compacted(
+                                transcript,
+                                &mut self.points,
+                                compacted,
+                                summary,
+                                reply.as_ref(),
+                                waits,
+                            );
+                            if let Waiting::Job(scheduled) = &mut pending {
+                                let row = scheduled.row - start + super::rewind::COMPACTED_HEAD;
+                                self.move_tick(scheduled.row, row);
+                                scheduled.row = row;
+                            }
+                            self.reprint = true;
+                        } else {
+                            transcript.push(Entry::Summary(summary));
+                        }
                         for point in &mut self.points {
                             point.history = None;
                         }
                         self.omitted.clear();
-                        transcript.push(Entry::Summary(summary));
                     }
                     Err(why) => {
                         transcript.push(Entry::Notice(format!("Could not save the summary: {why}")))
@@ -1763,7 +1853,7 @@ impl Conversation {
                     }
                 }
                 let mut result = vec!["Compacted (ctrl+o to see full summary)".to_owned()];
-                let start = super::rewind::kept_from(transcript, self.chat.history());
+                let reply = journal::shown_reply(self.chat.history()).cloned();
                 let names = self.chat.compact(summary.clone());
                 if !names.is_empty() {
                     result.push(format!("Skills restored ({})", names.join(", ")));
@@ -1774,23 +1864,24 @@ impl Conversation {
                             .push(Entry::Notice(format!("Could not save the command: {why}")));
                     }
                 }
-                let path = journal.as_ref().and_then(|j| j.transcript_path());
                 drop(journal);
                 self.compact_reads();
                 // The classic renderer's screen starts here; the fullscreen one keeps the Turns
                 // and reads the summary after them.
                 if self.classic {
-                    let home = self.places.as_ref().and_then(|p| p.home.as_deref());
-                    let compacted = Entry::Compacted {
-                        path: path.map(|path| super::view::shown_workspace(&path, home)),
-                        command: self.journal.is_some().then_some(self.prompts),
-                    };
+                    let compacted = compacted_entry(
+                        self.journal.as_ref(),
+                        self.places.as_ref(),
+                        self.journal.is_some().then_some(self.prompts),
+                    );
+                    let end = transcript.len();
                     super::rewind::replace_compacted(
                         transcript,
                         &mut self.points,
                         compacted,
                         summary.clone(),
-                        start,
+                        reply.as_ref(),
+                        end,
                     );
                     self.reprint = true;
                 }
@@ -2356,7 +2447,7 @@ impl Conversation {
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
-        self.job_reports.hide_name();
+        self.job_reports.leave_conversation();
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;
@@ -3221,9 +3312,11 @@ impl Conversation {
         self.show_all = false;
     }
 
-    /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
-    /// text on the elapsed time and the received text's length divided by four and rounded.
-    /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
+    /// The spinner row of a running Turn at `now`: the frame and verb, and once a reply counts
+    /// for a token the elapsed time and what the Turn's replies come to, on its way there
+    /// ([`Shown`]; `prefersReducedMotion` has it stand while a reply comes,
+    /// [`Progress::standing`]). Before, the elapsed time alone once
+    /// [`TIMER`] has passed or the Model thinks.
     pub fn spinner(&self, now: Instant) -> Option<String> {
         if let Some(op) = &self.operation {
             return Some(op.status.clone());
@@ -3235,20 +3328,20 @@ impl Conversation {
         if let Some(wait) = &running.wait {
             return Some(wait.row(now));
         }
+        let (now, tokens) = match self.reduced_motion {
+            true => running.progress.standing(now),
+            false => (now, running.progress.tokens(now)),
+        };
+        // A test's clock that stands still runs no count.
+        #[cfg(test)]
+        let tokens = match running.fixed_now {
+            Some(_) => running.progress.counted(),
+            None => tokens,
+        };
         let elapsed = now.saturating_duration_since(running.started);
         let glyph = spinner_frame(elapsed, self.reduced_motion);
-        // From a thinking block's start until the next block starts, the spinner says it is
-        // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
-        let note = match (&running.thinking, running.thought) {
-            (Some(_), None) => " · thinking".to_owned(),
-            (_, Some((next, took))) if now < next + THOUGHT_NOTE => {
-                let rounded = Duration::from_secs((took.as_millis() as u64 + 500) / 1000);
-                format!(" · thought for {}", duration(rounded))
-            }
-            _ => String::new(),
-        };
-        let count =
-            (running.received > 0).then(|| format!("↓ {} tokens", (running.received + 2) / 4));
+        let note = thinking_note(running.progress.thinking.note(now));
+        let count = (tokens > 0).then(|| format!("↓ {} tokens", workflows::thousands(tokens)));
         let verb = &running.look.verb;
         Some(spinner_row(glyph, verb, elapsed, count, &note))
     }
@@ -3324,9 +3417,10 @@ impl Conversation {
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
     /// block has stopped and until the text block after it stops: its first two cells blinking,
-    /// the Turn's elapsed time when the block stopped, and the thinking text under it
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
-    /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
+    /// the Turn's elapsed time, which stands at the block's stop once other content comes, and
+    /// the thinking text under it (fixtures/terminal/thinking-and-tool-blocks-120x40.json;
+    /// evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120; spinner-token-count-120x40.json,
+    /// other-thinking).
     pub fn group(&self, now: Instant, width: usize) -> Option<Laid> {
         if self.usage_open() {
             return self.spinner(now).map(|row| vec![row].into());
@@ -3361,10 +3455,13 @@ impl Conversation {
                 rows
             });
         };
-        let stopped = thinking.stopped?;
-        let shown = now.saturating_duration_since(running.started + stopped);
+        let shown = now.saturating_duration_since(running.started + thinking.stopped);
         let blink = bullet(shown, self.reduced_motion);
-        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(stopped))]);
+        let time = match running.progress.thinking.going_on() {
+            true => now.saturating_duration_since(running.started),
+            false => thinking.stopped,
+        };
+        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(time))]);
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
         rows.append(Laid::pieces(&thinking.text, text, "  ⎿  ", "     "));
         Some(rows)

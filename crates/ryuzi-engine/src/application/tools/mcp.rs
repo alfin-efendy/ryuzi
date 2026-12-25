@@ -557,7 +557,7 @@ impl<E: Effects> Actions<E> {
                     });
                     if let Some(path) = saved {
                         count_results.push(text);
-                        text = super::bash::persisted(&path, &json, &json);
+                        text = super::bash::persisted(&path, super::bash::utf16_len(&json), &json);
                         reply.content = vec![json!({"type":"text","text":text})];
                     }
                 }

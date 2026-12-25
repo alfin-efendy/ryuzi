@@ -44,43 +44,79 @@ const UNINSTALL_OPTIONS: [&str; 5] = ["--scope", "--keep-data", "--prune", "--ye
 const PRUNE_OPTIONS: [&str; 3] = ["--scope", "--dry-run", "--yes"];
 const RESTORE_OPTIONS: [&str; 1] = ["--discard"];
 
-/// The words after the verb: the operand, the flags in `options` that are there, and the last
-/// `--scope`.
-struct Words {
-    operand: Option<String>,
+/// The options that take a value, as the message for a missing one names them.
+const VALUED: [(&str, &str); 3] = [
+    ("--scope", "-s, --scope <scope>"),
+    ("--accept-command", "--accept-command <sha256>"),
+    ("--marketplace", "--marketplace <source>"),
+];
+
+/// The words after the verb: the operands, the flags that are there, and the values of the other
+/// options.
+#[derive(Default)]
+pub(super) struct Words {
+    pub(super) operands: Vec<String>,
     flags: Vec<&'static str>,
-    scope: Option<String>,
+    values: Vec<(&'static str, String)>,
+}
+
+impl Words {
+    pub(super) fn has(&self, flag: &str) -> bool {
+        self.flags.contains(&flag)
+    }
+
+    /// The last value that `option` is given.
+    pub(super) fn value(&self, option: &str) -> Option<String> {
+        let mut values = self.values.iter().rev();
+        let (_, value) = values.find(|(given, _)| *given == option)?;
+        Some(value.clone())
+    }
 }
 
 /// The words after the verb of the form that lists `options`, or what the launch answers instead.
-fn words(options: &[&'static str], rest: &[&str]) -> Result<Words, Box<Invocation>> {
-    let mut found = Words {
-        operand: None,
-        flags: Vec::new(),
-        scope: None,
+pub(super) fn words(options: &[&'static str], rest: &[&str]) -> Result<Words, Box<Invocation>> {
+    let mut found = Words::default();
+    let valued = |option: &str| {
+        let mut valued = VALUED.iter().filter(|(name, _)| options.contains(name));
+        valued.find(|(name, _)| *name == option).copied()
     };
     let scoped = options.contains(&"--scope");
     let confirmed = options.contains(&"--yes");
+    let installs = options.contains(&"--marketplace");
     let mut rest = rest.iter().map(|&word| word.to_owned());
     let mut joined = None;
     let mut operands_only = false;
     while let Some(word) = joined.take().or_else(|| rest.next()) {
         if operands_only || !word.starts_with('-') || word == "-" {
-            found.operand.get_or_insert(word);
+            found.operands.push(word);
+            continue;
+        }
+        let long = if word == "-s" { "--scope" } else { &word };
+        if let Some((option, named)) = valued(long) {
+            match rest.next() {
+                Some(value) => found.values.push((option, value)),
+                None => return Err(refused(&UsageError::MissingValue(named))),
+            }
             continue;
         }
         let attached = word
-            .strip_prefix("--scope=")
-            .or_else(|| word.strip_prefix("-s").filter(|value| !value.is_empty()));
+            .split_once('=')
+            .and_then(|(name, value)| Some((valued(name)?.0, value)));
+        if let Some((option, value)) = attached {
+            found.values.push((option, value.to_owned()));
+            continue;
+        }
         match word.as_str() {
             "--" => operands_only = true,
-            // The help and the hosted account's option are not answered yet.
+            // The help, the hosted account's option and the values an install sets are not answered
+            // yet.
             "-h" | "--help" | "--cowork" => return Err(Box::new(Invocation::Unsupported)),
-            "-s" | "--scope" if scoped => match rest.next() {
-                Some(value) => found.scope = Some(value),
-                None => return Err(refused(&UsageError::MissingValue("-s, --scope <scope>"))),
-            },
-            _ if scoped && attached.is_some() => found.scope = attached.map(str::to_owned),
+            long if installs && long.split('=').next() == Some("--config") => {
+                return Err(Box::new(Invocation::Unsupported))
+            }
+            short if scoped && short.starts_with("-s") => {
+                found.values.push(("--scope", short[2..].to_owned()));
+            }
             "-y" if confirmed => found.flags.push("--yes"),
             // `-ys user` is `-y -s user`.
             joint if confirmed && joint.starts_with("-y") => {
@@ -88,10 +124,7 @@ fn words(options: &[&'static str], rest: &[&str]) -> Result<Words, Box<Invocatio
                 joined = Some(format!("-{}", &joint[2..]));
             }
             long => {
-                let Some(flag) = options
-                    .iter()
-                    .find(|&&flag| flag == long && flag != "--scope")
-                else {
+                let Some(flag) = options.iter().find(|&&flag| flag == long) else {
                     return Err(refused(&UsageError::UnknownOption {
                         option: long.to_owned(),
                         suggestions: suggest::closest(long, options.iter().copied()),
@@ -105,7 +138,7 @@ fn words(options: &[&'static str], rest: &[&str]) -> Result<Words, Box<Invocatio
 }
 
 /// A launch that ends with `message` on stderr and status 1.
-fn refused(message: &impl ToString) -> Box<Invocation> {
+pub(super) fn refused(message: &impl ToString) -> Box<Invocation> {
     Box::new(Invocation::Refused {
         message: message.to_string(),
         status: 1,
@@ -113,7 +146,8 @@ fn refused(message: &impl ToString) -> Box<Invocation> {
     })
 }
 
-fn scope(value: Option<String>) -> Result<Scope, Box<Invocation>> {
+/// The scope that `--scope` names; without it, the user's.
+pub(super) fn scope_named(value: Option<String>) -> Result<Scope, Box<Invocation>> {
     match value.as_deref() {
         None | Some("user") => Ok(Scope::User),
         Some("project") => Ok(Scope::Project),
@@ -124,8 +158,10 @@ fn scope(value: Option<String>) -> Result<Scope, Box<Invocation>> {
     }
 }
 
-fn plugin(operand: Option<String>) -> Result<String, Box<Invocation>> {
-    operand.ok_or_else(|| refused(&"error: missing required argument 'plugin'"))
+/// The first operand, which names a plugin.
+pub(super) fn required_plugin(words: &Words) -> Result<String, Box<Invocation>> {
+    let first = words.operands.first().cloned();
+    first.ok_or_else(|| refused(&"error: missing required argument 'plugin'"))
 }
 
 /// `uninstall` (also `remove` and `rm`), `prune` (also `autoremove`) and `restore-set-aside`;
@@ -133,14 +169,14 @@ fn plugin(operand: Option<String>) -> Result<String, Box<Invocation>> {
 pub fn parse(verb: &str, rest: &[&str]) -> Option<Invocation> {
     let parsed = match verb {
         "uninstall" | "remove" | "rm" => words(&UNINSTALL_OPTIONS, rest).and_then(|words| {
-            let plugin = plugin(words.operand)?;
-            let has = |flag| words.flags.contains(&flag);
+            let plugin = required_plugin(&words)?;
+            let has = |flag| words.has(flag);
             if has("--json") && has("--prune") {
                 return Err(refused(&"--json cannot be used with --prune"));
             }
             Ok(Removal::Uninstall {
                 plugin,
-                scope: scope(words.scope)?,
+                scope: scope_named(words.value("--scope"))?,
                 keep_data: has("--keep-data"),
                 prune: has("--prune"),
                 yes: has("--yes"),
@@ -149,15 +185,15 @@ pub fn parse(verb: &str, rest: &[&str]) -> Option<Invocation> {
         }),
         "prune" | "autoremove" => words(&PRUNE_OPTIONS, rest).and_then(|words| {
             Ok(Removal::Prune {
-                scope: scope(words.scope)?,
-                dry_run: words.flags.contains(&"--dry-run"),
-                yes: words.flags.contains(&"--yes"),
+                scope: scope_named(words.value("--scope"))?,
+                dry_run: words.has("--dry-run"),
+                yes: words.has("--yes"),
             })
         }),
         "restore-set-aside" => words(&RESTORE_OPTIONS, rest).and_then(|words| {
             Ok(Removal::RestoreSetAside {
-                plugin: plugin(words.operand)?,
-                discard: words.flags.contains(&"--discard"),
+                plugin: required_plugin(&words)?,
+                discard: words.has("--discard"),
             })
         }),
         _ => return None,
@@ -363,7 +399,7 @@ fn plugins(count: usize) -> &'static str {
 }
 
 /// The `--scope` a command needs to act on `scope`.
-fn scoped(scope: Scope) -> String {
+pub(super) fn scoped(scope: Scope) -> String {
     match scope {
         Scope::User => String::new(),
         other => format!(" --scope {}", other.name()),
@@ -561,7 +597,7 @@ fn uninstall_failed(
 }
 
 /// A `--json` record: its members in this order, on one line.
-fn line<'a>(members: impl IntoIterator<Item = (&'a str, Value)>) -> String {
+pub(super) fn line<'a>(members: impl IntoIterator<Item = (&'a str, Value)>) -> String {
     let record: Map<String, Value> = members
         .into_iter()
         .map(|(member, value)| (member.to_owned(), value))

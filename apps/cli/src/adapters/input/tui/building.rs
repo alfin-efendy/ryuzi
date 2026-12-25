@@ -473,6 +473,7 @@ pub(super) fn session<P: Profile>(
             }
         }
     };
+    plugins::seeds::register(&workspace);
     let loaded = plugins::load(&workspace, &launch.plugin_dirs, true);
     let skills = launch.slash_commands.then(|| {
         Skills::start(
@@ -725,6 +726,7 @@ pub(super) fn session<P: Profile>(
         }
     }
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
+    conversation.take_over_wake_up(&opened.reopened.history, &mut transcript);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
     if handed {
         conversation.keep_copy(&mut transcript);

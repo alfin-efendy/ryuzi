@@ -442,6 +442,18 @@ impl Shell<'_> {
             if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
                 return Vec::new();
             }
+            // A press at the idle prompt that cancels the pending wake-up keeps the draft and does
+            // not count toward the exit (fixtures/background/loop-lifetime-120x40.json, ctrl-c and
+            // ctrl-c-draft). Background agents are stopped by the same press (chunk-7efwbsvy.js;
+            // not measured).
+            if !panel
+                && !self.conversation.detailed()
+                && !self.conversation.busy()
+                && self.cancel_wake_up(now)
+                && !self.conversation.agents_running()
+            {
+                return Vec::new();
+            }
             // A press that stops the background agents says how to exit
             // (fixtures/background/second-interrupt-120x40.json).
             let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
@@ -852,9 +864,8 @@ impl Shell<'_> {
         effects
     }
 
-    /// Cancels the pending wake-up of a dynamic /loop and says so, as an Esc that stops a Turn
-    /// or finds the prompt idle does; a Ctrl+C that stops a Turn comes as that Esc. Whether there
-    /// was a wake-up.
+    /// Cancels the pending wake-up of a dynamic /loop and says so, as an Esc or a Ctrl+C that
+    /// stops a Turn or finds the prompt idle does. Whether there was a wake-up.
     fn cancel_wake_up(&mut self, now: Instant) -> bool {
         let cancelled = self.conversation.cancel_wake_ups();
         if cancelled {
@@ -1936,10 +1947,12 @@ impl Shell<'_> {
             .submit_command(invocation, metadata, body, now, &mut self.transcript);
     }
 
-    /// The bundled /loop, whose instruction its arguments alone choose
-    /// (fixtures/background/loop-120x40.json).
+    /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
+    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json).
     fn run_loop(&mut self, invocation: Invocation, now: Instant) {
-        let body = looping::expansion(&invocation.args, self.conversation.persistent_loops());
+        let persistent = self.conversation.persistent_loops();
+        let tasks = || self.conversation.loop_tasks();
+        let body = looping::expansion(&invocation.args, persistent, tasks);
         let metadata = commands::tags(looping::NAME, &invocation.args);
         self.begin_submission();
         self.conversation
@@ -2508,6 +2521,7 @@ impl Shell<'_> {
             }
             self.conversation.note_restarted();
             self.conversation.note_mode(Instant::now());
+            self.conversation.note_wake_up(Instant::now());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {

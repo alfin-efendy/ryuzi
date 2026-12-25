@@ -1,0 +1,254 @@
+{
+ "case": "plugin-install-question-keys-120x40",
+ "evidenceId": "dab68067-54db-5ac2-9870-11f5c039b978",
+ "family": "F10",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "ConPTY 120x40, WT_SESSION set",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "Offline on 2026-12-25 through the probe harness. Fresh home, profile and workspace for each case, no request to a Provider, and nothing outside 127.0.0.1. CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1.",
+  "Seeded as the cases of plugin-install-question-120x40.json: the folder marketplace c10-market, added, whose entry c10-plugin is installed by `echo %CD%\\made`, and the folder that names.",
+  "ahead is typed as soon as the program runs, about 0.6 s before the question; t-ahead-twice types it again 150 ms later. quick is typed within 20 ms of the question. quickAgainAndAgain is typed 80 times in a row, y and Enter 30 ms apart, from the question on. answer is typed once the screen stood still for 1.5 s, which asked holds.",
+  "asked and after hold the rows with text, after those once the program ended; installedAfter is the plugins with an install record then."
+ ],
+ "identity": {
+  "substitutions": {
+   "product": "claude becomes ryuzi in commands (ADR 0003)",
+   "variables": "CLAUDECODE becomes RYUZI (ADR 0004)"
+  }
+ },
+ "coverage": "F10 f10-extensions-and-hooks R58: keys typed before the question whether a marketplace entry's command may run, answers that come within a moment of it, and --yes in a launch inside a session, at a terminal. Not measured: how long after the question an answer is too quick.",
+ "cases": [
+  {
+   "name": "t-ahead",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "env": {},
+   "ahead": "y, Enter",
+   "answer": "n, Enter",
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] n",
+    "Aborted."
+   ],
+   "exitCode": 1,
+   "installedAfter": []
+  },
+  {
+   "name": "t-ahead-twice",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "env": {},
+   "ahead": "y, Enter",
+   "answer": "y, Enter",
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "✔ Installed plugin: c10-plugin@c10-market (scope: user)"
+   ],
+   "exitCode": 0,
+   "installedAfter": [
+    "c10-plugin@c10-market"
+   ]
+  },
+  {
+   "name": "t-quick",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "env": {},
+   "quick": "y, Enter",
+   "answer": "y, Enter",
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N]"
+   ],
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N] y",
+    "✔ Installed plugin: c10-plugin@c10-market (scope: user)"
+   ],
+   "exitCode": 0,
+   "installedAfter": [
+    "c10-plugin@c10-market"
+   ]
+  },
+  {
+   "name": "t-quick-no",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "env": {},
+   "quick": "n, Enter",
+   "answer": "n, Enter",
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] n",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N]"
+   ],
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] n",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N] n",
+    "Aborted."
+   ],
+   "exitCode": 1,
+   "installedAfter": []
+  },
+  {
+   "name": "t-quick-many",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+   ],
+   "env": {},
+   "quickAgainAndAgain": "y, Enter",
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N] y",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N] y",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N] y",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N] y",
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "That answer arrived too quickly after the question to count. Please answer again.",
+    "Run this command now? [y/N] y",
+    "Aborted."
+   ],
+   "exitCode": 1,
+   "installedAfter": []
+  },
+  {
+   "name": "t-session-yes",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--yes"
+   ],
+   "env": {
+    "CLAUDECODE": "1"
+   },
+   "answer": "y, Enter",
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] y",
+    "✔ Installed plugin: c10-plugin@c10-market (scope: user)"
+   ],
+   "exitCode": 0,
+   "installedAfter": [
+    "c10-plugin@c10-market"
+   ]
+  },
+  {
+   "name": "t-session-no",
+   "args": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--yes"
+   ],
+   "env": {
+    "CLAUDECODE": "1"
+   },
+   "answer": "n, Enter",
+   "asked": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N]"
+   ],
+   "after": [
+    "\"c10-plugin\" is installed by running a command from marketplace \"c10-market\" on this machine:",
+    "  echo %CD%\\made",
+    "  (mode \"copy\": its output directory is copied into the plugin cache)",
+    "Run this command now? [y/N] n",
+    "Aborted."
+   ],
+   "exitCode": 1,
+   "installedAfter": []
+  }
+ ]
+}

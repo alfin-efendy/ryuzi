@@ -164,6 +164,30 @@ pub fn repository_root(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// The git directory that all checkouts of the repository around `folder` share, its links followed.
+/// A folder can name any repository for its own, so a linked worktree's `.git` file counts for one
+/// that knows the worktree at that place, and else stands for itself.
+pub fn common_directory(folder: &Path) -> Option<PathBuf> {
+    let root = repository_root(folder)?;
+    let entry = fs::canonicalize(root.join(".git")).ok()?;
+    if entry.is_dir() {
+        return Some(entry);
+    }
+    let named = |file: PathBuf| {
+        let text = fs::read_to_string(&file).ok()?;
+        let path = text.strip_prefix("gitdir:").unwrap_or(&text).trim();
+        fs::canonicalize(file.parent()?.join(path)).ok()
+    };
+    let shared = || {
+        let own = named(root.join(".git"))?;
+        let common = named(own.join("commondir"))?;
+        let registered = own.parent() == Some(&common.join("worktrees"))
+            && named(own.join("gitdir")).as_ref() == Some(&entry);
+        registered.then_some(common)
+    };
+    Some(shared().unwrap_or(entry))
+}
+
 /// Where `path` lies among git checkouts: with its links followed as far as it exists, and the
 /// nearest folder at or above it that is a checkout's root. A linked worktree's `.git` file
 /// leads to a git directory that names the common one; a submodule's does not, so its files
@@ -986,6 +1010,37 @@ mod tests {
         let at = root.join(".ryuzi").join("worktrees").join("w");
         assert_eq!((linked.root, linked.linked), (Some(at), true));
         assert!(!place(&scratch.0.join("a.txt")).linked);
+    }
+
+    #[test]
+    fn a_folder_cannot_claim_to_be_of_a_repository_that_does_not_know_it() {
+        let scratch = super::super::profile::tests::Scratch::new("checkout-common");
+        let common = scratch.0.join("main").join(".git");
+        let tree = scratch.0.join("tree");
+        let own = common.join("worktrees").join("tree");
+        let forged = tree.join("forged");
+        let write = |file: PathBuf, text: String| {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        let shares = |folder: &Path| common_directory(folder) == fs::canonicalize(&common).ok();
+        for registration in [&own, &forged] {
+            write(registration.join("commondir"), common.display().to_string());
+            let back = tree.join(".git").display().to_string();
+            write(registration.join("gitdir"), back);
+        }
+        write(tree.join(".git"), format!("gitdir: {}\n", own.display()));
+        assert!(shares(&scratch.0.join("main")));
+        assert!(shares(&tree) && shares(&forged));
+        write(
+            own.join("gitdir"),
+            scratch.0.join("main/.git").display().to_string(),
+        );
+        assert!(!shares(&tree));
+        write(tree.join(".git"), format!("gitdir: {}\n", forged.display()));
+        assert!(!shares(&tree));
+        assert_eq!(common_directory(&forged), common_directory(&tree));
+        assert_eq!(common_directory(&scratch.0), None);
     }
 
     /// The fence of a worktree (F12 R54) on real paths: a target that lies in the shared checkout

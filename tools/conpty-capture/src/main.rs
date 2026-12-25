@@ -139,6 +139,8 @@ struct Runner {
     raw_len: u64,
     start: Instant,
     last_output: Instant,
+    /// When this step last sent input.
+    last_input: Option<Instant>,
     output_closed: bool,
     exit: Option<(u32, u64)>,
     observe: Vec<(String, PathBuf)>,
@@ -147,6 +149,7 @@ struct Runner {
     input_encoding: String,
     quiet_ms: u64,
     max_ms: u64,
+    unanswered_ms: u64,
     step_index: usize,
     last_raw: u64,
     last_event: usize,
@@ -242,9 +245,11 @@ impl Runner {
     fn settle(&mut self, quiet: u64, max: u64) -> Result<&'static str> {
         let begin = Instant::now();
         loop {
-            let quiet = match self.hurry() {
-                true => quiet.min(AFTER_EXIT_QUIET_MS),
-                false => quiet,
+            let unanswered = (self.last_input).is_some_and(|input| self.last_output < input);
+            let quiet = match (self.hurry(), unanswered) {
+                (true, _) => quiet.min(AFTER_EXIT_QUIET_MS),
+                (false, true) => quiet.max(self.unanswered_ms),
+                (false, false) => quiet,
             };
             let since = self.last_output.max(begin);
             if since.elapsed() >= Duration::from_millis(quiet) {
@@ -316,6 +321,9 @@ impl Runner {
 
     fn send(&mut self, data: &str, origin: &str) -> Result<()> {
         let at = self.ms();
+        if origin != "reply" {
+            self.last_input = Some(Instant::now());
+        }
         let written = self.session.write(data.as_bytes());
         writeln!(
             self.inputs,
@@ -405,6 +413,7 @@ impl Runner {
         let timeout = u64_field(step, "timeoutMs", 15000);
         let mut settle = true;
         let begin = self.ms();
+        self.last_input = None;
         if let Some(keys) = step.get("keys").and_then(Value::as_array) {
             for key in keys {
                 let spec = key.as_str().ok_or("keys must be strings")?;
@@ -664,6 +673,7 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         raw_len: 0,
         start,
         last_output: start,
+        last_input: None,
         output_closed: false,
         exit: None,
         observe,
@@ -674,6 +684,7 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
             .to_string(),
         quiet_ms: u64_field(&settle, "quietMs", 400),
         max_ms: u64_field(&settle, "maxMs", 4000),
+        unanswered_ms: u64_field(&settle, "unansweredMs", 0),
         step_index: 0,
         last_raw: 0,
         last_event: 0,
@@ -952,6 +963,47 @@ mod tests {
         );
         assert_eq!(records[0]["outcome"]["matched"], true);
         assert_eq!(records[1]["outcome"]["matched"], false, "{}", records[1]);
+    }
+
+    /// Types a key to PowerShell, which answers it a second later, and returns the screen the key's
+    /// step took with `settle`.
+    fn screen_of_a_late_answer(name: &str, settle: serde_json::Value) -> String {
+        let dir =
+            std::env::temp_dir().join(format!("conpty-capture-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let powershell = format!(r"{system_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+        let script = "[Console]::Write('ready');$null=[Console]::ReadKey($true);\
+                      Start-Sleep -Milliseconds 1000;[Console]::Write(' late');Start-Sleep 10";
+        let scenario = serde_json::json!({
+            "executable": powershell,
+            "args": ["-NoProfile", "-NoLogo", "-Command", script],
+            "cwd": dir.to_string_lossy(),
+            "inheritEnv": ["SystemRoot"],
+            "size": { "columns": 80, "rows": 24 },
+            "settle": settle,
+            "steps": [
+                { "label": "ready", "waitFor": "ready", "timeoutMs": 20000, "required": true },
+                { "label": "typed", "text": "a" }
+            ]
+        });
+        let scenario_path = dir.join("scenario.json");
+        std::fs::write(&scenario_path, scenario.to_string()).unwrap();
+        let out = dir.join("out");
+        super::run(&scenario_path, &out).unwrap();
+        let records = lines(&out.join("steps.jsonl"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let row = &records[1]["screen"]["rows"][0];
+        row.as_str().unwrap().trim_end().to_owned()
+    }
+
+    #[test]
+    fn unanswered_ms_waits_for_the_answer_to_a_steps_input() {
+        let quiet = serde_json::json!({ "quietMs": 100 });
+        assert_eq!(screen_of_a_late_answer("early", quiet), "ready");
+        let answered = serde_json::json!({ "quietMs": 100, "unansweredMs": 3500 });
+        assert_eq!(screen_of_a_late_answer("late", answered), "ready late");
     }
 
     /// Runs a program that exits at once, then two keys 300 ms apart after its exit, with

@@ -55,11 +55,9 @@ impl Effects for Ran {
             let _ = gate.recv();
         }
         Ok(ShellRun {
-            moved: None,
             output: "installed".into(),
             code: Some(0),
-            interrupted: false,
-            timed_out: false,
+            ..ShellRun::default()
         })
     }
     fn read(&mut self, _: &Path) -> io::Result<Vec<u8>> {
@@ -342,6 +340,7 @@ fn name(event: &Event) -> String {
         Event::CompactionStarted => "CompactionStarted".into(),
         Event::CompactionFinished(_) => "CompactionFinished".into(),
         Event::Delta(_) => "Delta".into(),
+        Event::Replied(output) => format!("Replied({output})"),
         Event::AccountRefused(..) => "AccountRefused".into(),
         Event::AgentReply(text, _) => format!("AgentReply({text})"),
         Event::AgentStarted(started) => format!("AgentStarted({})", started.call),
