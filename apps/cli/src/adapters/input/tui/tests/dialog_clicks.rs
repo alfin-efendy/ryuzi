@@ -296,7 +296,7 @@ fn a_click_in_a_paged_model_list_reaches_the_row_it_shows() {
 
 /// One line for each row of a `width` by `height` screen with cells that choose an option of the
 /// open dialog, as a click reads them: each run of columns and its option.
-fn cells(shell: &Shell, width: usize, height: usize) -> String {
+pub(super) fn cells(shell: &Shell, width: usize, height: usize) -> String {
     assert!(shell.conversation.takes_clicks());
     let frame = shell.mouse_frame(width, height);
     let options = shell.conversation.options(width, height);
@@ -698,7 +698,10 @@ fn a_click_on_the_fullscreen_offer_answers_it_only_in_fullscreen() {
 
 /// Runs `clicks` on the dialogs `open` shows while each draws one more row below its footer, and
 /// again while each draws one more above its options.
-fn with_a_row_added(open: impl for<'a> Fn(&'a mut Boot) -> Shell<'a>, clicks: impl Fn()) {
+pub(super) fn with_a_row_added(
+    open: impl for<'a> Fn(&'a mut Boot) -> Shell<'a>,
+    clicks: impl Fn(),
+) {
     for (added, words) in [
         ((false, true), "added below"),
         ((true, false), "added above"),

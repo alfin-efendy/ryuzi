@@ -1,6 +1,6 @@
 //! Which cells of an open prompt or of a command's dialog choose which of its options
-//! (f02-terminal-interaction R22 and R65; tests/fixtures/terminal/prompt-option-clicks-120x40.json
-//! and dialog-option-clicks-120x40.json).
+//! (f02-terminal-interaction R22 and R65; tests/fixtures/terminal/prompt-option-clicks-120x40.json,
+//! dialog-option-clicks-120x40.json and permissions-answer-clicks-120x40.json).
 
 use std::ops::Range;
 use std::time::Duration;
@@ -14,7 +14,7 @@ pub(super) const SETTLE: Duration = Duration::from_millis(300);
 /// What a click on an option of the open prompt or dialog did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Clicked {
-    /// No option was there.
+    /// No option was there, or one that is disabled at first.
     Nothing,
     /// The option ignored it: it came before the panel's frame or too soon after it, or brought
     /// the window to the front.

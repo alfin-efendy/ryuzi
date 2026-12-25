@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/130
 type: story
 title: "The Yes and No answers of /permissions take a click"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R22]
 areas: [dialogs/permissions-answers]
