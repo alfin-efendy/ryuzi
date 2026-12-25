@@ -443,6 +443,107 @@
       ]
     },
     {
+      "name": "i-text-under",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "300"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__image",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            },
+            {
+              "type": "image",
+              "characters": null
+            },
+            {
+              "type": "text",
+              "characters": 262
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 100,
+              "isUnitText": true
+            },
+            {
+              "type": "image",
+              "source": "base64",
+              "media_type": "image/png",
+              "dataCharacters": 96
+            },
+            {
+              "type": "text",
+              "role": "image source line",
+              "template": "[Image: source: {savedPath}]",
+              "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{ms}-{rand}.png"
+            }
+          ]
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-blob-{ms}-{rand}.png",
+          "extension": ".png",
+          "bytes": 70,
+          "form": "PNG file, the decoded bytes of the peer's image block"
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call image.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__image",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
       "name": "i-count-over",
       "transport": "stdio",
       "environment": {
@@ -1069,8 +1170,8 @@
     "estimate": {
       "rule": "Each text block counts as round(characters / 4) tokens; an image block counts 1600. 'ask' means one POST /v1/messages/count_tokens request with the result as the only user message and no tools.",
       "keepWithoutAsking": "estimate <= limit / 2",
-      "overWithoutAsking": "estimate > 4 * limit (an image block's 1600 counts in both tests)",
-      "ask": "limit / 2 < estimate <= 4 * limit",
+      "overWithoutAsking": "estimate of the text blocks alone > 4 * limit (an image block's 1600 does not count here: case i-text-under of mcp-result-image-print.json)",
+      "ask": "otherwise",
       "askedResult": "count > limit: over; count <= limit: kept (a count exactly at the limit is kept).",
       "countRequestBody": "messages[0] is role user; its content is the result's blocks as they are (text blocks as text, an image as an image block); tools is empty."
     },
@@ -1097,5 +1198,5 @@
       "variables": "MAX_MCP_OUTPUT_TOKENS, ENABLE_MCP_LARGE_OUTPUT_FILES and MCP_TRUNCATION_PROMPT_OVERRIDE name no product; the recordings set them under these names (ADR 0004)."
     }
   },
-  "coverage": "The mock Provider's count is fixed at 12, so the count could not be moved: under, at and over the limit are made with MAX_MCP_OUTPUT_TOKENS 13, 12 and 11. A count that is over a default limit of 25000 (and so the reference saving a text of 50000 characters or fewer at the default limit) was not recorded: no text up to 50000 characters is saved at the default limit, and the mock cannot answer more than 12. Not recorded: the vendor flag that replaces the default limit (the reference reads it from a server answer a user cannot set), the 'persist byte limit' cut of a very large text, a count_tokens request that fails (the first layer then falls back to the estimate), a Provider route with no token count, a result of structuredContent, a text block with annotations or _meta, an image that is not image/png, and the picture from a Streamable HTTP server beyond the one case here (ticket 48 records pictures). One run for each case; b-zero, c-error-huge, a-ask, g-image, e-false and c-two were run twice with the same facts."
+  "coverage": "The mock Provider's count is fixed at 12, so the count could not be moved: under, at and over the limit are made with MAX_MCP_OUTPUT_TOKENS 13, 12 and 11. A count that is over a default limit of 25000 (and so the reference saving a text of 50000 characters or fewer at the default limit) was not recorded: no text up to 50000 characters is saved at the default limit, and the mock cannot answer more than 12. Not recorded: the vendor flag that replaces the default limit (the reference reads it from a server answer a user cannot set), the 'persist byte limit' cut of a very large text, a count_tokens request that fails (the first layer then falls back to the estimate), a Provider route with no token count, a result of structuredContent, a text block with annotations or _meta, an image that is not image/png, and the picture from a Streamable HTTP server beyond the one case here (ticket 48 records pictures). One run for each case; b-zero, c-error-huge, a-ask, g-image, e-false and c-two were run twice with the same facts. Measured once and not a case here: 10 characters and an image with the limit 11 (44 characters), where the image is the first block that does not fit. The reference draws it again as a small JPEG, sends that without a line that names its file, and ends with the cut notice."
 }

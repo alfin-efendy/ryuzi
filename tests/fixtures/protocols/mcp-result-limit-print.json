@@ -2410,8 +2410,8 @@
     "estimate": {
       "rule": "Each text block counts as round(characters / 4) tokens; an image block counts 1600. 'ask' means one POST /v1/messages/count_tokens request with the result as the only user message and no tools.",
       "keepWithoutAsking": "estimate <= limit / 2",
-      "overWithoutAsking": "estimate > 4 * limit (an image block's 1600 counts in both tests)",
-      "ask": "limit / 2 < estimate <= 4 * limit",
+      "overWithoutAsking": "estimate of the text blocks alone > 4 * limit (an image block's 1600 does not count here: case i-text-under of mcp-result-image-print.json)",
+      "ask": "otherwise",
       "askedResult": "count > limit: over; count <= limit: kept (a count exactly at the limit is kept).",
       "countRequestBody": "messages[0] is role user; its content is the result's blocks as they are (text blocks as text, an image as an image block); tools is empty."
     },
