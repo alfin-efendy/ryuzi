@@ -1273,3 +1273,19 @@ fn left_while_a_call_runs_takes_its_result_to_the_view() {
     let (fork, _) = left_in_a_call(&[], &["AFTER-TOOL"]);
     assert_eq!(fork.matches("\"tool_result\"").count(), 1, "{fork}");
 }
+
+/// agent-view-leaving-120x40.json, `queued-in-call`: a prompt that waits for the Turn goes along.
+/// The background Session answers the Turn and then sends the prompt, once; the recorded one sends
+/// it with the call's result.
+#[test]
+fn left_takes_a_waiting_prompt_to_the_background() {
+    let mut before = slash("next", "NEXT_PROMPT").to_vec();
+    before.push(wait_for("queued", "Press up to edit queued messages"));
+    let (_, requests) = left_in_a_call(&before, &["AFTER-TOOL", "AFTER-NEXT"]);
+    let expected = [
+        said("user", "Run it."),
+        said("assistant", "AFTER-TOOL"),
+        said("user", "NEXT_PROMPT"),
+    ];
+    assert_eq!(conversation(&requests[2]), expected);
+}

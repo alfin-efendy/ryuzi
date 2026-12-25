@@ -5,8 +5,10 @@
 
 use std::time::{Duration, Instant};
 
+use super::composer::Effect;
 use super::conversation::HandedOff;
-use super::shell::Shell;
+use super::draft::Draft;
+use super::shell::{waiting_prompts, Shell};
 use super::view::Entry;
 
 /// How long work is waited for, unless more than it would be lost.
@@ -90,7 +92,8 @@ impl Shell<'_> {
     }
 
     /// Follows, at `now`, a Left that waits and then the handoff: how the shell ends once the
-    /// service holds its Session. A handoff that failed gives the Session its queue back.
+    /// service holds its Session. A handoff that failed gives the Session the prompts back that
+    /// were to go along.
     pub(super) fn departed(&mut self, now: Instant) -> Option<HandedOff> {
         self.follow(now);
         let moving = self.conversation.modal();
@@ -163,20 +166,28 @@ impl Shell<'_> {
         self.conversation.works() || self.checking_skills()
     }
 
-    /// The queued commands, which do not go with the Session: how many, and the word for them.
+    /// The queued commands and prompts with pictures, which do not go with the Session: how many,
+    /// and the word for them.
     fn lost(&self) -> Option<(String, &'static str)> {
-        match self.queue.len() {
+        let goes = |prompt: &Draft| prompt.sent_images().is_empty();
+        let queued = (self.queue.iter())
+            .filter(|effect| !matches!(effect, Effect::Submit(prompt) if goes(prompt)));
+        let compacting = (self.conversation.compacted_for()).filter(|prompt| !goes(prompt));
+        match queued.count() + compacting.into_iter().count() {
             0 => None,
             1 => Some(("1 queued command".to_owned(), "it")),
             count => Some((format!("{count} queued commands"), "them")),
         }
     }
 
-    /// Hands the Session over.
+    /// Hands the Session over with the prompts that wait, first the one that waits for an automatic
+    /// compaction.
     fn depart(&mut self) {
         self.conversation.departure = None;
+        let mut prompts = Vec::from_iter(self.conversation.compacted_for().cloned());
+        prompts.extend(waiting_prompts(&self.queue));
         self.conversation
-            .leave_for_agents(&self.session, &self.workspace);
+            .leave_for_agents(&prompts, &self.session, &self.workspace);
     }
 
     /// Gives up a Left that waits, and says `why`.

@@ -105,8 +105,8 @@ pub struct Launch {
     pub handed: Option<Handed>,
 }
 
-/// What a shell says of the conversation it hands over with `/background`: the prompt its job is
-/// named after and the last reply, which is its job's detail while it waits.
+/// What a shell says of the conversation it hands over: the prompt its job is named after and the
+/// last reply, which is its job's detail while it waits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Handed {
     pub intent: String,
@@ -351,10 +351,10 @@ impl Launch {
             },
             _ => STARTING_DETAIL.to_owned(),
         };
-        let intent = self
-            .prompt
-            .as_deref()
-            .or(handed.map(|handed| handed.intent.as_str()));
+        // The prompts that waited as a shell was left go along, but do not name its job.
+        let intent = handed
+            .map(|handed| handed.intent.as_str())
+            .or(self.prompt.as_deref());
         let mut job = json!({
             "short": self.short(),
             "sessionId": self.session_id,
@@ -1760,13 +1760,13 @@ mod tests {
         assert_eq!(job["tempo"], "blocked");
         assert_eq!(job["interactiveLineage"], true);
         assert_eq!(job["respawnFlags"], json!(options));
-        // With a prompt the job is busy with it.
+        // With a prompt the job is busy with it, and still named as the shell says.
         let prompted = Launch {
             prompt: Some("Go on.".into()),
             ..handed.clone()
         };
         assert_eq!(prompted.arguments()[arguments.len()..], ["--", "Go on."]);
-        assert_eq!(prompted.job(9)["intent"], "Go on.");
+        assert_eq!(prompted.job(9)["intent"], "Say hello.");
         assert_eq!(prompted.job(9)["tempo"], "active");
         // Asking again is busy too, and is not kept for a wake.
         let mut asking = handed.clone();
@@ -1774,6 +1774,9 @@ mod tests {
         let job = asking.job(9);
         assert_eq!(job["tempo"], "active");
         assert_eq!(job["respawnFlags"], json!(options));
+        asking.prompt = Some("Go on.".into());
+        let after = &asking.arguments()[arguments.len()..];
+        assert_eq!(after, [REPLY_ON_RESUME, "--", "Go on."]);
         let woken = vec!["--resume".to_owned(), ID.to_owned()];
         assert_eq!(
             with_kept_options(woken.clone(), &job)[2..],

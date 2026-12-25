@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 
 use super::*;
+use crate::adapters::input::tui::draft::PastedImage;
 use crate::adapters::output::daemon;
+use crate::domain::action::Image;
 use crate::domain::background::{Launch, REPLY_ON_RESUME};
 
 /// Stands in for the background service: it refuses the Session and says which it was asked for.
@@ -222,6 +224,45 @@ fn a_second_left_or_ten_seconds_end_the_wait() {
     }
 }
 
+/// `queued` and `queued-in-call`: a prompt that waits for the Turn is waited for longer than ten
+/// seconds and goes along. A Turn without its reply is asked for again before it. When the service
+/// refuses the Session, the prompt is sent here.
+#[test]
+fn a_queued_prompt_goes_along() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = released(&mut boot);
+    shell.enter("BUSY_PROMPT");
+    shell.enter("QUEUED_PROMPT");
+    let start = Instant::now();
+    shell.key(Key::Left);
+    stays(&mut shell, start + Duration::from_secs(60));
+    assert_eq!(told(&shell), [waits()]);
+    (0..3).for_each(|_| release.send(()).unwrap());
+    let launch = asked_for(&mut shell);
+    assert_eq!(launch.prompt.as_deref(), Some("QUEUED_PROMPT"));
+    assert!(!asks_again(&launch));
+    assert_eq!(named(&launch), ("BUSY_PROMPT", Some("The reply.")));
+    (0..3).for_each(|_| release.send(()).unwrap());
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].messages.last(), Some(&user("QUEUED_PROMPT")));
+
+    let mut boot = Boot::default();
+    let (mut shell, record, release) = in_a_call(&mut boot);
+    shell.key(Key::Left);
+    shell.enter("NEXT_PROMPT");
+    release.store(true, Ordering::SeqCst);
+    let launch = asked_for(&mut shell);
+    assert_eq!(launch.prompt.as_deref(), Some("NEXT_PROMPT"));
+    assert!(asks_again(&launch));
+    assert_eq!(named(&launch).0, "TOOL_PROMPT");
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(format!("{:?}", requests[1].messages.last()).contains("NEXT_PROMPT"));
+}
+
 /// `late-question`: ten seconds after the key the shell says that a question waits; it is left
 /// once that is answered and the call has run.
 #[test]
@@ -350,20 +391,26 @@ fn a_stopped_turn_keeps_its_session() {
 }
 
 /// `queued-command`: a command that waits for the Turn would be lost, so the Session stays and
-/// says so once. One queued during the wait ends it.
+/// says so once. So would the picture of a prompt. One queued during the wait ends it.
 #[test]
 fn a_queued_command_keeps_the_session() {
-    let mut boot = Boot::default();
-    let (mut shell, _provider, release) = released(&mut boot);
-    shell.enter("BUSY_PROMPT");
-    shell.enter("/compact");
-    for _ in 0..2 {
-        shell.key(Key::Left);
-        stays(&mut shell, Instant::now() + Duration::from_secs(60));
+    for pictured in [false, true] {
+        let mut boot = Boot::default();
+        let (mut shell, _provider, release) = released(&mut boot);
+        shell.enter("BUSY_PROMPT");
+        if pictured {
+            enter_picture(&mut shell, "Look.");
+        } else {
+            shell.enter("/compact");
+        }
+        for _ in 0..2 {
+            shell.key(Key::Left);
+            stays(&mut shell, Instant::now() + Duration::from_secs(60));
+        }
+        assert_eq!(told(&shell), [recorded("queued-command", "Cannot open")]);
+        drop(release);
+        shell.wait(|shell| !shell.conversation.busy());
     }
-    assert_eq!(told(&shell), [recorded("queued-command", "Cannot open")]);
-    drop(release);
-    shell.wait(|shell| !shell.conversation.busy());
 
     let mut boot = Boot::default();
     let (mut shell, provider, release) = released(&mut boot);
@@ -380,6 +427,83 @@ fn a_queued_command_keeps_the_session() {
     drop(release);
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(provider.requests().len(), 2, "the compaction follows");
+}
+
+/// Sends `prompt` with a picture.
+fn enter_picture(shell: &mut Shell, prompt: &str) {
+    prompt.chars().for_each(|c| drop(shell.key(Key::Char(c))));
+    let image = Image {
+        media_type: "image/png".into(),
+        data: String::new(),
+    };
+    shell
+        .composer
+        .paste_image(Instant::now(), |number| PastedImage {
+            number,
+            image: Arc::new(image),
+            source: None,
+        });
+    shell.key(Key::Enter);
+}
+
+/// A prompt that crosses the window waits for an automatic compaction, and goes along when that is
+/// waited for no longer. When the service refuses the Session, it is sent here. A picture would not
+/// go along, so a prompt with one keeps the Session.
+#[test]
+fn a_prompt_that_waits_for_a_compaction_goes_along() {
+    let crossing = "This prompt crosses the window.";
+    for pictured in [false, true] {
+        let scratch = Scratch::new("left-compacting");
+        let project = scratch.0.join(".ryuzi");
+        std::fs::create_dir_all(&project).unwrap();
+        let settings = r#"{"autoCompactWindow":100000}"#;
+        std::fs::write(project.join("settings.json"), settings).unwrap();
+        let mut boot = Boot::default();
+        let summary = "<summary>Short.</summary>";
+        let mut provider = anthropic().replying(&["1", "2", "THIRD_REPLY", summary, "Done."]);
+        provider.input_tokens = 99_990;
+        provider.output_tokens = 5;
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider.shared(),
+            Policy::default(),
+            None,
+            Places {
+                working: vec![scratch.0.clone()],
+                home: None,
+            },
+            vec![],
+            true,
+        );
+        shell.conversation.service = refused;
+        for prompt in ["First.", "Second.", "THIRD_PROMPT"] {
+            shell.prompt(prompt);
+        }
+        let start = Instant::now();
+        if pictured {
+            enter_picture(&mut shell, crossing);
+            shell.leave_for_agents(start);
+            stays(&mut shell, start + Duration::from_secs(60));
+            let kept = recorded("queued-command", "Cannot open");
+            assert_eq!(told(&shell), [kept]);
+        } else {
+            shell.enter(crossing);
+            shell.leave_for_agents(start);
+            assert_eq!(told(&shell), [waits()]);
+            assert_eq!(shell.departed(start + Duration::from_secs(10)), None);
+            let launch = asked_for(&mut shell);
+            assert_eq!(launch.prompt.as_deref(), Some(crossing));
+            assert!(!asks_again(&launch));
+            assert_eq!(named(&launch), ("THIRD_PROMPT", Some("THIRD_REPLY")));
+        }
+        shell.wait(|shell| !shell.conversation.busy());
+        let requests = record.provider.requests();
+        assert_eq!(requests.len(), 5, "pictured: {pictured}");
+        assert!(requests[3].context.compacting);
+        let sent = format!("{:?}", requests[4].messages);
+        assert_eq!(sent.matches(crossing).count(), 1, "{sent}");
+        assert_eq!(sent.contains("image/png"), pictured, "{sent}");
+    }
 }
 
 /// `command` and `compaction`: a command typed in shell mode and a compaction are waited for as

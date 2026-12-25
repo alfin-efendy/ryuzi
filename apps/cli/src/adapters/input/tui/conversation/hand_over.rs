@@ -72,7 +72,7 @@ impl Conversation {
             self.keep_command(&line, "background", prompt, NOTHING_YET, transcript);
             return;
         }
-        let launch = self.handed_launch(prompt, session, workspace);
+        let launch = self.handed_launch(Source::Slash, prompt, session, workspace);
         self.hand_over(Some(line), launch);
     }
 
@@ -86,10 +86,16 @@ impl Conversation {
 
     /// Hands the Session `session` in `workspace` over for a shell that becomes the agent view,
     /// or a Session that waits for its first prompt where it has none yet
-    /// (agent-view-actions-120x40.json).
-    pub(in super::super) fn leave_for_agents(&mut self, session: &str, workspace: &Path) {
-        let mut launch = self.handed_launch("", session, workspace);
-        launch.source = Source::Left;
+    /// (agent-view-actions-120x40.json). The `prompts` that wait go along
+    /// (agent-view-leaving-120x40.json, `queued`).
+    pub(in super::super) fn leave_for_agents(
+        &mut self,
+        prompts: &[Draft],
+        session: &str,
+        workspace: &Path,
+    ) {
+        let prompt = Draft::join(prompts).echo();
+        let mut launch = self.handed_launch(Source::Left, &prompt, session, workspace);
         if !self.begun() {
             launch.resumed = None;
         }
@@ -102,6 +108,14 @@ impl Conversation {
     pub(in super::super) fn works(&self) -> bool {
         let turn = (self.running.as_ref()).is_some_and(|running| running.handoff.is_none());
         turn || self.operation.is_some() || self.user_shell.is_some()
+    }
+
+    /// The prompt that waits for an automatic compaction.
+    pub(in super::super) fn compacted_for(&self) -> Option<&Draft> {
+        match self.operation.as_ref()?.automatic.as_ref()? {
+            Waiting::Prompt(waiting) => Some(&waiting.submission.draft),
+            Waiting::Job(_) => None,
+        }
     }
 
     /// Whether the words of a reply come in now.
@@ -159,10 +173,17 @@ impl Conversation {
         }));
     }
 
-    /// The request that hands the Session `session` in `workspace` over as a copy: the launch's
-    /// options with the Model or Combo and the permission mode the shell has now, `prompt`, or
-    /// without one and during a Turn the request to answer it again.
-    fn handed_launch(&self, prompt: &str, session: &str, workspace: &Path) -> Launch {
+    /// The request of `source` that hands the Session `session` in `workspace` over as a copy: the
+    /// launch's options with the Model or Combo and the permission mode the shell has now, during
+    /// a Turn the request to answer it again, and `prompt`. One given with `/background` takes the
+    /// Turn's place; one that waited for the Turn follows it.
+    fn handed_launch(
+        &self,
+        source: Source,
+        prompt: &str,
+        session: &str,
+        workspace: &Path,
+    ) -> Launch {
         let mut options = self.relaunch.clone();
         let model = (self.chat.combo_name().map(str::to_owned))
             .or_else(|| self.chat.active().map(|model| model.qualified()));
@@ -171,13 +192,14 @@ impl Conversation {
         }
         let mode = self.mode().name().to_owned();
         options.extend(["--permission-mode".to_owned(), mode]);
-        if self.running.is_some() && prompt.is_empty() {
+        if self.running.is_some() && (prompt.is_empty() || source == Source::Left) {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
-        // The job is named after the prompt given now, or else the conversation's last one
-        // (agent-view-leaving-120x40.json, `named`; chunk-91ax2v50.js, `aUt`).
-        let intent = (prompt.clone())
+        // The job is named after the prompt given with the command, or else the conversation's last
+        // one (agent-view-leaving-120x40.json, `named`; chunk-91ax2v50.js, `aUt`).
+        let given = prompt.clone().filter(|_| source == Source::Slash);
+        let intent = given
             .or_else(|| self.running.as_ref()?.prompt.as_ref().map(Draft::text))
             .or_else(|| self.chat.history().iter().rev().find_map(typed))
             .or_else(|| self.begun().then(|| UNNAMED.to_owned()));
@@ -194,7 +216,7 @@ impl Conversation {
             prompt,
             options,
             created_at: crate::adapters::output::process::now_ms(),
-            source: Source::Slash,
+            source,
             resumed: Some(Resumed {
                 from: session.to_owned(),
                 copy: true,
