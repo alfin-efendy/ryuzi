@@ -1,6 +1,6 @@
 //! Which cells of an open prompt or of a command's dialog choose which of its options
-//! (f02-terminal-interaction R22 and R65; tests/fixtures/terminal/prompt-option-clicks-120x40.json
-//! and dialog-option-clicks-120x40.json).
+//! (f02-terminal-interaction R22 and R65; tests/fixtures/terminal/prompt-option-clicks-120x40.json,
+//! dialog-option-clicks-120x40.json and permissions-answer-clicks-120x40.json).
 
 use std::ops::Range;
 use std::time::Duration;
