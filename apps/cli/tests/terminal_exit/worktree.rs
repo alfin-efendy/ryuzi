@@ -16,6 +16,8 @@ use super::common::shell::{
 use super::{composer, SIZE};
 
 const MODEL: &str = "claude-opus-5-5";
+/// The last row of a running command.
+const RUNNING: &str = "(ctrl+b to run in background)";
 
 fn git_folder() -> PathBuf {
     let path = std::env::var_os("PATH").expect("PATH");
@@ -213,6 +215,10 @@ impl Bench {
                 assert_eq!(folder(&shown), folder(&recorded), "{context}");
                 continue;
             }
+            // The rows of a running command are another test's.
+            if recorded.iter().any(|row| row.contains(RUNNING)) {
+                continue;
+            }
             for row in &mut recorded {
                 // Ryuzi's hint names no worktree yet.
                 *row = row.replace("claude --worktree \"c12wt\"", "claude");
@@ -349,6 +355,8 @@ fn waits(label: &str, before: &[String], rows: &[String], ended: bool) -> Vec<St
         vec![wait_exit(label)]
     } else if let Some(choice) = choice.iter().find(|choice| has(rows, choice)) {
         vec![wait_for(label, choice)]
+    } else if has(rows, RUNNING) {
+        vec![wait_for(label, RUNNING)]
     } else if has(before, question) {
         vec![wait_gone(label, question)]
     } else if has(rows, "cwd:") {
@@ -468,6 +476,16 @@ fn a_worktree_of_the_launch_is_asked_about_too() {
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_worktree_another_owner_holds_stays() {
     Bench::new("locked-remove").replay("locked-remove");
+}
+
+/// A command of the running Turn, or one typed in shell mode, works in the worktree as the person
+/// leaves: it ends, and the worktree goes.
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn a_running_command_does_not_hold_the_worktree() {
+    for case in ["command-clean", "command-remove", "shell-remove"] {
+        Bench::new(case).replay(case);
+    }
 }
 
 /// A background shell in the worktree: the question of the worktree is the only one. Keep stops

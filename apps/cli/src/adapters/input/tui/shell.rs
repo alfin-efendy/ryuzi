@@ -2685,8 +2685,11 @@ impl Shell<'_> {
                         Effect::Exit => {
                             let command = typed.take();
                             if let Some(ending) = self.leave(command.clone(), width) {
-                                if ending.worktree.is_some() {
+                                if let Some((_, parting)) = &ending.worktree {
                                     self.clear_classic(&mut drawing, command)?;
+                                    if matches!(parting, Parting::Removed { .. }) {
+                                        self.conversation.leave_work();
+                                    }
                                 }
                                 return Ok(ending);
                             }

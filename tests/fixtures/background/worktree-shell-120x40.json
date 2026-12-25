@@ -49,7 +49,7 @@
       "paths": "The worktree folder .claude\\worktrees\\<name>, the command name claude and the lock reason carry the comparator's name; Ryuzi's spellings are those of ADR 0087."
     }
   },
-  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands and /status; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change, no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
+  "summary": "EnterWorktree and ExitWorktree are offered in the shell. The Session's folder moves for tools, ! commands and /status; the header keeps the launch folder and the footer names none. At exit a worktree the Session made or was launched into is removed without a question when it has no change, no commit and the Session has no name; otherwise the dialog Exiting worktree session asks, says what would be lost and offers Keep worktree (focused) and Remove worktree; Escape stays in the Session. A worktree another owner locked stays, and the shell says where. A worktree entered with path is left as it is. A command that still works in the worktree ends with the Session and does not keep a removal from working. path is refused for the main checkout, the worktree the Session is in, one that another running process holds and, from a worktree, one outside .claude/worktrees.",
   "deferredTools": [
     "CronCreate",
     "CronDelete",
@@ -5013,6 +5013,397 @@
         },
         "toolu_w_enter1": {
           "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        }
+      },
+      "exitCode": 0,
+      "after": {
+        "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+        "branches": ["main first"],
+        "folders": {},
+        "status": {}
+      }
+    },
+    "command-remove": {
+      "note": "/exit while a command of the Turn works in the worktree, and Remove: the command ends and the worktree goes.",
+      "queue": [
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {
+          "toolUse": {
+            "id": "toolu_w_write1",
+            "name": "Write",
+            "input": {"file_path": "{run}\\ws\\.claude\\worktrees\\c12wt\\dirty.txt", "content": "dirty\n"}
+          }
+        },
+        {
+          "toolUse": {
+            "id": "toolu_w_bash1",
+            "name": "Bash",
+            "input": {
+              "command": "for i in $(seq 45); do sleep 1; done",
+              "description": "Wait in the worktree"
+            }
+          }
+        },
+        {"text": "WORK-DONE"}
+      ],
+      "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+      "runs": 1,
+      "runPathCells": 75,
+      "providerRequests": 4,
+      "steps": [
+        {
+          "label": "busy",
+          "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "  Running 1 shell command · 12s…",
+            "17": "  ⎿  $ for i in $(seq 45); do sleep 1; done (13s)",
+            "18": "     (ctrl+b to run in background)",
+            "34": "✽ Propagating… (15s · ↓ 20 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "label": "question",
+          "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "● Running 1 shell command · 18s…",
+            "17": "  ⎿  $ for i in $(seq 45); do sleep 1; done (26s)",
+            "18": "     (ctrl+b to run in background)",
+            "30": "· Propagating… (27s · ↓ 20 tokens)",
+            "31": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "32": "  Exiting worktree session",
+            "33": "  You have 1 uncommitted file. These will be lost if you remove the worktree.",
+            "35": "  ❯ 1. Keep worktree    Stays at {run}\\ws\\.claud",
+            "36": "                        e\\worktrees\\c12wt",
+            "37": "    2. Remove worktree  All changes and commits will be lost.",
+            "39": "  Enter to confirm · Esc to cancel"
+          }
+        },
+        {
+          "label": "answered-1",
+          "input": [{"keys": ["Down"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "● Running 1 shell command · 18s…",
+            "17": "  ⎿  $ for i in $(seq 45); do sleep 1; done (32s)",
+            "18": "     (ctrl+b to run in background)",
+            "30": "· Propagating… (34s · ↓ 20 tokens)",
+            "31": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "32": "  Exiting worktree session",
+            "33": "  You have 1 uncommitted file. These will be lost if you remove the worktree.",
+            "35": "    1. Keep worktree    Stays at {run}\\ws\\.claud",
+            "36": "                        e\\worktrees\\c12wt",
+            "37": "  ❯ 2. Remove worktree  All changes and commits will be lost.",
+            "39": "  Enter to confirm · Esc to cancel"
+          }
+        },
+        {
+          "label": "answered-2",
+          "input": [{"keys": ["Enter"]}],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "Removing worktree…",
+            "4": "Worktree removed. Uncommitted changes were discarded."
+          },
+          "cursor": [5, 0]
+        }
+      ],
+      "toolResults": {
+        "toolu_w_sel": {
+          "content": [
+            {"type": "tool_reference", "tool_name": "EnterWorktree"},
+            {"type": "tool_reference", "tool_name": "ExitWorktree"}
+          ]
+        },
+        "toolu_w_enter1": {
+          "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        "toolu_w_write1": {
+          "content": "File created successfully at: {run}\\ws\\.claude\\worktrees\\c12wt\\dirty.txt (file state is current in your context — no need to Read it back)"
+        }
+      },
+      "exitCode": 0,
+      "after": {
+        "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+        "branches": ["main first"],
+        "folders": {},
+        "status": {}
+      }
+    },
+    "command-clean": {
+      "note": "The same in a clean worktree: removed without a question.",
+      "queue": [
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {
+          "toolUse": {
+            "id": "toolu_w_bash1",
+            "name": "Bash",
+            "input": {
+              "command": "for i in $(seq 45); do sleep 1; done",
+              "description": "Wait in the worktree"
+            }
+          }
+        },
+        {"text": "WORK-DONE"}
+      ],
+      "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+      "runs": 1,
+      "runPathCells": 74,
+      "providerRequests": 3,
+      "steps": [
+        {
+          "label": "busy",
+          "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Running 1 shell command · 12s…",
+            "13": "  ⎿  $ for i in $(seq 45); do sleep 1; done (11s)",
+            "14": "     (ctrl+b to run in background)",
+            "34": "✢ Transmogrifying… (13s · ↓ 15 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "label": "question",
+          "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "Removing worktree…",
+            "4": "Worktree removed (no changes)"
+          },
+          "cursor": [5, 0]
+        }
+      ],
+      "toolResults": {
+        "toolu_w_sel": {
+          "content": [
+            {"type": "tool_reference", "tool_name": "EnterWorktree"},
+            {"type": "tool_reference", "tool_name": "ExitWorktree"}
+          ]
+        },
+        "toolu_w_enter1": {
+          "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        }
+      },
+      "exitCode": 0,
+      "after": {
+        "worktreeList": ["worktree {runSlash}/ws", "HEAD {commit1}", "branch refs/heads/main", ""],
+        "branches": ["main first"],
+        "folders": {},
+        "status": {}
+      }
+    },
+    "shell-remove": {
+      "note": "/exit while a command typed in shell mode works in the worktree, and Remove.",
+      "queue": [
+        {
+          "toolUse": {
+            "id": "toolu_w_sel",
+            "name": "ToolSearch",
+            "input": {"query": "select:EnterWorktree,ExitWorktree"}
+          }
+        },
+        {"toolUse": {"id": "toolu_w_enter1", "name": "EnterWorktree", "input": {"name": "c12wt"}}},
+        {
+          "toolUse": {
+            "id": "toolu_w_write1",
+            "name": "Write",
+            "input": {"file_path": "{run}\\ws\\.claude\\worktrees\\c12wt\\dirty.txt", "content": "dirty\n"}
+          }
+        },
+        {"text": "WORK-DONE"},
+        {"text": "STILL-DONE"}
+      ],
+      "argv": ["--permission-mode", "default", "--allowedTools", "Bash,Write"],
+      "runs": 1,
+      "runPathCells": 73,
+      "providerRequests": 4,
+      "steps": [
+        {
+          "label": "work",
+          "input": [{"text": "Work in a worktree."}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "● WORK-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "shell",
+          "input": [{"text": "!for i in $(seq 45); do sleep 1; done"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "● WORK-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "20": "! for i in $(seq 45); do sleep 1; done",
+            "21": "  ⎿  Running… (2s)",
+            "22": "     (ctrl+b to run in background)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "label": "question",
+          "input": [{"text": "/exit"}, {"keys": ["Enter"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "● WORK-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "20": "! for i in $(seq 45); do sleep 1; done",
+            "21": "  ⎿  Running… (9s)",
+            "22": "     (ctrl+b to run in background)",
+            "31": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "32": "  Exiting worktree session",
+            "33": "  You have 1 uncommitted file. These will be lost if you remove the worktree.",
+            "35": "  ❯ 1. Keep worktree    Stays at {run}\\ws\\.claude\\",
+            "36": "                        worktrees\\c12wt",
+            "37": "    2. Remove worktree  All changes and commits will be lost.",
+            "39": "  Enter to confirm · Esc to cancel"
+          }
+        },
+        {
+          "label": "answered-1",
+          "input": [{"keys": ["Down"]}],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Work in a worktree.",
+            "8": "● Creating worktree(c12wt)",
+            "9": "  ⎿  Switched to worktree on branch worktree-c12wt",
+            "10": "     {run}\\ws\\.claude\\worktrees\\c12wt",
+            "12": "● Write(dirty.txt)",
+            "13": "  ⎿  Wrote 1 line to dirty.txt",
+            "14": "      1 dirty",
+            "16": "● WORK-DONE",
+            "18": "✻ {verb} for {time} · done {clock}",
+            "20": "! for i in $(seq 45); do sleep 1; done",
+            "21": "  ⎿  Running… (11s)",
+            "22": "     (ctrl+b to run in background)",
+            "31": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+            "32": "  Exiting worktree session",
+            "33": "  You have 1 uncommitted file. These will be lost if you remove the worktree.",
+            "35": "    1. Keep worktree    Stays at {run}\\ws\\.claude\\",
+            "36": "                        worktrees\\c12wt",
+            "37": "  ❯ 2. Remove worktree  All changes and commits will be lost.",
+            "39": "  Enter to confirm · Esc to cancel"
+          }
+        },
+        {
+          "label": "answered-2",
+          "input": [{"keys": ["Enter"]}],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "Removing worktree…",
+            "4": "Worktree removed. Uncommitted changes were discarded."
+          },
+          "cursor": [5, 0]
+        }
+      ],
+      "toolResults": {
+        "toolu_w_sel": {
+          "content": [
+            {"type": "tool_reference", "tool_name": "EnterWorktree"},
+            {"type": "tool_reference", "tool_name": "ExitWorktree"}
+          ]
+        },
+        "toolu_w_enter1": {
+          "content": "Created worktree at “{run}\\ws\\.claude\\worktrees\\c12wt” on branch “worktree-c12wt”. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted."
+        },
+        "toolu_w_write1": {
+          "content": "File created successfully at: {run}\\ws\\.claude\\worktrees\\c12wt\\dirty.txt (file state is current in your context — no need to Read it back)"
         }
       },
       "exitCode": 0,

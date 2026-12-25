@@ -77,13 +77,17 @@ const REMOVED: &str = r"git worktree remove D:\p\ws\.ryuzi\worktrees\c12wt";
 
 /// The interactive shell with `turns` to come, which may write files unasked.
 fn worktree_shell<'a>(boot: &'a mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'a>, ToolRecord) {
+    shell_answered_by(boot, anthropic().turns(turns))
+}
+
+fn shell_answered_by(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
     let mut policy = Policy::default();
     policy.mode = permission::Mode::AcceptEdits;
     let places = Places {
         working: vec![PathBuf::from(WORKSPACE)],
         home: None,
     };
-    let provider = anthropic().turns(turns).shared();
+    let provider = provider.shared();
     let (mut shell, record) =
         tool_shell_with(boot, provider, policy, None, places, Vec::new(), true);
     shell.workspace = PathBuf::from(WORKSPACE);
@@ -460,6 +464,40 @@ fn remove_is_the_second_choice() {
         }
         let ending = answered(&mut shell, *last);
         assert_eq!(&parting(ending), chosen, "{keys:?}");
+    }
+}
+
+/// busy-dirty: /exit asks while a Turn runs, which goes on and ends under the question.
+/// busy-clean: a clean worktree goes unasked then too.
+#[test]
+fn a_running_turn_goes_on_under_the_question() {
+    for see in [dirty, clean] {
+        let path = format!(r"{TREE}\dirty.txt");
+        let turns = vec![enter(), vec![write_call("dirty", &path, "dirty\n")]];
+        let (provider, release) = anthropic().turns(turns).gated(&["WORK-DONE"]);
+        let mut boot = Boot::default();
+        let (mut shell, record) = shell_answered_by(&mut boot, provider);
+        shell.see_worktree = see;
+        shell.enter("Work in a worktree.");
+        shell.wait(|_| record.provider.requests().len() == 3);
+        let ending = exit(&mut shell);
+        assert!(shell.conversation.turn_running());
+        if see(&session()) == clean(&session()) {
+            let gone = parting(ending.expect("no question"));
+            assert!(matches!(gone, Parting::Removed { asked: false, .. }));
+            continue;
+        }
+        assert!(ending.is_none());
+        let asked = question("busy-dirty", "question");
+        assert_eq!(shell.screen()[HEIGHT - asked.len()..], asked);
+        // The reply's text, the end of its block and its own.
+        for _ in 0..3 {
+            release.send(()).unwrap();
+        }
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(shell.screen()[HEIGHT - asked.len()..], asked);
+        assert_shown(&shell, &block("busy-dirty", "done", "● WORK-DONE"));
+        assert_eq!(parting(answered(&mut shell, Key::Enter)), Parting::Kept);
     }
 }
 
