@@ -196,6 +196,7 @@ const GIT: &str = "plugin-marketplace-git-sources-print.json";
 const FILES: &str = "plugin-marketplace-url-and-file-sources-print.json";
 const AUTO: &str = "plugin-autoupdate-print.json";
 const MANAGE: &str = "plugin-marketplace-list-remove-update-print.json";
+const EDGES: &str = "plugin-marketplace-edges-print.json";
 
 /// Which test compares the git recording's case `name`.
 fn group_of(name: &str) -> &'static str {
@@ -317,4 +318,11 @@ fn force_autoupdate_plugins_updates_a_plugin_when_updates_are_off() {
 #[test]
 fn keep_on_failure_leaves_the_copy_in_use() {
     assert_cases(MANAGE, 4, |name| name.contains("keep"));
+}
+
+/// A server may send the download on to its own origin or to an https address of the web, and to
+/// nothing else; the user and password of the address go with the first request only.
+#[test]
+fn a_redirect_may_not_lead_to_this_computer_or_its_network() {
+    assert_cases(EDGES, 13, |name| name.starts_with("url"));
 }

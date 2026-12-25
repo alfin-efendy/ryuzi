@@ -2,12 +2,13 @@
 //! without what it keeps secret, and what a failed clone is told as
 //! (fixtures/extensions/plugin-marketplace-git-sources-print.json).
 
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
 use serde_json::Value;
-use url::Url;
+use url::{Host, Url};
 
 use super::shown;
 
@@ -245,6 +246,76 @@ pub fn host(url: &str) -> Option<String> {
     let (before, _) = url.split_once(':')?;
     let host = before.rsplit_once('@').map_or(before, |(_, host)| host);
     (!host.is_empty()).then(|| host.to_owned())
+}
+
+/// Names of this computer and of the services that tell a cloud machine its own secrets.
+const INNER_HOSTS: [&str; 13] = [
+    "localhost",
+    "localhost.localdomain",
+    "localhost4",
+    "localhost4.localdomain4",
+    "localhost6",
+    "localhost6.localdomain6",
+    "ip6-localhost",
+    "ip6-loopback",
+    "metadata",
+    "metadata.goog",
+    "metadata.google.internal",
+    "instance-data",
+    "instance-data.ec2.internal",
+];
+
+/// Whether a download that began at `first` may follow a redirect to `next`: on the server it
+/// began at, or over HTTPS to one that is neither this computer nor its link nor a cloud's
+/// metadata service (fixtures/extensions/plugin-marketplace-edges-print.json, url-far-*).
+pub fn may_lead_to(first: &Url, next: &Url) -> bool {
+    if first.origin() == next.origin() {
+        return true;
+    }
+    next.scheme() == "https"
+        && match next.host() {
+            None => false,
+            Some(Host::Domain(name)) => {
+                let name = name.trim_end_matches('.');
+                !(name.is_empty()
+                    || INNER_HOSTS.contains(&name)
+                    || name.ends_with(".localhost")
+                    || name.starts_with("instance-data.") && name.ends_with(".compute.internal"))
+            }
+            Some(Host::Ipv4(address)) => !is_inner_v4(address),
+            Some(Host::Ipv6(address)) => !is_inner_v6(address),
+        }
+}
+
+fn is_inner_v4(address: Ipv4Addr) -> bool {
+    // The metadata services outside the link-local block.
+    let metadata = [[100, 100, 100, 200], [168, 63, 129, 16], [192, 0, 0, 192]];
+    address.is_loopback()
+        || address.is_link_local()
+        || address.octets()[0] == 0
+        || metadata.contains(&address.octets())
+}
+
+fn is_inner_v6(address: Ipv6Addr) -> bool {
+    let parts = address.segments();
+    let v4 = |high: u16, low: u16| Ipv4Addr::from(u32::from(high) << 16 | u32::from(low));
+    // An address that stands for an IPv4 one: mapped or compatible, NAT64 and 6to4.
+    let within = match parts {
+        [0, 0, 0, 0, 0, 0 | 0xffff, high, low] | [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
+            Some(v4(high, low))
+        }
+        [0x2002, high, low, ..] => Some(v4(high, low)),
+        _ => None,
+    };
+    let metadata = [
+        [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254],
+        [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x23],
+        [0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254],
+        [0xfd00, 0xc1, 0, 0, 0, 0, 0xa9fe, 0xa9fe],
+        [0xfd00, 0xa9fe, 0xa9fe, 0, 0, 0, 0, 1],
+    ];
+    // `::` and `::1` stand for an IPv4 address of the block 0.
+    within.is_some_and(is_inner_v4) || address.is_unicast_link_local() || metadata.contains(&parts)
 }
 
 /// Why a clone failed: what to tell, and whether it ran out of time.
@@ -505,6 +576,52 @@ fatal: 'D:/run-4032/a.git' is no repository
             "Failed to clone marketplace repository: git clone exited with code 128 (no stderr \
              output). Run with --debug to see the full command."
         );
+    }
+
+    /// What the recording cannot show without asking a name server.
+    #[test]
+    fn a_redirect_leads_to_the_same_server_or_over_https_to_one_outside() {
+        let may = |first: &str, next: &str| {
+            let read = |url: &str| Url::parse(url).unwrap();
+            may_lead_to(&read(first), &read(next))
+        };
+        for next in ["http://127.0.0.1:80/b", "http://person@127.0.0.1/b"] {
+            assert!(may("http://127.0.0.1/a", next), "{next}");
+        }
+        for next in [
+            "https://market.example.test/m.json",
+            "https://10.0.0.7/m.json",
+            "https://[2001:db8::1]/m.json",
+            "https://[::ffff:203.0.113.7]/m.json",
+            "https://metadata.example.test/m.json",
+        ] {
+            assert!(may("https://example.test/a", next), "{next}");
+        }
+        for next in [
+            "http://market.example.test/m.json",
+            "http://example.test/a",
+            "https://LOCALHOST/",
+            "https://a.localhost./",
+            "https://localhost.localdomain/",
+            "https://127.1/",
+            "https://2130706433/",
+            "https://0.0.0.0/",
+            "https://169.254.169.254/",
+            "https://100.100.100.200/",
+            "https://168.63.129.16/",
+            "https://metadata.google.internal/",
+            "https://instance-data.eu-west-1.compute.internal/",
+            "https://[::1]/",
+            "https://[::]/",
+            "https://[fe80::1]/",
+            "https://[fd00:ec2::254]/",
+            "https://[::ffff:127.0.0.1]/",
+            "https://[64:ff9b::a9fe:a9fe]/",
+            "https://[2002:7f00:1::]/",
+            "file:///C:/none/m.json",
+        ] {
+            assert!(!may("https://example.test/a", next), "{next}");
+        }
     }
 
     #[test]

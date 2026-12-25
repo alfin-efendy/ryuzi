@@ -32,6 +32,9 @@ const SSH_PROBE_LIMIT: Duration = Duration::from_secs(3);
 /// How long a download may take, its redirects included.
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(10);
 
+/// How many redirects a download follows.
+const REDIRECTS: usize = 21;
+
 /// How large a marketplace file may be.
 const DOWNLOAD_SIZE: u64 = 10 * 1024 * 1024;
 
@@ -554,8 +557,9 @@ impl<'a> Fetch<'a> {
         Ok(fresh)
     }
 
-    /// The body at `url`, following redirects. The user and password of `url` go to its own
-    /// server only.
+    /// The body at `url`, following the redirects that `may_lead_to` allows. The user and password
+    /// of `url` go with the first request only
+    /// (fixtures/extensions/plugin-marketplace-edges-print.json, url-moved-user and url-loop).
     fn get(&self, url: &str, shown: &str) -> Result<Vec<u8>, Refusal> {
         let failed = |why: &str| Refusal::Fetch {
             words: format!("Failed to download marketplace from {shown}: {why}"),
@@ -570,7 +574,7 @@ impl<'a> Fetch<'a> {
         };
         let first = Url::parse(url).map_err(|_| failed("Invalid URL"))?;
         let mut at = first.clone();
-        for _ in 0..=10 {
+        for hop in 0..=REDIRECTS {
             let left = DOWNLOAD_LIMIT.saturating_sub(began.elapsed());
             if left.is_zero() {
                 return Err(late());
@@ -581,7 +585,7 @@ impl<'a> Fetch<'a> {
                 ("User-Agent", "Ryuzi-Plugin-Manager"),
                 ("Accept-Encoding", "gzip, deflate, br"),
             ];
-            let sign_in = authorization(&first).filter(|_| at.origin() == first.origin());
+            let sign_in = authorization(&first).filter(|_| hop == 0);
             if let Some(sign_in) = &sign_in {
                 headers.push(("Authorization", sign_in));
             }
@@ -614,8 +618,17 @@ impl<'a> Fetch<'a> {
             let location = response.header("location").map(str::to_owned);
             if let (301 | 302 | 303 | 307 | 308, Some(location)) = (status, location) {
                 let next = at.join(&location).map_err(|_| failed("Invalid URL"))?;
-                if !matches!(next.scheme(), "http" | "https") {
-                    return Err(failed(&format!("Unsupported protocol {}:", next.scheme())));
+                if !address::may_lead_to(&first, &next) {
+                    return Err(Refusal::Fetch {
+                        words: format!(
+                            "Marketplace catalog redirected to a disallowed URL and was refused \u{2014} \
+                             a server-chosen cross-origin redirect must use https:// and must not \
+                             point at a loopback, link-local, or cloud-metadata host (only a hop \
+                             that stays on the origin you started from is exempt): {}",
+                            address::printed(next.as_str())
+                        ),
+                        code: None,
+                    });
                 }
                 at = next;
                 continue;
