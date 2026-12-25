@@ -348,9 +348,7 @@ impl<E: Effects> Actions<E> {
                     let path = self.judged().places.resolve(Path::new(&path));
                     let child = matches!(self.judged().agents, agent::Scope::Child(_));
                     match self.effects.find_worktree(&root, &path) {
-                        Some(found) if found.managed && child => {
-                            failed(self.child_switch(&root, &found.path))
-                        }
+                        Some(found) if child => failed(self.child_switch(&root, &found.path)),
                         Some(found)
                             if found.managed || agreed == Some(&worktree::question(&path)) =>
                         {
@@ -801,6 +799,16 @@ mod tests {
         assert!(memory.removed.is_empty(), "{:?}", memory.removed);
     }
 
+    /// The worktree `path` outside `.ryuzi/worktrees` of the repository `repository`.
+    fn found(path: &Path, repository: &Path) -> worktree::Found {
+        worktree::Found {
+            path: path.to_path_buf(),
+            branch: Some("far".into()),
+            repository: repository.to_path_buf(),
+            managed: false,
+        }
+    }
+
     /// worktree-shell-120x40.json, path-registered and path-outside: after Yes the Session moves
     /// into a registered worktree outside `.ryuzi/worktrees`, and a folder that is none is
     /// refused.
@@ -810,12 +818,7 @@ mod tests {
             let mut memory = Memory::default();
             let original = places().root().unwrap().to_path_buf();
             let far = original.parent().unwrap().join("far");
-            memory.found = registered.then(|| worktree::Found {
-                path: far.clone(),
-                branch: Some("far".into()),
-                repository: original.clone(),
-                managed: false,
-            });
+            memory.found = registered.then(|| found(&far, &original));
             let mut actions = Actions::new(Policy::default(), places(), &mut memory)
                 .for_client(ClientCapabilities::all(), Entrypoint::Shell);
             let input = json!({"path": far}).to_string();
@@ -837,6 +840,27 @@ mod tests {
                 assert_eq!(actions.cwd(), original);
             }
         }
+    }
+
+    /// A sub-agent stays where it works, and so does the Session it works for, whose worktree
+    /// keeps its lock: the person's Yes to the sub-agent's question changes nothing.
+    #[test]
+    fn a_persons_yes_does_not_move_a_sub_agent() {
+        let mut memory = Memory::default();
+        let original = places().root().unwrap().to_path_buf();
+        let far = original.parent().unwrap().join("far");
+        memory.found = Some(found(&far, &original));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+        let entered = entered_worktree(&mut actions);
+        actions.judged().agents = agent::Scope::Child(vec![ENTER.name]);
+        let input = json!({"path": far}).to_string();
+        let (result, asked) = approved(&mut actions, call("enter", ENTER.name, &input), || {});
+        assert_eq!(asked, Some(worktree::question(&far)));
+        assert!(!result.starts_with("Entered worktree at "), "{result}");
+        assert_eq!(actions.cwd(), entered.path);
+        assert_eq!(actions.worktree(), Some(entered));
+        assert!(memory.unlocked.is_empty(), "{:?}", memory.unlocked);
     }
 
     /// The reference counts a worktree as removed once git has removed it, whether or not its
