@@ -306,16 +306,20 @@ impl Inbox {
 
     /// Keeps `message` for the next tool round or, when the run ends first, for the run that
     /// resumes it. Once its run ended with no message left, the sub-agent is the sender's to
-    /// resume, from the state given, and other messages wait for that run from here on.
-    fn leave(&self, message: &Sent) -> Result<(), Status> {
+    /// resume, from the state given, and other messages wait for that run from here on: none is
+    /// given of one that the person stopped, which no message resumes.
+    fn leave(&self, message: &Sent) -> Result<(), Option<Status>> {
         let mut mail = self.mail();
+        if mail.stopped_by_person {
+            return Err(None);
+        }
         let past = mail.past.filter(|_| mail.waiting.is_empty());
         if let Some(run) = &mut mail.run {
             let taken_up = run.status != Status::Running;
             if taken_up || past.is_some() {
                 let was = run.claim();
                 mail.past = None;
-                return Err(past.unwrap_or(was));
+                return Err(Some(past.unwrap_or(was)));
             }
         }
         mail.late |= mail.closed;
@@ -1426,6 +1430,10 @@ impl<E: Effects> Actions<E> {
         }
         let message = self.sent(Some(agent), text);
         if let Err(was) = agent.inbox.leave(&message) {
+            // The person stopped it since the look above.
+            let Some(was) = was else {
+                return Some((stopped_by_person(to), false));
+            };
             // What waited for a run that was stopped is not delivered.
             if was == Status::Killed {
                 agent.inbox.discard_waiting();

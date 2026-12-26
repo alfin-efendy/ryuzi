@@ -731,11 +731,12 @@ impl Runner {
     /// Stops the running sub-agent `id` for the person: no message resumes it
     /// (agent-resume-120x40.json, t-userstop).
     pub fn stop_by_person(&mut self, id: &str) -> Option<Background> {
-        let stopped = self.stop(id)?;
-        if let Some(launched) = &stopped.launched {
+        let at = self.newest(id)?;
+        // First, since a message that finds the run stopped resumes it otherwise.
+        if let Some(launched) = &self.active[at].task.launched {
             launched.inbox.stop_by_person();
         }
-        Some(stopped)
+        Some(self.stop_at(at))
     }
 
     /// The handle that stops the running sub-agent `id`, once it was started.

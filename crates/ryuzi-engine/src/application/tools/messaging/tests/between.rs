@@ -467,6 +467,11 @@ fn a_sibling_cannot_resume_what_the_person_stopped() {
     let message = unknown["message"].as_str().unwrap();
     assert!(message.starts_with("No agent named 'nobody' is reachable."));
     assert_eq!((answer["success"].clone(), record), (json!(false), None));
+    // Nor does a send that had looked alpha up before the stop.
+    let late = two.sent(None, "MARKER.");
+    let inbox = actions.agents.known.sub_agents()[0].inbox.clone();
+    assert!(inbox.leave(&late).is_err());
+    assert_eq!(inbox.status(), Some(Status::Killed));
 }
 
 /// p-stopped: a sub-agent that TaskStop stopped is resumed by a sibling's message.
