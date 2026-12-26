@@ -347,6 +347,11 @@ impl Provider for Recording {
                         delta(Delta::Text(piece.clone()));
                         delta(Delta::BlockEnd);
                     }
+                    Content::Thinking { thinking, .. } => {
+                        delta(Delta::BlockStart { thinking: true });
+                        delta(Delta::Thinking(thinking.clone()));
+                        delta(Delta::BlockEnd);
+                    }
                     _ => {}
                 }
             }

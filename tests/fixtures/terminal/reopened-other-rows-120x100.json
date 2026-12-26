@@ -1,0 +1,174 @@
+{
+ "case": "reopened-other-rows-120x100",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "3b7d1f02-9c46-4e5b-8a37-51c0e2f6d984",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+ "comparator": {
+  "product": "Claude Code",
+  "version": "2.1.337",
+  "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+ },
+ "summary": "Rows of a transcript that belong to no call and to no prompt someone typed, once the Session's work ended and after it was opened again: they are the same.",
+ "conditions": [
+  "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root, on a drive other than the account's home",
+  "the scripts are answered by a mock Provider on 127.0.0.1; replies lists the calls and texts of each reply in order",
+  "the local settings allow CronCreate and hold the two hooks, whose commands the rows name",
+  "the draft that the refused prompt leaves in the composer is cleared before the next step",
+  "the screen has 120 columns and 100 rows, so that one shows the whole transcript",
+  "the second launch has --continue"
+ ],
+ "normalization": "{ws} is the workspace, {clock} a time of day, {t} a count of seconds, {right} the spaces before a label at the right edge, {pastVerb} the word of a finished Turn's row, {job} the ID of a job and {when} the date and time it ran, {ms} the same in milliseconds. The header, the composer and the spinner row are left out",
+ "coverage": "Two runs, which agreed. Not covered: the results of other commands, a job that runs again, a wake-up of /loop, the classic renderer, other sizes.",
+ "cases": [
+  {
+   "case": "others",
+   "about": "a Turn whose Stop hook reports a problem once, a prompt a UserPromptSubmit hook refuses, /model with the Model in use, and a job the Model schedules, which runs once",
+   "replies": [
+    [
+     {
+      "text": "REPLY_ONE."
+     }
+    ],
+    [
+     {
+      "text": "REPLY_AGAIN."
+     }
+    ],
+    [
+     {
+      "tool": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "CronCreate",
+      "input": {
+       "cron": "* * * * *",
+       "prompt": "Say the fire word.",
+       "recurring": false
+      }
+     }
+    ],
+    [
+     {
+      "text": "SCHEDULED."
+     }
+    ],
+    [
+     {
+      "text": "FIRE_REPLY."
+     }
+    ],
+    [
+     {
+      "text": "MORE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ First.",
+    "",
+    "● REPLY_ONE.",
+    "",
+    "∷ Ran 1 stop hook",
+    "  ⎿  Stop hook reported a problem",
+    "     [if ! test -e once.txt; then touch once.txt; echo AGAIN >&2; exit 2; fi; exit 0]: AGAIN",
+    "",
+    "● REPLY_AGAIN.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "∷ UserPromptSubmit operation blocked by hook:",
+    "  [if grep -q BLOCKME; then echo REFUSED >&2; exit 2; fi; exit 0]: REFUSED",
+    "",
+    "",
+    "  Original prompt: BLOCKME now.",
+    "",
+    "❯ /model claude-opus-5-5",
+    "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+    "",
+    "❯ Schedule it.",
+    "",
+    "● CronCreate(* * * * *: Say the fire word.)",
+    "  ⎿  Scheduled {job} (Every minute, next run {clock})",
+    "",
+    "● SCHEDULED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "∷ Running scheduled task ({when})",
+    "",
+    "● FIRE_REPLY.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ First.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● REPLY_ONE.",
+    "",
+    "∷ Ran 1 stop hook",
+    "  ⎿  if ! test -e once.txt; then touch once.txt; echo AGAIN >&2; exit 2; fi; exit 0",
+    "  ⎿  Stop hook reported a problem",
+    "     [if ! test -e once.txt; then touch once.txt; echo AGAIN >&2; exit 2; fi; exit 0]: AGAIN",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● REPLY_AGAIN.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "∷ UserPromptSubmit operation blocked by hook:",
+    "  [if grep -q BLOCKME; then echo REFUSED >&2; exit 2; fi; exit 0]: REFUSED",
+    "",
+    "",
+    "  Original prompt: BLOCKME now.",
+    "",
+    "❯ /model claude-opus-5-5",
+    "  ⎿  Set model to Opus 5.5 and saved as your default for new sessions",
+    "",
+    "❯ Schedule it.",
+    "",
+    "● CronCreate(* * * * *: Say the fire word.)",
+    "  ⎿  Scheduled {job} (Every minute, next run {clock})",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● SCHEDULED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "∷ Running scheduled task ({when})",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● FIRE_REPLY.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": [],
+   "journal": [
+    {
+     "tool": "CronCreate",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "config",
+      "reasonType": "rule",
+      "ruleSource": "localSettings"
+     },
+     "toolUseResult": {
+      "id": "{job}",
+      "humanSchedule": "Every minute",
+      "recurring": false,
+      "durable": false,
+      "nextFireAt": "{ms}"
+     }
+    }
+   ]
+  }
+ ]
+}

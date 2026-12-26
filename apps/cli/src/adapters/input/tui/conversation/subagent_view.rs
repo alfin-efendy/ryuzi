@@ -4,14 +4,14 @@
 //! no result yet drawn as running (fixtures/background/subagent-view-activity-120x40.json and
 //! teammate-view-tools-120x40.json).
 
-use super::super::printable;
 use super::super::view::Laid;
 use super::background::SaidBy;
-use super::running::{wrapped, Call};
+use super::running::Calls;
 use super::*;
 use crate::application::driver::launcher::{Follows, Transcript};
-use crate::application::session::Unsaved;
+use crate::application::session::ToolRecord;
 use crate::application::tools::{RecordDetail, Report};
+use crate::domain::journal::KeptResults;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -36,6 +36,8 @@ pub(super) struct Said {
     labels: Vec<String>,
     /// The change each Write or Edit made, by its call's ID.
     changes: HashMap<String, tools::Change>,
+    /// What else came with the results, as the journal of a Session keeps it.
+    results: KeptResults,
     /// When this run of a sub-agent started: at the launch, or at the message that resumed it.
     started: Instant,
     /// When the last record came: a call with no result yet runs since then.
@@ -74,6 +76,7 @@ impl Said {
             mate: false,
             labels: Vec::new(),
             changes: HashMap::new(),
+            results: KeptResults::new(),
             started,
             since: Instant::now(),
             look: spinner::read(root),
@@ -117,18 +120,29 @@ impl Said {
     }
 
     fn push(&mut self, message: &Message, detail: Option<&RecordDetail<'_>>) {
-        if let (
-            Message::UserBlocks(blocks),
-            Some(RecordDetail::Report(Report::Ran {
-                change: Some(change),
-                ..
-            })),
-        ) = (message, detail)
-        {
-            if let Some(Content::ToolResult(result)) = blocks.first() {
+        let first = match message {
+            Message::UserBlocks(blocks) => blocks.first(),
+            _ => None,
+        };
+        match (first, detail) {
+            (
+                Some(Content::ToolResult(result)),
+                Some(RecordDetail::Report(Report::Ran {
+                    change: Some(change),
+                    ..
+                })),
+            ) => {
                 self.changes
                     .insert(result.tool_use_id.clone(), change.clone());
             }
+            (Some(Content::Text(words)), Some(RecordDetail::Tool(ToolRecord::Words(id)))) => {
+                self.results.entry((*id).to_owned()).or_default().words = Some(words.clone());
+            }
+            (Some(Content::ToolResult(result)), Some(RecordDetail::Tool(record))) => {
+                self.results
+                    .insert(result.tool_use_id.clone(), record.kept());
+            }
+            _ => {}
         }
         if let Message::AssistantBlocks(blocks) = message {
             let label = format!("{} {}", self.preferences.clock(true), self.model);
@@ -162,6 +176,7 @@ impl Said {
                     for block in &blocks {
                         if let Content::ToolResult(result) = block {
                             self.changes.remove(&result.tool_use_id);
+                            self.results.remove(&result.tool_use_id);
                         }
                     }
                 }
@@ -229,16 +244,6 @@ impl Transcript for Watched {
     }
 }
 
-/// What the layout of an agent's records takes besides them ([`transcript`]).
-pub(super) struct Run<'a> {
-    /// Whether they are a teammate's, whose prompts are its mail and the lines typed to it.
-    pub(super) mate: bool,
-    pub(super) changes: &'a HashMap<String, tools::Change>,
-    /// Takes the calls with no result yet while the agent works; none once it is at rest, which
-    /// leaves them the rows of calls with no result.
-    pub(super) pending: Option<&'a mut Vec<Call>>,
-}
-
 /// The viewed agent's conversation as laid out, rebuilt when it grows, ends or, a teammate's,
 /// turns idle.
 #[derive(Default)]
@@ -249,7 +254,7 @@ pub(super) struct Viewed {
     /// Counts the rebuilds, so that the screen is drawn again.
     revision: u64,
     entries: Vec<Entry>,
-    running: Vec<Call>,
+    calls: Calls,
     since: Option<Instant>,
 }
 
@@ -296,30 +301,10 @@ impl Conversation {
                 prompt: web_permission_text(&child.prompt, true).into_owned(),
             });
         }
-        let mut running = Vec::new();
+        let mut calls = Calls::default();
         if let Some(said) = &said {
-            let recorder = Recorder::new(Box::new(Unsaved));
-            let run = Run {
-                mate,
-                changes: &said.changes,
-                pending: (!resting).then_some(&mut running),
-            };
-            let mut rows = transcript(
-                &said.records,
-                self.places.as_ref(),
-                &self.mcp,
-                &recorder,
-                &mut Vec::new(),
-                false,
-                Some(run),
-            );
-            let mut labels = said.labels.iter();
-            for entry in &mut rows {
-                if let Entry::Reply { text, label } = entry {
-                    *text = web_permission_text(text, true).into_owned();
-                    *label = labels.next().cloned();
-                }
-            }
+            let mut rows;
+            (rows, calls) = self.said_so_far(said, mate, !resting);
             entries.append(&mut rows);
         }
         // The report is the last reply, which is drawn already; what was added to it is not.
@@ -338,10 +323,14 @@ impl Conversation {
         // call's rows (subagent-row-ends-120x40.json, stopped-view-run-1). The view of a teammate
         // stopped at work, which no recording has, ends the same way.
         let stopped = self.agents.stopped_at(id).is_some();
-        let told = match entries.last() {
-            Some(Entry::Rows(rows)) => rows.last().is_some_and(|row| row.ends_with(INTERRUPTION)),
-            _ => false,
+        let last = match entries.last() {
+            Some(Entry::Rows(rows)) => rows.last(),
+            Some(Entry::Group(members)) => (members.last())
+                .and_then(|member| member.detail.as_ref())
+                .and_then(|(_, rows)| rows.last()),
+            _ => None,
         };
+        let told = last.is_some_and(|row| row.ends_with(INTERRUPTION));
         if stopped && !told {
             entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
         }
@@ -351,12 +340,79 @@ impl Conversation {
             resting,
             revision: old.revision + 1,
             entries,
-            running,
+            calls,
             since: said.as_ref().map(|said| said.since),
         };
         drop(said);
         self.agents.viewed = viewed;
         true
+    }
+
+    /// The entries of what the agent `said`, and its calls with no result yet, which run while it
+    /// `works`.
+    fn said_so_far(&self, said: &Said, mate: bool, works: bool) -> (Vec<Entry>, Calls) {
+        let source = Replayed {
+            records: &said.records,
+            results: &said.results,
+            places: self.places.as_ref(),
+            mcp: &self.mcp,
+            flat: self.flat,
+            of: Of::Agent {
+                changes: &said.changes,
+                mate,
+                works,
+            },
+        };
+        let (mut entries, mut calls) = transcript(source, &mut Vec::new());
+        for call in &mut calls.pending {
+            call.phase = Phase::Running;
+        }
+        // Between its calls and under them no thinking goes on (fixtures/terminal/
+        // thinking-with-calls-120x40.json, view-worded).
+        calls.thinking = None;
+        let mut labels = said.labels.iter();
+        for entry in &mut entries {
+            if let Entry::Reply { text, label } = entry {
+                *text = web_permission_text(text, true).into_owned();
+                *label = labels.next().cloned();
+            }
+        }
+        (entries, calls)
+    }
+
+    /// Lays out the view of an agent at work, or of a teammate, that said `messages`, the last of
+    /// them at `since`.
+    #[cfg(test)]
+    pub(in super::super) fn view_messages(
+        &mut self,
+        messages: &[Message],
+        mate: bool,
+        since: Instant,
+    ) {
+        let mut said = Said {
+            model: "opus".into(),
+            preferences: self.preferences.clone(),
+            records: Vec::new(),
+            came: 0,
+            mate,
+            labels: Vec::new(),
+            changes: HashMap::new(),
+            results: KeptResults::new(),
+            started: since,
+            since,
+            look: spinner::Look::default(),
+            replies: Following::default(),
+        };
+        for message in messages {
+            said.push(message, None);
+        }
+        let (entries, calls) = self.said_so_far(&said, mate, true);
+        self.agents.viewed = Viewed {
+            entries,
+            calls,
+            since: Some(since),
+            ..Viewed::default()
+        };
     }
 
     pub(in super::super) fn agent_view_revision(&self) -> u64 {
@@ -405,87 +461,52 @@ impl Conversation {
             true => task.shell.started,
             false => said.started,
         };
-        let elapsed = now.saturating_duration_since(started);
         let awaited = !said.replies.answering()
-            && self.agents.viewed.running.is_empty()
+            && self.agents.viewed.calls.pending.is_empty()
             && !matches!(
                 said.records.last(),
                 Some(Record::Message(Message::AssistantBlocks(_)))
             );
-        let glyph = spinner_frame(elapsed, self.reduced_motion);
-        let (count, note) = self.reply_progress(&said.replies, awaited, now);
-        let row = spinner_row(glyph, &said.look.verb, elapsed, count, &note);
-        let age = said.since.saturating_duration_since(started);
-        let tip = spinner::tip_row(&said.look, self.picked_tip.as_ref(), age);
-        Some((row, tip))
-    }
-
-    /// What the spinner row of an agent's view says of `replies` at `now`: their tokens, and the
-    /// Model's thinking.
-    pub(super) fn reply_progress(
-        &self,
-        replies: &Following,
-        awaited: bool,
-        now: Instant,
-    ) -> (Option<String>, String) {
-        let tokens = match self.reduced_motion {
-            true => replies.tokens(),
-            false => replies.running(now),
+        let working = Working {
+            look: &said.look,
+            started,
+            redrawn: said.since,
+            tokens: match self.reduced_motion {
+                true => said.replies.tokens(),
+                false => said.replies.running(now),
+            },
+            note: said.replies.note(now),
+            awaited,
         };
-        (
-            row_count(tokens, !awaited),
-            thinking_note(replies.note(now)),
-        )
+        Some((
+            working.row(now, self.reduced_motion),
+            working.tip(self.picked_tip.as_ref()),
+        ))
     }
 
-    /// The rows of the viewed agent's running call at `now`, and whether they stand for the
-    /// group that ends its entries too. A running shell command is counted with the group's
-    /// commands that returned; `detailed`, it shows its command and that it runs.
+    /// The rows of the calls the viewed agent runs at `now`, each by itself when `opened`, and
+    /// whether they stand for the group that ends its entries too.
     pub(in super::super) fn agent_running(
         &self,
         now: Instant,
         width: usize,
-        detailed: bool,
+        opened: bool,
     ) -> Option<(Laid, bool)> {
         let viewed = &self.agents.viewed;
-        let call = (viewed.running.first()).filter(|call| call.shows_running())?;
-        let elapsed = now.saturating_duration_since(viewed.since?);
-        let still = self.reduced_motion;
-        let group = match viewed.entries.last() {
-            Some(Entry::Group(members)) if !detailed => Some(members),
-            _ => None,
+        let at_work = AtWork {
+            calls: &viewed.calls,
+            whose: Whose::Agent {
+                since: viewed.since?,
+            },
+            still: self.reduced_motion,
+            focus: self.preferences.focus,
+            thinks: false,
         };
-        let Some(command) = call.plain_command() else {
-            let counted = group.is_some() && call.kind().is_some();
-            let rows = call.rows(now, &Cancel::default(), width, false, still, true);
-            return Some((rows, counted));
-        };
-        // A call's time shows from its third second, as a foreground command's does.
-        let time = (elapsed.as_secs() >= 2).then(|| duration(elapsed));
-        let after = |before: &str, after: &str| {
-            (time.as_ref()).map_or_else(String::new, |time| format!("{before}{time}{after}"))
-        };
-        let blink = bullet(elapsed, still);
-        // A command loses its control characters as its output does, on the one row.
-        let command = printable::line(command.replace('\n', "\\n"));
-        if detailed {
-            let mut rows = wrapped(&format!("{blink}Bash({command})"), 2, width);
-            rows.push(format!("  ⎿ \u{a0}Running…{}", after(" (", ")")));
-            return Some((rows, false));
+        if opened {
+            return Some((at_work.opened(now, width, true)?, false));
         }
-        let earlier =
-            group.filter(|members| members.iter().all(|m| m.kind == grouped::Kind::Command));
-        let pending = viewed.running.iter();
-        let count = earlier.map_or(0, Vec::len)
-            + pending
-                .filter(|call| call.plain_command().is_some())
-                .count();
-        let noun = if count == 1 { "command" } else { "commands" };
-        let title = format!("{blink}Running {count} shell {noun}{}…", after(" · ", ""));
-        let mut rows = wrapped(&title, 2, width);
-        let target = format!("  ⎿  $ {command}{}", after(" (", ")"));
-        rows.append(wrapped(&target, 5, width));
-        Some((rows, earlier.is_some()))
+        let last = viewed.entries.last();
+        Some((at_work.rows(now, width, last)?, at_work.folds(last)))
     }
 }
 
@@ -506,6 +527,7 @@ mod tests {
             mate: true,
             labels: Vec::new(),
             changes: HashMap::new(),
+            results: KeptResults::new(),
             started: Instant::now(),
             since: Instant::now(),
             look: spinner::Look::default(),
@@ -554,8 +576,10 @@ mod tests {
             let now = Instant::now();
             let mut call = Call::streaming(tool.into(), now, &McpTools::new());
             call.phase = Phase::Running;
+            let mut calls = Calls::default();
+            calls.pending.push(call);
             view.agents.viewed = Viewed {
-                running: vec![call],
+                calls,
                 since: Some(now),
                 ..Viewed::default()
             };

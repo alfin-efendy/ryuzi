@@ -539,6 +539,25 @@ impl Dialog {
         self.items.len() > 1 || self.items.first().is_some_and(|item| item.multi_select)
     }
 
+    /// Whether "Chat about this" has the focus: the page's options take no pointer then
+    /// (fixtures/terminal/option-hover-120x40.json, the chat cases).
+    pub fn on_chat(&self) -> bool {
+        !self.on_review()
+            && !self.previewed(self.page)
+            && self.states[self.page].focus > self.last_option()
+    }
+
+    /// Whether `option` is the button that ends a page of several choices.
+    pub fn is_submit(&self, option: usize) -> bool {
+        !self.on_review() && self.items[self.page].multi_select && option == self.last_option()
+    }
+
+    /// The last option before "Chat about this", counted as the focus counts them.
+    fn last_option(&self) -> usize {
+        let item = &self.items[self.page];
+        item.options.len() + usize::from(item.multi_select)
+    }
+
     fn on_review(&self) -> bool {
         self.page == self.items.len()
     }
@@ -1273,51 +1292,20 @@ impl Dialog {
             Answer::Selected(_) | Answer::Annotated(..) => self.sent_images(),
             _ => Vec::new(),
         };
-        let entry = match &answer {
+        match &answer {
             Answer::Selected(answers) | Answer::Annotated(answers, _) => {
-                let mut result: Vec<String> = self
-                    .items
-                    .iter()
-                    .filter_map(|item| {
-                        let (_, values) = answers
-                            .iter()
-                            .find(|(q, v)| q == &item.question && !v.is_empty())?;
-                        let value = question::format_answer(item, values);
-                        Some(format!("· {} → {}", shown(&item.question), shown(&value)))
-                    })
-                    .collect();
                 // Each sent image's chip, numbered on from the Session's pastes
                 // (question-attachments-120x40.json, keep2 and after-dialog).
-                for _ in &images {
-                    self.numbered += 1;
-                    result.push(chip(self.numbered));
-                }
-                (!result.is_empty()).then(|| Entry::Answered {
-                    row: "● Answered Ryuzi's questions:".into(),
-                    result,
-                })
+                let first = self.numbered + 1;
+                self.numbered += images.len();
+                let chips = (first..=self.numbered).map(chip).collect();
+                transcript.extend(answered(&self.items, chips, |item| {
+                    let (_, values) =
+                        (answers.iter()).find(|(q, v)| q == &item.question && !v.is_empty())?;
+                    Some(question::format_answer(item, values))
+                }));
             }
-            _ => {
-                let result = self
-                    .items
-                    .iter()
-                    .map(|item| {
-                        let labels = item
-                            .options
-                            .iter()
-                            .map(|(l, _)| shown(l))
-                            .collect::<Vec<_>>();
-                        format!("· {} ({})", shown(&item.question), labels.join(" / "))
-                    })
-                    .collect();
-                Some(Entry::Answered {
-                    row: "● Declined to answer Ryuzi's questions:".into(),
-                    result,
-                })
-            }
-        };
-        if let Some(entry) = entry {
-            transcript.push(entry);
+            _ => transcript.push(declined(&self.items)),
         }
         let answer = match images.is_empty() {
             true => answer,
@@ -1659,6 +1647,40 @@ impl Dialog {
         };
         rows.resize(rows.len().max(floor), String::new());
         rows
+    }
+}
+
+/// What the questions `items` leave once the user answered them, each with its `answer`, with the
+/// `chips` of the images he pasted; none when he gave neither.
+pub(super) fn answered(
+    items: &[Item],
+    chips: Vec<String>,
+    answer: impl Fn(&Item) -> Option<String>,
+) -> Option<Entry> {
+    let row = |item: &Item| {
+        Some(format!(
+            "· {} → {}",
+            shown(&item.question),
+            shown(&answer(item)?)
+        ))
+    };
+    let result: Vec<String> = items.iter().filter_map(row).chain(chips).collect();
+    (!result.is_empty()).then(|| Entry::Answered {
+        row: "● Answered Ryuzi's questions:".into(),
+        result,
+    })
+}
+
+/// What the questions `items` leave once the user declined to answer them.
+pub(super) fn declined(items: &[Item]) -> Entry {
+    let row = |item: &Item| {
+        let labels = item.options.iter().map(|(label, _)| shown(label));
+        let labels = labels.collect::<Vec<_>>().join(" / ");
+        format!("· {} ({labels})", shown(&item.question))
+    };
+    Entry::Answered {
+        row: "● Declined to answer Ryuzi's questions:".into(),
+        result: items.iter().map(row).collect(),
     }
 }
 

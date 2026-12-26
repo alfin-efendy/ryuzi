@@ -257,8 +257,8 @@ pub(super) fn report_entry(from: &str, text: &str) -> Entry {
     }
 }
 
-/// The row a reopened Session shows for the text that told a report which came `during` a Turn,
-/// or started one (observer-review-120x40.json, reopened).
+/// The row of the report `text` told, one that came `during` a Turn or that starts one, live and
+/// in a reopened Session (observer-review-120x40.json, reopened).
 pub(super) fn replayed(text: &str, during: bool) -> Option<Entry> {
     reported(text, during).map(|report| report_entry(&report.from, &report.shown))
 }
@@ -273,10 +273,10 @@ mod tests {
     fn a_reopened_session_shows_a_reports_row() {
         let message = "<agent-message from=\"observer:w1\">\nLOOK\n</agent-message>";
         let prompt = advice("observer:w1", message, false);
-        let Some(Entry::ObserverReport { from, text }) = told_row(&prompt) else {
+        let Some(Entry::ObserverReport { from, text }) = background::told_row(&prompt) else {
             panic!("no row of a report");
         };
         assert_eq!((from.as_str(), text), ("observer:w1", prompt));
-        assert!(told_row("Look at the note.").is_none());
+        assert!(background::told_row("Look at the note.").is_none());
     }
 }

@@ -1,3 +1,4 @@
+use super::super::background_exit::{self, Choice, Kind, Work};
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, worktree_exit, Input};
@@ -65,8 +66,49 @@ impl Conversation {
         }
     }
 
-    pub(in super::super) fn ask_background_exit(&mut self) -> bool {
-        if self.turn_running() || self.modal() {
+    /// The work that ends with the shell, as the question at exit lists it
+    /// (exit-dialog-kinds-120x40.json): what runs in the background, not what a call of the
+    /// running Turn waits for (agent-front, call-keys).
+    pub(super) fn ending_work(&self) -> Vec<Work> {
+        let posted = self.board.tasks();
+        let posted = posted.iter().map(|task| {
+            let kind = match task.kind {
+                tools::board::Kind::Command => Kind::Shell,
+                tools::board::Kind::Monitor => Kind::Monitor,
+                tools::board::Kind::Call => Kind::Call,
+            };
+            (task.started, Work::task(kind, &task.description))
+        });
+        let agents = (self.agents.active.iter())
+            .filter(|agent| !self.agents.awaited.contains(&agent.task.id))
+            .map(|agent| &agent.shell)
+            .map(|agent| (agent.started, Work::task(Kind::Agent, &agent.description)));
+        // A teammate that waits for mail does no work.
+        let mates = self.agents.mates.team.members();
+        let mates = (mates.iter().filter(|mate| !mate.idle))
+            .map(|mate| (mate.started, Work::task(Kind::Teammate, &mate.description)));
+        let runs = self.workflows.running();
+        let runs = runs.map(|(started, about)| (started, Work::task(Kind::Workflow, about)));
+        let tasks = posted
+            .chain(agents)
+            
+            .chain(mates)
+            .chain(runs);
+        let zone = &crate::adapters::output::process::local_offset_ms;
+        let now = crate::adapters::output::process::now_ms() as i64;
+        let jobs = tools::judged(&self.judgement).ending_jobs(now, zone);
+        let jobs = jobs.iter().map(|job| Work::job(&job.schedule, &job.prompt));
+        background_exit::listed(tasks.collect(), jobs.collect())
+    }
+
+    /// Asks what becomes of the work that ends with the shell: `asked` how, `typed` being the line
+    /// of the command that did. Whether there is any.
+    pub(in super::super) fn ask_background_exit(
+        &mut self,
+        asked: background_exit::Asked,
+        typed: Option<String>,
+    ) -> bool {
+        if self.modal() {
             return false;
         }
         // The worktree's question, if there is one, takes this one's place
@@ -74,14 +116,21 @@ impl Conversation {
         if self.worktree().is_some() && !self.hosted {
             return false;
         }
-        self.snapshot_shells();
-        if self.footer_shells.is_empty() && self.footer_mcp.is_empty() {
+        let work = self.ending_work();
+        if work.is_empty() {
             return false;
         }
-        self.panel = Some(Panel::BackgroundExit(
-            super::super::background_exit::Dialog::open(&self.footer_shells, &self.footer_mcp),
-        ));
+        let dialog = background_exit::Dialog::open(work, asked, typed, self.can_move());
+        self.panel = Some(Panel::BackgroundExit(dialog));
         true
+    }
+
+    /// Whether the Session can go to the background: there is an agent view to find it in, it is
+    /// not there already, and it holds something its journal keeps, or can (chunk-91ax2v50.js
+    /// `XCc`).
+    fn can_move(&self) -> bool {
+        let kept = self.session_kept() || self.journal.is_some() && self.only_local_commands();
+        !self.agents.view_off && !self.hosted && kept && self.begun()
     }
 
     /// Whether a background agent runs: what `chat:killAgents` stops.
@@ -107,8 +156,20 @@ impl Conversation {
     }
 
     pub(in super::super) fn exit_confirmed(&self) -> bool {
-        matches!(&self.panel, Some(Panel::BackgroundExit(dialog)) if dialog.confirmed)
-            || self.worktree_answer().is_some()
+        self.exit_choice() == Some(Choice::Exit) || self.worktree_answer().is_some()
+    }
+
+    /// What the person chose at the question about the running work.
+    fn exit_choice(&self) -> Option<Choice> {
+        match &self.panel {
+            Some(Panel::BackgroundExit(dialog)) => dialog.chosen(),
+            _ => None,
+        }
+    }
+
+    /// Whether the person chose to move the Session to the background there.
+    pub(in super::super) fn move_chosen(&self) -> bool {
+        self.exit_choice() == Some(Choice::Move)
     }
 
     /// Asks what becomes of the Session's worktree.
@@ -402,6 +463,51 @@ fn moved_tail(row: &str) -> Option<usize> {
         .iter()
         .any(|kind| counted[at..].ends_with(kind))
         .then_some(at)
+}
+
+/// The row of what the notification `prompt` tells, when it comes and in a reopened Session
+/// (fixtures/terminal/reopened-call-kinds-120x100.json, told), or none for any other prompt: the
+/// summary of the end of a command, a monitor or a call, a workflow's failure with its lines
+/// joined (fixtures/background/workflow-shell-120x40.json, t-inline and t-throw), with how long an
+/// agent or a workflow took; a monitor's event, or the notice of its stop, as one row cut at the
+/// screen's edge, its lines joined by spaces (not measured), before the monitor's description
+/// (fixtures/background/bg-monitor-tty-120x40.json, MON_END: '● Monitor event: MON_1 · m';
+/// bg-monitor-persistent-120x40.json, PER_END: the expiry notice), and in the detailed transcript
+/// as its lines under the monitor's name; and an observer's report (observer-120x40.json,
+/// report-idle).
+pub(super) fn told_row(prompt: &str) -> Option<Entry> {
+    if let Some(report) = observers::replayed(prompt, false) {
+        return Some(report);
+    }
+    let summary = tools::monitor::unescape(bash::summary_of(prompt)?);
+    if let Some(event) = bash::event_of(prompt) {
+        let event = tools::monitor::unescape(event);
+        let named = summary.strip_prefix("Monitor event: \"");
+        let description = named.and_then(|named| named.strip_suffix('"'));
+        let shown = |text: &str| web_permission_text(text, false).into_owned();
+        let mut whole = format!("● {}", shown(&summary));
+        for line in event.lines() {
+            whole.push('\n');
+            whole += &shown(line);
+        }
+        let row = format!(
+            "● Monitor event: {} · {}",
+            shown(&event.replace('\n', " ")),
+            shown(description.unwrap_or(&summary))
+        );
+        return Some(Entry::Event { row, whole });
+    }
+    let notice = prompt.strip_prefix("<system-reminder>\n")?;
+    let row = match notice.starts_with(tools::workflow::NOTICE) {
+        true => super::workflows::end_row(&summary),
+        false => format!("● {}", web_permission_text(&summary, false)),
+    };
+    let took = (prompt.rsplit_once("<duration_ms>"))
+        .and_then(|(_, rest)| rest.split_once('<')?.0.parse().ok());
+    Some(Entry::Wrapped(match took {
+        Some(took) => format!("{row} · {}", duration(Duration::from_millis(took))),
+        None => row,
+    }))
 }
 
 /// The row of a call the person stopped, as the transcript shows it: its server named the tool,
@@ -1143,6 +1249,40 @@ fn decoration(content: &str, room: usize) -> String {
     cut
 }
 
+/// Says how to manage the background agents a Turn launched, whose rows end `transcript`, each named
+/// by one of the `titles`: a run of more than one becomes one row that names them all.
+pub(super) fn launches(titles: Vec<String>, transcript: &mut Vec<Entry>) {
+    let mut remaining = titles.len();
+    let mut end = transcript.len();
+    while remaining > 0 && end > 0 {
+        let mut start = end;
+        while start > 0 && end - start < remaining {
+            match &mut transcript[start - 1] {
+                Entry::Agent {
+                    managed,
+                    result: None,
+                    ..
+                } if !*managed => *managed = true,
+                _ => break,
+            }
+            start -= 1;
+        }
+        let count = end - start;
+        if count > 1 {
+            let mut rows = vec![format!(
+                "● {count} background agents launched (↓ to manage)"
+            )];
+            for (index, title) in titles[remaining - count..remaining].iter().enumerate() {
+                let branch = if index + 1 == count { "└" } else { "├" };
+                rows.push(format!("   {branch} {title}"));
+            }
+            transcript.splice(start..end, [Entry::Rows(rows)]);
+        }
+        remaining -= count;
+        end = start.saturating_sub(1);
+    }
+}
+
 impl Conversation {
     /// The background agents `subagentStatusLine` reads, in launch order.
     pub(in super::super) fn agent_tasks(&self) -> &[AgentTask] {
@@ -1646,36 +1786,7 @@ impl Conversation {
     /// one becomes one row that names them all.
     pub(super) fn draw_launches(&mut self, transcript: &mut Vec<Entry>) {
         self.agents.settle_awaited();
-        let titles = std::mem::take(&mut self.agents.launched);
-        let mut remaining = titles.len();
-        let mut end = transcript.len();
-        while remaining > 0 && end > 0 {
-            let mut start = end;
-            while start > 0 && end - start < remaining {
-                match &mut transcript[start - 1] {
-                    Entry::Agent {
-                        managed,
-                        result: None,
-                        ..
-                    } if !*managed => *managed = true,
-                    _ => break,
-                }
-                start -= 1;
-            }
-            let count = end - start;
-            if count > 1 {
-                let mut rows = vec![format!(
-                    "● {count} background agents launched (↓ to manage)"
-                )];
-                for (index, title) in titles[remaining - count..remaining].iter().enumerate() {
-                    let branch = if index + 1 == count { "└" } else { "├" };
-                    rows.push(format!("   {branch} {title}"));
-                }
-                transcript.splice(start..end, [Entry::Rows(rows)]);
-            }
-            remaining -= count;
-            end = start.saturating_sub(1);
-        }
+        launches(std::mem::take(&mut self.agents.launched), transcript);
     }
 
     /// Closes the question of a worker that is gone.
@@ -1970,6 +2081,62 @@ impl Transcript for AgentJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// fixtures/terminal/reopened-call-kinds-120x100.json, told: what a notification holds as
+    /// entities reads as it was written, and the detailed transcript has a monitor's event under
+    /// the monitor's name.
+    #[test]
+    fn a_notification_reads_as_the_row_of_what_it_tells() {
+        use tools::monitor::{escape, event_summary};
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/reopened-call-kinds-120x100.json"
+        ))
+        .unwrap();
+        let mut cases = fixture["cases"].as_array().unwrap().iter();
+        let told = cases.find(|case| case["case"] == "told").unwrap();
+        let recorded = |view: &str| -> Vec<&str> {
+            let rows = told[view].as_array().unwrap().iter();
+            rows.map(|row| row.as_str().unwrap())
+                .skip_while(|row| !row.starts_with("● Monitor event: "))
+                .take_while(|row| !row.is_empty())
+                .collect()
+        };
+        let event = |said: &str| {
+            let named = event_summary("watch <b> & c");
+            let event = bash::event_notice("m1", &named, &escape(said));
+            told_row(&bash::notification(&event)).unwrap()
+        };
+        let one = event("MON_1 & <x>");
+        assert_eq!(one.transcript_rows(120, false, false), recorded("ended"));
+        assert_eq!(one.transcript_rows(120, true, false), recorded("detail"));
+        let two = event("MON_1\nMON_2");
+        assert_eq!(
+            two.transcript_rows(120, false, false),
+            ["● Monitor event: MON_1 MON_2 · watch <b> & c"]
+        );
+        assert_eq!(
+            two.transcript_rows(120, true, false),
+            [recorded("detail")[0], "  MON_1", "  MON_2"]
+        );
+        let ended = |summary: &str, after: &str| {
+            let (file, after) = (Path::new("a1.output"), [after.to_owned()]);
+            let notice = bash::notice(bash::NOTICE, "a1", "", file, "completed", summary, &after);
+            told_row(&bash::notification(&notice))
+        };
+        let took = "<usage><duration_ms>65000</duration_ms></usage>";
+        let summary = "Agent \"Later &lt;task&gt; &amp; more\" finished";
+        assert_eq!(
+            ended(summary, took),
+            Some(Entry::Wrapped(
+                "● Agent \"Later <task> & more\" finished · 1m 5s".into()
+            ))
+        );
+        assert_eq!(
+            ended("Monitor \"m\" stream ended", "<event>last</event>"),
+            Some(Entry::Wrapped("● Monitor \"m\" stream ended".into()))
+        );
+        assert_eq!(told_row("Monitor event: typed"), None);
+    }
 
     #[test]
     fn a_decoration_holds_no_sequence_and_no_direction_mark() {

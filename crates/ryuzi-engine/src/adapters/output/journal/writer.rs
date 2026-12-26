@@ -17,7 +17,9 @@ use super::{backups, session_of, stays, Entrypoint, OpenError};
 use crate::application::session::{MessageDetail, ToolRecord};
 use crate::domain::action::Content;
 use crate::domain::context::{Count, Reading};
-use crate::domain::journal::{self, ModeOrigin, Record, Reopened, SavedMode, NO_RESPONSE};
+use crate::domain::journal::{
+    self, KeptResults, ModeOrigin, Record, Reopened, SavedMode, NO_RESPONSE,
+};
 use crate::domain::permission::Mode;
 use crate::domain::retry::Retrying;
 use crate::domain::session::{ContextAnchor, Message};
@@ -75,6 +77,8 @@ pub fn matches_recipient(reopened: &Reopened, recipient: Option<&str>, shell: bo
 pub struct Writer {
     pub(super) saved_mode: Option<SavedMode>,
     pub(super) saved_context: ContextAnchor,
+    /// What the journal keeps of the calls' results beside their records.
+    pub(super) saved_results: KeptResults,
     /// Last value and journal mark, including transitions that cannot restore.
     pub(super) last_mode: Option<(Mode, ModeOrigin)>,
     /// Common recipient of every valid record. A mixed or unbound history has none.
@@ -131,6 +135,7 @@ impl Writer {
         Writer {
             saved_mode: None,
             saved_context: ContextAnchor::default(),
+            saved_results: KeptResults::new(),
             last_mode: None,
             recipient: None,
             shell_binding: entrypoint == Entrypoint::Shell,
@@ -206,6 +211,7 @@ impl Writer {
         }
         writer.saved_mode = decoded.mode;
         writer.saved_context = decoded.context_anchor;
+        writer.saved_results = decoded.results;
         writer.last_mode = decoded.last_mode;
         writer.shell_binding |= decoded
             .recipient

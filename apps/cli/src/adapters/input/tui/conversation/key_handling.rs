@@ -1,3 +1,4 @@
+use super::super::background_exit::Asked;
 use super::*;
 
 impl Conversation {
@@ -24,7 +25,17 @@ impl Conversation {
             Some(Panel::Background(_)) => self.background_key(key, transcript),
             Some(Panel::BackgroundExit(dialog)) => {
                 if dialog.key(key) {
+                    let (asked, typed) = (dialog.asked, dialog.typed.take());
                     self.panel = None;
+                    if let Some(line) = typed {
+                        // The classic renderer has drawn the line above the question.
+                        let drawn = &mut Vec::new();
+                        let transcript = match asked {
+                            Asked::Classic => drawn,
+                            _ => transcript,
+                        };
+                        self.keep_command(&line, "exit", "", hand_over::NO_CONTENT, transcript);
+                    }
                 }
             }
             Some(Panel::WorktreeExit(dialog)) => {
@@ -226,18 +237,15 @@ impl Conversation {
                                 .unwrap_or_else(|p| p.into_inner());
                             // A reopened Session does not offer all of the journal's prompts.
                             let oldest = self.points.first().map_or(0, |p| p.index);
-                            self.points.clear();
-                            *transcript = self::transcript(
-                                &branch.records,
-                                self.places.as_ref(),
-                                &self.mcp,
-                                &journal,
-                                &mut self.points,
-                                self.classic,
-                                None,
-                            );
-                            self.points.retain(|p| p.index >= oldest);
-                            resolve_points(&mut self.points, branch, &journal);
+                            let mut points = Vec::new();
+                            let (places, mcp) = (self.places.as_ref(), &self.mcp);
+                            let (flat, classic) = (self.flat, self.classic);
+                            let records =
+                                Replayed::session(branch, &journal, places, mcp, flat, classic);
+                            (*transcript, _) = self::transcript(records, &mut points);
+                            points.retain(|p| p.index >= oldest);
+                            resolve_points(&mut points, branch, &journal);
+                            self.points = points;
                         } else {
                             transcript.truncate(point_transcript);
                             self.points.truncate(at);
@@ -692,7 +700,7 @@ impl Conversation {
                 }
                 if key == Key::CtrlB {
                     if let Some(running) = &mut self.running {
-                        if let Some(call) = &mut running.call {
+                        if let Some(call) = &mut running.calls.call {
                             call.move_pending = call.move_drawn
                                 && call.phase == Phase::Running
                                 && !running.cancel.is_cancelled()
@@ -718,7 +726,7 @@ impl Conversation {
                         // notified-pair and notified-escape).
                         let handled = running.cancel.escape(self.detailed, replace);
                         if running.waiting.take().is_some() {
-                            if let Some(call) = &mut running.call {
+                            if let Some(call) = &mut running.calls.call {
                                 call.phase = Phase::Stopped;
                             }
                         }
@@ -839,7 +847,7 @@ impl Conversation {
                 answer => answer,
             };
             // Escape can arrive before the worker's Running notification.
-            if let Some(call) = &mut running.call {
+            if let Some(call) = &mut running.calls.call {
                 match given {
                     Answer::PlanEntered => call.phase = Phase::PlanEntered,
                     Answer::Yes | Answer::YesWith(_) | Answer::Granted(..) => {
@@ -849,7 +857,7 @@ impl Conversation {
                 }
             }
             if let Answer::YesWith(words) = given {
-                running.said = Some(words.clone());
+                running.calls.said = Some(words.clone());
             }
         }
         let _ = prompt.reply.send(answer);
