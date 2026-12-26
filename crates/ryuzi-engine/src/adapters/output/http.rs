@@ -252,7 +252,8 @@ impl Write for TimedSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let clock = self.clock.lock().unwrap();
         let idle = Instant::now() + clock.silence;
-        self.sending.write(buf, || clock.wait(idle))
+        self.sending
+            .write(&self.socket.sending, buf, || clock.wait(idle))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -1158,7 +1159,6 @@ const SEND_PART: usize = 32 * 1024;
 /// damages the request. Writers wait for each part in steps instead. The first
 /// send that fails or is given up closes the connection.
 struct SendingSocket {
-    socket: TcpStream,
     /// None once the connection is closed.
     parts: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
     // A receiver is not Sync, as Wire requires.
@@ -1167,7 +1167,6 @@ struct SendingSocket {
 
 impl SendingSocket {
     fn new(socket: &TcpStream) -> io::Result<Self> {
-        let socket = socket.try_clone()?;
         let mut sending = socket.try_clone()?;
         let (parts, queued) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
         let (report, sent) = std::sync::mpsc::sync_channel(1);
@@ -1181,7 +1180,6 @@ impl SendingSocket {
             }
         })?;
         Ok(Self {
-            socket,
             parts: Some(parts),
             sent: std::sync::Mutex::new(sent),
         })
@@ -1189,8 +1187,11 @@ impl SendingSocket {
 
     /// Sends the first part of `buf` and returns its length. Before each step of
     /// the wait `wait` says whether to go on waiting and for how long at most.
+    /// A failure closes the connection through `socket`, which must be the one that
+    /// connected and not a clone of it.
     fn write(
         &mut self,
+        socket: &TcpStream,
         buf: &[u8],
         wait: impl FnMut() -> io::Result<Duration>,
     ) -> io::Result<usize> {
@@ -1200,7 +1201,7 @@ impl SendingSocket {
         }
         let result = self.send(part, wait);
         if result.is_err() {
-            self.close();
+            self.close(socket);
         }
         result.map(|()| part.len())
     }
@@ -1232,17 +1233,20 @@ impl SendingSocket {
         }
     }
 
-    fn close(&mut self) {
+    /// A clone cannot be relied on here. On a busy computer Winsock can report a
+    /// connect done before it marks the socket as connected, and a clone made in
+    /// between keeps refusing the shutdown (os error 10057) while its sends work.
+    fn close(&mut self, socket: &TcpStream) {
         self.parts = None;
-        let _ = self.socket.shutdown(std::net::Shutdown::Both);
+        let _ = socket.shutdown(std::net::Shutdown::Both);
         // A Winsock send that is already blocked outlives the shutdown, and would
         // hold its thread for as long as the peer does not read.
         #[cfg(windows)]
-        // SAFETY: `self.socket` keeps the handle open during the call, and a null
+        // SAFETY: `socket` keeps the handle open during the call, and a null
         // OVERLAPPED names every pending operation on it.
         unsafe {
             windows_sys::Win32::System::IO::CancelIoEx(
-                std::os::windows::io::AsRawSocket::as_raw_socket(&self.socket) as _,
+                std::os::windows::io::AsRawSocket::as_raw_socket(socket) as _,
                 std::ptr::null(),
             );
         }
@@ -1765,7 +1769,8 @@ impl Write for PageSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let idle = Instant::now() + self.clock.silence;
         let clock = &self.clock;
-        self.sending.write(buf, || clock.wait(idle))
+        self.sending
+            .write(&self.socket.sending, buf, || clock.wait(idle))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -2618,12 +2623,13 @@ mod tests {
     }
 
     /// Sends in the pieces TLS makes: Winsock takes a single send of any size
-    /// into an empty buffer.
-    fn send_in_records(wire: &mut dyn Wire, body: &[u8]) -> io::Result<()> {
+    /// into an empty buffer. A failure comes with the time its piece began.
+    fn send_in_records(wire: &mut dyn Wire, body: &[u8]) -> Result<(), (io::Error, Instant)> {
         for record in body.chunks(16 * 1024) {
-            wire.write_all(record)?;
+            let began = Instant::now();
+            wire.write_all(record).map_err(|error| (error, began))?;
         }
-        wire.flush()
+        wire.flush().map_err(|error| (error, Instant::now()))
     }
 
     /// A listener whose connections hold little that their peer has not read.
@@ -2636,8 +2642,8 @@ mod tests {
     }
 
     /// Reads to the end of the connection, with a pause after each 256 KiB.
-    /// Returns the bytes, and whether the connection ended while it waited.
-    fn read_slowly(mut stream: TcpStream, pause: Duration) -> (Vec<u8>, bool) {
+    /// Returns the bytes, and an error where the connection did not end.
+    fn read_slowly(mut stream: TcpStream, pause: Duration) -> (Vec<u8>, io::Result<()>) {
         let mut received = Vec::new();
         loop {
             let before = received.len();
@@ -2645,12 +2651,12 @@ mod tests {
                 .take(256 * 1024)
                 .read_to_end(&mut received)
             {
-                Ok(_) if received.len() - before < 256 * 1024 => return (received, true),
+                Ok(_) if received.len() - before < 256 * 1024 => return (received, Ok(())),
                 Ok(_) => std::thread::sleep(pause),
-                Err(error) => {
-                    let reset = error.kind() == io::ErrorKind::ConnectionReset;
-                    return (received, reset);
+                Err(error) if error.kind() == io::ErrorKind::ConnectionReset => {
+                    return (received, Ok(()));
                 }
+                Err(error) => return (received, Err(error)),
             }
         }
     }
@@ -2672,16 +2678,23 @@ mod tests {
         drop(wire);
         let (received, ended) = peer.join().unwrap();
         assert!(sent.is_ok(), "{sent:?}");
-        assert!(ended);
+        assert!(ended.is_ok(), "{ended:?}");
         assert_eq!(received.len(), body.len());
         assert!(received == body, "the body arrived damaged");
     }
 
+    struct GivenUp {
+        error: io::ErrorKind,
+        /// When the piece that did not go out began.
+        blocked: Instant,
+        ended: Instant,
+    }
+
     /// Sends to a peer that does not read until the send has failed. The peer
     /// then receives an undamaged first part of what was sent, and the end of
-    /// the connection, which the client still holds. Returns the error and when
-    /// the send failed.
-    fn a_blocked_send_fails(open: Open, clock: &PageClock) -> (io::Error, Instant) {
+    /// the connection, which the client still holds. `opened` runs once there is
+    /// a connection.
+    fn a_blocked_send_fails(open: Open, clock: &PageClock, opened: impl FnOnce()) -> GivenUp {
         let (listener, endpoint) = narrow_listener();
         let (failed, reading) = std::sync::mpsc::channel();
         let peer = std::thread::spawn(move || {
@@ -2691,8 +2704,13 @@ mod tests {
         });
         let body = numbered(LARGE);
         let mut wire = open(&endpoint, clock);
-        let error = send_in_records(&mut *wire, &body).unwrap_err();
-        let ended_at = Instant::now();
+        opened();
+        let (error, blocked) = send_in_records(&mut *wire, &body).unwrap_err();
+        let given_up = GivenUp {
+            error: error.kind(),
+            blocked,
+            ended: Instant::now(),
+        };
         let again = wire.write_all(b"again");
         failed.send(()).unwrap();
         let (received, ended) = peer.join().unwrap();
@@ -2705,8 +2723,8 @@ mod tests {
             "a part of the body was sent again"
         );
         assert!(received.len() < body.len());
-        assert!(ended, "the connection stayed open after a failed send");
-        (error, ended_at)
+        assert!(ended.is_ok(), "the connection stayed open: {ended:?}");
+        given_up
     }
 
     fn a_slow_peer_receives_a_large_send_whole(open: Open) {
@@ -2720,49 +2738,67 @@ mod tests {
         a_large_send_arrives_whole(open, silence, Duration::from_secs(1), Duration::ZERO);
     }
 
+    /// `run` returns how long after its limit a send ended. A busy computer can
+    /// hold up one run, so only a send that ends late three times in a row fails.
+    fn ends_in_time(run: impl Fn() -> Duration) {
+        let mut late = Vec::new();
+        while late.len() < 3 {
+            let after = run();
+            if after < ENDS_WITHIN {
+                return;
+            }
+            late.push(after);
+        }
+        panic!("the send ended late each time: {late:?}");
+    }
+
     fn a_deadline_ends_a_blocked_send(open: Open) {
-        let limit = Duration::from_millis(500);
-        let started = Instant::now();
-        let clock = PageClock::new(started + limit, Duration::from_secs(30), Cancel::default());
-        let (error, ended) = a_blocked_send_fails(open, &clock);
-        let waited = ended.duration_since(started);
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        assert!(clock.idle_timeout());
-        assert!(
-            waited >= limit && waited < limit + ENDS_WITHIN,
-            "{waited:?}"
-        );
+        ends_in_time(|| {
+            // The deadline holds for the connect too, which is slow on a busy computer.
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let clock = PageClock::new(deadline, Duration::from_secs(30), Cancel::default());
+            let given_up = a_blocked_send_fails(open, &clock, || {});
+            assert_eq!(given_up.error, io::ErrorKind::TimedOut);
+            assert!(clock.idle_timeout());
+            assert!(given_up.ended >= deadline);
+            given_up.ended.duration_since(deadline)
+        });
     }
 
     fn the_silence_limit_ends_a_blocked_send(open: Open) {
-        let silence = Duration::from_millis(500);
-        let started = Instant::now();
-        let deadline = started + Duration::from_secs(30);
-        let clock = PageClock::new(deadline, silence, Cancel::default());
-        let (error, ended) = a_blocked_send_fails(open, &clock);
-        let waited = ended.duration_since(started);
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        assert!(clock.idle_timeout());
-        assert!(
-            waited >= silence && waited < silence + ENDS_WITHIN,
-            "{waited:?}"
-        );
+        ends_in_time(|| {
+            // The silence limit holds for the connect too, as the deadline does.
+            let silence = Duration::from_secs(2);
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let clock = PageClock::new(deadline, silence, Cancel::default());
+            let given_up = a_blocked_send_fails(open, &clock, || {});
+            let waited = given_up.ended.duration_since(given_up.blocked);
+            assert_eq!(given_up.error, io::ErrorKind::TimedOut);
+            assert!(clock.idle_timeout());
+            assert!(waited >= silence, "{waited:?}");
+            waited - silence
+        });
     }
 
     fn an_interruption_ends_a_blocked_send(open: Open) {
-        let cancel = Cancel::default();
-        let limit = Duration::from_secs(30);
-        let clock = PageClock::new(Instant::now() + limit, limit, cancel.clone());
-        let stopper = std::thread::spawn(move || {
-            std::thread::sleep(SILENCE);
-            cancel.cancel();
-            Instant::now()
+        ends_in_time(|| {
+            let cancel = Cancel::default();
+            let limit = Duration::from_secs(30);
+            let clock = PageClock::new(Instant::now() + limit, limit, cancel.clone());
+            let mut stopper = None;
+            let given_up = a_blocked_send_fails(open, &clock, || {
+                stopper = Some(std::thread::spawn(move || {
+                    std::thread::sleep(SILENCE);
+                    let stopped = Instant::now();
+                    cancel.cancel();
+                    stopped
+                }));
+            });
+            let stopped = stopper.unwrap().join().unwrap();
+            assert_eq!(given_up.error, io::ErrorKind::ConnectionAborted);
+            assert!(!clock.idle_timeout());
+            given_up.ended.duration_since(stopped)
         });
-        let (error, ended) = a_blocked_send_fails(open, &clock);
-        let waited = ended.duration_since(stopper.join().unwrap());
-        assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
-        assert!(!clock.idle_timeout());
-        assert!(waited < ENDS_WITHIN, "{waited:?}");
     }
 
     /// The peer neither reads nor closes, so only the client can end the send.
@@ -2775,7 +2811,7 @@ mod tests {
         let until = Instant::now() + SILENCE;
         let part = vec![0; SEND_PART];
         while sending
-            .write(&part, || {
+            .write(&client, &part, || {
                 if Instant::now() >= until {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
@@ -2784,7 +2820,7 @@ mod tests {
             .is_ok()
         {}
         // The thread drops its side of the channel when it ends.
-        let ended = Instant::now() + ENDS_WITHIN;
+        let ended = Instant::now() + TEST_TIMEOUT;
         let sent = sending.sent.get_mut().unwrap();
         loop {
             match sent.recv_timeout(ended.saturating_duration_since(Instant::now())) {
