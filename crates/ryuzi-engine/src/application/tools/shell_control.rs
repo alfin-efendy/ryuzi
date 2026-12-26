@@ -608,6 +608,9 @@ impl<E: Effects> Actions<E> {
                 }
                 batch.push(next);
             }
+        } else if batch[0].told == Told::Report {
+            // Reports that wait together are told together (observer-review-120x40.json, two).
+            batch.extend(std::iter::from_fn(|| self.report_notification()));
         }
         batch
     }

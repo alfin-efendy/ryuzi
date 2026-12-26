@@ -1126,17 +1126,16 @@ impl<E: Effects> Actions<E> {
         let Some(tap) = &mut self.tap else {
             return;
         };
-        let text = match prompt {
-            Message::User(text) => text.clone(),
-            Message::ExpandedPrompt { line, .. } => line.clone(),
+        let texts: Vec<&str> = match prompt {
+            Message::User(text) => vec![text],
+            Message::ExpandedPrompt { line, .. } => vec![line],
             Message::UserBlocks(blocks) => (blocks.iter())
                 .filter_map(|block| match block {
                     Content::Text(text) => Some(text.as_str()),
                     _ => None,
                 })
-                .collect::<Vec<_>>()
-                .join("\n"),
-            _ => String::new(),
+                .collect(),
+            _ => Vec::new(),
         };
         if setting_up && observing.shell {
             // The sub-agents' observers are not told the prompt as the task they work for.
@@ -1145,24 +1144,36 @@ impl<E: Effects> Actions<E> {
             return;
         }
         if user {
-            tap.begin(Some(text));
+            tap.begin(Some(texts.join("\n")));
             return;
         }
         tap.begin(None);
-        let sender = {
+        // Several reports can start one Turn, each in a text of its own.
+        let (mut reports, mut others) = (Vec::new(), Vec::new());
+        {
             let mut hub = observing.hub();
-            let at = hub.handed.iter().position(|(handed, _)| *handed == text);
-            at.map(|at| hub.handed.remove(at).1)
-        };
-        let source = match sender {
-            Some(sender) if tap.has_observer(&sender) => {
-                tap.muted = true;
-                return;
+            for text in texts {
+                match hub.handed.iter().position(|(handed, _)| handed == text) {
+                    Some(at) => reports.push(hub.handed.remove(at)),
+                    None => others.push(text),
+                }
             }
-            Some(_) => "observer",
-            None => "task-notification",
-        };
-        tap.add(Item::Told { source, text });
+        }
+        let count = reports.len();
+        reports.retain(|(_, sender)| !tap.has_observer(sender));
+        // Nothing but reports of its own observers started it: were it told to them, they could
+        // report on it for ever (observer-review-120x40.json, two).
+        tap.muted = count > 0 && reports.is_empty() && others.is_empty();
+        if !others.is_empty() {
+            tap.add(Item::Told {
+                source: "task-notification",
+                text: others.join("\n"),
+            });
+        }
+        for (text, _) in reports {
+            let source = "observer";
+            tap.add(Item::Told { source, text });
+        }
     }
 
     /// The main conversation's Turn ended for `reason`.
@@ -1204,7 +1215,8 @@ impl<E: Effects> Actions<E> {
     }
 
     /// The oldest report that waits for the main conversation while no Turn of it runs, as the
-    /// notification whose Turn tells it.
+    /// notification whose Turn tells it. Print mode tells all that wait as one, under the first
+    /// one's observer (observer-review-print.json, print-two).
     pub(in super::super) fn report_notification(&mut self) -> Option<Notification> {
         let observing = self.agents.observing.as_ref()?;
         let mut hub = observing.hub();
@@ -1212,7 +1224,16 @@ impl<E: Effects> Actions<E> {
             .reports
             .iter()
             .position(|report| report.target.is_none())?;
-        let report = hub.reports.remove(at)?;
+        let mut report = hub.reports.remove(at)?;
+        if !observing.shell {
+            let (more, kept): (VecDeque<Sent>, _) =
+                (hub.reports.drain(..)).partition(|report| report.target.is_none());
+            hub.reports = kept;
+            for other in more {
+                report.message.push('\n');
+                report.message.push_str(&other.message);
+            }
+        }
         let prompt = advice(&report.from, &report.message, false);
         hub.handed.push((prompt.clone(), report.sender.clone()));
         let ended = Background {
@@ -1471,7 +1492,7 @@ mod tests {
     fn a_cleared_conversation_retires_its_observers() {
         let mut memory = Memory::default();
         let (mut actions, observing, deliveries) = lead(&mut memory);
-        let mut turn = |actions: &mut Actions<&mut Memory>, prompt: &str| {
+        let turn = |actions: &mut Actions<&mut Memory>, prompt: &str| {
             actions.observed_turn_begins(&Message::User(prompt.into()), true);
             actions.observed_turn_ends("completed");
         };
@@ -1500,7 +1521,11 @@ mod tests {
         let running = |row: &Row| row.state == Shown::Running;
         assert!(observing.rows().len() == 2 && observing.rows().iter().all(running));
         for observer in &watching {
-            assert!(!lock(&observer.state).cancel.as_ref().unwrap().is_cancelled());
+            assert!(!lock(&observer.state)
+                .cancel
+                .as_ref()
+                .unwrap()
+                .is_cancelled());
             assert_eq!(digest(observer, &observing), None);
             let segment = Segment {
                 items: Vec::new(),
@@ -1529,6 +1554,81 @@ mod tests {
         }
         assert_eq!(reported(message), None);
         assert_eq!(reported("Look at the note."), None);
+    }
+
+    /// Two observers that report on every digest cost each one delivery and one report for a
+    /// Turn, however long the Session idles: their reports go together in one Turn, of which
+    /// neither is told (observer-review-120x40.json, two; observer-review-print.json,
+    /// print-two). A report of a worker's observer beside them is told, and theirs not
+    /// (chunk-7pst6nva.js, `su`; the two together not measured).
+    #[test]
+    fn reports_that_wait_together_start_one_turn_that_no_observer_is_told() {
+        for shell in [true, false] {
+            let mut memory = Memory::default();
+            let (mut actions, _, _) = lead(&mut memory);
+            if shell {
+                actions.judged().entrypoint = Entrypoint::Shell;
+            }
+            let (started, deliveries) = channel();
+            let started = Mutex::new(started);
+            actions.observe_with(Arc::new(move |_, observer| {
+                lock(&started).send(observer).unwrap();
+            }));
+            let observing = actions.observers().unwrap();
+            // The shell's first Turn is not observed.
+            for prompt in ["FIRST", "SECOND"].iter().skip(usize::from(!shell)) {
+                actions.observed_turn_begins(&Message::User(prompt.to_string()), true);
+                actions.observed_turn_ends("completed");
+            }
+            let watching: Vec<_> = deliveries.try_iter().collect();
+            assert_eq!(watching.len(), 2);
+            let report = |target: Option<&str>, sender: &str, kind: &str| Sent {
+                target: target.map(str::to_owned),
+                sender: sender.to_owned(),
+                from: format!("observer:{kind}"),
+                message: format!(
+                    "<agent-message from=\"observer:{kind}\">\nOF_{kind}\n</agent-message>"
+                ),
+            };
+            for with_a_workers in [false, true] {
+                for observer in &watching {
+                    let own = report(None, &observer.id, &observer.kind);
+                    observing.hub().reports.push_back(own);
+                }
+                let elsewhere = report(Some("a7"), "a8", "w1");
+                observing.hub().reports.push_back(elsewhere);
+                if with_a_workers {
+                    observing.hub().reports.push_back(report(None, "a9", "w3"));
+                }
+                let batch = actions.notification_batch();
+                assert!(batch.iter().all(|told| told.told == Told::Report));
+                let count = if with_a_workers { 3 } else { 2 };
+                assert_eq!(batch.len(), if shell { count } else { 1 });
+                let told: String = batch.iter().map(|told| told.prompt.as_str()).collect();
+                assert_eq!(told.matches("\nOF_").count(), count, "{told}");
+                assert!(actions.notification_batch().is_empty());
+                assert_eq!(observing.hub().reports.len(), 1);
+                observing.hub().reports.clear();
+
+                for observer in &watching {
+                    while lock(&observer.state).delivering {
+                        digest(observer, &observing);
+                    }
+                }
+                let blocks = batch.into_iter().map(|told| Content::Text(told.prompt));
+                actions.observed_turn_begins(&Message::UserBlocks(blocks.collect()), false);
+                actions.observed_turn_ends("completed");
+                assert!(observing.hub().handed.is_empty());
+                let sent: Vec<_> = deliveries.try_iter().collect();
+                let expected = if shell && with_a_workers { 2 } else { 0 };
+                assert_eq!(sent.len(), expected, "shell {shell}, {with_a_workers}");
+                for observer in sent {
+                    let digest = digest(&observer, &observing).unwrap();
+                    let told = digest.contains("OF_w3") && !digest.contains("OF_w1");
+                    assert!(told, "{digest}");
+                }
+            }
+        }
     }
 
     /// The last delivery can end between print mode's two looks, whether anything runs and
