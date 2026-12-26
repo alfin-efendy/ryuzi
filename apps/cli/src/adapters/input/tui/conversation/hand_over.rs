@@ -188,13 +188,14 @@ impl Conversation {
 
     /// Asks the service to take the Session, as [`Self::handed_launch`] describes it.
     fn hand_over(&mut self, asker: Asker, prompt: &str, session: &str, workspace: &Path) {
-        self.keep_local_commands();
+        let kept = self.keep_local_commands();
         let launch = self.handed_launch(&asker, prompt, session, workspace);
         let short = launch.short().to_owned();
         let (sender, answer) = mpsc::channel();
         let service = self.service;
         thread::spawn(move || {
-            let _ = sender.send(service(Path::new(&launch.workspace), &launch));
+            let held = kept.and_then(|()| service(Path::new(&launch.workspace), &launch));
+            let _ = sender.send(held);
         });
         self.panel = Some(Panel::Backgrounding(Backgrounding {
             asker,
@@ -206,16 +207,13 @@ impl Conversation {
 
     /// Writes the commands of shell mode that ran before the first prompt, which the journal does
     /// not hold until then, for the copy to hold them.
-    fn keep_local_commands(&self) {
+    fn keep_local_commands(&self) -> Result<(), String> {
         if self.running.is_some() || self.session_kept() {
-            return;
+            return Ok(());
         }
-        let (mask, recipient) = (self.credential_mask(), self.recipient(true));
-        self.record(|journal| {
-            journal.protect(mask);
-            journal.bind_recipient(recipient.as_deref());
+        self.try_record(|journal| {
             (self.chat.history().iter()).try_for_each(|message| journal.message(message))
-        });
+        })
     }
 
     /// The request that hands the Session `session` in `workspace` over as a copy, or, where it

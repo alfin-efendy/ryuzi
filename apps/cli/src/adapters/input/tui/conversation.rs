@@ -3742,6 +3742,35 @@ mod tests {
         assert!(!view.only_local_commands());
     }
 
+    /// A Session of shell mode's commands is written as it is handed over. The service would find
+    /// nothing to open where that fails, so it is not asked.
+    #[test]
+    fn a_session_that_cannot_be_written_is_not_handed_over() {
+        struct Full;
+        impl crate::application::session::Journal for Full {
+            fn append(&mut self, _: &Record) -> Result<(), String> {
+                Err("The disk is full.".into())
+            }
+        }
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        view.chat
+            .append_local(Message::UserBlocks(vec![Content::Text(
+                "<bash-input>npm test</bash-input>".into(),
+            )]));
+        view.open_journal(Recorder::new(Box::new(Full)), &Reopened::default());
+        view.service = |_, _| Err("The service was asked.".into());
+        view.leave_for_agents(&[], "session", std::path::Path::new("ws"));
+        let mut transcript = Vec::new();
+        let until = Instant::now() + Duration::from_secs(10);
+        while transcript.is_empty() && Instant::now() < until {
+            assert_eq!(view.handed_off(&mut transcript), None);
+            thread::yield_now();
+        }
+        let refused = "Couldn't open the agent view: The disk is full.";
+        assert_eq!(transcript, [Entry::Notice(refused.into())]);
+    }
+
     #[test]
     fn combo_shell_keeps_one_refusal_notice_after_an_answer() {
         use crate::adapters::output::recording::Recording;
