@@ -19,7 +19,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, composer_header, fixture_rows,
-    forward, header_row, inverse_cells, keys, keys_apart, quick, row, sleep, substitute, text,
+    forward, header_row, inverse_cells, keys, keys_apart, quick, raw, row, sleep, substitute, text,
     tree, wait_exit, wait_for, wait_for_within, wait_gone, Probe, Step, COMMAND, DUMMY_KEY,
     PRODUCT, TEMPORARY, VERSION,
 };
@@ -1667,7 +1667,9 @@ fn two_launches_granting_trust_at_once_keep_both_records() {
             keys_apart("accept", &["Down", "Enter"], 50),
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
             sleep("stay", stay),
-            keys_apart("ctrl-c", &["Ctrl+C", "Ctrl+C"], 100),
+            // One write: the exit window runs from the shell's reading of the first press to its
+            // reading of the second, which two writes do not bound on a busy machine.
+            raw("ctrl-c", "\x03\x03"),
             wait_exit("exit"),
         ]
     };

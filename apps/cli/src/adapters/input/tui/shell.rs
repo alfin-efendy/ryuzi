@@ -1568,13 +1568,19 @@ impl Shell<'_> {
     /// Runs `/background`, typed as `line` with `prompt`.
     fn background(&mut self, line: String, prompt: &str) {
         self.begin_submission();
-        self.conversation.background(
+        let notice = self.conversation.background(
             line,
             prompt,
             &self.session,
             &self.workspace,
             &mut self.transcript,
         );
+        if let Some(notice) = notice {
+            // Recorded up for more than 6.5 s, and gone by the Turn's end 8.4 s after the command.
+            let period = std::time::Duration::from_secs(8);
+            self.composer
+                .post_key_notice(notice, Instant::now(), period);
+        }
     }
 
     /// Runs `command`, typed in shell mode, sending its output to the Model at once unless

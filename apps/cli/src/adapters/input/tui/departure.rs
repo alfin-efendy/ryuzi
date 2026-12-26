@@ -172,8 +172,8 @@ impl Shell<'_> {
         let goes = |prompt: &Draft| prompt.sent_images().is_empty();
         let queued = (self.queue.iter())
             .filter(|effect| !matches!(effect, Effect::Submit(prompt) if goes(prompt)));
-        let compacting = (self.conversation.compacted_for()).filter(|prompt| !goes(prompt));
-        match queued.count() + compacting.into_iter().count() {
+        let unrecorded = (self.conversation.unrecorded_prompt()).filter(|prompt| !goes(prompt));
+        match queued.count() + unrecorded.into_iter().count() {
             0 => None,
             1 => Some(("1 queued command".to_owned(), "it")),
             count => Some((format!("{count} queued commands"), "them")),
@@ -181,10 +181,10 @@ impl Shell<'_> {
     }
 
     /// Hands the Session over with the prompts that wait, first the one that waits for an automatic
-    /// compaction.
+    /// compaction or for its hooks.
     fn depart(&mut self) {
         self.conversation.departure = None;
-        let mut prompts = Vec::from_iter(self.conversation.compacted_for().cloned());
+        let mut prompts = Vec::from_iter(self.conversation.unrecorded_prompt().cloned());
         prompts.extend(waiting_prompts(&self.queue));
         self.conversation
             .leave_for_agents(&prompts, &self.session, &self.workspace);

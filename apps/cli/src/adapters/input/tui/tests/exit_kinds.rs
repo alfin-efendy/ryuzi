@@ -711,6 +711,50 @@ fn a_running_turn_is_moved_at_once() {
     assert!(block.ends_with(named), "{block}");
 }
 
+/// hook-move and hook-first-move: a prompt its hooks still look at stays behind and names nothing.
+/// What came before it goes along, a command of shell mode too, which no journal holds until then.
+#[test]
+fn a_prompt_its_hooks_look_at_stays_behind() {
+    fn refused(_: &Path, launch: &Launch) -> Result<Held, String> {
+        Err(launch.to_json().to_string())
+    }
+    for (case, before) in [
+        ("hook-move", "Run it."),
+        ("hook-first-move", "(backgrounded)"),
+    ] {
+        let scratch = Scratch::new(&format!("exit-kinds-{case}"));
+        let mut boot = Boot::default();
+        let hook = "case $(cat) in *HELD*) until test -e go; do sleep 0.1; done;; esac";
+        let hooks = json!({"UserPromptSubmit": [lifecycle_hooks::group(hook)]});
+        let turns = vec![text("STARTED-DONE")];
+        let (mut shell, record) = lifecycle_hooks::lifecycle(&mut boot, &scratch, hooks, turns);
+        plant(&record, job("*/7 * * * *", "Say the tick word."));
+        if case == "hook-move" {
+            shell.prompt(before);
+        } else {
+            let (now, transcript) = (Instant::now(), &mut shell.transcript);
+            (shell.conversation).run_shell("npm test".into(), false, now, transcript);
+            shell.wait(|shell| !shell.conversation.busy());
+        }
+        shell.enter("HELD_PROMPT");
+        let (_, ending) = moved(&mut shell, refused, "/exit");
+        let refusal = ending.block.unwrap();
+        let launch = refusal.lines().find(|line| line.starts_with('{')).unwrap();
+        let launch = Launch::from_json(&serde_json::from_str(launch).unwrap()).unwrap();
+        assert_eq!(launch.prompt, None, "{case}");
+        assert_eq!(launch.handed.unwrap().intent, before, "{case}");
+        assert!(launch.resumed.is_some(), "{case}");
+        let journal = std::fs::read_to_string(scratch.0.join("new.jsonl")).unwrap();
+        assert!(!journal.contains("HELD_PROMPT"), "{case}: {journal}");
+        let kept = if case == "hook-move" {
+            before
+        } else {
+            "<bash-input>npm test"
+        };
+        assert_eq!(journal.matches(kept).count(), 1, "{case}: {journal}");
+    }
+}
+
 /// move-ctrlc and move-twice: no key takes the Session back while the service is asked for it.
 #[test]
 fn keys_do_nothing_while_the_session_moves() {

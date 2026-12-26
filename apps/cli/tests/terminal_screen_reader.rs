@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use common::json::{quote, Json};
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, inverse_cells, keys, post, quick, resize, sleep, text, wait_for,
+    acting, exit_by_ctrl_c_twice, inverse_cells, keys, post, quick, resize, sleep, text, wait_for,
     wait_for_within, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
 };
 
@@ -887,6 +887,34 @@ fn send(tag: &str, prompt: &str) -> Vec<Step> {
     ]
 }
 
+/// `steps`, with the snapshot of each step of `labels` taken once its recorded lines are drawn:
+/// one taken as soon as a key's output pauses can still show the line before the key. The lines
+/// waited for are the last ones, after any that this run words or wraps in its own way.
+fn settled(launch: &Json, labels: &[&str], steps: Vec<Step>) -> Vec<Step> {
+    let drawn = |step: Step| {
+        let label = step.label();
+        if !labels.contains(&label.as_str()) {
+            return vec![step];
+        }
+        let lines = expected_rows(snapshot(launch, &label), Path::new("{workspacePath}"));
+        let mut lines: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
+        if let Some(at) = lines.iter().rposition(|line| line.contains('{')) {
+            let wrapped = is_choice(&lines[at]);
+            let after = lines[at + 1..].iter();
+            let rest =
+                after.take_while(|line| wrapped && !is_choice(line) && !line.starts_with(ANSWER));
+            lines.drain(..=at + rest.count());
+        }
+        // The draft's line comes back with the end of a Turn, which its step waits for.
+        if lines.last().is_none_or(|line| line.starts_with('$')) {
+            return vec![step];
+        }
+        let lines = lines.join("\n") + "\n";
+        vec![acting(step), wait_for(&label, &lines)]
+    };
+    steps.into_iter().flat_map(drawn).collect()
+}
+
 /// The steps of a prompt answered after it is drawn: key 1, Backspace, key 1, then Enter.
 fn digit_steps(tag: &str) -> Vec<Step> {
     vec![
@@ -1019,6 +1047,7 @@ fn assert_active(capture: &Capture, launch: &Json, label: &str, prompt: &str, ws
 fn a_question_takes_its_digits_until_enter() {
     let fixture = common::fixture(QUESTIONS);
     let launch = question_launch(&fixture, "question");
+    let labels = ["q-ask", "q-1", "q-bs", "q-1b", "q-done"];
     let (capture, ws, requests) = reader_run(
         Launch::new("question"),
         &[
@@ -1031,15 +1060,10 @@ fn a_question_takes_its_digits_until_enter() {
             steps.extend(digit_steps("q"));
             steps.extend(done("q-done", "QUESTION-DONE"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(
-        &capture,
-        &launch,
-        &["q-ask", "q-1", "q-bs", "q-1b", "q-done"],
-        &ws,
-    );
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 }
 
@@ -1050,6 +1074,13 @@ fn a_question_takes_its_digits_until_enter() {
 fn the_review_page_reads_its_answers_and_asks_y_or_n() {
     let fixture = common::fixture(QUESTIONS);
     let launch = question_launch(&fixture, "review");
+    let mut labels = vec!["v-ask".to_owned()];
+    for tag in ["v", "v2", "v3"] {
+        for step in ["1", "bs", "1b", "enter"] {
+            labels.push(format!("{tag}-{step}"));
+        }
+    }
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let (capture, ws, _) = reader_run(
         Launch::new("review"),
         &[
@@ -1065,19 +1096,13 @@ fn the_review_page_reads_its_answers_and_asks_y_or_n() {
             steps.push(keys("v-cancel", &["Escape"]));
             steps.push(wait_for("v-declined", "Declined"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    let mut labels = vec!["v-ask".to_owned()];
-    for tag in ["v", "v2", "v3"] {
-        for step in ["1", "bs", "1b", "enter"] {
-            labels.push(format!("{tag}-{step}"));
-        }
-    }
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     assert_snapshots(&capture, &launch, &labels, &ws);
 
     let launch = question_launch(&fixture, "review-y");
+    let labels = ["w-2", "w-2-enter", "w2-1", "w2-1-enter", "w3-y", "w-done"];
     let (capture, ws, requests) = reader_run(
         Launch::new("review-y"),
         &[
@@ -1097,10 +1122,10 @@ fn the_review_page_reads_its_answers_and_asks_y_or_n() {
             ]);
             steps.extend(done("w-done", "REVIEWY-DONE"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(&capture, &launch, &["w2-1-enter", "w3-y", "w-done"], &ws);
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 }
 
@@ -1111,6 +1136,19 @@ fn the_review_page_reads_its_answers_and_asks_y_or_n() {
 fn refused_numbers_and_escape() {
     let fixture = common::fixture(QUESTIONS);
     let launch = question_launch(&fixture, "refusals");
+    let labels = [
+        "n-ask",
+        "n-enter-empty",
+        "n-9",
+        "n-9-enter",
+        "n-a",
+        "n-a-enter",
+        "n-enter-again",
+        "n-0",
+        "n-0-enter",
+        "n-2",
+        "n-done",
+    ];
     let (capture, ws, requests) = reader_run(
         Launch::new("refusals"),
         &[
@@ -1134,30 +1172,14 @@ fn refused_numbers_and_escape() {
             ]);
             steps.extend(done("n-done", "REFUSALS-DONE"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(
-        &capture,
-        &launch,
-        &[
-            "n-ask",
-            "n-enter-empty",
-            "n-9",
-            "n-9-enter",
-            "n-a",
-            "n-a-enter",
-            "n-enter-again",
-            "n-0",
-            "n-0-enter",
-            "n-2",
-            "n-done",
-        ],
-        &ws,
-    );
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 
     let launch = question_launch(&fixture, "escape");
+    let labels = ["e-1", "e-esc"];
     let (capture, ws, requests) = reader_run(
         Launch::new("escape"),
         &[
@@ -1170,13 +1192,14 @@ fn refused_numbers_and_escape() {
                 wait_for("e-ask", ANSWER),
                 keys("e-1", &["1"]),
                 keys("e-escape", &["Escape"]),
-                wait_for("e-esc", "Declined"),
+                wait_for("e-declined", "Declined"),
+                wait_gone("e-esc", "esc to interrupt"),
             ]);
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(&capture, &launch, &["e-1", "e-esc"], &ws);
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 }
 
@@ -1187,6 +1210,7 @@ fn refused_numbers_and_escape() {
 fn other_takes_text_and_escape_returns_to_the_list() {
     let fixture = common::fixture(QUESTIONS);
     let launch = question_launch(&fixture, "other");
+    let labels = ["o-3", "o-enter", "o-5", "o-x", "o-done"];
     let (capture, ws, requests) = reader_run(
         Launch::new("other"),
         &[
@@ -1205,18 +1229,23 @@ fn other_takes_text_and_escape_returns_to_the_list() {
             ]);
             steps.extend(done("o-done", "OTHER-DONE"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(
-        &capture,
-        &launch,
-        &["o-3", "o-enter", "o-5", "o-x", "o-done"],
-        &ws,
-    );
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 
     let launch = question_launch(&fixture, "other-esc");
+    let labels = [
+        "z-3",
+        "z-3-enter",
+        "z-empty-enter",
+        "z-ab",
+        "z-bs",
+        "z-esc",
+        "z-1",
+        "z-done",
+    ];
     let (capture, ws, requests) = reader_run(
         Launch::new("other-esc"),
         &[
@@ -1238,24 +1267,10 @@ fn other_takes_text_and_escape_returns_to_the_list() {
             ]);
             steps.extend(done("z-done", "OTHERESC-DONE"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(
-        &capture,
-        &launch,
-        &[
-            "z-3",
-            "z-3-enter",
-            "z-empty-enter",
-            "z-ab",
-            "z-bs",
-            "z-esc",
-            "z-1",
-            "z-done",
-        ],
-        &ws,
-    );
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 }
 
@@ -1266,6 +1281,7 @@ fn other_takes_text_and_escape_returns_to_the_list() {
 fn a_digit_before_the_question_stays_in_the_draft() {
     let fixture = common::fixture(QUESTIONS);
     let launch = question_launch(&fixture, "early");
+    let labels = ["y-ask", "y-1", "y-bs", "y-1b", "y-done"];
     let (capture, ws, requests) = reader_run(
         Launch {
             held: true,
@@ -1289,15 +1305,10 @@ fn a_digit_before_the_question_stays_in_the_draft() {
             steps.push(post("y-reply", &tick));
             steps.extend(done("y-done", "EARLY-DONE"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(
-        &capture,
-        &launch,
-        &["y-ask", "y-1", "y-bs", "y-1b", "y-done"],
-        &ws,
-    );
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 }
 
@@ -1308,6 +1319,7 @@ fn a_digit_before_the_question_stays_in_the_draft() {
 fn permission_and_plan_prompts_keep_their_prefix() {
     let fixture = common::fixture(QUESTIONS);
     let launch = question_launch(&fixture, "permission");
+    let labels = ["p-ask", "p-1", "p-bs", "p-1b", "p-done"];
     let (capture, ws, requests) = reader_run(
         Launch::new("permission"),
         &[
@@ -1323,18 +1335,14 @@ fn permission_and_plan_prompts_keep_their_prefix() {
             steps.extend(digit_steps("p"));
             steps.extend(done("p-done", "PERMISSION-DONE"));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(
-        &capture,
-        &launch,
-        &["p-ask", "p-1", "p-bs", "p-1b", "p-done"],
-        &ws,
-    );
+    assert_snapshots(&capture, &launch, &labels, &ws);
     assert_tool_results(&requests, &launch, &ws);
 
     let launch = question_launch(&fixture, "plan");
+    let labels = ["x-ask", "x-1", "x-bs", "x-1b"];
     let (capture, ws, _) = reader_run(
         Launch {
             mode: "plan",
@@ -1353,10 +1361,10 @@ fn permission_and_plan_prompts_keep_their_prefix() {
             steps.extend(digit_steps("x"));
             steps.push(wait_for("x-done", &format!("{COMMAND}: PLAN-DONE")));
             steps.extend(exit_by_ctrl_c_twice());
-            steps
+            settled(&launch, &labels, steps)
         },
     );
-    assert_snapshots(&capture, &launch, &["x-ask", "x-1", "x-bs", "x-1b"], &ws);
+    assert_snapshots(&capture, &launch, &labels, &ws);
 }
 
 /// The steps of one Turn whose `calls` calls run before its held reply: the calls released, the

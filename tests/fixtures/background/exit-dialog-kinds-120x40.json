@@ -6,7 +6,7 @@
  "host": "conpty-capture on the Windows pseudo console (conhost), 120 columns by 40 rows",
  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
  "recording": {
-  "caseFile": "stock/tip-t-f12-86/driver/f12_86_exit.py, and f12_86_busy.py from agent-shell on",
+  "caseFile": "stock/tip-t-f12-86/driver/f12_86_exit.py, f12_86_busy.py from agent-shell on, and f12_86_hook.py from hook-move on",
   "fixtureFile": "stock/tip-t-f12-86/driver/f12_86_fixture.py",
   "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f12-86 -File driver/f12_86_exit.py -Case <case>",
   "smokePin": "22c67de30d21ccd5",
@@ -4886,6 +4886,290 @@
       [17, "❯"],
       [18, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
       [19, "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hook-move",
+   "about": "The second choice after /exit while the hook still looks at a later prompt.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "hooks": {
+     "UserPromptSubmit": [
+      {
+       "hooks": [
+        {
+         "type": "command",
+         "command": "case $(cat) in *HELD*) echo held >> hook-runs.txt; sleep 20;; esac",
+         "timeout": 120
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the hook. The prompt is in neither journal and never reached the Provider; the job is named after the prompt before it.",
+    "The background Session waited for a prompt: its one request is for the notification of the command, whose processes the run ended 30 s after the exit."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 1s · done {clock}"],
+      [14, "❯ HELD_PROMPT"],
+      [33, "✽ Julienning… (running UserPromptSubmit hook · 3s)"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 1s · done {clock} · 1 shell still running"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "● Background command \"Held shell\" completed (exit code -1)"],
+      [14, "● SPARE-1-DONE"],
+      [16, "✻ Brewed for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hook-first-move",
+   "about": "The same with the Session's first prompt, after a command of shell mode that was moved to the background.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "hooks": {
+     "UserPromptSubmit": [
+      {
+       "hooks": [
+        {
+         "type": "command",
+         "command": "case $(cat) in *HELD*) echo held >> hook-runs.txt; sleep 20;; esac",
+         "timeout": 120
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "queue": [],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the hook. The prompt is in neither journal and never reached the Provider; the job's intent is '(backgrounded)'.",
+    "The background Session asked the Provider about the conversation it was given, the command of shell mode, about a second after the exit."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [7, "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:"],
+      [8, "     {root}\\temp\\claude\\ada47007005e39e2\\bbbbbbbb-"],
+      [9, "     0000-4000-8000-0000000000bb\\tasks\\{taskId}.output."],
+      [11, "❯ HELD_PROMPT"],
+      [33, "✽ Beboppin'… (running UserPromptSubmit hook · 7s)"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [7, "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:"],
+      [8, "     {root}\\temp\\claude\\ada47007005e39e2\\bbbbbbbb-"],
+      [9, "     0000-4000-8000-0000000000bb\\tasks\\{taskId}.output."],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · ping -n 300 127.0.0.1 > /dev/null"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [7, "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:"],
+      [8, "     {root}\\temp\\claude\\ada47007005e39e2\\bbbbbbbb-"],
+      [9, "     0000-4000-8000-0000000000bb\\tasks\\{taskId}.output."],
+      [11, "● SPARE-1-DONE"],
+      [13, "✻ Churned for 0s · done {clock}"],
+      [15, "● Background command \"ping -n 300 127.0.0.1 > /dev/null\" completed (exit code -1)"],
+      [17, "● SPARE-2-DONE"],
+      [19, "✻ Crunched for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
      ]
     }
    ]
