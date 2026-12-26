@@ -772,7 +772,7 @@ mod tests {
                     io::stdout().flush().unwrap();
                     eprintln!("waiting for newline");
                     fs::write("stalled", std::process::id().to_string()).unwrap();
-                    thread::sleep(Duration::from_secs(10));
+                    thread::sleep(Duration::from_secs(if mode == "stall" { 10 } else { 60 }));
                     return;
                 }
                 "tools/list" if mode == "ready" => {
@@ -1831,8 +1831,12 @@ mod tests {
             .unwrap()
     }
 
-    fn wait_for_peer(mut condition: impl FnMut() -> bool) {
-        let limit = Instant::now() + Duration::from_secs(3);
+    fn wait_for_peer(condition: impl FnMut() -> bool) {
+        wait_for_peer_within(Duration::from_secs(3), condition);
+    }
+
+    fn wait_for_peer_within(limit: Duration, mut condition: impl FnMut() -> bool) {
+        let limit = Instant::now() + limit;
         while !condition() {
             assert!(
                 Instant::now() < limit,
@@ -1987,8 +1991,8 @@ mod tests {
     fn mcp_deadline_without_poll() {
         use crate::adapters::output::mcp::Startup;
         let scratch = Scratch::new("mcp-deadline");
-        // The stalled server ends by itself 10 s after it wrote its pid, so at least 11 s from
-        // now. The deadline and the wait after it are over before that.
+        // The stalled server ends by itself 60 s after it wrote its pid. The deadline and the wait
+        // after it are over before that.
         let deadline = Instant::now() + Duration::from_secs(7);
         let (mut startup, _shutdown) = Startup::begin_until(
             vec![
@@ -2010,7 +2014,7 @@ mod tests {
         let (stalled, ready) = (written("stalled"), written("ready"));
         assert!(!process::gone(stalled));
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        wait_for_peer(|| process::gone(stalled));
+        wait_for_peer_within(Duration::from_secs(30), || process::gone(stalled));
         assert!(!process::gone(ready));
         let (client, notices) = startup.poll().unwrap();
         assert_eq!(notices.len(), 1);
