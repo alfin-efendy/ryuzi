@@ -332,27 +332,27 @@ impl Conversation {
                 copy: true,
             }),
             handed,
-            carried: Some(self.carried(asker, self.unrecorded_words(), &self.ending_work())),
+            carried: Some(self.carried(asker, self.unrecorded_words(), &self.untold_work())),
         }
     }
 
     /// What goes along with the conversation as it is now: the rules and folders of the Session,
-    /// and what is told of the work that `ended`. Only Left takes the task list and the `words` of
-    /// a reply that had come (slash-background-state-120x40.json, `tasks`, `cut` and `left`;
+    /// and what is told of the work `untold`. Only Left takes the task list and the `words` of a
+    /// reply that had come (slash-background-state-120x40.json, `tasks`, `cut` and `left`;
     /// agent-view-leaving-120x40.json, `words`). These go to files: no credential Ryuzi holds goes
     /// there. A rule and a folder are what they were given as, or they would not hold.
     fn carried(
         &self,
         asker: &Asker,
         words: Option<String>,
-        ended: &[left_behind::Work],
+        untold: &[left_behind::Work],
     ) -> Carried {
         let left = matches!(asker, Asker::Left);
         let mut tasks = match left {
             true => tools::judged(&self.judgement).tasks().to_vec(),
             false => Vec::new(),
         };
-        let mut ended = left_behind::ended(ended);
+        let mut ended = left_behind::ended(untold);
         let mask = self.credential_mask();
         (tasks.iter_mut()).for_each(|task| mask.redact_json(None, task));
         for text in ended.iter_mut().flat_map(|notices| &mut notices.texts) {
@@ -405,14 +405,14 @@ impl Conversation {
         left_behind::words(&words)
     }
 
-    /// Leaves the Session `session` what the agents of the workflow runs among `ended` gave, for
+    /// Leaves the Session `session` what the agents of the workflow runs among `untold` gave, for
     /// the call that resumes a run there. The reference links the runs' folders.
-    fn leave_runs(&self, ended: &[left_behind::Work], session: &str) {
+    fn leave_runs(&self, untold: &[left_behind::Work], session: &str) {
         let Some(journal) = self.journal.as_ref().and_then(transcript_path) else {
             return;
         };
         let (from, to) = (journal.with_extension(""), journal.with_file_name(session));
-        for work in ended {
+        for work in untold {
             if let left_behind::Kind::Workflow { run, .. } = &work.kind {
                 // A run without its journal cannot be resumed, which the call then says.
                 let _ = records::copy_journal(&from, &to, run);
@@ -456,11 +456,11 @@ impl Conversation {
             }
         };
         // Nothing that runs here goes with the Session. The end of the Turn already stops some.
-        let ended = self.ending_work();
+        let (ended, untold) = (self.ending_work(), self.untold_work());
         self.turns.handed_over();
         let words = self.leave_work();
-        self.leave_runs(&ended, &handoff.session);
-        held(&self.carried(&handoff.asker, words, &ended));
+        self.leave_runs(&untold, &handoff.session);
+        held(&self.carried(&handoff.asker, words, &untold));
         let ended: Vec<_> = ended.iter().map(background_exit::Work::of).collect();
         let stopped = not_moved(&ended);
         let block = |stopped: Option<String>| {

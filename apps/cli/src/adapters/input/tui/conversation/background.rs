@@ -71,6 +71,28 @@ impl Conversation {
     /// (exit-dialog-kinds-120x40.json): what runs in the background, not what a call of the
     /// running Turn waits for (agent-front, call-keys).
     pub(super) fn ending_work(&self) -> Vec<Work> {
+        self.work_with(self.workflows.running())
+    }
+
+    /// What a background Session that takes this conversation over is told of: the work that ends
+    /// with the shell, the runs that ended and the sub-agents the person stopped with the Model
+    /// not told of it yet (slash-background-state-120x40.json, `untold-workflow` and
+    /// `untold-stopped`). A command or a sub-agent that ended runs until the Model is told.
+    pub(super) fn untold_work(&self) -> Vec<Work> {
+        let mut work = self.work_with(self.workflows.untold());
+        work.extend(self.agents.untold.iter().map(|agent| Work {
+            kind: Kind::Agent,
+            id: agent.task.id.clone(),
+            about: agent.shell.description.clone(),
+        }));
+        work
+    }
+
+    /// The work that runs in the background, with the workflow `runs`.
+    fn work_with<'a>(
+        &self,
+        runs: impl Iterator<Item = &'a tools::workflow::Watch>,
+    ) -> Vec<Work> {
         let work = |kind, id: &str, about: &str| Work {
             kind,
             id: id.to_owned(),
@@ -100,7 +122,6 @@ impl Conversation {
             let member = work(Kind::Teammate, &mate.task, &mate.description);
             (mate.started, member)
         });
-        let runs = self.workflows.running();
         let runs = runs.map(|run| (run.since(), run.work()));
         let tasks = posted.chain(agents).chain(mates).chain(runs);
         let zone = &crate::adapters::output::process::local_offset_ms;

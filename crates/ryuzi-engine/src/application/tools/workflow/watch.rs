@@ -97,15 +97,20 @@ impl Watch {
         self.started
     }
 
-    /// The run as work that ends with its shell.
+    /// The run as work that ends with its shell. One that ended before is told of by its name, and
+    /// without the call that resumes it (slash-background-state-120x40.json, `untold-workflow`).
     pub fn work(&self) -> left_behind::Work {
+        let (about, resume) = match self.state() {
+            State::Running => (&self.description, self.resume_elsewhere.clone()),
+            _ => (&self.name, None),
+        };
         left_behind::Work {
             kind: left_behind::Kind::Workflow {
                 run: self.id.clone(),
-                resume: self.resume_elsewhere.clone(),
+                resume,
             },
             id: self.task.clone(),
-            about: self.description.clone(),
+            about: about.clone(),
         }
     }
 

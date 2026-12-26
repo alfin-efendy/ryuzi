@@ -119,7 +119,7 @@ fn shell_call(id: &str, description: &str) -> Content {
 }
 
 /// Launches a sub-agent that the recordings hold at its prompt.
-fn agent_call() -> Content {
+pub(super) fn agent_call() -> Content {
     let input = json!({"description": "Read the notes", "prompt": "Hold.",
         "subagent_type": "general-purpose", "run_in_background": true});
     tool_call("agent", "Agent", input)

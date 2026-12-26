@@ -8,9 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 
 use super::super::conversation::Held;
+use super::subagent_recordings::background_shell;
 use super::*;
 use crate::adapters::input::tui::draft::PastedImage;
 use crate::application::driver::Event;
+use crate::application::tools::workflow::{State, Watch};
 use crate::domain::action::Image;
 use crate::domain::background::{Carried, Launch, Notices, REPLY_ON_RESUME};
 
@@ -378,6 +380,68 @@ fn no_credential_goes_along_in_a_file() {
     );
     release.store(true, Ordering::SeqCst);
     shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// slash-background-state-120x40.json, `untold`, `untold-workflow` and `untold-stopped`: work that
+/// ended during the Turn, before the Model was told so, is told of as work that did not finish. A
+/// run that was stopped is told of nowhere.
+#[test]
+fn work_whose_end_was_not_told_is_told_of_as_unfinished() {
+    let told = |shell: &mut Shell| {
+        let start = Instant::now();
+        shell.leave_for_agents(start);
+        shell.leave_for_agents(start + Duration::from_secs(1));
+        let ended = asked_for(shell).carried.unwrap().ended;
+        let texts = ended.iter().flat_map(|notices| &notices.texts);
+        texts.cloned().collect::<Vec<_>>()
+    };
+    let unfinished = "didn't finish before the previous session ended";
+
+    let mut boot = Boot::default();
+    let quick = serde_json::json!({"command": "sleep 6", "description": "Quick shell",
+        "run_in_background": true});
+    let mut provider = anthropic().turns(vec![vec![tool_call("bg", "Bash", quick)]]);
+    let _reply = provider.hold_prompt("bg");
+    let provider = provider.shared();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.clone(),
+        allow_bash(),
+        None,
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell.conversation.service = refused;
+    shell.enter("TOOL_PROMPT");
+    shell.wait(|_| provider.requests().len() == 2);
+    record.end_task(TASK, 0);
+    for (name, state) in [("done", State::Completed), ("gone", State::Stopped)] {
+        shell.conversation.list_run(Watch::standing(name, name, state));
+    }
+    let ended = told(&mut shell);
+    assert_eq!(ended.len(), 2, "{ended:?}");
+    let command = format!("Background shell command {unfinished}");
+    assert!(ended[0].contains(&command), "{ended:?}");
+    let run = format!("Background workflow \"done\" (run done) {unfinished}");
+    assert!(ended[1].contains(&run), "{ended:?}");
+
+    // The person stops a sub-agent.
+    let mut boot = Boot::default();
+    let mut provider = anthropic().turns(vec![vec![exit_kinds::agent_call()]]);
+    let _agent = provider.hold_prompt("Hold.");
+    let _reply = provider.hold_prompt("agent");
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.conversation.service = refused;
+    shell.enter("TOOL_PROMPT");
+    shell.wait(|_| record.provider.requests().len() == 3);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    let ended = told(&mut shell);
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    let agent = format!("Background agent \"Read the notes\" {unfinished}");
+    assert!(ended[0].contains(&agent), "{ended:?}");
 }
 
 /// What a shell sent along that tells of ended work with `notice`.

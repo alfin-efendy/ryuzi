@@ -126,6 +126,12 @@ impl Workflows {
         runs.filter(|watch| watch.state() == State::Running)
     }
 
+    /// The runs that run, or ended with the Model not told of it yet.
+    pub(super) fn untold(&self) -> impl Iterator<Item = &Watch> {
+        let runs = self.runs.iter().filter(|run| run.pending());
+        runs.map(|run| &run.watch)
+    }
+
     /// Takes up the runs launched since it last looked.
     pub(super) fn take_up(&mut self) {
         let mut launched = self.launched.lock().unwrap_or_else(|p| p.into_inner());
