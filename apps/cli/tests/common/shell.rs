@@ -1421,6 +1421,18 @@ impl Capture {
         self.record(label)["atMs"].integer()
     }
 
+    /// When the output reached the harness that ended the wait of step `label`, a [`quick`] one,
+    /// in milliseconds from start. Unlike [`Capture::snapshot_time`] it does not include the time
+    /// a loaded machine takes until the harness looks at that output.
+    pub fn drawn_time(&self, label: &str) -> i64 {
+        let end = self.record(label)["rawRange"].array()[1].integer();
+        self.chunks
+            .iter()
+            .rfind(|chunk| chunk["offset"].integer() < end)
+            .unwrap_or_else(|| panic!("no output before step {label}"))["atMs"]
+            .integer()
+    }
+
     /// The screen after the step with this label settled.
     pub fn screen(&self, label: &str) -> &Json {
         &self.record(label)["screen"]
