@@ -7,7 +7,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::{cells, inline_marked, unmarked, wrap, wrapped, Chars, ListRow, Mark};
+use super::{cells, inline_marked, own_colours, unmarked, wrap, wrapped, Chars, ListRow, Mark};
 
 /// The data rows a table draws at most.
 const ROWS: usize = 200;
@@ -89,7 +89,10 @@ fn cells_of(chars: &[(char, Option<Mark>)]) -> usize {
 /// The cells the frame draws `text` in, by which the borders stand. [`wrap::cells`], the
 /// comparator's count, gives an emoji with a variation selector one cell where the frame has two.
 fn drawn(text: &str) -> usize {
-    text.graphemes(true).map(UnicodeWidthStr::width).sum()
+    text.graphemes(true)
+        .filter(|grapheme| !grapheme.starts_with(own_colours::is_mark))
+        .map(UnicodeWidthStr::width)
+        .sum()
 }
 
 /// Each column's widest measure of its cells, and at least [`COLUMN`].

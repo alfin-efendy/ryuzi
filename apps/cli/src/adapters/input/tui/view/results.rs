@@ -1,6 +1,6 @@
 //! Result previews in result-kinds-120x40.json. Only the latest shell output is
 //! always verbose. Clicking an older result affects just that entry.
-use super::{result_rows, wrap, Entry, Laid, Role};
+use super::{own_colours, result_rows, wrap, Entry, Laid, Role};
 
 const PREVIEW_ROWS: usize = 10;
 
@@ -159,15 +159,18 @@ pub(in super::super) fn shell_preview(entry: &Entry, width: usize) -> Option<(En
     let Entry::Shell { line, result } = entry else {
         return None;
     };
-    let shown = result.iter().rposition(|row| !row.is_empty());
+    let shown = (result.iter()).rposition(|row| !own_colours::empty(row));
     let shown = shown.map_or(result.len(), |last| last + 1);
     let ended = shown < result.len();
     let result = &result[..shown];
     let columns = width.saturating_sub(10).max(10);
-    let mut pieces: Vec<_> = result
-        .iter()
-        .flat_map(|s| wrap::graphemes(s, columns))
-        .collect();
+    let mut pieces = Vec::new();
+    // Whether a line ends with the third piece, the last one shown when the rest is cut.
+    let mut whole = false;
+    for line in result {
+        pieces.extend(wrap::graphemes(line, columns));
+        whole |= pieces.len() == 3;
+    }
     // chunk-z4hp8cxt.js E leaves the fourth row visible when it would stand alone.
     let cut = pieces.len() > 4;
     if !cut && !ended {
@@ -176,7 +179,14 @@ pub(in super::super) fn shell_preview(entry: &Entry, width: usize) -> Option<(En
     if cut {
         let extra = pieces.len() - 3;
         pieces.truncate(3);
-        pieces.push(format!("… +{extra} lines"));
+        // An own colour goes on into the count, but not out of a line whose rest is cut
+        // (own-colours-120x40.json, bang-full `edges` and fold-full `after`).
+        let coloured = result.iter().any(|line| own_colours::held(line));
+        let edge = match coloured && !whole {
+            true => own_colours::FRESH.into(),
+            false => String::new(),
+        };
+        pieces.push(format!("{edge}… +{extra} lines"));
     }
     let entry = Entry::Shell {
         line: line.clone(),

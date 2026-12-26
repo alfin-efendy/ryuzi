@@ -88,6 +88,7 @@ mod one_transcript;
 mod option_clicks;
 mod option_hover;
 mod orchestration;
+mod own_colours;
 mod own_rows;
 mod panel;
 mod peer_messages;

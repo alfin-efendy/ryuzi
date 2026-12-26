@@ -1096,7 +1096,7 @@ fn colour(paint: Paint, mode: Mode) -> Color {
 
 /// The 256-colour palette index of a true colour, as the Edit renderer picks it (`we`): the
 /// nearer of the 6x6x6 cube's colour and the grey ramp's.
-fn quantised(r: u8, g: u8, b: u8) -> u8 {
+pub(in crate::adapters::input::tui) fn quantised(r: u8, g: u8, b: u8) -> u8 {
     const STEPS: [i32; 6] = [0, 95, 135, 175, 215, 255];
     let step = |x: i32| match x {
         ..48 => 0,

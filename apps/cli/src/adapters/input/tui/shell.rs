@@ -3811,7 +3811,9 @@ impl Shell<'_> {
                             && (switching || drawing.printed < self.transcript.len())
                     })
                     .map(|entry| {
-                        let mut group = entry.transcript_rows(width, frame.verbose, true);
+                        let level = frame.colours.level;
+                        let mut group =
+                            view::classic_entry_rows(entry, width, frame.verbose, level);
                         group.push(String::new());
                         group
                     })
@@ -3860,7 +3862,10 @@ impl Shell<'_> {
                         Entry::Submitted { .. } | Entry::SlashPrompt { .. } => {
                             view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
                         }
-                        _ => entry.transcript_rows(width, frame.verbose, true),
+                        _ => {
+                            let level = frame.colours.level;
+                            view::classic_entry_rows(entry, width, frame.verbose, level)
+                        }
                     });
                     printed.push(String::new());
                 }
