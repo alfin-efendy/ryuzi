@@ -832,7 +832,8 @@ fn rewind_recorded_edit_resolves_the_relative_path() {
     let Content::ToolUse(call) = edit_call("edit", "dir/../notes.txt", "two", "2", None) else {
         unreachable!()
     };
-    let change = recorder.recorded_change(1, &call).unwrap();
+    let (path, before) = recorder.file_before(1, &call).unwrap();
+    let change = crate::application::tools::Change::recorded(&call, path, before).unwrap();
     assert_eq!(change.path, ws.join("notes.txt"));
     assert_eq!(change.after, b"line one\nline 2\nline three\n");
 }
@@ -3156,7 +3157,9 @@ fn the_panel_and_add_dir_work_while_a_turns_call_waits_for_an_answer() {
     ];
     let (mut shell, record, log) = panel_shell(&mut boot, turns, seeded(), extra_files(), None);
     let asking = |shell: &Shell| {
-        let rows = shell.conversation.group(Instant::now(), WIDTH);
+        let rows = shell
+            .conversation
+            .group(Instant::now(), WIDTH, shell.transcript.last());
         rows.is_some_and(|rows| rows[0].ends_with("Pinging the loopback address once"))
     };
     let prompt_open = |shell: &Shell| {

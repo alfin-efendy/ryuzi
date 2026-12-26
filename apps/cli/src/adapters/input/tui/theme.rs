@@ -489,8 +489,8 @@ pub struct Palette {
     subtle: Style,
     /// A submitted line's text and a reply's '●'.
     text: Color,
-    /// The background of a submitted line's row.
-    submitted: Color,
+    /// The background of a submitted line's row and of the option under the pointer.
+    pub(super) submitted: Color,
     /// userMessageBackgroundHover, behind a group opened by a click.
     opened: Color,
     /// A successful tool call's '●' and the picker's check mark.

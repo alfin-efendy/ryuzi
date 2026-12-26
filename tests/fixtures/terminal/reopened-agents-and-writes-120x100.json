@@ -1,0 +1,520 @@
+{
+ "case": "reopened-agents-and-writes-120x100",
+ "family": "F05",
+ "status": "characterized",
+ "evidenceId": "5d1c578b-9729-4276-b0e0-6d472b031697",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+ "comparator": {
+  "product": "Claude Code",
+  "version": "2.1.337",
+  "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+ },
+ "summary": "The rows of sub-agents that ran within their calls and of Writes that change nothing, once the Turn ended and after the Session was opened again. The row of such a sub-agent ends as Done with those of its tool uses, tokens and seconds that come to something; a second is needed for the last. A Write of what its file already holds leaves an empty result row, and one over an empty file counts as a new file's. Reopened, both show the same but for what reopenedDiffers lists.",
+ "conditions": [
+  "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root, on a drive other than the account's home",
+  "the scripts are answered by a mock Provider on 127.0.0.1; replies lists the calls and texts of each reply of the main conversation in order, childReplies those of each sub-agent",
+  "the workspace holds one.txt and two.txt ('alpha', 'beta') and the empty empty.txt; the local settings allow Agent, Bash(*), Read, Edit and Write",
+  "the screen has 120 columns and 100 rows, so that one shows the whole transcript",
+  "the second launch has --continue"
+ ],
+ "normalization": "{ws} is the workspace, {run} the folder of the run, {clock} a time of day, {t} a count of seconds, {ms} of milliseconds, {right} the spaces before a label at the right edge, {pastVerb} the word of a finished Turn's row. The header, the composer and the spinner row are left out",
+ "coverage": "Two runs of each case, which agreed. Not covered: a sub-agent that failed or was stopped, one that resumed, other sizes.",
+ "cases": [
+  {
+   "case": "agents",
+   "about": "sub-agents that run within their calls, with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: one that used a tool; one each of the types Explore and Plan beside a read in one reply; one that used none",
+   "replies": [
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Side general-purpose",
+       "prompt": "CHILD_ONE: say so.",
+       "subagent_type": "general-purpose"
+      }
+     }
+    ],
+    [
+     {
+      "text": "WITHIN_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Side Explore",
+       "prompt": "CHILD_TWO: say so.",
+       "subagent_type": "Explore"
+      }
+     },
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     },
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Side Plan",
+       "prompt": "CHILD_THREE: say so.",
+       "subagent_type": "Plan"
+      }
+     }
+    ],
+    [
+     {
+      "text": "WITHIN_TWO."
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Side general-purpose",
+       "prompt": "CHILD_FOUR: say so.",
+       "subagent_type": "general-purpose"
+      }
+     }
+    ],
+    [
+     {
+      "text": "WITHIN_DONE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Do it.",
+    "",
+    "● Agent(Side general-purpose)",
+    "  ⎿  Done (1 tool use · 17 tokens)",
+    "",
+    "",
+    "● WITHIN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Go on.",
+    "",
+    "● 2 agents finished",
+    "   ├ Explore (Side Explore) · 1 tool use · 13 tokens",
+    "   │ ⎿  Done",
+    "   └ Plan (Side Plan)",
+    "     ⎿  Done",
+    "",
+    "  Read 1 file",
+    "",
+    "● WITHIN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And on.",
+    "",
+    "● Agent(Side general-purpose)",
+    "  ⎿  Done (17 tokens)",
+    "",
+    "",
+    "● WITHIN_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Do it.",
+    "",
+    "● Agent(Side general-purpose)",
+    "  ⎿  Prompt:",
+    "       CHILD_ONE: say so.",
+    "  ⎿  Bash(echo CHILD_LOOK)",
+    "  ⎿  CHILD_LOOK",
+    "  ⎿  Response:",
+    "       CHILD_ONE_REPORT & <b> in one line.",
+    "  ⎿  Done (1 tool use · 17 tokens)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● WITHIN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Go on.",
+    "",
+    "● Explore(Side Explore)",
+    "  ⎿  Prompt:",
+    "       CHILD_TWO: say so.",
+    "  ⎿  Read({ws}\\two.txt)",
+    "  ⎿  Read 2 lines",
+    "  ⎿  Response:",
+    "       CHILD_TWO_REPORT",
+    "  ⎿  Done (1 tool use · 17 tokens)",
+    "",
+    "● Read({ws}\\one.txt)",
+    "  ⎿  Read 2 lines",
+    "",
+    "● Plan(Side Plan)",
+    "  ⎿  Prompt:",
+    "       CHILD_THREE: say so.",
+    "  ⎿  Response:",
+    "       CHILD_THREE_REPORT",
+    "  ⎿  Done (17 tokens)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● WITHIN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And on.",
+    "",
+    "● Agent(Side general-purpose)",
+    "  ⎿  Prompt:",
+    "       CHILD_FOUR: say so.",
+    "  ⎿  Response:",
+    "       ok",
+    "  ⎿  Done (17 tokens)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● WITHIN_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [
+    {
+     "at": 13,
+     "live": [
+      "   ├ Explore (Side Explore) · 1 tool use · 13 tokens"
+     ],
+     "reopened": [
+      "   ├ Explore (Side Explore)"
+     ]
+    }
+   ],
+   "reopenedDetailDiffers": [
+    {
+     "at": 5,
+     "live": [
+      "  ⎿  Bash(echo CHILD_LOOK)",
+      "  ⎿  CHILD_LOOK"
+     ],
+     "reopened": []
+    },
+    {
+     "at": 21,
+     "live": [
+      "  ⎿  Read({ws}\\two.txt)",
+      "  ⎿  Read 2 lines"
+     ],
+     "reopened": []
+    }
+   ],
+   "childReplies": {
+    "CHILD_ONE": [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "echo CHILD_LOOK",
+       "description": "Look"
+      }
+     },
+     {
+      "text": "CHILD_ONE_REPORT & <b> in one line."
+     }
+    ],
+    "CHILD_TWO": [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\two.txt"
+      }
+     },
+     {
+      "text": "CHILD_TWO_REPORT"
+     }
+    ],
+    "CHILD_THREE": [
+     {
+      "text": "CHILD_THREE_REPORT"
+     }
+    ],
+    "CHILD_FOUR": [
+     {
+      "text": "ok"
+     }
+    ]
+   },
+   "journal": [
+    {
+     "status": "completed",
+     "agentType": "general-purpose",
+     "totalTokens": 17,
+     "totalToolUseCount": 1,
+     "totalDurationMs": "{ms}",
+     "otherMembers": [
+      "adviceNotes",
+      "agentId",
+      "canContinueAgent",
+      "content",
+      "harnessNoteCount",
+      "harnessSectionHash",
+      "harnessTailCount",
+      "prompt",
+      "resolvedModel",
+      "toolStats",
+      "toolsUsed",
+      "toolsUsedLine",
+      "usage"
+     ]
+    },
+    {
+     "status": "completed",
+     "agentType": "Plan",
+     "totalTokens": 17,
+     "totalToolUseCount": 0,
+     "totalDurationMs": "{ms}",
+     "otherMembers": [
+      "adviceNotes",
+      "agentId",
+      "canContinueAgent",
+      "content",
+      "harnessNoteCount",
+      "harnessSectionHash",
+      "harnessTailCount",
+      "prompt",
+      "resolvedModel",
+      "usage"
+     ]
+    },
+    {
+     "status": "completed",
+     "agentType": "Explore",
+     "totalTokens": 17,
+     "totalToolUseCount": 1,
+     "totalDurationMs": "{ms}",
+     "otherMembers": [
+      "adviceNotes",
+      "agentId",
+      "canContinueAgent",
+      "content",
+      "harnessNoteCount",
+      "harnessSectionHash",
+      "harnessTailCount",
+      "prompt",
+      "resolvedModel",
+      "toolStats",
+      "toolsUsed",
+      "toolsUsedLine",
+      "usage"
+     ]
+    },
+    {
+     "status": "completed",
+     "agentType": "general-purpose",
+     "totalTokens": 17,
+     "totalToolUseCount": 0,
+     "totalDurationMs": "{ms}",
+     "otherMembers": [
+      "adviceNotes",
+      "agentId",
+      "canContinueAgent",
+      "content",
+      "harnessNoteCount",
+      "harnessSectionHash",
+      "harnessTailCount",
+      "prompt",
+      "resolvedModel",
+      "usage"
+     ]
+    }
+   ]
+  },
+  {
+   "case": "writes",
+   "about": "a Write of what its file already holds, first in its Turn and after an Edit; Writes of no content, over an empty file and to a new one",
+   "replies": [
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     },
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\empty.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt",
+       "content": "alpha\nbeta\n"
+      }
+     }
+    ],
+    [
+     {
+      "text": "SAME_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\empty.txt",
+       "content": ""
+      }
+     }
+    ],
+    [
+     {
+      "text": "SAME_TWO."
+     }
+    ],
+    [
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\made.txt",
+       "content": ""
+      }
+     }
+    ],
+    [
+     {
+      "text": "SAME_THREE."
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt",
+       "old_string": "alpha",
+       "new_string": "gamma"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt",
+       "content": "gamma\nbeta\n"
+      }
+     }
+    ],
+    [
+     {
+      "text": "SAME_DONE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Do it.",
+    "",
+    "  Read 2 files",
+    "",
+    "● Write(one.txt)",
+    "  ⎿",
+    "",
+    "● SAME_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Go on.",
+    "",
+    "● Write(empty.txt)",
+    "  ⎿  Wrote 1 line to empty.txt",
+    "      1 (No content)",
+    "",
+    "● SAME_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And on.",
+    "",
+    "● Write(made.txt)",
+    "  ⎿  Wrote 1 line to made.txt",
+    "      1 (No content)",
+    "",
+    "● SAME_THREE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Once more.",
+    "",
+    "● Update(one.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1 -alpha",
+    "      1 +gamma",
+    "      2  beta",
+    "",
+    "● Write(one.txt)",
+    "  ⎿",
+    "",
+    "● SAME_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Do it.",
+    "",
+    "● Read({ws}\\one.txt)",
+    "  ⎿  Read 2 lines",
+    "",
+    "● Read({ws}\\empty.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Write({ws}\\one.txt)",
+    "  ⎿",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● SAME_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Go on.",
+    "",
+    "● Write({ws}\\empty.txt)",
+    "  ⎿  Wrote 1 line to {ws}\\empty.txt",
+    "      1 (No content)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● SAME_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And on.",
+    "",
+    "● Write({ws}\\made.txt)",
+    "  ⎿  Wrote 1 line to {ws}\\made.txt",
+    "      1 (No content)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● SAME_THREE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Once more.",
+    "",
+    "● Update({ws}\\one.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1 -alpha",
+    "      1 +gamma",
+    "      2  beta",
+    "",
+    "● Write({ws}\\one.txt)",
+    "  ⎿",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● SAME_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": []
+  }
+ ]
+}

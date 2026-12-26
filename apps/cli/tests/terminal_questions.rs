@@ -4,6 +4,8 @@
 mod common;
 #[path = "common/mouse.rs"]
 mod mouse;
+#[path = "common/option_hover.rs"]
+mod option_hover;
 #[path = "common/prompt_clicks.rs"]
 mod prompt_clicks;
 use common::mock::{text_script, tool_use_script, MockProvider};
@@ -1756,6 +1758,75 @@ fn prompt_clicks_drags_and_modes() {
     prompt_clicks::replay(&["single-selected-option"]);
     prompt_clicks::replay(&["single-classic"]);
     prompt_clicks::replay(&["single-clicks-off"]);
+}
+
+/// The question of case `name` of option-hover-120x40.json, after each recorded gesture; Esc then
+/// declines it, and nothing but its own request reached the Provider.
+fn pointed(name: &str) {
+    let input = match name.starts_with("multi") {
+        true => {
+            r#"{"questions":[{"question":"Which parts?","header":"Parts","multiSelect":true,"options":[{"label":"A","description":"A option"},{"label":"B","description":"B option"},{"label":"C","description":"C option"}]}]}"#
+        }
+        false => {
+            r#"{"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":"Red option"},{"label":"Blue","description":"Blue option"}]}]}"#
+        }
+    };
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    if name.contains("classic") {
+        probe.write_settings(r#"{"tui":"default"}"#);
+    }
+    let model = "claude-opus-5-5";
+    let call = tool_use_script("msg_0", "toolu_q", "AskUserQuestion", input);
+    let mock = mouse::queued(&probe, model, &[call]);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", model.to_owned()),
+    ];
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt-text", "Ask me."),
+        keys("prompt-enter", &["Enter"]),
+        wait_for("question", "Chat about this"),
+        // A prompt takes no click in its first 300 ms.
+        sleep("settle", 400),
+    ];
+    steps.extend(option_hover::gestures(name));
+    steps.push(keys("esc", &["Esc"]));
+    steps.push(wait_gone("gone", "Chat about this"));
+    steps.extend(exit_by_ctrl_c_twice());
+    let args = ["--permission-mode", "default"];
+    let capture = match name.ends_with("-mono") {
+        true => probe.launch_with(&args, &ws, (120, 40), &steps, &env),
+        false => probe.launch_coloured(&args, &ws, (120, 40), &steps, &env),
+    };
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    option_hover::check(name, &capture);
+    assert_eq!(mock.finish().len(), 1, "{name}");
+}
+
+/// option-hover-120x40.json, the question of one choice: the choice under the pointer is marked,
+/// with colours and without, and in the classic renderer none is.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_pointer_marks_the_choice_under_it() {
+    for name in ["single", "single-mono", "single-classic"] {
+        pointed(name);
+    }
+}
+
+/// option-hover-120x40.json, the question of several choices, and the choices while the focus is
+/// on "Chat about this": none is marked and a click takes none.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_pointer_marks_one_of_several_choices_unless_chat_has_the_focus() {
+    for name in ["multi", "multi-mono", "multi-submit-chat"] {
+        pointed(name);
+    }
+    for name in ["single-chat-click", "multi-chat-click-mono"] {
+        pointed(name);
+    }
 }
 
 /// option-label-urls-120x40.json, label_ctrl: the recorded Ctrl+click on the URL in an option's

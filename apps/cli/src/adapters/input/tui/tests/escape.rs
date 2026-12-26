@@ -452,27 +452,7 @@ impl Case {
             replay.enter("next");
             finish_turn(&mut replay);
             let request = next.provider.requests()[0].messages.clone();
-            // HEAD replays a rejected WebSearch with the generic title, and
-            // does not display the standalone marker after a successful move.
-            let mut expected = rows.clone();
-            if matches!(self, Batch(_, Search, _) | Move) {
-                let title = expected
-                    .iter_mut()
-                    .find(|r| r.starts_with("● Web Search"))
-                    .unwrap();
-                *title = "  No result recorded for 1 call".into();
-            }
-            if matches!(
-                self,
-                Exited | Recorded | PreKey | Polled | BehindCommand | Directory
-            ) {
-                expected
-                    .iter_mut()
-                    .find(|r| r.starts_with("∷ Interrupted"))
-                    .unwrap()
-                    .clear();
-            }
-            assert_eq!(restored, expected, "replay rows");
+            assert_eq!(restored, rows, "replay rows");
             // fixtures/sessions/esc-interrupt-resume-120x40.json
             let mut saved = messages.clone();
             let Message::UserBlocks(results) = &mut saved[2] else {

@@ -1,5 +1,6 @@
 use super::loops::Scheduled;
 use super::*;
+use crate::application::session::ToolRecord;
 use crate::domain::looping;
 use crate::domain::worktree::resuming;
 
@@ -330,34 +331,13 @@ impl Conversation {
         self.shells_changed(transcript, over);
         let at = transcript.len();
         for ended in &batch {
-            // A monitor's event, or the notice of its stop, is one row cut at the screen's edge,
-            // its lines joined by spaces (not measured), before the description
-            // (fixtures/background/bg-monitor-tty-120x40.json, MON_END: '● Monitor event: MON_1 ·
-            // m'; bg-monitor-persistent-120x40.json, PER_END: the expiry notice).
-            if let Some(event) = &ended.event {
-                transcript.push(Entry::Cut(format!(
-                    "● Monitor event: {} · {}",
-                    web_permission_text(&event.replace('\n', " "), false),
-                    web_permission_text(&ended.summary, false)
-                )));
-                continue;
-            }
-            let mut summary = format!("● {}", web_permission_text(&ended.summary, false));
+            transcript.extend(background::told_row(&ended.prompt));
             if ended.workflow {
-                // One row, a failure's lines joined, then the run's time
-                // (workflow-shell-120x40.json, t-inline and t-throw).
-                let took = self.workflows.told(&ended.ended.task.id);
-                let took = took.unwrap_or_else(|| ended.ended.shell.started.elapsed());
-                let row = workflows::end_row(&ended.summary);
-                summary = format!("{row} · {}", duration(took));
+                self.workflows.told(&ended.ended.task.id);
             } else if ended.ended.launched.is_some() && self.agents.enabled() {
                 let elapsed = ended.ended.shell.started.elapsed();
-                if ended.code == 0 {
-                    summary.push_str(&format!(" · {}", duration(elapsed)));
-                }
                 self.agents.finish(ended.ended.clone(), elapsed);
             }
-            transcript.push(Entry::Wrapped(summary));
         }
         self.settle_waiting(transcript);
         let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
@@ -726,15 +706,10 @@ impl Conversation {
         &mut self,
         saved: &mut Vec<Message>,
         message: Message,
-        queued_refusal: bool,
+        record: fn(&mut Recorder, &Message) -> Result<(), String>,
         transcript: &mut Vec<Entry>,
     ) -> bool {
-        let recorded = if queued_refusal {
-            self.try_record(Recorder::queued_refusal)
-        } else {
-            self.try_record(|journal| journal.message(&message))
-        };
-        if let Err(why) = recorded {
+        if let Err(why) = self.try_record(|journal| record(journal, &message)) {
             journal::discard_unanswered(saved);
             self.queue_paused = true;
             transcript.push(Entry::Notice(format!(
@@ -753,12 +728,19 @@ impl Conversation {
         waiting: bool,
         transcript: &mut Vec<Entry>,
     ) -> bool {
-        // Without a waiting prompt each result has its own record, followed
-        // by any amendment and a separate marker.
+        // Without a waiting prompt each result has its own record, that of the stopped call
+        // first, followed by any amendment and a separate marker.
         if !waiting {
-            for blocks in tail.split_inclusive(|b| matches!(b, Content::ToolResult(_))) {
+            let results = tail.split_inclusive(|b| matches!(b, Content::ToolResult(_)));
+            for (i, blocks) in results.enumerate() {
                 let result = Message::UserBlocks(blocks.to_vec());
-                if !self.record_interruption(saved, result, false, transcript) {
+                let record = match i {
+                    0 => |journal: &mut Recorder, result: &Message| {
+                        journal.tool(result, ToolRecord::Stopped)
+                    },
+                    _ => Recorder::message,
+                };
+                if !self.record_interruption(saved, result, record, transcript) {
                     return false;
                 }
             }
@@ -774,7 +756,11 @@ impl Conversation {
                 if single_bash(reply) && matches!(results.first(), Some(Content::ToolResult(r))
                     if r.outcome == Outcome::NotRun && r.content == REJECTED));
         tail.push(Content::Text(INTERRUPTED.into()));
-        if !self.record_interruption(saved, Message::UserBlocks(tail), queued_refusal, transcript) {
+        let record = match queued_refusal {
+            true => |journal: &mut Recorder, _: &Message| journal.queued_refusal(),
+            false => Recorder::message,
+        };
+        if !self.record_interruption(saved, Message::UserBlocks(tail), record, transcript) {
             return false;
         }
         // Only the live marker gets the LF (fixtures/terminal/esc-during-tool-call-120x40.json).
@@ -820,21 +806,19 @@ impl Conversation {
                 running.compacted(banner, summary, reply, transcript, &mut self.points);
                 continue;
             }
-            running.tool_event(
-                event,
-                Instant::now(),
-                CallContext {
-                    model: self.chat.model_id(),
-                    places: self.places.as_ref(),
-                    mcp: &self.mcp,
-                    flat: self.flat,
-                    preferences: &self.preferences,
-                },
-                transcript,
-                &mut self.usage,
-            );
+            let label = || {
+                let model = self.chat.model_id().unwrap_or_default();
+                format!("{} {model}", self.preferences.clock(true))
+            };
+            let context = CallContext {
+                label: &label,
+                places: self.places.as_ref(),
+                mcp: &self.mcp,
+                flat: self.flat,
+            };
+            let now = Instant::now();
+            (running.calls).tool_event(event, now, context, transcript, &mut self.usage);
         }
-        running.collapse_call(transcript);
         running.end_block(transcript, self.chat.model_id(), &self.preferences);
         // A streamed prefix can follow earlier, already recorded replies.
         let mut partial = running.reply.as_str();
@@ -854,7 +838,7 @@ impl Conversation {
         // Replacement can beat End after the worker recorded a rejection and
         // its cancelled siblings. They get no separate tool marker here.
         if let Some(Message::UserBlocks(blocks)) = saved.last() {
-            for call in running.call.iter().chain(&running.pending) {
+            for call in running.calls.call.iter().chain(&running.calls.pending) {
                 if call.tool == tools::plan::ENTER.name
                     && blocks.iter().any(|block| {
                         matches!(block, Content::ToolResult(r) if r.tool_use_id == call.id
@@ -867,7 +851,7 @@ impl Conversation {
         }
         let unanswered = journal::unanswered(&saved);
         let tool = marker
-            && running.call.as_ref().is_some_and(|call| {
+            && running.calls.call.as_ref().is_some_and(|call| {
                 call.phase == Phase::Running && unanswered.first().is_some_and(|c| c.id == call.id)
             });
         let mut results: Vec<_> = unanswered
@@ -890,7 +874,7 @@ impl Conversation {
                     };
                     transcript.push(entry_rows(entering));
                 } else if tool && i == 0 {
-                    running.answered(
+                    running.calls.answered(
                         &call.id,
                         &Report::Rejected,
                         (REJECTED, false),
@@ -898,11 +882,8 @@ impl Conversation {
                         transcript,
                         &mut self.usage,
                     );
-                } else if call.name != tools::wakeup::NAME && (i != 0 || call.name != "ToolSearch")
-                {
-                    let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
-                    shown.describe(call, self.places.as_ref());
-                    transcript.push(Entry::Rows(shown.not_run()));
+                } else if i != 0 || call.name != "ToolSearch" {
+                    running.calls.cancelled(&call.id, transcript);
                 }
                 Content::ToolResult(ToolResult::not_run(&call.id, reason))
             })
@@ -940,7 +921,7 @@ impl Conversation {
             )]));
         }
         for message in additions {
-            if !self.record_interruption(&mut saved, message, false, transcript) {
+            if !self.record_interruption(&mut saved, message, Recorder::message, transcript) {
                 self.chat.finish_with(saved);
                 return false;
             }
@@ -1254,9 +1235,8 @@ pub(super) fn start(
         invocation: None,
         wait: None,
         cancel: submitted.cancel,
-        call: None,
+        calls: running::Calls::default(),
         handoff: None,
-        pending: Vec::new(),
         started: now,
         #[cfg(test)]
         fixed_now: None,
@@ -1266,10 +1246,8 @@ pub(super) fn start(
         block: String::new(),
         reply: String::new(),
         waiting: None,
-        thinking: None,
         thought: None,
-        said: None,
-        group_hint: None,
+        took: Duration::ZERO,
         keep_prompt: false,
         scheduled: false,
         wake: None,
