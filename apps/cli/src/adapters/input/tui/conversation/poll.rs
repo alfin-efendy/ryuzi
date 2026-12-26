@@ -385,7 +385,7 @@ impl Conversation {
                 // Under the rows of the calls before it (observer-120x40.json, report-turn).
                 Event::Reported(report) => {
                     running.collapse_call(transcript);
-                    transcript.push(observers::report_entry(&report.from, &report.text));
+                    transcript.push(observers::report_entry(&report.from, &report.shown));
                 }
                 Event::Stopped(left) => background::stopped(
                     &mut self.panel,

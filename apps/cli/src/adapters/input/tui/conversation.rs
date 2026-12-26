@@ -882,12 +882,11 @@ fn transcript(
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
-            Record::Message(
-                Message::Assistant(_)
-                | Message::System(_)
-                | Message::Attached(_)
-                | Message::Summary(_),
-            )
+            // Under the rows of the calls before it, as it showed live.
+            Record::Message(Message::System(text)) => {
+                entries.extend(observers::replayed(text, true));
+            }
+            Record::Message(Message::Assistant(_) | Message::Attached(_) | Message::Summary(_))
             | Record::QueuedRefusal
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
@@ -909,7 +908,7 @@ fn transcript(
 /// The row a reopened Session shows for the notification `prompt`, or none for any other prompt.
 fn told_row(prompt: &str) -> Option<Entry> {
     let ended = workflows::ended_row(prompt).map(Entry::Wrapped);
-    let ended = ended.or_else(|| observers::replayed(prompt));
+    let ended = ended.or_else(|| observers::replayed(prompt, false));
     ended.or_else(|| Some(Entry::Row(format!("● {}", bash::summary_of(prompt)?))))
 }
 

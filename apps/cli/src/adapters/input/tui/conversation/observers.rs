@@ -241,7 +241,8 @@ impl Conversation {
     }
 }
 
-/// The row of the report an observer that sends as `from` made, `text` as the Model reads it.
+/// The row of the report an observer that sends as `from` made, `text` being what the detailed
+/// transcript shows of it.
 pub(super) fn report_entry(from: &str, text: &str) -> Entry {
     let shown = |text: &str| web_permission_text(text, true).into_owned();
     Entry::ObserverReport {
@@ -250,9 +251,10 @@ pub(super) fn report_entry(from: &str, text: &str) -> Entry {
     }
 }
 
-/// The row a reopened Session shows for the prompt that told a report.
-pub(super) fn replayed(prompt: &str) -> Option<Entry> {
-    reported(prompt).map(|from| report_entry(from, prompt))
+/// The row a reopened Session shows for the text that told a report which came `during` a Turn,
+/// or started one (observer-review-120x40.json, reopened).
+pub(super) fn replayed(text: &str, during: bool) -> Option<Entry> {
+    reported(text, during).map(|report| report_entry(&report.from, &report.shown))
 }
 
 #[cfg(test)]

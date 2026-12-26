@@ -336,6 +336,24 @@ pub struct Report {
     pub from: String,
     /// What the Model is sent.
     pub text: String,
+    /// What the detailed transcript shows: the report alone when it came during a Turn, and
+    /// what the Model is sent otherwise (observer-review-120x40.json, reopened).
+    pub shown: String,
+}
+
+impl Report {
+    /// The report `message`, in its element, of the observer that sends as `from`.
+    fn of(from: &str, message: &str, during: bool) -> Self {
+        let text = advice(from, message, during);
+        let inner = message.strip_prefix(&format!("<agent-message from=\"{from}\">\n"));
+        let inner = inner.and_then(|rest| rest.strip_suffix("\n</agent-message>"));
+        let shown = inner.filter(|_| during).map(str::to_owned);
+        Report {
+            from: from.to_owned(),
+            shown: shown.unwrap_or_else(|| text.clone()),
+            text,
+        }
+    }
 }
 
 /// A report on its way.
@@ -367,12 +385,14 @@ pub fn advice(from: &str, message: &str, during: bool) -> String {
     )
 }
 
-/// The name of the observer whose report `text` tells, if it is what [`advice`] made of one.
-pub fn reported(text: &str) -> Option<&str> {
-    let (opening, rest) = text.split_once(") sent this report:\n<agent-message from=\"")?;
-    let (before, from) = opening.split_once(" background observer (")?;
-    let made = matches!(before, "Your" | "While you worked, your");
-    (made && rest.starts_with(&format!("{from}\">"))).then_some(from)
+/// The report `text` tells, if `text` is, whole, what [`advice`] made of one that came `during` a
+/// Turn or not. A text that quotes one says more or less than it.
+pub fn reported(text: &str, during: bool) -> Option<Report> {
+    const ELEMENT: &str = "\n<agent-message from=\"";
+    const END: &str = "\n</agent-message>";
+    let (from, _) = text.split_once(ELEMENT)?.1.split_once("\">\n")?;
+    let message = text.get(text.find(ELEMENT)? + 1..text.rfind(END)? + END.len())?;
+    (advice(from, message, during) == text).then(|| Report::of(from, message, during))
 }
 
 /// How an observer's own turns run: what a worker of it is made from, as the conversation that
@@ -1251,18 +1271,15 @@ impl<E: Effects> Actions<E> {
         let reports = observing.take_reports(target);
         (reports.into_iter())
             .map(|report| {
-                let text = advice(&report.from, &report.message, true);
+                let told = Report::of(&report.from, &report.message, true);
                 let tap = self.tap.as_mut();
                 if let Some(tap) = tap.filter(|tap| !tap.has_observer(&report.sender)) {
                     tap.add(Item::Told {
                         source: "observer",
-                        text: text.clone(),
+                        text: told.text.clone(),
                     });
                 }
-                Report {
-                    from: report.from,
-                    text,
-                }
+                told
             })
             .collect()
     }
@@ -1592,21 +1609,38 @@ mod tests {
         turn(&mut actions, "THIRD");
         let anew: Vec<_> = deliveries.try_iter().collect();
         assert_eq!(anew.len(), 2);
-        assert!(anew.iter().all(|new| watching.iter().all(|old| old.id != new.id)));
+        assert!(anew
+            .iter()
+            .all(|new| watching.iter().all(|old| old.id != new.id)));
     }
 
-    /// What a report is told as names the observer again, and other words do not.
+    /// What a report is told as names the observer again, with what is shown of it, and other
+    /// words do not, those that quote it neither (observer-review-120x40.json, quoted).
     #[test]
     fn a_reports_words_name_its_observer() {
         let message = "<agent-message from=\"observer:w1\">\nLOOK\n</agent-message>";
-        for during in [false, true] {
+        let two = format!("{message}\n{}", message.replace("w1", "w2"));
+        for (message, during) in [(message, false), (message, true), (&two, false)] {
+            let text = advice("observer:w1", message, during);
+            let report = reported(&text, during).unwrap();
+            let shown = if during { "LOOK" } else { &text };
             assert_eq!(
-                reported(&advice("observer:w1", message, during)),
-                Some("observer:w1")
+                (report.from.as_str(), report.shown.as_str()),
+                ("observer:w1", shown)
             );
+            assert_eq!(report.text, text);
+            assert_eq!(reported(&text, !during), None);
+            for quoting in [
+                format!("{text} What does that mean?"),
+                format!("I read:\n{text}"),
+                text.replacen("observer:w1", "observer:w2", 1),
+                text.lines().take(4).collect::<Vec<_>>().join("\n"),
+            ] {
+                assert_eq!(reported(&quoting, during), None, "{quoting}");
+            }
         }
-        assert_eq!(reported(message), None);
-        assert_eq!(reported("Look at the note."), None);
+        assert_eq!(reported(message, false), None);
+        assert_eq!(reported("Look at the note.", false), None);
     }
 
     /// Two observers that report on every digest cost each one delivery and one report for a
