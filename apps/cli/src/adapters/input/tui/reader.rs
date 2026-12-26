@@ -464,6 +464,12 @@ fn entry_lines(
             lines.extend(message_lines(body, width, code));
             lines
         }
+        Entry::ObserverReport { .. } if detailed => entry
+            .laid_held(width, true, false, view::Alone::Commands)
+            .rows
+            .iter()
+            .filter_map(|row| flat(row))
+            .collect(),
         // The detailed transcript reads the whole script.
         Entry::Workflow {
             title,
@@ -496,6 +502,7 @@ fn entry_lines(
         | Entry::Event { .. }
         | Entry::PeerMessage { .. }
         | Entry::AgentMessage { .. }
+        | Entry::ObserverReport { .. }
         | Entry::AgentPrompt { .. }
         | Entry::Rows(_)
         | Entry::Agent { .. }
@@ -2036,7 +2043,7 @@ mod tests {
     fn a_teammates_and_another_sessions_message_are_read_with_ctrl_o() {
         let mate = message("alpha", Some("alpha reports"), &recorded_body("mate"));
         assert_eq!(entry(&mate, false), recorded("teammate", "before", 7, 7));
-        assert_eq!(entry(&mate, true), unindented("teammate", 8, 16));
+        assert_eq!(entry(&mate, true), recorded("teammate", "detail", 8, 16));
         let bare = message(
             "alpha",
             Some("BARE-LINE of a message."),
@@ -2052,23 +2059,11 @@ mod tests {
         );
         let peer = message("builder", None, &recorded_body("peer"));
         assert_eq!(entry(&peer, false), recorded("peer", "before", 4, 4));
-        assert_eq!(entry(&peer, true), unindented("peer", 4, 12));
+        assert_eq!(entry(&peer, true), recorded("peer", "detail", 4, 12));
         // The recorded rows of the long line: a full row, and the space after it kept.
         let long = recorded("teammate", "detail", 15, 16);
         let words = format!("{}{}", long[0], long[1]);
         assert_eq!(wrap::kept(&words, 120), long);
-    }
-
-    /// A recorded message's rows as Ryuzi reads them: its Markdown ends a list at a line that is
-    /// not indented, so the long line that the reference keeps in the list's last item, the last
-    /// two rows, stands without that item's indent.
-    fn unindented(case: &str, from: usize, to: usize) -> Vec<String> {
-        let mut rows = recorded(case, "detail", from, to);
-        let long = rows.len() - 2;
-        for row in &mut rows[long..] {
-            *row = row.trim_start().to_owned();
-        }
-        rows
     }
 
     fn workflow(compact: &str, script: &str, task: Option<&str>, result: &str) -> Entry {

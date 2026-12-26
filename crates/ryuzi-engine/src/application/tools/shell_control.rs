@@ -175,6 +175,10 @@ impl<E: Effects> Actions<E> {
     pub fn leave_session(&mut self) {
         self.judged().cron.leave_session();
         self.discard_agents();
+        self.tap = None;
+        if let Some(observing) = &self.agents.observing {
+            observing.leave();
+        }
         self.agents.forget_agents();
         self.agents.reached.clear();
         self.workflows.stop();
@@ -640,6 +644,9 @@ impl<E: Effects> Actions<E> {
                 }
                 batch.push(next);
             }
+        } else if batch[0].told == Told::Report {
+            // Reports that wait together are told together (observer-review-120x40.json, two).
+            batch.extend(std::iter::from_fn(|| self.report_notification()));
         }
         batch
     }

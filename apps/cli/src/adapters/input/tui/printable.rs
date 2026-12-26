@@ -347,6 +347,10 @@ macro_rules! strings {
                     }
                 }
             }
+            Entry::ObserverReport { from, text } => {
+                $each(from, Source::Output);
+                $each(text, Source::Output);
+            }
             Entry::PeerMessage {
                 name,
                 summary,

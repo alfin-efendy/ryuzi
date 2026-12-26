@@ -14,6 +14,7 @@ mod key_handling;
 mod list_agents;
 mod login;
 mod loops;
+mod observers;
 mod own_calls;
 mod panels;
 mod peers;
@@ -505,6 +506,8 @@ enum Event {
     Notice(String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
+    /// The Turn's next request carries this report of an observer.
+    Reported(tools::agent::observers::Report),
     /// A TaskStop call ended a background command; the background commands still running.
     Stopped(Vec<tools::RunningShell>),
     TakePrompts(Handoff),
@@ -573,6 +576,7 @@ impl Event {
             },
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(_, files) => Event::Loaded(files),
+            driver::Event::Reported(report) => Event::Reported(report),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
             driver::Event::Progress(done) if done.tool.is_none() => {
                 let totals = (done.tokens, done.tool_uses, done.duration_ms);

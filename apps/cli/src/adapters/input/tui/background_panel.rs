@@ -41,6 +41,8 @@ pub(super) enum Action {
     Stop(String),
     /// Stop the moved MCP call with this ID.
     StopCall(String),
+    /// Open the view of the running agent with this ID.
+    View(String),
 }
 
 pub(super) struct Panel {
@@ -149,6 +151,14 @@ impl Panel {
             }
             Key::Char('x') if self.detail && !self.completed(self.selected) => {
                 return self.stop_selected();
+            }
+            // observer-review-120x40.json, foreground.
+            Key::Char('f')
+                if self.detail
+                    && self.agent(self.selected).is_some()
+                    && !self.completed(self.selected) =>
+            {
+                return Action::View(self.shells[self.selected].id.clone());
             }
             // The list that holds a moved call stops the task the pointer is on.
             Key::Char('x')

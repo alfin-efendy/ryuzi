@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/133
 type: bug
 title: "A line after a list item stays in the item"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R13, R40]
 areas: [markdown/list-continuation]

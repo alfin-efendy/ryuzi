@@ -358,6 +358,7 @@ fn name(event: &Event) -> String {
         Event::Notice(text) => format!("Notice({text})"),
         Event::PicturesRemoved(text) => format!("PicturesRemoved({text})"),
         Event::Loaded(..) => "Loaded".into(),
+        Event::Reported(report) => format!("Reported({})", report.from),
         Event::Stopped(_) => "Stopped".into(),
         Event::Began(began) => format!("Began({})", began.task.id),
         Event::Ended(ended) => format!("Ended({})", ended.ended.task.id),

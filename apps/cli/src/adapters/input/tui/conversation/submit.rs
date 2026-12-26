@@ -326,9 +326,9 @@ impl Conversation {
         if !self.exit_dialog_open() {
             self.panel = None;
         }
-        // A monitor's event ends nothing, and neither does a message.
-        let over =
-            (batch.iter()).any(|told| told.event.is_none() && told.told != tools::Told::Message);
+        // A monitor's event, an observer's report and a message end nothing.
+        let ends = |told| !matches!(told, tools::Told::Report | tools::Told::Message);
+        let over = (batch.iter()).any(|ended| ended.event.is_none() && ends(ended.told));
         self.shells_changed(transcript, over);
         let at = transcript.len();
         for ended in &batch {
@@ -787,10 +787,18 @@ impl Conversation {
     ) -> bool {
         // close_results guarantees that every committed result has already
         // queued its Answered event. Never wait for another worker event.
+        let log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+        let deferred = log.deferred_call.clone();
+        drop(log);
         while let Ok(event) = running.events.try_recv() {
             let Some(event) = Event::shown(event) else {
                 continue;
             };
+            // Esc can end a call before its results are closed. Its rejection was reported but
+            // not recorded: the call is still unanswered, and is closed below as the others are.
+            if matches!(&event, Event::Answered { id, .. } if deferred.as_ref() == Some(id)) {
+                continue;
+            }
             if let Event::Stopped(left) = event {
                 background::stopped(
                     &mut self.panel,
@@ -1347,6 +1355,17 @@ impl Conversation {
         let log = self.running.as_ref().unwrap().log.clone();
         let journal = self.journal.clone();
         move |message| log.lock().unwrap().append(journal.as_ref(), message, None)
+    }
+
+    /// Stops the running call as Esc does, and waits until its rejection was put off.
+    pub(in super::super) fn stop_call_before_replacement(&self) {
+        let running = self.running.as_ref().unwrap();
+        assert!(!running.cancel.escape(false, true));
+        let until = Instant::now() + std::time::Duration::from_secs(10);
+        while running.log.lock().unwrap().deferred_call.is_none() {
+            assert!(Instant::now() < until, "the call did not end");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     pub(in super::super) fn attach_reads(&self, attachments: Box<dyn tools::Attachments + Send>) {

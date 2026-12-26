@@ -1021,15 +1021,24 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
     })
 }
 
+/// What a Client that shows the observers is given of them: what it keeps of each delivery, as
+/// of a teammate's run, and where an observer asks it.
+pub struct ShowObservers {
+    pub keep: Box<KeepMate>,
+    pub ask: Sender<Asked>,
+}
+
 /// What runs the deliveries of a Session's observers (F12 R64): each observer with something
 /// waiting on a thread of its own, one delivery after another, on the shared child runner as a
 /// sub-agent of its own type, on the Effects `effects` gives, on the Provider, account and Model
-/// that answered the Session's last Turn, with that Turn's tool hooks. Nobody answers its
-/// questions, as in print mode. Its end goes to nobody: what it reports it says itself.
+/// that answered the Session's last Turn, with that Turn's tool hooks. Without a Client that
+/// `shows` them nobody answers their questions, as in print mode. An observer's end goes to
+/// nobody: what it reports it says itself.
 pub(super) fn observer_delivery<E: Effects + Send + 'static>(
     session: Arc<SessionState>,
     effects: Arc<dyn Fn() -> E + Send + Sync>,
     stall: Option<Duration>,
+    shows: Option<Arc<ShowObservers>>,
 ) -> Deliver {
     Arc::new(move |observing: Observing, observer: Arc<Pairing>| {
         let launching = lock(&session.launching)
@@ -1039,14 +1048,24 @@ pub(super) fn observer_delivery<E: Effects + Send + 'static>(
             observer.abandon(&observing);
             return;
         };
-        let (held, effects) = (session.clone(), effects.clone());
+        let (held, effects, shows) = (session.clone(), effects.clone(), shows.clone());
         let thread = thread::spawn(move || {
             while let Some((worker, task, cancel)) = observer.next(&observing, effects()) {
-                let child = ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+                let kept = (shows.as_ref()).map(|shows| (shows.keep)(&task, &outgoing));
+                let mut child =
+                    ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());
+                if let Some((transcript, follows)) = kept {
+                    child = child.with_transcript(transcript).followed(follows);
+                }
+                let ask = shows.as_ref().map(|shows| shows.ask.clone());
+                let ask = ask.unwrap_or_else(|| mpsc::channel().0);
                 let launcher = Launcher::detached(outgoing.clone(), held.clone());
-                let (_, completion) = launcher.launch(child, mpsc::channel().0, cancel);
-                let used = completion.recv().map(|done| done.usage);
-                observer.ran(&observing, used.unwrap_or_default());
+                let (_, completion) = launcher.launch(child, ask, cancel);
+                let (usage, failed) = match completion.recv() {
+                    Ok(done) => (done.usage, matches!(done.outcome, Outcome::Failed(_))),
+                    Err(_) => (Usage::default(), true),
+                };
+                observer.ran(&observing, usage, failed);
             }
         });
         // Joined when the Session ends, which stops what it launched.

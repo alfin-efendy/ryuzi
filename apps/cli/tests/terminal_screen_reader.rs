@@ -215,13 +215,33 @@ fn workspace(probe: &Probe) -> PathBuf {
 }
 
 /// The recorded base launch: a reply, a Bash call answered at its prompt with 1 and Enter, the
-/// mode cycled with Shift+Tab, a key typed and erased, and a resize to 80x24.
-fn base_steps(held: &str, start: &str) -> Vec<Step> {
+/// mode cycled with Shift+Tab, a key typed and erased, and a resize to 80x24. `parks` says that a
+/// frame that rewrites lines comes 2 s after the cursor parks.
+fn base_steps(held: &str, start: &str, parks: bool) -> Vec<Step> {
     // The typed key in the draft: flat in the screen-reader mode, whose announcement is in
     // brackets, after the pointer otherwise.
-    let drawn = match held.starts_with('[') {
+    let reader = held.starts_with('[');
+    let drawn = match reader {
         true => "$\u{a0} x",
         false => "❯\u{a0}x",
+    };
+    // The digit stays on the reader's answer line until Enter; the decorated prompt answers at
+    // once, and no comparison reads its screen then.
+    let answer = match reader {
+        true => vec![
+            acting(keys("answer-1", &["1"])),
+            wait_for("answer-1", "Escape to cancel: 1"),
+        ],
+        false => vec![keys("answer-1", &["1"])],
+    };
+    // The recorded screen after Backspace still shows the key where the frame without it comes 2 s
+    // later, so there the quiet after the key is all there is to wait for.
+    let erased = match parks {
+        true => vec![keys("erased", &["Backspace"])],
+        false => vec![
+            acting(keys("erased", &["Backspace"])),
+            wait_gone("erased", drawn),
+        ],
     };
     let mut steps = vec![
         wait_for("start", start),
@@ -232,7 +252,9 @@ fn base_steps(held: &str, start: &str) -> Vec<Step> {
         text("type-p2", "Make a folder."),
         keys("submit-p2", &["Enter"]),
         wait_for("ask", "Esc to cancel"),
-        keys("answer-1", &["1"]),
+    ];
+    steps.extend(answer);
+    steps.extend([
         keys("answer", &["Enter"]),
         wait_for("p2-reply", "FOLDER_REPLY_TWO"),
         // The reply is drawn before its Turn ends: the snapshot is of the ended Turn.
@@ -241,10 +263,12 @@ fn base_steps(held: &str, start: &str) -> Vec<Step> {
         wait_for("held", held),
         text("mode-type", "x"),
         wait_for("mode-on", drawn),
-        keys("erased", &["Backspace"]),
+    ]);
+    steps.extend(erased);
+    steps.extend([
         resize("resize", 80, 24),
         wait_for("resized", "accept edits on (shift+tab to cycle)"),
-    ];
+    ]);
     steps.extend(exit_by_ctrl_c_twice());
     steps
 }
@@ -302,7 +326,9 @@ fn base(args: &[&str], extra: &[(&'static str, &str)]) -> (Capture, PathBuf) {
     } else {
         &header
     };
-    let capture = probe.launch_with(&launch, &ws, SIZE, &base_steps(held, start), &variables);
+    let parks = extra.contains(&("RYUZI_AX_PREPARK_MS", "2000"));
+    let steps = base_steps(held, start, parks);
+    let capture = probe.launch_with(&launch, &ws, SIZE, &steps, &variables);
     assert_eq!(capture.exit_code(), 0);
     (capture, ws)
 }
@@ -2357,14 +2383,8 @@ fn ctrl_o_reads_a_teammates_message() {
         assert_eq!(under[0], "$", "{step}: {under:#?}");
     }
     let detail = ("teammate", "detail");
-    let under = assert_span(&capture, "detail", detail, "@ alpha", 7, &ws);
-    // The long line stands without the indent of the list the reference keeps it in: Ryuzi's
-    // Markdown ends the list at a line that is not indented.
-    let recorded = recorded_lines(detail.0, detail.1);
-    for (actual, want) in under[..2].iter().zip(&recorded[15..17]) {
-        assert_eq!(actual, want.trim_start(), "{under:#?}");
-    }
-    assert_eq!(under[2..4], recorded[17..19], "{under:#?}");
+    // The message to its last line, the one the list's last item keeps, and the notice under it.
+    assert_span(&capture, "detail", detail, "@ alpha", 11, &ws);
 }
 
 /// A Workflow's call is read after `tool:`, or `tool error:` when it launched none, its row after

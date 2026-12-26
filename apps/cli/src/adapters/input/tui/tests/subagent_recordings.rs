@@ -3,11 +3,13 @@
 use super::*;
 use crate::application::tools::agent::{Defaults, Fork, Pace, Summaries, Switches};
 use crate::application::tools::{self, search};
+use crate::domain::agent::Agent;
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 mod agent_switches;
 mod messages;
+mod observers;
 mod shell_offer;
 mod teammates;
 mod wraps;
@@ -113,6 +115,9 @@ struct Setup {
     pace: Option<Arc<dyn Pace>>,
     /// The Providers beside the one the conversation goes to.
     others: Vec<Arc<Recording>>,
+    /// The agent types of files, and the one the conversation runs as.
+    agents: Vec<Agent>,
+    main: Option<&'static str>,
 }
 
 /// A shell whose Agent calls run within their Turn: with the fork type off, a call with
@@ -163,7 +168,10 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
     });
     let mut actions = Actions::new(setup.policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    actions.enable_agents_with(&Default::default(), Vec::new(), None, setup.switches);
+    actions.enable_agents_with(&Default::default(), setup.agents, None, setup.switches);
+    if let Some(main) = setup.main {
+        actions.run_as(&mut Default::default(), main).unwrap();
+    }
     if let Some(pace) = setup.pace {
         actions.pace_agent_moves(pace);
     }

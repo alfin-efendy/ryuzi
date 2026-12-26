@@ -75,6 +75,7 @@ mod highlighting;
 mod hooks;
 mod leaving;
 mod lifecycle_hooks;
+mod list_continuation;
 mod mcp_move;
 mod mcp_recordings;
 mod mcp_task_check;
@@ -13051,6 +13052,52 @@ fn waiting_inflight_call_has_result() {
             assert_eq!(record.provider.requests()[0].messages, expected);
         }
     }
+}
+
+/// The stopped call can end between the two steps of Esc, its stop and the close of its results.
+/// It leaves the rows it leaves otherwise, which are those of the reopened Session.
+#[test]
+fn waiting_call_that_ends_before_the_replacement_did_not_run() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let calls = vec![
+        bash_call("held", "echo held", "Print held"),
+        bash_call("last", "echo last", "Print last"),
+    ];
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![calls, text("Done.")],
+        allow_bash(),
+        Some(("echo held", Arc::default())),
+    );
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.enter("A");
+    shell.enter("B");
+    shell.wait(|_| !record.ran().is_empty());
+    shell.conversation.stop_call_before_replacement();
+    let shell = &mut shell;
+    shell.conversation.send_now(
+        &mut shell.queue,
+        true,
+        Instant::now(),
+        &mut shell.transcript,
+    );
+    shell.wait(|s| !s.conversation.busy());
+    let not_run = |command: &str| {
+        Entry::Rows(vec![
+            "  Did not run 1 call".into(),
+            format!("  ⎿ \u{a0}$ {command}"),
+        ])
+    };
+    assert_eq!(
+        shell.transcript[1..3],
+        [not_run("echo held"), not_run("echo last")]
+    );
+    let records = journal.records.lock().unwrap();
+    assert_eq!(conversation::preview(&records), shell.transcript);
 }
 
 #[test]

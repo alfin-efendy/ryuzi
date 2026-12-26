@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
@@ -642,6 +642,9 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
     let timing = create("timing.jsonl")?;
 
     let start = Instant::now();
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
     let (session, rx) = Session::spawn(
         executable,
         &args,
@@ -801,6 +804,7 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         "environment": masked_env(&environment),
         "initialSize": { "columns": columns, "rows": rows },
         "pid": pid,
+        "startedAtUnixMs": started.as_millis() as u64,
         "exit": match runner.exit {
             Some((code, at)) => json!({ "code": code, "atMs": at, "terminatedByHarness": still_running }),
             None => json!(null),

@@ -31,6 +31,8 @@ pub enum Step<'a> {
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
     Loaded(&'a str, &'a [String]),
+    /// The conversation's next request carries this report of an observer.
+    Reported(&'a agent::observers::Report),
     /// A foreground sub-agent's conversation starts with this prompt; its calls' Answered
     /// follow as [`Step::AgentAnswered`], and the Agent call's own Answered ends it.
     AgentStarted(&'a agent::Subagent),
@@ -735,8 +737,12 @@ pub fn run_with_hooks<E: Effects>(
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
                         // A teammate goes on after a refusal (team-in-process-120x40.json,
-                        // t-perms: the next request carries it).
-                        Answer::No if actions.judged().teammate.is_some() => {
+                        // t-perms: the next request carries it), and so does an observer
+                        // (observer-120x40.json, asks).
+                        Answer::No
+                            if actions.judged().teammate.is_some()
+                                || actions.agents.watching.is_some() =>
+                        {
                             break (ToolResult::not_run(&call.id, team::DENIED), Report::Denied);
                         }
                         Answer::No if call.name == "Write" => {
@@ -1252,7 +1258,8 @@ pub fn run_with_hooks<E: Effects>(
             }
             // The reports of this conversation's observers.
             for report in actions.take_reports() {
-                let report = Message::System(report);
+                observe(Step::Reported(&report), Meta::Ordinary);
+                let report = Message::System(report.text);
                 record(&report, None)?;
                 messages.push(report);
             }
