@@ -9,9 +9,10 @@ use crate::application::chat::TitleRoute;
 use crate::application::job_report::{Ended, Report, Reports};
 use crate::domain::background::{self, Restarting};
 use crate::domain::job_report;
+use crate::domain::wakeup::Pending;
 use serde_json::Value;
 
-/// How long a changed mode that the job did not take waits for its next try.
+/// How long a changed mode or wake-up that the job did not take waits for its next try.
 const AGAIN: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -27,6 +28,13 @@ pub(super) struct JobReports {
     mode: Option<Mode>,
     /// When a mode the job did not take may be tried again.
     mode_again: Option<Instant>,
+    /// The pending wake-up of a /loop that the job's folder keeps.
+    wake_up: Option<Pending>,
+    /// When a change of it that the folder did not take may be tried again.
+    wake_up_again: Option<Instant>,
+    /// What tells the Model, with the next prompt, of a wake-up whose time passed before this
+    /// process took the Session over.
+    pub(super) passed: Option<String>,
     /// The service restarted the Session, and its job does not say yet that it is at its prompt.
     restarted: bool,
     /// The name the job was given, until the Session's registration takes it.
@@ -34,13 +42,25 @@ pub(super) struct JobReports {
     /// The job's name, which its Session shows until the user names it or goes on to another
     /// conversation.
     name: Option<String>,
+    /// The job says what the running Turn was asked, so it is to say what came of it.
+    asked: bool,
+    /// The person replied from the agent view, so the next Turn's prompt goes on the job.
+    replied: bool,
 }
 
 impl JobReports {
-    /// Shows the job's name no more: another conversation has taken the Session's place
-    /// (chunk-6sn3r9zx.js `standaloneAgentContext`).
-    pub(super) fn hide_name(&mut self) {
+    /// Another conversation has taken the Session's place: the job's name is shown no more
+    /// (chunk-6sn3r9zx.js `standaloneAgentContext`), and nothing is told of the wake-up of the
+    /// one left.
+    pub(super) fn leave_conversation(&mut self) {
         self.name = None;
+        self.passed = None;
+    }
+
+    /// The prompt that was to tell the Model of a passed wake-up with `notice` was not sent: the
+    /// next one tells it.
+    pub(super) fn untold(&mut self, notice: Option<String>) {
+        self.passed = notice.or(self.passed.take());
     }
 
     /// Whether reports may still come.
@@ -49,18 +69,25 @@ impl JobReports {
     }
 
     /// The request of `running`, a Turn of the job `job`, is being sent: the job works again,
-    /// when its Session will be asked where it stands or has been before.
+    /// when its Session will be asked where it stands or has been before. One that waited for a
+    /// prompt, or was replied to in the agent view, says that prompt until the Turn ends
+    /// (agent-view-actions-120x40.json).
     pub(super) fn turn_sent(&mut self, job: Option<&str>, running: &Running) {
         let (Some(job), Some(route)) = (job, &running.report) else {
             return;
         };
-        let prompt = running.prompt.as_ref().map(Draft::request);
-        self.reports.turn_started(&prompt.unwrap_or_default());
-        let stands = || {
-            let record = daemon::Profile::current().and_then(|it| daemon::job(&it, job));
-            record.is_some_and(|record| job_report::stands(&record))
-        };
-        if route.may_help() || stands() {
+        let prompt = running
+            .prompt
+            .as_ref()
+            .map(Draft::request)
+            .unwrap_or_default();
+        self.reports.turn_started(&prompt);
+        let record = daemon::Profile::current().and_then(|it| daemon::job(&it, job));
+        let is = |of: fn(&Value) -> bool| record.as_ref().is_some_and(of);
+        self.asked = std::mem::take(&mut self.replied) || is(background::awaits_prompt);
+        if self.asked {
+            self.write(job, |record, _| job_report::prompted(record, &prompt));
+        } else if route.may_help() || is(job_report::stands) {
             self.write(job, |record, _| job_report::resumed(record));
         }
     }
@@ -159,11 +186,60 @@ impl Conversation {
         }
     }
 
+    /// Keeps the pending wake-up of a dynamic /loop in the job's folder as it is now, for the
+    /// process that takes the Session over (loop-lifetime-120x40.json, job-pending).
+    pub(in super::super) fn note_wake_up(&mut self, now: Instant) {
+        let Some(job) = &self.job else {
+            return;
+        };
+        let pending = tools::judged(&self.judgement).pending_wake_up();
+        let reports = &mut self.job_reports;
+        let waits = reports.wake_up_again.is_some_and(|again| now < again);
+        if pending == reports.wake_up || waits {
+            return;
+        }
+        match daemon::keep_wake_up(job, &reports.session, pending.as_ref()) {
+            Ok(()) => reports.wake_up = pending,
+            Err(error) => {
+                let message = format!("[job] {job} still keeps its earlier wake-up: {error}");
+                debug::log(Level::Warn, &message);
+                reports.wake_up_again = Some(now + AGAIN);
+            }
+        }
+    }
+
+    /// Takes over the wake-up the process before this one left pending in the Session of the
+    /// conversation `history`. One whose time passed does not run: a row says so and the next
+    /// prompt tells the Model (loop-lifetime-120x40.json, job-due).
+    pub(in super::super) fn take_over_wake_up(
+        &mut self,
+        history: &[Message],
+        transcript: &mut Vec<Entry>,
+    ) {
+        let kept = self.job.as_deref().and_then(daemon::kept_wake_up);
+        let (Some(kept), Some((actions, _))) = (kept, &self.actions) else {
+            return;
+        };
+        let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
+        let passed = actions.take_over_wakeup(&kept, history, process::now_ms() as i64);
+        drop(actions);
+        if let Some(passed) = passed {
+            transcript.push(Entry::Wrapped(format!("● {}", passed.summary)));
+            self.job_reports.passed = Some(passed.notice);
+        }
+        self.job_reports.wake_up = tools::judged(&self.judgement).pending_wake_up();
+    }
+
     /// Asks about `turn`, which ran to its end on `route`, for a background Session's job.
     pub(super) fn report_turn(&mut self, route: Option<TitleRoute>, turn: &tools::Turn) {
         let (Some(job), Some(route)) = (&self.job, route) else {
             return;
         };
+        if std::mem::take(&mut self.job_reports.asked) && !route.may_help() {
+            let reply = job_report::unread(&turn.reply.text);
+            let said = |record: &mut Value, now| job_report::assessed(record, &reply, now);
+            self.job_reports.write(job, said);
+        }
         let profile = daemon::Profile::current();
         let Some(record) = profile.and_then(|profile| daemon::job(&profile, job)) else {
             return;
@@ -216,6 +292,21 @@ impl Conversation {
             }
         }
         took
+    }
+
+    /// The oldest line the person replied from the agent view. The job says it at once, also while
+    /// a Turn runs (agent-view-actions-120x40.json, `busy-sent`) and when it is a command
+    /// (agent-view-leaving-120x40.json, `commands-idle`).
+    pub(in super::super) fn take_reply(&mut self) -> Option<String> {
+        let reply = self.peers.as_ref()?.take_reply()?;
+        if let Some(job) = &self.job {
+            self.job_reports.replied = true;
+            self.job_reports.asked |= self.running.is_some();
+            if !self.asking() {
+                (self.job_reports).write(job, |record, _| job_report::prompted(record, &reply));
+            }
+        }
+        Some(reply)
     }
 
     /// The name the job was given since the last call.

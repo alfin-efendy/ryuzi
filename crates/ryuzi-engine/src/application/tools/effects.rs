@@ -2,6 +2,7 @@
 //! files a read attaches. Beside them, what an Action carries through a Turn: the control of a
 //! running Action, a call's decision and report, and the question that puts a call to the user,
 //! with the user's answer.
+use std::borrow::Cow;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -243,14 +244,44 @@ pub struct ShellCommand<'a> {
 
 /// A command moved to the background, or a finished command's output as one stream
 /// in the order written (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0), its exit
-/// code, and whether it was stopped, by an interrupt or at its timeout.
+/// code, whether it was stopped, by an interrupt or at its timeout, and the file its result names
+/// for the whole output, with that file's size in bytes. Of an output too long to hold, `output`
+/// is the start and `long` tells the rest; of a command moved at its timeout, `output` is what it
+/// had printed until then, or the end of that when it was too long to hold.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShellRun {
     pub moved: Option<Task>,
     pub output: String,
+    pub long: Option<Box<Long>>,
     pub code: Option<i32>,
     pub interrupted: bool,
     pub timed_out: bool,
+    pub saved: Option<(PathBuf, usize)>,
+}
+
+/// What tells of an output too long to hold: the file that has all of it, unless it could not be
+/// written, for whoever ran the command to discard ([`Effects::discard_output`]); how many bytes
+/// were printed; and the last of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Long {
+    pub file: Option<PathBuf>,
+    pub bytes: usize,
+    pub end: String,
+}
+
+impl ShellRun {
+    /// How many bytes were printed.
+    pub fn bytes(&self) -> usize {
+        self.long.as_ref().map_or(self.output.len(), |l| l.bytes)
+    }
+
+    /// What is held of the output: all of it, or its start and, on a new line, its end.
+    pub fn held(&self) -> Cow<'_, str> {
+        match &self.long {
+            None => Cow::Borrowed(&self.output),
+            Some(long) => Cow::Owned(format!("{}\n{}", self.output, long.end)),
+        }
+    }
 }
 
 /// Work on the Workspace's files that goes on beside the Session ([`Effects::beside`]).
@@ -362,6 +393,13 @@ pub trait Effects {
     fn save_output(&mut self, _folder: &Path, _output: &str) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    /// Saves the whole output in the file `output` ([`Long::file`]) as [`Effects::save_output`]
+    /// saves a text.
+    fn save_output_file(&mut self, _folder: &Path, _output: &Path) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Removes the file of a command's output too long to hold ([`Long::file`]).
+    fn discard_output(&mut self, _file: &Path) {}
     fn save_mcp_png(&mut self, _folder: &Path, _server: &str, _data: &[u8]) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
@@ -549,6 +587,9 @@ pub trait Effects {
 pub trait Attachments {
     /// Forget files attached by Reads in the previous Session.
     fn clear_session(&mut self);
+    /// What the reads of a sub-agent attach, in a conversation of its own that no read has
+    /// attached a file to yet.
+    fn for_sub_agent(&self) -> Box<dyn Attachments + Send>;
     /// The files a read of `path` attaches that were not attached before, each with its text.
     fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)>;
 }
@@ -834,6 +875,12 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
         (**self).save_output(folder, output)
+    }
+    fn save_output_file(&mut self, folder: &Path, output: &Path) -> io::Result<PathBuf> {
+        (**self).save_output_file(folder, output)
+    }
+    fn discard_output(&mut self, file: &Path) {
+        (**self).discard_output(file);
     }
     fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_png(folder, server, data)

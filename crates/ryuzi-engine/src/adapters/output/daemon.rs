@@ -28,7 +28,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -37,8 +38,10 @@ use crate::application::tools::messaging::{Own, Peers};
 use crate::domain::cross_session::{self, Inbound, PeerSession};
 use crate::domain::peer::Unsent;
 use crate::domain::permission::Mode;
+use crate::domain::wakeup::Pending;
 use crate::domain::{background, peer};
 
+pub(in crate::adapters::output) use removal::shared;
 pub use removal::{remove, Rm};
 
 #[cfg(windows)]
@@ -50,7 +53,10 @@ pub use windows::{
     dispatch, host, leave, respawn, running, screen, start, stop_from_session, supervise,
 };
 #[cfg(windows)]
-use windows::{held, kill};
+use {
+    inbox::give,
+    windows::{held, kill},
+};
 
 /// Whether this platform has the background service.
 pub const SUPPORTED: bool = cfg!(windows);
@@ -487,6 +493,44 @@ pub fn stop(profile: &Profile, id: &str) -> Stop {
     }
 }
 
+/// How long a Session may take to be there for its person's reply.
+const REPLY_WAIT: Duration = Duration::from_secs(20);
+/// How long the job of a Session that took a reply may take to say so.
+const SAID_WAIT: Duration = Duration::from_secs(1);
+
+/// Gives the running Session of the job `short` the reply `text`, which its person typed in the
+/// agent view (ADR 0089); whether the Session took it. A Session that was just woken is waited
+/// for. A listing says a prompt it took by the time this returns.
+pub fn reply(profile: &Profile, short: &str, text: &str) -> Result<bool, Unsent> {
+    let deadline = Instant::now() + REPLY_WAIT;
+    let path = loop {
+        let found = (profile.live_registrations().into_iter())
+            .filter(|record| record["jobId"] == short)
+            .find_map(|record| record["messagingSocketPath"].as_str().map(str::to_owned));
+        if let Some(path) = found {
+            break path;
+        }
+        if Instant::now() >= deadline {
+            return Err(Unsent::Gone("no process of the session takes one".into()));
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    let keys = Keys::load(profile).map_err(|error| Unsent::Other(error.to_string()))?;
+    let frame = peer::reply_frame(text, &keys.seal(&path, text));
+    let said = || {
+        profile
+            .job_record(short)
+            .map(|job| job["updatedAt"].clone())
+    };
+    let before = said();
+    let taken = give(&profile.sessions(), &path, &frame)?;
+    let deadline = Instant::now() + SAID_WAIT;
+    while taken && said() == before && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(taken)
+}
+
 /// The ids of the jobs that start with `id`, as `respawn <id>` looks them up.
 pub fn matching(profile: &Profile, id: &str) -> Vec<String> {
     let names = profile.job_names();
@@ -579,9 +623,13 @@ pub enum Failure {
     Refused(String),
 }
 
-/// A launch the service acknowledged: the process id of the Session's worker.
+/// A launch the service acknowledged: the process id of the Session's worker, and the connection
+/// it was acknowledged on, open until this is dropped. The Session of a shell that becomes the
+/// agent view ([`background::Source::Left`]) starts only then.
 pub struct Accepted {
     pub worker: u32,
+    #[cfg(windows)]
+    _held: pipe::Connection,
 }
 
 /// The two keys of a profile's service: the nonce of its pipe names and the key every control
@@ -602,12 +650,12 @@ impl Keys {
         })
     }
 
-    /// What marks `said`, a conversation or a permission mode, in the job of the Session
-    /// `session_id` as the word of that Session's own process: the id and the word, signed with
-    /// the profile's control key (ADR 0089).
-    fn seal(&self, session_id: &str, said: &str) -> String {
+    /// What marks `said` as the word of the profile's own processes: with `of`, signed with the
+    /// profile's control key (ADR 0089). In the job of the Session `of` it is the conversation or
+    /// the permission mode its own process put there; to the inbox `of` it is its person's reply.
+    fn seal(&self, of: &str, said: &str) -> String {
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, self.control.as_bytes());
-        let signed = ring::hmac::sign(&key, format!("{session_id} {said}").as_bytes());
+        let signed = ring::hmac::sign(&key, format!("{of} {said}").as_bytes());
         (signed.as_ref().iter())
             .map(|byte| format!("{byte:02x}"))
             .collect()
@@ -796,6 +844,46 @@ pub fn record_mode(job: &str, session_id: &str, mode: Mode) -> io::Result<()> {
 fn sealed(session_id: &str, said: &str) -> io::Result<String> {
     let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
     Ok(Keys::load(&profile)?.seal(session_id, said))
+}
+
+/// The file of a job's folder that keeps the pending wake-up of its Session's loop.
+const PENDING_WAKE_UP: &str = ".pending-wakeup";
+
+/// Keeps `pending`, the wake-up a loop of the Session `session_id` waits for, in the folder of its
+/// job `job`, or takes away the one kept there. The Session's own process writes this; a missing
+/// or unrelated job is left untouched.
+pub fn keep_wake_up(job: &str, session_id: &str, pending: Option<&Pending>) -> io::Result<()> {
+    let profile = Profile::current().ok_or_else(|| io::Error::other("no profile directory"))?;
+    let owned = (profile.job_record(job)).is_some_and(|record| record["sessionId"] == session_id);
+    if !owned {
+        return Err(io::Error::other("missing job, or another Session's"));
+    }
+    let path = profile.job(job).join(PENDING_WAKE_UP);
+    match pending {
+        Some(pending) => write_json(
+            &path,
+            &serde_json::json!({
+                "toolUseId": pending.call,
+                "scheduledFor": pending.at,
+                "chainStartedAt": pending.began,
+            }),
+        ),
+        None => fs::remove_file(path).or_else(|error| match error.kind() {
+            io::ErrorKind::NotFound => Ok(()),
+            _ => Err(error),
+        }),
+    }
+}
+
+/// The wake-up the folder of the job `job` keeps.
+pub fn kept_wake_up(job: &str) -> Option<Pending> {
+    let path = Profile::current()?.job(job).join(PENDING_WAKE_UP);
+    let record = read_record(&path, 1024)?;
+    Some(Pending {
+        call: record["toolUseId"].as_str()?.to_owned(),
+        at: record["scheduledFor"].as_i64()?,
+        began: record["chainStartedAt"].as_i64()?,
+    })
 }
 
 /// Rewrites the record of the job `job` of the Session `session_id` as `change` leaves it at
@@ -1110,6 +1198,9 @@ mod elsewhere {
         pub fn take_deliveries(&self) -> Vec<crate::domain::peer::Delivery> {
             Vec::new()
         }
+        pub fn take_reply(&self) -> Option<String> {
+            None
+        }
         pub fn take_notices(&self) -> Vec<crate::domain::peer::IdleNotice> {
             Vec::new()
         }
@@ -1140,6 +1231,14 @@ mod elsewhere {
         Err(crate::domain::peer::Unsent::Other(
             "no inbox for local peers on this platform".into(),
         ))
+    }
+
+    pub fn give(
+        sessions: &Path,
+        path: &str,
+        frame: &Value,
+    ) -> Result<bool, crate::domain::peer::Unsent> {
+        send(sessions, path, frame).map(|()| false)
     }
 
     pub fn pid_domain() -> String {
@@ -1205,7 +1304,7 @@ pub use elsewhere::{
     Inbox, InboxHandle,
 };
 #[cfg(not(windows))]
-use elsewhere::{held, kill};
+use elsewhere::{give, held, kill};
 
 #[cfg(test)]
 mod tests {

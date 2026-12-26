@@ -203,7 +203,7 @@ fn said(role: &str, text: &str) -> (String, String) {
 }
 
 /// A mock whose target Model answers with `replies` in order, and every other request with `ok`.
-fn scripted(replies: &[&str], extra: &[&str]) -> Bench {
+pub(super) fn scripted(replies: &[&str], extra: &[&str]) -> Bench {
     let replies: Vec<String> = replies.iter().map(|reply| (*reply).to_owned()).collect();
     let extra: Vec<String> = extra.iter().map(|arg| (*arg).to_owned()).collect();
     Bench::with(move |_, folder| {
@@ -1330,4 +1330,140 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
     let (screen, request) = asked(&bench, &short, "After the wake.");
     taken(&screen, &request);
     bench.owned.end();
+}
+
+/// Runs the shell with `args` through `steps`, leaves it for the agent view with Left, runs
+/// `check` while the view shows, and ends the view. A call that waits for the file `release` in
+/// the Workspace ends at the step `waits`.
+fn left_for_the_view(
+    bench: &Bench,
+    args: &[&str],
+    mut steps: Vec<Step>,
+    more: Vec<Step>,
+    mut check: impl FnMut(),
+) -> (Capture, Owned) {
+    steps.push(shell::quick(keys("left-key", &["Left"])));
+    steps.extend(more);
+    steps.push(checkpoint(wait_for("view", "enter to return")));
+    steps.extend(shell::exit_by_ctrl_c_twice());
+    let mut owned = Owned {
+        profile: bench.term.profile.clone(),
+        recorded: Vec::new(),
+        readers: Vec::new(),
+    };
+    let capture = bench.term.launch_observed(
+        args,
+        &bench.workspace,
+        SIZE,
+        &steps,
+        &bench.extra(),
+        |record| match record["label"].str() {
+            "waits" => fs::write(bench.workspace.join("release"), "").unwrap(),
+            "view" => {
+                owned.record();
+                check();
+                owned.record();
+            }
+            _ => {}
+        },
+    );
+    assert_eq!(capture.exit_code(), 0);
+    (capture, owned)
+}
+
+/// The row that says that a Left waits (agent-view-leaving-120x40.json).
+const WAITS: &str = "∷ Backgrounding after the current tool finishes…";
+
+/// agent-view-leaving-120x40.json, `ten-seconds`: Left while a Turn waits for its reply says that
+/// it waits; after ten seconds the view opens all the same, and the background Session asks again
+/// for the unanswered prompt.
+#[test]
+fn left_while_a_turn_runs_asks_again_in_the_background() {
+    let bench = scripted(&["HELD-DONE", "SECOND-DONE"], &["--manual-ticks"]);
+    let steps = vec![
+        ready(),
+        text("hello-type", "Say hello."),
+        keys("hello-enter", &["Enter"]),
+        wait_for("running", "esc to interrupt"),
+    ];
+    let more = vec![wait_for("waits", WAITS)];
+    let mut seen = None;
+    let (capture, owned) = left_for_the_view(&bench, &[], steps, more, || {
+        let session = wait_for_value(Duration::from_secs(60), "the background request", || {
+            (main_requests(&bench.mock).len() == 2).then_some(())?;
+            let entries = listed(&bench, &["agents", "--json", "--all"]);
+            let entry = (entries.into_iter()).find(|entry| entry["kind"] == "background")?;
+            Some(entry["sessionId"].as_str()?.to_owned())
+        });
+        seen = Some(wait_for_value(
+            Duration::from_secs(60),
+            "the background reply",
+            || {
+                bench.mock.tick(6);
+                let (_, text) = bench.journal(&session)?;
+                text.contains("SECOND-DONE").then_some(text)
+            },
+        ));
+    });
+    let waited = capture.snapshot_time("view") - capture.snapshot_time("waits");
+    assert!((9_000..30_000).contains(&waited), "waited for {waited} ms");
+    let fork = seen.expect("the check ran");
+    assert!(!fork.contains("HELD-DONE"), "{fork}");
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(conversation(&requests[1]), [said("user", "Say hello.")]);
+    owned.end();
+}
+
+/// Leaves a shell with Left while a call of its Turn runs, once the steps `before` have passed;
+/// the call ends when the shell says that it waits. The background Session's journal when it holds
+/// the last of `replies`, and the requests.
+fn left_in_a_call(before: &[Step], replies: &[&str]) -> (String, Vec<Value>) {
+    let bench = calling("until test -f release; do sleep 0.1; done", replies, &[]);
+    let mut steps = vec![
+        ready(),
+        text("run-type", "Run it."),
+        keys("run-enter", &["Enter"]),
+        wait_for("running", "until test -f release"),
+    ];
+    steps.extend_from_slice(before);
+    let more = vec![shell::quick(wait_for("waits", WAITS))];
+    let mut seen = None;
+    let args = ["--allowedTools", "Bash"];
+    let (_, owned) = left_for_the_view(&bench, &args, steps, more, || {
+        let entry = idle_or_working(&bench);
+        let session = entry["sessionId"].as_str().unwrap().to_owned();
+        seen = Some(journal_with(&bench, &session, replies.last().unwrap()));
+    });
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 1 + replies.len());
+    assert_eq!(tool_blocks(&requests[1]), ["tool_use", "tool_result"]);
+    assert_eq!(conversation(&requests[1]), [said("user", "Run it.")]);
+    owned.end();
+    (seen.expect("the check ran"), requests)
+}
+
+/// agent-view-actions-120x40.json, `shell-tool`: Left while a call runs says that it waits; once
+/// the call has ended the view opens, and the background Session goes on with its result. The shell
+/// sends no request after it.
+#[test]
+fn left_while_a_call_runs_takes_its_result_to_the_view() {
+    let (fork, _) = left_in_a_call(&[], &["AFTER-TOOL"]);
+    assert_eq!(fork.matches("\"tool_result\"").count(), 1, "{fork}");
+}
+
+/// agent-view-leaving-120x40.json, `queued-in-call`: a prompt that waits for the Turn goes along.
+/// The background Session answers the Turn and then sends the prompt, once; the recorded one sends
+/// it with the call's result.
+#[test]
+fn left_takes_a_waiting_prompt_to_the_background() {
+    let mut before = slash("next", "NEXT_PROMPT").to_vec();
+    before.push(wait_for("queued", "Press up to edit queued messages"));
+    let (_, requests) = left_in_a_call(&before, &["AFTER-TOOL", "AFTER-NEXT"]);
+    let expected = [
+        said("user", "Run it."),
+        said("assistant", "AFTER-TOOL"),
+        said("user", "NEXT_PROMPT"),
+    ];
+    assert_eq!(conversation(&requests[2]), expected);
 }

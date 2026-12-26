@@ -11,7 +11,7 @@ use ratatui::Terminal;
 
 use super::background_exit::Asked;
 use super::boot::{count_offer, Boot};
-use super::building::Housekeeping;
+use super::building::{shown_folder, Housekeeping};
 use super::cancellation::{Action, Cancellation, Dismiss};
 use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, HandedOff, PromptFrame};
@@ -65,14 +65,30 @@ const WAKE_UP_CANCELLED: Duration = Duration::from_secs(8);
 /// `.` only when the whole command fits the screen's `columns` (chunk-w5hzhzjk.js, static
 /// reading; evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r: `--plugin-dir ./pd` repeated,
 /// a path that makes the command wider than 120 columns not, and options without either
-/// repeated in a command of 123 columns).
-pub(super) fn resume_hint(session: &str, flags: &str, columns: usize) -> Vec<String> {
-    let plain = format!("{} --resume {session}", view::COMMAND);
-    let repeating = format!("{} {flags} --resume {session}", view::COMMAND);
-    let repeats = !flags.is_empty() && (!flags.contains(['/', '.']) || repeating.len() <= columns);
+/// repeated in a command of 123 columns). It names the Session's `worktree`
+/// (fixtures/background/worktree-resume-120x40.json), with the short options or not at all when
+/// the command is wider than the screen (chunk-w5hzhzjk.js, static reading).
+pub(super) fn resume_hint(
+    session: &str,
+    flags: &str,
+    worktree: Option<&str>,
+    columns: usize,
+) -> Vec<String> {
+    let repeating = format!("{} {flags}", view::COMMAND);
+    let fits = repeating.len() + " --resume ".len() + session.len() <= columns;
+    let command = match !flags.is_empty() && (!flags.contains(['/', '.']) || fits) {
+        true => repeating,
+        false => view::COMMAND.to_owned(),
+    };
+    let named = worktree.and_then(|name| {
+        [("--worktree", "--resume"), ("-w", "-r")]
+            .map(|(tree, resume)| format!("{command} {tree} \"{name}\" {resume} {session}"))
+            .into_iter()
+            .find(|command| command.len() <= columns)
+    });
     vec![
         "Resume this session with:".to_owned(),
-        if repeats { repeating } else { plain },
+        named.unwrap_or_else(|| format!("{command} --resume {session}")),
     ]
 }
 
@@ -90,6 +106,10 @@ pub(super) struct Shell<'a> {
     pub(super) plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     pub(super) plugin_hooks: Vec<settings::hooks::Hook>,
     pub(super) workspace: PathBuf,
+    /// Whether the person trusts it: the shell opens after that question.
+    pub(super) trusted: bool,
+    /// The worktree `-w` took the launch to, as long as it is the Workspace.
+    pub(super) launched_into: Option<worktree::Session>,
     pub(super) shown: String,
     pub(super) session: String,
     pub(super) permissions: permission::Launch,
@@ -443,19 +463,21 @@ impl Shell<'_> {
             if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
                 return Vec::new();
             }
-            // A press that stops the background agents says how to exit
-            // (fixtures/background/second-interrupt-120x40.json).
-            let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
-            // At an idle, empty prompt a pending wake-up ends first
-            // (fixtures/background/exit-dialog-kinds-120x40.json, wakeup).
-            if !modal
+            // A press at the idle prompt that cancels the pending wake-up keeps the draft and does
+            // not count toward the exit (fixtures/background/loop-lifetime-120x40.json, ctrl-c and
+            // ctrl-c-draft). Background agents are stopped by the same press (chunk-7efwbsvy.js;
+            // not measured).
+            if !panel
+                && !self.conversation.detailed()
                 && !self.conversation.busy()
-                && !self.composer.shell_mode()
-                && self.composer.draft().is_empty()
                 && self.cancel_wake_up(now)
+                && !self.conversation.agents_running()
             {
                 return Vec::new();
             }
+            // A press that stops the background agents says how to exit
+            // (fixtures/background/second-interrupt-120x40.json).
+            let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
             if self.composer.interrupt(read, modal) {
                 if self.ask_exit(None) {
                     return Vec::new();
@@ -633,6 +655,14 @@ impl Shell<'_> {
                 }
                 return Vec::new();
             }
+            // Left before any text leaves the Session for the agent view; in a draft it moves the
+            // cursor (fixtures/background/agent-view-actions-120x40.json, `empty` and `idle`).
+            Input::Key(Key::Left)
+                if self.composer.draft().is_empty() && self.conversation.opens_agents() =>
+            {
+                self.leave_for_agents(read);
+                return Vec::new();
+            }
             Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
                 self.page(key, now, width, height);
                 return Vec::new();
@@ -715,6 +745,7 @@ impl Shell<'_> {
         send_now: bool,
         now: Instant,
     ) -> Vec<Effect> {
+        self.leave_launch_worktree(false);
         let mut effects = Vec::new();
         for effect in commands {
             // Queued commands separate batches by their position. Remember
@@ -867,9 +898,8 @@ impl Shell<'_> {
         effects
     }
 
-    /// Cancels the pending wake-up of a dynamic /loop and says so, as an Esc that stops a Turn
-    /// or finds the prompt idle does; a Ctrl+C that stops a Turn comes as that Esc. Whether there
-    /// was a wake-up.
+    /// Cancels the pending wake-up of a dynamic /loop and says so, as an Esc or a Ctrl+C that
+    /// stops a Turn or finds the prompt idle does. Whether there was a wake-up.
     fn cancel_wake_up(&mut self, now: Instant) -> bool {
         let cancelled = self.conversation.cancel_wake_ups();
         if cancelled {
@@ -1528,6 +1558,7 @@ impl Shell<'_> {
             && !self.conversation.queue_paused
             && !self.conversation.busy()
             && !self.conversation.modal()
+            && self.conversation.departure.is_none()
             && !self.checking_skills()
     }
 
@@ -1785,12 +1816,13 @@ impl Shell<'_> {
         match source {
             Resume::Picker(_) | Resume::Argument { .. } => {
                 opened.recorder.mark_resumed();
+                self.leave_launch_worktree(true);
                 let grants = Grants {
                     entrypoint: Entrypoint::Shell,
                     workspace: &self.workspace,
                     launch: &self.permissions,
                     approved: &self.approved,
-                    trusted: true,
+                    trusted: self.trusted,
                 };
                 (self.conversation).resume_picked(&grants, opened.reopened.saved_mode);
             }
@@ -1801,11 +1833,14 @@ impl Shell<'_> {
         }
         self.clear_discovered_skills();
         view::set_max_prose_width(settings::max_prose_width(&self.workspace));
+        let notice = (self.conversation).back_to_worktree(&mut opened, &self.workspace);
+        self.shown = shown_folder(&self.folder());
         self.session = opened.id;
         self.conversation.set_session_id(&self.session);
         self.transcript = self
             .conversation
             .open_journal(opened.recorder, &opened.reopened);
+        self.transcript.extend(notice);
         self.conversation
             .session_start(Hook::SessionResume, &mut self.transcript);
         if let Some((_, records)) = &mut self.conversation.mcp_startup {
@@ -1862,6 +1897,20 @@ impl Shell<'_> {
                 });
                 false
             }
+        }
+    }
+
+    /// Once the Session left the worktree of `-w`, or `/resume` opens `another`, the Workspace is
+    /// the folder the shell was started in (worktree-resume-120x40.json, away-w to away-w-gone).
+    fn leave_launch_worktree(&mut self, another: bool) {
+        let left = self.launched_into.take_if(|launched| {
+            let entered = self.conversation.worktree();
+            another || entered.is_none_or(|entered| entered.path != launched.path)
+        });
+        if let Some(launched) = left {
+            self.workspace = launched.original;
+            self.trusted = profile::workspace_trusted(&self.workspace);
+            self.conversation.launch_from(&self.workspace);
         }
     }
 
@@ -1951,10 +2000,12 @@ impl Shell<'_> {
             .submit_command(invocation, metadata, body, now, &mut self.transcript);
     }
 
-    /// The bundled /loop, whose instruction its arguments alone choose
-    /// (fixtures/background/loop-120x40.json).
+    /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
+    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json).
     fn run_loop(&mut self, invocation: Invocation, now: Instant) {
-        let body = looping::expansion(&invocation.args, self.conversation.persistent_loops());
+        let persistent = self.conversation.persistent_loops();
+        let tasks = || self.conversation.loop_tasks();
+        let body = looping::expansion(&invocation.args, persistent, tasks);
         let metadata = commands::tags(looping::NAME, &invocation.args);
         self.begin_submission();
         self.conversation
@@ -2193,6 +2244,26 @@ impl Shell<'_> {
         took
     }
 
+    /// Enters the oldest line the person replied from the agent view as one typed here
+    /// (agent-view-leaving-120x40.json, `commands-idle` and `commands-busy`). It waits while
+    /// something else has the keys, since a command could take the place of a question.
+    fn enter_reply(&mut self, now: Instant) -> Option<Vec<Effect>> {
+        if self.export.is_some() || self.conversation.modal() || self.composer.searching() {
+            return None;
+        }
+        let reply = self.conversation.take_reply()?;
+        Some(self.reply(&reply, now))
+    }
+
+    pub(super) fn reply(&mut self, reply: &str, now: Instant) -> Vec<Effect> {
+        self.composer.has_session_store = self.session_data.is_some();
+        // A prompt is the Session's, also while the view of a teammate is open here.
+        let (prompts, effects): (Vec<_>, Vec<_>) = (self.composer.entered(reply, now).into_iter())
+            .partition(|effect| matches!(effect, Effect::Submit(_)));
+        self.queue.extend(prompts);
+        self.composer_effects(effects, false, false, now)
+    }
+
     pub(super) fn has_prompts(&self) -> bool {
         self.queue
             .iter()
@@ -2261,9 +2332,14 @@ impl Shell<'_> {
     /// journal keeps it, on a screen `columns` wide; a Session that kept nothing gets no hint
     /// (fixtures/terminal/exit-paths.json).
     pub(super) fn exit(&self, columns: usize) -> Ending {
+        self.ending(self.conversation.own_worktree(), columns)
+    }
+
+    fn ending(&self, worktree: Option<String>, columns: usize) -> Ending {
+        let (session, flags) = (&self.session, &self.resume_flags);
         Ending {
             message: match self.conversation.session_kept() {
-                true => resume_hint(&self.session, &self.resume_flags, columns),
+                true => resume_hint(session, flags, worktree.as_deref(), columns),
                 false => Vec::new(),
             },
             ..quit(0)
@@ -2286,13 +2362,17 @@ impl Shell<'_> {
         asks
     }
 
-    /// The ending once the service answered a handoff: under the block of the Session it holds,
-    /// or with the reason under the resume hint where the person had chosen to exit
-    /// (fixtures/background/exit-dialog-kinds-120x40.json, fail-daemon).
+    /// The ending once the service answered a handoff: under the block of the Session it holds or
+    /// as the agent view, or with the reason under the resume hint where the person had chosen to
+    /// exit (fixtures/background/exit-dialog-kinds-120x40.json, fail-daemon).
     pub(super) fn handed_off(&self, answer: HandedOff, columns: usize) -> Ending {
         match answer {
-            HandedOff::Moved(block) => Ending {
+            HandedOff::Block(block) => Ending {
                 block: Some(block),
+                ..quit(0)
+            },
+            HandedOff::View(short) => Ending {
+                agents: Some(short),
                 ..quit(0)
             },
             HandedOff::Failed(reason) => {
@@ -2315,9 +2395,12 @@ impl Shell<'_> {
             return (!asks).then_some(ending);
         };
         let parting = if self.conversation.worktree_exit_open() {
-            // Ctrl+C twice at the question ends the shell without an answer.
-            let answer = self.conversation.worktree_answer();
-            answer.unwrap_or(Parting::Kept)
+            // Ctrl+C twice at the question ends the shell without an answer: the worktree stays
+            // locked and the Session in it (worktree-resume-120x40.json, ctrlc).
+            let Some(answer) = self.conversation.worktree_answer() else {
+                return Some(ending);
+            };
+            answer
         } else {
             let see = || (self.see_worktree)(&session);
             let named = self.conversation.session_name.as_deref();
@@ -2344,6 +2427,12 @@ impl Shell<'_> {
                     return None;
                 }
             }
+        };
+        // The Session is in no worktree from now on (kept, w, path).
+        self.conversation.end_stay();
+        let ending = match &parting {
+            Parting::Removed { .. } => self.ending(None, columns),
+            _ => ending,
         };
         Some(Ending {
             worktree: Some((session, parting)),
@@ -2557,6 +2646,7 @@ impl Shell<'_> {
             }
             self.conversation.note_restarted();
             self.conversation.note_mode(Instant::now());
+            self.conversation.note_wake_up(Instant::now());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
@@ -2572,6 +2662,7 @@ impl Shell<'_> {
             self.composer.deadline(),
             self.cancellation.deadline(),
             self.conversation.deadline(Instant::now()),
+            self.departure_due(),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
             self.reader.as_ref().and_then(|reader| reader.deadline),
@@ -2721,6 +2812,8 @@ impl Shell<'_> {
                 let effects =
                     self.read_input(None, Input::Key(Key::Enter), Instant::now(), width, height);
                 Some((width, effects))
+            } else if let Some(effects) = self.enter_reply(Instant::now()) {
+                Some((drawing.size()?.0, effects))
             } else {
                 self.read_effects(console, &mut drawing, &mut first)?
             };
@@ -2890,7 +2983,7 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
-            if let Some(answer) = self.conversation.handed_off(&mut self.transcript) {
+            if let Some(answer) = self.departed(Instant::now()) {
                 return Ok(self.handed_off(answer, drawing.size()?.0));
             }
         }

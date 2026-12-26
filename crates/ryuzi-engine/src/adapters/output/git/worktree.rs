@@ -15,11 +15,12 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use super::unattended::{self, unattended_ssh, Unfinished};
-use crate::adapters::output::{files, process};
+use crate::adapters::output::{daemon, files, process};
 use crate::domain::worktree::{self, Settings};
 
 pub mod leaving;
 pub(in crate::adapters::output) mod removal;
+pub mod resuming;
 
 /// Why no worktree was made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,15 +45,21 @@ const REFRESH_LIMIT: Duration = Duration::from_secs(5);
 /// goes on with the local HEAD when the fetch fails.
 const FIRST_FETCH_LIMIT: Duration = Duration::from_secs(600);
 
-/// Makes the worktree for the Session of process `pid` in the repository that holds `working`,
-/// named `name` or a generated name. Only -w reuses a branch (ADR 0087, taken).
+/// The worktree for the Session of process `pid`, launched in `working` with -w: the one named
+/// `name` if it is there, or else a new one of that or a generated name in the repository that
+/// holds `working`. Only -w reuses a branch (ADR 0087, taken).
 pub fn create(
     working: &Path,
     name: Option<&str>,
     settings: &Settings,
     pid: u32,
-) -> Result<worktree::Made, Refusal> {
-    add(
+) -> Result<worktree::Session, Refusal> {
+    if let Some(name) = name {
+        if let Some(there) = resuming::existing(working, name, pid)? {
+            return Ok(there);
+        }
+    }
+    let made = add(
         working,
         name,
         settings,
@@ -60,7 +67,8 @@ pub fn create(
         false,
         worktree::lock_reason,
         &|| false,
-    )
+    )?;
+    Ok(made.entered(working.to_path_buf()))
 }
 
 /// EnterWorktree can later remove what it made. Require a fresh branch and folder.
@@ -200,6 +208,7 @@ fn add(
         return Err(Refusal::Creating("it was stopped".into()));
     }
     let failure = |error| Refusal::Creating(format!("Failed to create worktree: {error}"));
+    let there = !fresh && path.exists();
     if fresh {
         prepare_folder(&git.root, &path).map_err(failure)?;
     } else {
@@ -221,8 +230,12 @@ fn add(
         &target,
         &commit,
     ]);
-    git.run(&git.root, &add)
-        .map_err(|error| Refusal::Creating(format!("Failed to create worktree: {error}")))?;
+    git.run(&git.root, &add).map_err(|error| {
+        Refusal::Creating(match there {
+            true => worktree::resuming::not_reusable(&name, &path, &error),
+            false => format!("Failed to create worktree: {error}"),
+        })
+    })?;
     if sparse {
         git.sparse(&path, &settings.sparse_paths)?;
     }
@@ -359,16 +372,19 @@ impl Git {
 
     /// A path or a branch name alone is not proof of ownership. Git records the real path, which
     /// the Session may spell otherwise (letter case, a linked folder above the repository): the
-    /// folders are compared resolved, and the folder name must be the one the Session made.
+    /// folders are compared resolved, and the folder name must be the one the Session made. A
+    /// Session that entered the worktree with `path` has no lock on it, and it stays as long as
+    /// that one works there.
     fn held(&self, session: &worktree::Session) -> Result<Option<Registration>, String> {
-        let Some(lock) = &session.lock else {
+        if !session.owned() {
             return Ok(None);
-        };
+        }
         let listed = self.registered(&session.path)?;
         Ok(listed.filter(|entry| {
             entry.managed
                 && entry.path.file_name() == session.path.file_name()
-                && entry.lock.as_ref() == Some(lock)
+                && entry.lock == session.lock
+                && !daemon::shared(&entry.path)
         }))
     }
 
@@ -476,12 +492,18 @@ impl Git {
     ) -> Result<(), String> {
         let repository = &session.repository;
         let target = session.path.to_string_lossy();
+        // A launch in the worktree works in the folder itself, which Windows would not delete then.
+        if env::current_dir().is_ok_and(|dir| dir.starts_with(&session.path)) {
+            let _ = env::set_current_dir(&session.original);
+        }
         let mut args = vec!["worktree", "remove"];
         if discard {
             args.push("--force");
         }
         args.push(&target);
-        self.unlock(&session.path)?;
+        if entry.lock.is_some() {
+            self.unlock(&session.path)?;
+        }
         // Git takes a junction for a folder of the worktree and deletes the files behind it, so
         // the links go first; a link that cannot go keeps the worktree, as git's refusal does.
         let removed = if removal::unlink_links(&session.path) {
@@ -494,7 +516,8 @@ impl Git {
         };
         // A refused ExitWorktree leaves the Session here. Restore its lock for a retry
         // only if Git still lists the same checkout and nobody else has locked it.
-        if session.path.join(".git").is_file() {
+        let locked = entry.lock.as_deref();
+        if let Some(reason) = locked.filter(|_| session.path.join(".git").is_file()) {
             let current = self
                 .registered(&session.path)
                 .map_err(|why| format!("{error}. Could not check the worktree lock: {why}"))?;
@@ -505,7 +528,6 @@ impl Git {
                     && now.head == entry.head
                     && now.lock.is_none()
             }) {
-                let reason = entry.lock.as_deref().expect("held lock");
                 self.run(
                     repository,
                     &["worktree", "lock", "--reason", reason, &target],
@@ -637,7 +659,7 @@ impl Git {
         match unattended::run(self.fetch_command(branch), limit, stopped) {
             Ok(output) => said(output),
             Err(Unfinished::Failed(error)) => Err(error.to_string()),
-            Err(Unfinished::TimedOut(_) | Unfinished::Stopped) => Err(format!(
+            Err(_) => Err(format!(
                 "git fetch did not finish in {} seconds",
                 limit.as_secs()
             )),
@@ -819,7 +841,7 @@ mod tests {
     }
 
     /// The ID of a process that has ended.
-    fn ended_process() -> u32 {
+    pub(super) fn ended_process() -> u32 {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .arg("--list")
             .stdout(Stdio::null())
@@ -928,7 +950,7 @@ mod tests {
 
     /// Links `link` to the folder `target` as a junction, which needs no privilege.
     #[cfg(windows)]
-    fn junction(link: &Path, target: &Path) {
+    pub(super) fn junction(link: &Path, target: &Path) {
         use std::os::windows::process::CommandExt;
         let made = Command::new("cmd")
             .args(["/C", "mklink", "/J"])
@@ -1286,7 +1308,7 @@ mod tests {
             std::process::id(),
         )
         .expect("a worktree");
-        assert_eq!(made.base, fixture.second, "the local HEAD");
+        assert_eq!(made.made_from, Some(fixture.second), "the local HEAD");
         let seen = requests.lock().unwrap();
         assert!(!seen.is_empty(), "git never reached the server");
         assert!(
@@ -1364,7 +1386,8 @@ mod tests {
             waited < Duration::from_secs(30),
             "the fetch was not ended, it took {waited:?}"
         );
-        assert_eq!(made.base, fixture.first, "the known branch of origin");
+        let known = Some(fixture.first);
+        assert_eq!(made.made_from, known, "the known branch of origin");
     }
 
     /// The variables a built command sets (`None`: removes) in a test's own words.

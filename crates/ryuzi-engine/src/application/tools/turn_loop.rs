@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::domain::observer::Item;
+use crate::domain::worktree::resuming::Stay;
 
 /// What a running Turn reports about its calls.
 #[derive(Debug)]
@@ -22,7 +23,8 @@ pub enum Step<'a> {
     /// Under print mode's entrypoint: a foreground Agent call's sub-agent starts, without an end
     /// in its `launched`, or ended, with it; the call's Answered follows.
     Delegated(&'a Background),
-    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use.
+    /// Under print mode's entrypoint: a sub-agent's reply asked for this tool use. In the shell:
+    /// what a sub-agent that completed within its call came to; the call's Answered follows.
     Progress(&'a agent::Progress),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
@@ -33,6 +35,13 @@ pub enum Step<'a> {
     AgentStarted(&'a agent::Subagent),
     /// A call of the running foreground sub-agent ran or was refused.
     AgentAnswered(&'a ToolUse, &'a ToolResult, &'a Report),
+    /// The stream of the running foreground sub-agent reported this, when it runs on a thread of
+    /// its own ([`agent::Awaited`]).
+    AgentPart(&'a crate::domain::turn::Event),
+    /// Such a sub-agent replied: its text and its blocks.
+    AgentReply(&'a str, &'a [Content]),
+    /// Such a sub-agent ended within its call, having used this in all.
+    AgentSpent(&'a crate::domain::turn::Usage),
     /// The interactive Turn is ready to send its results. Take submitted
     /// prompts only here, after all the calls have been decided.
     TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),
@@ -141,6 +150,8 @@ pub enum RecordDetail<'a> {
     Tool(super::super::session::ToolRecord<'a>),
     Report(&'a Report),
     Directories,
+    /// A move of the working directory, with the worktree the Session is in after it.
+    Moved(Option<Stay>),
     PlanWrite(&'a Change, Option<PlanFileId>),
     Review(crate::domain::journal::PlanReview),
     Exit(Option<String>, Mode),
@@ -797,7 +808,9 @@ pub fn run_with_hooks<E: Effects>(
                         },
                     )
                 } else if tasks::is_task(&call.name) {
-                    actions.judged().run_task(call, grant, &mut tool_record)
+                    actions
+                        .task_judgement()
+                        .run_task(call, grant, &mut tool_record)
                 } else if cron::is_tool(&call.name) {
                     actions.run_cron(call, grant)
                 } else if call.name == wakeup::NAME {
@@ -1015,7 +1028,7 @@ pub fn run_with_hooks<E: Effects>(
                 }
                 record(&result(&answered), detail)?;
                 if let Some(task) = changed_task {
-                    actions.judged().task_list.apply(task);
+                    actions.task_judgement().task_list.apply(task);
                 }
                 (answered, report)
             };
@@ -1159,7 +1172,7 @@ pub fn run_with_hooks<E: Effects>(
         // (fixtures/background/worktree-tools-print.json, enter-named).
         for update in moves {
             let update = Message::System(update);
-            record(&update, None)?;
+            record(&update, Some(RecordDetail::Moved(actions.stay())))?;
             messages.push(update);
         }
         // Like the initial listing, these go to the Provider without a journal or screen event.

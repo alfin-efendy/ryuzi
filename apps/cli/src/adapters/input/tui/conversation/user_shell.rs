@@ -20,13 +20,6 @@ pub(in super::super) struct UserShell {
     ended: Receiver<bash::UserCommand>,
 }
 
-/// Whether `message` holds a command of shell mode.
-pub(super) fn ran(message: &Message) -> bool {
-    matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|block| {
-        matches!(block, Content::Text(text) if text.starts_with("<bash-input>"))
-    }))
-}
-
 impl Conversation {
     /// Runs `command`, typed in shell mode, and draws it as '! command' over '⎿  Running…'; with
     /// `respond` its output starts a Turn, as respondToBashCommands says
@@ -82,16 +75,18 @@ impl Conversation {
 
     /// A key while a command typed in shell mode runs: Esc stops it, and the command comes back
     /// as a shell draft (fixtures/terminal/composer-shell-escape-120x40.json); Ctrl+B moves it to
-    /// the background (composer-shell-background-120x40.json). Whether the key was taken.
+    /// the background (composer-shell-background-120x40.json) where commands move at all. Whether
+    /// the key was taken.
     pub(super) fn user_shell_key(&mut self, key: Key) -> bool {
         let Some(shell) = &self.user_shell else {
             return false;
         };
         match key {
             Key::Esc => shell.cancel.cancel(),
-            Key::CtrlB => shell
+            Key::CtrlB if self.moves_commands() => shell
                 .cancel
                 .background(&shell.id, bash::AfterMove::Continue),
+            Key::CtrlB => {}
             _ => return false,
         }
         true
@@ -118,13 +113,13 @@ impl Conversation {
             Ok(ended) => ended,
             Err(TryRecvError::Empty) => {
                 let elapsed = now.saturating_duration_since(shell.started);
-                let rows = match elapsed.as_secs() >= 2 {
-                    true => vec![
-                        format!("{RUNNING} ({})", duration(elapsed)),
-                        MOVE_HINT.trim_start().to_owned(),
-                    ],
-                    false => vec![RUNNING.to_owned()],
-                };
+                let mut rows = vec![RUNNING.to_owned()];
+                if elapsed.as_secs() >= 2 {
+                    rows[0] = format!("{RUNNING} ({})", duration(elapsed));
+                    if self.moves_commands() {
+                        rows.push(MOVE_HINT.trim_start().to_owned());
+                    }
+                }
                 let Some(Entry::Shell { result, .. }) = transcript.get_mut(shell.at) else {
                     return false;
                 };
@@ -150,6 +145,7 @@ impl Conversation {
                     transcript.remove(shell.at);
                 }
                 self.restored_shell = Some(shell.command);
+                self.stop_departure();
                 self.chat.append_local(Message::UserBlocks(vec![caveat()]));
                 return true;
             }
@@ -173,8 +169,14 @@ impl Conversation {
                 return true;
             }
             bash::UserCommand::Ran { output, code } => {
-                set(shown_lines(&output, code));
+                set(shown_lines(&output, Some(code)));
                 bash::shell_output(&output, code)
+            }
+            bash::UserCommand::Saved(preview) => {
+                // Its tags leave an empty row at each end
+                // (shell-mode-long-output-120x40.json, screens).
+                set(shown_lines(bash::shown_preview(&preview), None));
+                bash::shell_saved(&preview)
             }
             bash::UserCommand::Failed(why) => {
                 set(vec![why.clone()]);
@@ -285,11 +287,12 @@ impl Conversation {
 const RUNNING: &str = "Running…";
 
 /// What a command printed as its result rows, as its block holds it: each line without its
-/// carriage return; after exit code 0 without the trailing line break, after another code with
-/// the empty line after it (composer-shell-mode-120x40.json, cx-bang and cx-bang-fail).
-fn shown_lines(output: &str, code: i32) -> Vec<String> {
+/// carriage return; after exit code 0 without the trailing line break, after another code, or for
+/// a preview, which has none, with the empty line after it (composer-shell-mode-120x40.json,
+/// cx-bang and cx-bang-fail).
+fn shown_lines(output: &str, code: Option<i32>) -> Vec<String> {
     let output = match code {
-        0 => output.trim_end(),
+        Some(0) => output.trim_end(),
         _ => output,
     };
     if output.is_empty() {

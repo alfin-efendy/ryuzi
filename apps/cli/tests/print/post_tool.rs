@@ -366,6 +366,108 @@ fn hk_post_block() {
     user_post(5, "printf 'POST_BLOCK_ZETA\\r\\n' >&2\nexit 2")
 }
 
+/// `recorded` with the text each long one stands for, the beginning of `printed`, and `path` in
+/// the saved file's place.
+fn whole(recorded: &Value, printed: &str, path: &str) -> Value {
+    match recorded {
+        Value::String(text) => json!(text.replace(
+            r"{profile}\projects\{projectKey}\{uuid}\tool-results\{id9}.txt",
+            path
+        )),
+        Value::Object(members) if members.contains_key("startsWith") => {
+            let text = &printed[..members["characters"].as_u64().unwrap() as usize];
+            assert!(text.starts_with(members["startsWith"].as_str().unwrap()));
+            assert!(text.ends_with(members["endsWith"].as_str().unwrap()));
+            json!(text)
+        }
+        Value::Object(members) => members
+            .iter()
+            .map(|(key, value)| (key.clone(), whole(value, printed, path)))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        other => other.clone(),
+    }
+}
+
+/// Replays case `name` of bash-long-output-hook-print.json: a Bash call that printed 100,000
+/// characters and ended by itself. Its result, its stream record and the hook's input are the
+/// recorded ones, and the file they name, if any, holds everything.
+fn long_output(name: &str) {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/extensions/bash-long-output-hook-print.json"
+    ))
+    .unwrap();
+    let mut cases = fixture["cases"].as_array().unwrap().iter();
+    let case = cases.find(|case| case["name"] == name).unwrap();
+    let expect = &case["expect"];
+    let call = &case["queue"][0]["queuedToolUse"];
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let settings = case["userSettings"].to_string();
+    let settings = settings.replace(r#"cat > \"$HOME/hook-input.json\""#, "cat > logged");
+    let replay = execute_with(
+        &dirs,
+        &serde_json::from_str(&settings).unwrap(),
+        &[("Bash", call["id"].as_str().unwrap(), call["input"].clone())],
+        &["--allowedTools", "Bash"],
+        "stream",
+        Options {
+            prompt: case["argv"][1].as_str().unwrap(),
+            model: Some("claude-opus-5-5"),
+            reply: "Done.",
+        },
+    );
+    assert_eq!(replay.stderr, "");
+    let mut result = replay.tool().clone();
+    result.as_object_mut().unwrap().remove("cache_control");
+    let content = result["content"].as_str().unwrap();
+    let path = content
+        .split_once("Full output saved to: ")
+        .map_or("", |(_, rest)| rest.lines().next().unwrap());
+    let printed: String = (1..=4000)
+        .map(|n| format!("LINE_{n:04}_abcdefghijklmn\n"))
+        .collect();
+    let same = |what: &str, actual: &Value, recorded: &Value| {
+        let (actual, wanted) = (
+            actual.to_string(),
+            whole(recorded, &printed, path).to_string(),
+        );
+        let end = |text: &str| text[text.len().saturating_sub(330)..].to_owned();
+        assert!(
+            actual == wanted,
+            "{name}, {what}: {} bytes ending {:?}, not {} ending {:?}",
+            actual.len(),
+            end(&actual),
+            wanted.len(),
+            end(&wanted)
+        );
+    };
+    for key in ["tool_use_id", "is_error", "content"] {
+        same(key, &result[key], &expect["toolResult"][key]);
+    }
+    let user = replay.records.iter().find(|r| r["type"] == "user").unwrap();
+    same("record", &user["tool_use_result"], &expect["toolUseResult"]);
+    let logged = logged(&dirs);
+    assert_eq!(logged.len(), 1);
+    for (key, recorded) in expect["hookInput"].as_object().unwrap() {
+        same(key, &logged[0][key], recorded);
+    }
+    assert_eq!(path.is_empty(), expect["savedFile"].is_null());
+    if !path.is_empty() {
+        assert!(fs::read_to_string(path).unwrap() == printed, "{path}");
+    }
+}
+
+#[test]
+fn a_long_output_stops_at_the_limit_in_the_record_and_the_hooks_input() {
+    long_output("hook-end");
+}
+
+#[test]
+fn a_failed_commands_long_output_is_cut_alike_in_its_result_record_and_hook() {
+    long_output("hook-fail");
+}
+
 #[test]
 fn untrusted_project() {
     let dirs = FreshDirs::new();

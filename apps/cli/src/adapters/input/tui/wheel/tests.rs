@@ -355,6 +355,7 @@ fn three_turns_show_the_scroll_test_and_four_do_not() {
     assert_eq!(messages(&once), 16);
     // A grouped tool row holds one use and one result for each call it folds.
     let call = crate::adapters::input::tui::grouped::Folded {
+        id: String::new(),
         kind: crate::adapters::input::tui::grouped::Kind::Search,
         path: None,
         failed: false,

@@ -23,6 +23,8 @@ mod logs;
 mod messaging;
 #[path = "background/remove.rs"]
 mod remove;
+#[path = "background/reply.rs"]
+mod reply;
 #[path = "background/report.rs"]
 mod report;
 #[path = "background/respawn.rs"]
@@ -2979,8 +2981,9 @@ fn an_interactive_session_registers_and_a_second_client_lists_it() {
 /// `expected.stopAgain`: `stop` and `kill` print the recorded line and exit 0; the Session's
 /// process, its console host and its worker are gone within a second of the command's exit;
 /// the job is kept as stopped with its terminal times, the journal is kept, and the
-/// registration and pid file are removed. A second stop, with the service running and after it
-/// has exited, prints the same and starts nothing.
+/// registration and pid file are removed. So is the pending wake-up of a /loop, which a stopped
+/// Session does not take up again (chunk-06334fgv.js, the stop handler). A second stop, with the
+/// service running and after it has exited, prints the same and starts nothing.
 #[test]
 fn stop_and_kill_end_the_session_tree_and_keep_its_job_and_journal() {
     let fixture = recorded(STOPS);
@@ -3014,6 +3017,8 @@ fn stop_and_kill_end_the_session_tree_and_keep_its_job_and_journal() {
             None => vec!["stop".into(), short.clone()],
         };
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let kept = format!("jobs/{short}/.pending-wakeup");
+        fs::write(probe.profile.join(&kept), "{}").unwrap();
         let run = probe.client(&args, &mock);
         let deadline = Instant::now() + Duration::from_secs(1);
         let stdout = case["stdoutUtf8"]
@@ -3053,6 +3058,7 @@ fn stop_and_kill_end_the_session_tree_and_keep_its_job_and_journal() {
                 (probe.session(short).is_none() && !pid_file).then_some(())
             },
         );
+        assert!(!probe.exists(&kept), "{args:?}: the wake-up is still kept");
         let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
         assert!(
             log.contains(&format!("bg settled {short} (killed)")),

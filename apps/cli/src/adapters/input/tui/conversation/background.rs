@@ -125,7 +125,7 @@ impl Conversation {
     /// `XCc`).
     fn can_move(&self) -> bool {
         let kept = self.session_kept() || self.journal.is_some() && self.only_local_commands();
-        !self.agents.view_off && !self.hosted && kept && self.said_anything()
+        !self.agents.view_off && !self.hosted && kept && self.begun()
     }
 
     /// Whether a background agent runs: what `chat:killAgents` stops.
@@ -241,6 +241,10 @@ impl Conversation {
                 true
             }
             Input::Key(Key::Esc) if focused => true,
+            Input::Key(Key::Left) if focused => {
+                self.shell_focus = true;
+                true
+            }
             _ => false,
         }
     }
@@ -285,6 +289,7 @@ impl Conversation {
                 self.workflows.unselect();
                 true
             }
+            Input::Key(Key::Left) if selected.is_some() => true,
             Input::Key(Key::Enter) => {
                 let Some(id) = selected else {
                     return false;
@@ -609,12 +614,15 @@ pub(super) struct Agents {
     handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
     /// The description of each agent launched since their launch rows were last drawn.
     launched: Vec<String>,
+    /// The Task ids of the agents whose calls wait for them, which may still go on in the
+    /// background.
+    awaited: Vec<String>,
     /// The progress summaries of each launched agent, by Task id, which its row then shows.
     summaries: HashMap<String, tools::agent::Summaries>,
     /// What each listed agent said and did so far, for its view, by Task id.
     pub(super) said: HashMap<String, Arc<Mutex<Said>>>,
     /// What the row of each agent whose `said` was dropped counted ([`Said::counted`]).
-    counted: HashMap<String, (u64, bool)>,
+    counted: HashMap<String, Following>,
     /// The viewed agent's conversation as laid out.
     pub(super) viewed: Viewed,
 }
@@ -625,6 +633,7 @@ impl Default for Agents {
         Self {
             handed: None,
             launched: Vec::new(),
+            awaited: Vec::new(),
             summaries: HashMap::new(),
             said: HashMap::new(),
             counted: HashMap::new(),
@@ -669,6 +678,46 @@ impl AgentTask {
 }
 
 impl Agents {
+    /// The agents whose calls wait for them no longer: one that went on in the background is a
+    /// launched one from now on, and one that ended within its call leaves nothing but the rows
+    /// of that call (fixtures/background/agent-switches-120x40.json, auto-agent and auto-short).
+    /// The Turn holds the Actions, so the wait itself says so. Whether any left.
+    fn settle_awaited(&mut self) -> bool {
+        let count = self.active.len();
+        let on = self.pointed();
+        for id in std::mem::take(&mut self.awaited) {
+            let Some(task) = self.active.iter().find(|task| task.task.id == id) else {
+                continue;
+            };
+            let wait = (task.launched.as_ref()).and_then(|agent| agent.awaited.as_ref());
+            if wait.is_some_and(tools::agent::Awaited::moved) {
+                let title = web_permission_text(&task.shell.description, false).into_owned();
+                self.launched.push(title);
+            } else if wait.is_some_and(tools::agent::Awaited::ended_within) {
+                self.forget(&id);
+            } else {
+                self.awaited.push(id);
+            }
+        }
+        let left = count != self.active.len();
+        if left {
+            self.point(on);
+            self.focus = self.focus.filter(|_| self.listed() > 0);
+        }
+        left
+    }
+
+    /// Drops what is kept of the agent `id`, which ended within its call: its row, its view and
+    /// the pointer on either (agent-switch-rows-120x40.json, row-end and view-end).
+    fn forget(&mut self, id: &str) {
+        self.active.retain(|task| task.task.id != id);
+        self.awaited.retain(|waiting| waiting != id);
+        self.cancels.remove(id);
+        self.said.remove(id);
+        self.known.retain(|known| known.id != id);
+        self.view.take_if(|view| view == id);
+    }
+
     /// Whose the open question is, as its title says it: a sub-agent's type, or the workflow of
     /// its agent (workflow-shell-120x40.json, w-yes).
     pub(super) fn asking_from(&self) -> Option<String> {
@@ -840,7 +889,8 @@ impl Agents {
     /// agent, unless it had ended or that Turn's TaskStop had stopped it, whose result tells of it
     /// (subagent-row-ends-120x40.json, taskstop-x-run-1). A running Turn holds Actions: without
     /// them the agent is stopped through its own handle, and its worker leaves Actions, with no
-    /// notification, once the Turn lets go.
+    /// notification, once the Turn lets go. One whose call waits for it leaves no row: that call
+    /// tells of the stop (agent-switch-rows-120x40.json, row-x and view-esc).
     fn stop_agent<E: Effects>(
         &mut self,
         actions: Option<&mut tools::Actions<E>>,
@@ -848,6 +898,14 @@ impl Agents {
     ) -> Option<&tools::Background> {
         let id = agent.task.id.clone();
         let cancel = self.cancels.remove(&id);
+        let wait = (agent.launched.as_ref()).and_then(|agent| agent.awaited.as_ref());
+        if wait.is_some_and(tools::agent::Awaited::stop_by_person) {
+            if let Some(cancel) = cancel {
+                cancel.stop();
+            }
+            self.forget(&id);
+            return None;
+        }
         let earlier = (cancel.as_ref()).is_some_and(tools::Cancel::is_cancelled);
         let task = match actions {
             Some(actions) => actions.agents.stop_by_person(&id)?,
@@ -1239,7 +1297,9 @@ impl Conversation {
                     _ => {}
                 }
             }
-            Input::Key(Key::Left) if agents.view.is_some() && empty => {}
+            // Left does not leave the Session from here (agent-view-leaving-120x40.json, `listed`).
+            Input::Key(Key::Left) if empty && (agents.view.is_some() || agents.focus.is_some()) => {
+            }
             // The detailed transcript of a view leaves the list's pointer
             // (subagent-view-activity-120x40.json and teammate-view-tools-120x40.json).
             Input::Key(Key::CtrlO) if agents.view.is_some() => return false,
@@ -1299,12 +1359,14 @@ impl Conversation {
         let root = self.places.as_ref().and_then(Places::root);
         let root = root.map(Path::to_owned);
         // No journal holds a teammate's conversation, so nothing else is kept of it.
-        let keep = move |task: &tools::Background, outgoing: &Outgoing| -> Box<dyn Transcript> {
+        let keep = move |task: &tools::Background, outgoing: &Outgoing| {
             let since = task.shell.started;
             let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
             let said = Arc::new(Mutex::new(said.of_a_teammate()));
             let _ = send.send((task.task.id.clone(), said.clone()));
-            Box::new(Watched { said, kept: None })
+            let follows = subagent_view::follows(&said);
+            let watched: Box<dyn Transcript> = Box::new(Watched { said, kept: None });
+            (watched, follows)
         };
         self.turns
             .start_teammates_at_launch(move || factory(), Box::new(keep), ask);
@@ -1397,7 +1459,6 @@ impl Conversation {
             let mut meta = serde_json::json!({
                 "agentType": mask.redact(&agent.kind),
                 "isBuiltIn": agent.built_in,
-                "launchedWithDefaults": true,
                 "description": mask.redact(&task.shell.description),
                 "toolUseId": mask.redact(&task.call),
                 "spawnDepth": agent.depth,
@@ -1408,6 +1469,13 @@ impl Conversation {
                 "pickedEffortModel": model.id,
                 "finished": false,
             });
+            // One its call waits for (agent-switch-rows-120x40.json, agentMetadata).
+            if agent.awaited.is_some() {
+                meta["requestShape"] = "foreground".into();
+                meta["requestNonInteractive"] = false.into();
+            } else {
+                meta["launchedWithDefaults"] = true.into();
+            }
             if let Some(parent) = &agent.parent {
                 meta["parentAgentId"] = mask.redact(parent).into();
             }
@@ -1417,6 +1485,7 @@ impl Conversation {
                 cwd: cwd.clone(),
                 prompt: agent.prompt,
                 resumed: agent.resumed,
+                awaited: agent.awaited,
                 model: model.clone(),
                 mask: mask.clone(),
                 meta,
@@ -1495,6 +1564,8 @@ impl Conversation {
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
             started = Instant::now();
+        } else if launched.is_some_and(|agent| agent.awaited.is_some()) {
+            self.agents.awaited.push(id.clone());
         } else {
             let title = web_permission_text(&task.shell.description, false).into_owned();
             self.agents.launched.push(title);
@@ -1551,6 +1622,7 @@ impl Conversation {
         }
         let said = Arc::new(Mutex::new(said));
         self.agents.said.insert(id, said.clone());
+        child = child.followed(subagent_view::follows(&said));
         child = child.with_transcript(Box::new(Watched {
             said,
             kept: journal,
@@ -1562,6 +1634,7 @@ impl Conversation {
     /// agents launched since they were last drawn say how to manage them, and a run of more than
     /// one becomes one row that names them all.
     pub(super) fn draw_launches(&mut self, transcript: &mut Vec<Entry>) {
+        self.agents.settle_awaited();
         let titles = std::mem::take(&mut self.agents.launched);
         let mut remaining = titles.len();
         let mut end = transcript.len();
@@ -1653,7 +1726,7 @@ impl Conversation {
         let mates = self.poll_mates(now, transcript);
         let went = self.agents.drop_stopped(now) || mates;
         let on = self.agents.pointed();
-        let mut changed = false;
+        let mut changed = self.agents.settle_awaited();
         if let Some((shared, _)) = self
             .actions
             .as_ref()
@@ -1771,6 +1844,7 @@ struct AgentJournal {
     prompt: String,
     /// What a run a message resumed adds to the conversation before its first request.
     resumed: Option<Vec<Message>>,
+    awaited: Option<tools::agent::Awaited>,
     model: ModelRef,
     mask: crate::application::chat::CredentialMask,
     meta: serde_json::Value,
@@ -1859,7 +1933,12 @@ impl Transcript for AgentJournal {
         };
         if stopped {
             meta.as_object_mut().unwrap().remove("finished");
-            meta["stoppedByUser"] = true.into();
+            // Not one the Turn whose call waited for it took along
+            // (agent-switch-rows-120x40.json, esc).
+            let alone = |wait: &tools::agent::Awaited| wait.stopped_by_person() || wait.moved();
+            if self.awaited.as_ref().is_none_or(alone) {
+                meta["stoppedByUser"] = true.into();
+            }
         } else {
             meta["finished"] = true.into();
         }

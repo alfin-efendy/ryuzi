@@ -1,0 +1,2222 @@
+{
+  "case": "agent-switches-120x40",
+  "evidenceId": "f89a816d-7901-42d6-9f82-7a3cf9f69c94",
+  "comparatorEnvironment": {
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NO_COLOR": "1",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{gitCmd}"
+  },
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "provider": {
+    "tool": "t79_mock.py (pymock.py with a queue for each sub-agent)",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash,Write"
+  ],
+  "conditions": [
+    "The offline harness, one comparator process at a time, with a loopback mock Provider and a dead proxy; no sign-in, no telemetry. Each run has a fresh home, profile, app data and temporary directory.",
+    "The workspace {ws} is a plain folder with README.md, trusted, onboarding done. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No hook and no MCP server is configured. A launch's env names only the switches; every launch also has a short PATH.",
+    "The mock keeps one queue for the main conversation (queue) and one for the sub-agent (childQueue), chosen by a marker in the requests that carry cc_is_subagent=true. heldMs is how long a reply was held back from its request on. A sub-agent that outlasts the delay is one whose second reply is held 130 s.",
+    "Each launch waits for the composer, types 'Say hello.', waits for HELLO_DONE and types 'Delegate it.'. The offer cases end after HELLO_DONE. running is taken some 7 s after the second prompt was submitted, tool some 7 s later, before some 110 s after it, call 1.5 s after CALL_DONE, ended after the last reply and late 4 s after that. In disable-bash-key Ctrl+B is pressed after the snapshot running."
+  ],
+  "summary": "With CLAUDE_CODE_DISABLE_BACKGROUND_TASKS neither Bash nor Agent offers run_in_background in the shell, and every sub-agent runs within its call, a fork and one whose call asks for the background too: the call's result is the hand-back, its row ends as Done, and no notification follows. Bash with run_in_background is refused as an unexpected parameter, and a running command shows no Ctrl+B hint and ignores the key. With CLAUDE_AUTO_BACKGROUND_TASKS a sub-agent in the foreground goes on in the background 120 s after its call began: the call is answered as a launch, its row becomes that of a background agent, and the end is told once, as any background sub-agent's. A shorter one, and one with both switches, stays in the foreground.",
+  "launches": [
+    {
+      "case": "offer-base",
+      "note": "No switch: Bash offers run_in_background, and Agent does not, for every sub-agent runs in the background.",
+      "runs": 2,
+      "env": {},
+      "offer": {
+        "tools": [
+          "Agent",
+          "AskUserQuestion",
+          "Bash",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ListAgents",
+          "Read",
+          "ReportFindings",
+          "ScheduleWakeup",
+          "Skill",
+          "ToolSearch",
+          "Workflow",
+          "DeferredToolPlaceholder",
+          "Write"
+        ],
+        "Bash": {
+          "descriptionChars": 2669,
+          "properties": [
+            "command",
+            "timeout",
+            "description",
+            "run_in_background",
+            "dangerouslyDisableSandbox"
+          ],
+          "required": [
+            "command"
+          ],
+          "namesRunInBackground": true
+        },
+        "Agent": {
+          "descriptionChars": 3047,
+          "properties": [
+            "description",
+            "prompt",
+            "subagent_type",
+            "model",
+            "effort",
+            "isolation"
+          ],
+          "required": [
+            "description",
+            "prompt"
+          ],
+          "namesRunInBackground": false,
+          "namesFork": true,
+          "saysSubAgentsRunInBackground": true,
+          "saysRunInBackgroundFalseWaits": false
+        }
+      }
+    },
+    {
+      "case": "offer-disable",
+      "note": "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: neither tool offers it; the same tools otherwise.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "offer": {
+        "tools": [
+          "Agent",
+          "AskUserQuestion",
+          "Bash",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ListAgents",
+          "Read",
+          "ReportFindings",
+          "ScheduleWakeup",
+          "Skill",
+          "ToolSearch",
+          "Workflow",
+          "DeferredToolPlaceholder",
+          "Write"
+        ],
+        "Bash": {
+          "descriptionChars": 2375,
+          "properties": [
+            "command",
+            "timeout",
+            "description",
+            "dangerouslyDisableSandbox"
+          ],
+          "required": [
+            "command"
+          ],
+          "namesRunInBackground": false
+        },
+        "Agent": {
+          "descriptionChars": 3090,
+          "properties": [
+            "description",
+            "prompt",
+            "subagent_type",
+            "model",
+            "effort",
+            "isolation"
+          ],
+          "required": [
+            "description",
+            "prompt"
+          ],
+          "namesRunInBackground": false,
+          "namesFork": true,
+          "saysSubAgentsRunInBackground": true,
+          "saysRunInBackgroundFalseWaits": false
+        }
+      }
+    },
+    {
+      "case": "disable-agent",
+      "note": "The disable switch: the sub-agent runs within its call.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task."
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          },
+          "heldMs": 7000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 3000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 4,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 4,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 12,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 15,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 1",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "30": "{spinner} (8s · ↓ 17 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "tool",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "late",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "disable-agent-bg",
+      "note": "The same with run_in_background true, which changes nothing.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          },
+          "heldMs": 7000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 3000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 11,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 15,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 1",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "30": "{spinner} (8s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "tool",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "late",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "disable-fork",
+      "note": "The same for a fork.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "subagent_type": "fork"
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          },
+          "heldMs": 7000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 3000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 4,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 11,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 15,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 1",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "30": "{spinner} (8s · ↓ 17 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ fork  Side task{pad83}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "tool",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "late",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "disable-bash-bg",
+      "note": "The disable switch: a Bash call with run_in_background is refused.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_bash",
+            "name": "Bash",
+            "input": {
+              "command": "echo BASH_OUT",
+              "description": "Run it",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_bash",
+          "isError": true,
+          "content": "<tool_use_error>InputValidationError: Bash failed due to the following issue:\nAn unexpected parameter `run_in_background` was provided</tool_use_error>"
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Ran 1 shell command · 1 failed",
+            "16": "● CALL_DONE",
+            "18": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "disable-bash-key",
+      "note": "The disable switch: a running command shows no Ctrl+B hint, and the key does nothing.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_bash",
+            "name": "Bash",
+            "input": {
+              "command": "echo BASH_START; sleep 14; echo BASH_END",
+              "description": "Run it"
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 18,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_bash",
+          "isError": false,
+          "content": "BASH_START\nBASH_END"
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Running it · 8s",
+            "15": "  ⎿  $ echo BASH_START; sleep 14; echo BASH_END (8s · 2 lines)",
+            "33": "{spinner} (9s · ↓ 5 tokens)",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        {
+          "label": "tool",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Ran 1 shell command",
+            "16": "● CALL_DONE",
+            "18": "✻ {verb} for 14s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Ran 1 shell command",
+            "16": "● CALL_DONE",
+            "18": "✻ {verb} for 14s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "auto-agent",
+      "note": "CLAUDE_AUTO_BACKGROUND_TASKS: a foreground sub-agent moves to the background 120 s after its call began.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "0",
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_later",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LATER",
+              "description": "Look again"
+            }
+          },
+          "heldMs": 130000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 8000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 4,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 123,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 134,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 142,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "characters": 982,
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_later",
+          "isError": false,
+          "content": "CHILD_LATER"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t79_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "17": "     (ctrl+b to run in background)",
+            "30": "{spinner} (8s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "before",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "17": "     (ctrl+b to run in background)",
+            "30": "{spinner} (1m 52s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad68}1m 52s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "call",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● CALL_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad69}2m 2s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● CALL_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 2m 19s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 2m 19s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "auto-base",
+      "note": "The same sub-agent without the switch: it stays in the foreground.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "0"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_later",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LATER",
+              "description": "Look again"
+            }
+          },
+          "heldMs": 130000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 8000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 4,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 4,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 135,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 143,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_later",
+          "isError": false,
+          "content": "CHILD_LATER"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 2",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "17": "     (ctrl+b to run in background)",
+            "30": "{spinner} (8s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "before",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "17": "     (ctrl+b to run in background)",
+            "30": "{spinner} (1m 52s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad68}1m 51s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "call",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (2 tool uses · 17 tokens · 2m 19s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 2m 20s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (2 tool uses · 17 tokens · 2m 19s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 2m 20s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "auto-both",
+      "note": "Both switches: the disable switch wins, the sub-agent stays in the foreground.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "0",
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          }
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_later",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LATER",
+              "description": "Look again"
+            }
+          },
+          "heldMs": 130000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 8000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 4,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 137,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 145,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_later",
+          "isError": false,
+          "content": "CHILD_LATER"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 2",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "30": "{spinner} (8s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "before",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "30": "{spinner} (1m 50s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad68}1m 49s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "call",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (2 tool uses · 17 tokens · 2m 22s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 2m 22s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (2 tool uses · 17 tokens · 2m 22s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 2m 22s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "auto-short",
+      "note": "CLAUDE_AUTO_BACKGROUND_TASKS: a sub-agent that ends before the delay stays in the foreground.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "0",
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+      },
+      "queue": [
+        {
+          "text": "HELLO_DONE"
+        },
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_agent",
+            "name": "Agent",
+            "input": {
+              "description": "Side task",
+              "prompt": "CHILD_ONE: do the task.",
+              "run_in_background": false
+            }
+          }
+        },
+        {
+          "text": "CALL_DONE"
+        },
+        {
+          "text": "MAIN_AFTER"
+        }
+      ],
+      "childQueue": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_t79_look",
+            "name": "Bash",
+            "input": {
+              "command": "echo CHILD_LOOK",
+              "description": "Look around"
+            }
+          },
+          "heldMs": 7000
+        },
+        {
+          "text": "CHILD_REPORT",
+          "heldMs": 3000
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "atSeconds": 0,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 3,
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "atSeconds": 11,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "conversation": "main",
+          "atSeconds": 14,
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t79_look",
+          "isError": false,
+          "content": "CHILD_LOOK"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t79_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 1",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "notices": [],
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "  Agent(Side task)",
+            "15": "  ⎿  Bash(echo CHILD_LOOK)",
+            "16": "     Running…",
+            "17": "     (ctrl+b to run in background)",
+            "30": "{spinner} (8s · ↓ 19 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "before",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "call",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● CALL_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    }
+  ],
+  "normalizations": [
+    "{run} is the run directory, {ws} = {run}\\ws, {wsSlash} and {runSlash} the same with forward slashes and {wsPosix} its Git Bash spelling. {agentId} is the sub-agent's ID (a and 16 hexadecimal digits), {hash} and {session} the folders of the temporary directory, {ms}, {time} and {runId} a duration, a time and the ID of a run.",
+    "Rows are the snapshot's from row 6 on that are not blank, counted from 0, trailing spaces removed. {ruleFullWidth} is 120 '─', {padN} N spaces, {clock} the displayed time, {verb} and {spinner} the changing words of the finished and the running row. Durations are observations. The tip row is left out.",
+    "requests are the main Model's in the order they arrived, title requests left out; atSeconds counts from the first. toolsOffered is given for a conversation's first request. results are the tool results in the order they were first sent; a launch's and a hand-back's text is given by its opening words and keys, {guidance} standing for the comparator's prose. descriptionChars counts characters. A text given as {N characters} is the comparator's prose."
+  ],
+  "coverage": "Two runs of each case, which agreed on everything but durations, the clock, the words of the spinner and of the finished row, the blinking bullet of a running call, and the token count (17 or 19) and row of the spinner. Not covered: Ctrl+B for a sub-agent; Esc before and after the move; a sub-agent that fails; several sub-agents at once; a sub-agent's own sub-agents; the /subtask command; a call held back by one that runs alone; the detailed transcript.",
+  "static": "chunk-jxetey4p.js (XBr): the delay is 120000 ms, 0 without CLAUDE_AUTO_BACKGROUND_TASKS or with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, and the move is held back while a call that runs alone waits behind the Agent call. chunk-7efwbsvy.js: the Ctrl+B handler returns with the disable switch; chunk-6sgfgdcr.js hides its hint."
+}

@@ -30,7 +30,8 @@ use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
     self, plan, question, structured_output, team, Actions, Answer, Background, Cancel, Effects,
-    Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
+    Notification, Question, Report, RunningShell, SharedJudgement, Step, TurnRequest,
+    WaitingPrompt,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
@@ -67,6 +68,9 @@ pub enum Event {
     CompactionFinished(Result<CompactionBoundary, String>),
     /// A piece of the streamed reply, a retry, or a refused account.
     Delta(Delta),
+    /// A reply of the Turn's conversation is complete: the output tokens its Provider reported,
+    /// 0 where it reported none.
+    Replied(u64),
     /// Print mode writes this notice on its thread before the next target can log anything.
     /// The client acknowledges the write on the sender.
     AccountRefused(String, Sender<()>),
@@ -495,6 +499,13 @@ impl TurnLog {
                 }
                 record
             }
+            Some(tools::RecordDetail::Moved(stay)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.worktree(stay.as_ref())?;
+                    journal.message(&message)?;
+                }
+                Record::Message(message)
+            }
             Some(tools::RecordDetail::PlanWrite(change, owner)) => {
                 let record = Record::PlanWrite(message, owner);
                 if let Some(journal) = &mut recorder {
@@ -547,6 +558,8 @@ pub struct SessionHooks {
     commands: Arc<Mutex<dyn PromptHooks + Send>>,
     profile: PathBuf,
     workspace: PathBuf,
+    /// Where the Session works, a git worktree or not; `workspace` without it.
+    judgement: Option<SharedJudgement>,
     session: String,
     told: Arc<Mutex<Told>>,
 }
@@ -591,9 +604,21 @@ impl SessionHooks {
             commands: Arc::new(Mutex::new(commands)),
             profile,
             workspace,
+            judgement: None,
             session: session.to_owned(),
             told: Arc::default(),
         }
+    }
+
+    /// The hooks run where `judgement` says the Session works.
+    pub fn following(mut self, judgement: SharedJudgement) -> Self {
+        self.judgement = Some(judgement);
+        self
+    }
+
+    /// The launch's folder is `workspace` from now on.
+    pub fn set_workspace(&mut self, workspace: &Path) {
+        self.workspace = workspace.to_path_buf();
     }
 
     /// Names the Session the next Turns belong to. Another Session than before is told again
@@ -636,7 +661,8 @@ impl SessionHooks {
             told: self.told.clone(),
             transcript,
             profile: self.profile.clone(),
-            cwd: self.workspace.clone(),
+            workspace: self.workspace.clone(),
+            judgement: self.judgement.clone(),
             session: self.session.clone(),
             prompt_id,
             effort: effort.unwrap_or_else(|| "medium".into()),
@@ -715,7 +741,8 @@ pub struct TurnHooks {
     told: Arc<Mutex<Told>>,
     transcript: PathBuf,
     profile: PathBuf,
-    cwd: PathBuf,
+    workspace: PathBuf,
+    judgement: Option<SharedJudgement>,
     session: String,
     prompt_id: String,
     effort: String,
@@ -823,6 +850,15 @@ impl TurnHooks {
         told.submitted.take().unwrap_or_default()
     }
 
+    /// The folder `hook` runs in: the Session's as it is now. The hooks of a resume run before the
+    /// Session goes back to its worktree (measured on the pinned 2.1.337 on 2026-12-26).
+    fn folder(&self, hook: Hook<'_>) -> PathBuf {
+        let follow = !matches!(hook, Hook::SessionResume);
+        let judgement = self.judgement.as_ref().filter(|_| follow);
+        let works = judgement.and_then(|it| Some(tools::judged(it).places.root()?.to_path_buf()));
+        works.unwrap_or_else(|| self.workspace.clone())
+    }
+
     /// Runs `hook`, and sends what it reports to the Turn's client once the driver runs it.
     fn run(
         &self,
@@ -846,10 +882,11 @@ impl TurnHooks {
         notice: &mut dyn FnMut(String),
         progress: &mut dyn FnMut(HookProgress),
     ) -> Result<hooks::Responses, hooks::Blocked> {
+        let folder = self.folder(hook);
         let input = Input {
             session_id: &self.session,
             transcript_path: &self.transcript,
-            cwd: &self.cwd,
+            cwd: &folder,
             profile: &self.profile,
             hook,
         };
@@ -1007,7 +1044,7 @@ fn run<E: Effects>(
     };
     // A typed line asks by its words; an expanded command's line starts with `/` and asks for
     // nothing. A Turn that answers a Session handed over added these already.
-    let orchestration = match (session.orchestration.get(), &recorded_before) {
+    let mut orchestration = match (session.orchestration.get(), &recorded_before) {
         (Some(switches), None) if actions.is_some() => {
             let request = &outgoing.request;
             let line = match &recorded {
@@ -1026,6 +1063,13 @@ fn run<E: Effects>(
         _ => Vec::new(),
     };
     let resumed = recorded_before.is_some();
+    // A `!` command of the user leaves the update to the next prompt
+    // (fixtures/background/worktree-resume-120x40.json, kept).
+    let command = matches!(&recorded, Message::UserBlocks(blocks) if matches!(blocks.first(),
+        Some(Content::Text(text)) if text.starts_with("<bash-input>")));
+    if !resumed && !command {
+        orchestration.extend(outgoing.moved());
+    }
     let prepare = || -> Result<_, PromptFailure> {
         if let Some(context) = recorded_before {
             return Ok(context);
@@ -1076,6 +1120,9 @@ fn run<E: Effects>(
         notes.clear();
     }
     if !orchestration.is_empty() {
+        if !command {
+            outgoing.told_of_the_move();
+        }
         let added = orchestration.iter().cloned();
         let request = &mut outgoing.request;
         request.messages.extend(added.clone());
@@ -1171,8 +1218,7 @@ fn run<E: Effects>(
         request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
     };
     let mut launch = None;
-    let metered = options.budget.is_some()
-        && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
+    let metered = metered(&outgoing, options.budget);
     let mut fallback = options.fallback;
     let parts = send.clone();
     let mut delta = |delta| match delta {
@@ -1245,6 +1291,9 @@ fn run<E: Effects>(
         if unmetered {
             return Err(TurnError::Invalid(pricing::UNMETERED_FOLLOW_UP.into()));
         }
+        if let Ok(reply) = &reply {
+            let _ = send.send(Event::Replied(reply.usage.reported_output()));
+        }
         reply
     };
     let mut spent = Spent::default();
@@ -1302,12 +1351,18 @@ fn run<E: Effects>(
                 || actions.starts_workflow_agents()
                 || actions.starts_teammates();
             let sub_hooks = hooks.as_ref().map(TurnHooks::for_sub_agents);
+            let over = Arc::new(AtomicBool::new(false));
             let launching = |outgoing: &Outgoing| {
                 if starts {
                     *lock(&session.launching) =
                         outgoing.launching().map(|outgoing| launcher::Launching {
                             outgoing: Arc::new(outgoing),
                             hooks: sub_hooks.clone(),
+                            budget: options.budget.map(|limit| launcher::Budget {
+                                limit,
+                                turn: ended.clone(),
+                                over: over.clone(),
+                            }),
                         });
                 }
             };
@@ -1334,8 +1389,9 @@ fn run<E: Effects>(
             let before_last = RefCell::new(Usage::default());
             let mut reached: Option<Reached> = None;
             let mut helper_error: Option<String> = None;
+            // What the sub-agents that calls waited for used on threads of their own.
+            let waited = RefCell::new(Usage::default());
             let reminders = outgoing.request.context.reminders.len();
-            let exceeded = |limit: Usd| format!("Error: Exceeded USD budget ({limit})");
             let limits = Limits {
                 max_turns: options.max_turns,
                 bounded,
@@ -1391,6 +1447,15 @@ fn run<E: Effects>(
                                 }
                             }
                             count_saved(&outgoing, counts, &ended);
+                            let used = waited.take();
+                            if used != Usage::default() {
+                                spent.isolated = std::mem::take(&mut spent.isolated) + used;
+                                let limit = options.budget;
+                                let limit = limit.filter(|limit| {
+                                    spending().total >= *limit || over.load(Ordering::SeqCst)
+                                });
+                                helper_error = helper_error.take().or(limit.map(exceeded));
+                            }
                             if let Some(error) = helper_error.take() {
                                 reached = partial.take().map(|mut reply| {
                                     reply.content.clear();
@@ -1501,6 +1566,7 @@ fn run<E: Effects>(
                                             |journal| lock(journal).compaction_boundary(metadata),
                                         );
                                         record.summary = Some(summary.clone());
+                                        record.reply = journal::shown_reply(wire).cloned();
                                         let _ = send.send(Event::CompactionFinished(Ok(record)));
                                         outgoing.reset_after_compaction();
                                         let mut next = wire.to_vec();
@@ -1740,6 +1806,14 @@ fn run<E: Effects>(
                         Step::Ended(ended) => Event::Ended(ended.clone()),
                         Step::Delegated(task) => Event::Delegated(task.clone()),
                         Step::Progress(progress) => Event::Progress(progress.clone()),
+                        Step::AgentPart(part) => Event::AgentPart(part.clone()),
+                        Step::AgentReply(text, content) => {
+                            Event::AgentReply(text.to_owned(), content.to_vec())
+                        }
+                        Step::AgentSpent(used) => {
+                            waited.replace_with(|before| std::mem::take(before) + used.clone());
+                            return;
+                        }
                         Step::TakePrompts(prompts) => {
                             let (reply, waiting) = mpsc::channel();
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
@@ -1763,6 +1837,7 @@ fn run<E: Effects>(
                 &limits,
                 (&send, &hooks_stop),
             );
+            spent.isolated = std::mem::take(&mut spent.isolated) + waited.take();
             if let Some(prior) = prior.filter(|_| stop.is_cancelled() || stop.stopped()) {
                 for id in actions.monitor_ids() {
                     if !prior.contains(&id) {
@@ -1869,6 +1944,17 @@ fn run<E: Effects>(
 /// What a limit that the Turn reached keeps: the reply so far, the messages and denials the
 /// Turn added, and the end.
 type Reached = (Reply, Vec<Message>, Vec<ToolUse>, Ending);
+
+/// What a request answers that reached the Turn's budget `limit`.
+fn exceeded(limit: Usd) -> String {
+    format!("Error: Exceeded USD budget ({limit})")
+}
+
+/// Whether the requests on `outgoing` spend from a `budget`: an automatic follow-up of theirs,
+/// which reports no usage, is then refused.
+fn metered(outgoing: &Outgoing, budget: Option<Usd>) -> bool {
+    budget.is_some() && (outgoing.is_combo() || outgoing.recipient() != "opencode-free")
+}
 
 /// The Session's running total and the Turn's budget, behind their lock for one charge.
 fn spend(spending: &Mutex<Spending>) -> MutexGuard<'_, Spending> {

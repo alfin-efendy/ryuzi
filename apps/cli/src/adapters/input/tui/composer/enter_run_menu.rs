@@ -52,6 +52,27 @@ impl Composer {
         if let Some(held) = self.clean_prompt(now) {
             return held;
         }
+        self.enter_line()
+    }
+
+    /// Enters `line`, which the person replied from the agent view, as a line typed here: a
+    /// prompt, a command, or after a '!' one for the shell. The draft and its mode stay, and what
+    /// the line leaves of itself, as a command Ryuzi does not run does, goes before it.
+    pub(in super::super) fn entered(&mut self, line: &str, now: Instant) -> Vec<Effect> {
+        let command = line.strip_prefix('!');
+        let shell = std::mem::replace(&mut self.shell, command.is_some());
+        let draft = std::mem::replace(&mut self.draft, command.unwrap_or(line).into());
+        let effects = self.enter_line();
+        let left = std::mem::replace(&mut self.draft, draft);
+        self.shell = shell;
+        if !left.is_empty() {
+            self.take_back(&[left]);
+        }
+        self.keep_history(effects, now)
+    }
+
+    /// Does what the draft's line asks for.
+    fn enter_line(&mut self) -> Vec<Effect> {
         let typed = self.draft.text();
         let text = typed.trim();
         // A shell draft goes to the history with its '!' and runs as a command; the composer

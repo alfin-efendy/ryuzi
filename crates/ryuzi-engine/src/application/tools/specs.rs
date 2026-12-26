@@ -112,9 +112,10 @@ pub const TOOLS: [ToolSpec; 30] = [
     workflow::SPEC,
 ];
 
-/// Bash while RYUZI_DISABLE_BACKGROUND_TASKS is set in print mode: the comparator offers it
-/// without run_in_background, and nothing in its descriptions names it
-/// (fixtures/background/bg-switch-disable-print.json, disable).
+/// Bash while RYUZI_DISABLE_BACKGROUND_TASKS is set: the comparator offers it without
+/// run_in_background, and nothing in its descriptions names it
+/// (fixtures/background/bg-switch-disable-print.json, disable; agent-switches-120x40.json,
+/// offer-disable).
 pub const BASH_FOREGROUND: ToolSpec = ToolSpec {
     schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000"},"description":{"type":"string","description":"What the command does, in a few words"}},"required":["command"],"additionalProperties":false}"#,
     ..TOOLS[0]

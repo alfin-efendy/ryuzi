@@ -8,8 +8,8 @@ use super::super::printable;
 use super::super::view::Laid;
 use super::running::{wrapped, Call};
 use super::*;
-use crate::application::driver::launcher::Transcript;
-use crate::application::session::{MessageDetail, Unsaved};
+use crate::application::driver::launcher::{Follows, Transcript};
+use crate::application::session::Unsaved;
 use crate::application::tools::{RecordDetail, Report};
 use std::collections::HashMap;
 use std::path::Path;
@@ -41,16 +41,15 @@ pub(super) struct Said {
     since: Instant,
     /// The verb and the tips of the view's spinner row, read as the agent started.
     look: spinner::Look,
-    /// The tokens the last reply occupied: its input, with what the cache held, and its output.
-    tokens: u64,
-    /// Whether a reply asked for a call so far.
-    called: bool,
+    /// What its replies came to so far, the one that streams too.
+    pub(super) replies: Following,
 }
 
-/// What the footer row of an agent ends its time with: the tokens of its last reply, none before
-/// one came. The arrow is `↓` once the agent asked for a call, in an earlier Turn of a teammate
-/// too, and `↑` until then (subagent-view-activity-120x40.json, subagent-navigation-120x40.json
-/// and teammate-view-tools-120x40.json, mate-turns-run-1; chunk-7efwbsvy.js, `slt`).
+/// What the footer row of an agent ends its time with: the tokens of its last reply and that
+/// reply's prompt, as far as it came (spinner-token-count-120x40.json), none before one came. The
+/// arrow is `↓` once the agent asked for a call, in an earlier Turn of a teammate too, and `↑`
+/// until then (subagent-view-activity-120x40.json, subagent-navigation-120x40.json and
+/// teammate-view-tools-120x40.json, mate-turns-run-1; chunk-7efwbsvy.js, `slt`).
 pub(super) fn row_count(tokens: u64, called: bool) -> Option<String> {
     let arrow = if called { '↓' } else { '↑' };
     (tokens > 0).then(|| format!("{arrow} {} tokens", super::workflows::thousands(tokens)))
@@ -77,8 +76,7 @@ impl Said {
             started,
             since: Instant::now(),
             look: spinner::read(root),
-            tokens: 0,
-            called: false,
+            replies: Following::default(),
         }
     }
 
@@ -89,28 +87,20 @@ impl Said {
 
     /// The count of the sub-agent's footer row.
     pub(super) fn count(&self) -> Option<String> {
-        row_count(self.tokens, self.called)
+        row_count(self.replies.tokens(), self.replies.called)
     }
 
-    /// What [`count`](Self::count) writes: the tokens of the last reply, and whether one asked
-    /// for a call.
-    pub(super) fn counted(&self) -> (u64, bool) {
-        (self.tokens, self.called)
+    /// What [`count`](Self::count) writes, for a later run of the sub-agent.
+    pub(super) fn counted(&self) -> Following {
+        self.replies.at_rest()
     }
 
     /// Starts the count where an earlier run of the sub-agent left it.
-    pub(super) fn go_on_from(&mut self, (tokens, called): (u64, bool)) {
-        (self.tokens, self.called) = (tokens, called);
+    pub(super) fn go_on_from(&mut self, earlier: Following) {
+        self.replies = earlier;
     }
 
     fn push(&mut self, message: &Message, detail: Option<&RecordDetail<'_>>) {
-        if let Some(RecordDetail::Message(MessageDetail::Reply(usage))) = detail {
-            self.tokens = usage.tokens().unwrap_or(self.tokens);
-        }
-        if let Message::AssistantBlocks(blocks) = message {
-            let call = |block: &Content| matches!(block, Content::ToolUse(_));
-            self.called = self.called || blocks.iter().any(call);
-        }
         if let (
             Message::UserBlocks(blocks),
             Some(RecordDetail::Report(Report::Ran {
@@ -184,6 +174,12 @@ impl Said {
 fn shown_texts(blocks: &[Content]) -> usize {
     let shown = |block: &&Content| matches!(block, Content::Text(text) if !is_blank(text));
     blocks.iter().filter(shown).count()
+}
+
+/// Counts the replies of the agent that `said` is kept of while they stream.
+pub(super) fn follows(said: &Arc<Mutex<Said>>) -> Follows {
+    let said = said.clone();
+    Box::new(move |on| on(&mut said.lock().unwrap_or_else(|p| p.into_inner()).replies))
 }
 
 /// Keeps each message of a sub-agent for its view on the way to what the Session keeps of it.
@@ -295,6 +291,7 @@ impl Conversation {
                 &self.mcp,
                 &recorder,
                 &mut Vec::new(),
+                false,
                 Some(run),
             );
             let mut labels = said.labels.iter();
@@ -374,10 +371,10 @@ impl Conversation {
     /// The spinner row of the viewed agent at `now` and the tip row under it, while it works: the
     /// time since this run started, which for a resumed sub-agent is its resume
     /// (subagent-row-ends-120x40.json, resume-named-run-1) and for a teammate its Turn's start
-    /// (teammate-view-tools-120x40.json, mate-turns-run-1), and the tokens of its last reply,
-    /// with `↑` while a reply is awaited and `↓` otherwise. The tip is the one a Turn as old as
-    /// the run at its last record shows (subagent-view-activity-120x40.json, the steps enter and
-    /// returned).
+    /// (teammate-view-tools-120x40.json, mate-turns-run-1), the tokens of its footer row on
+    /// their way there, with `↑` while a reply is awaited and `↓` otherwise, and what the Model's
+    /// thinking is at. The tip is the one a Turn as old as the run at its last record shows
+    /// (subagent-view-activity-120x40.json, the steps enter and returned).
     pub(in super::super) fn agent_spinner(&self, now: Instant) -> Option<(String, Option<String>)> {
         let task = self.agent_view()?;
         if self.agents.at_rest(task) {
@@ -389,23 +386,36 @@ impl Conversation {
             false => said.started,
         };
         let elapsed = now.saturating_duration_since(started);
-        let awaited = self.agents.viewed.running.is_empty()
+        let awaited = !said.replies.answering()
+            && self.agents.viewed.running.is_empty()
             && !matches!(
                 said.records.last(),
                 Some(Record::Message(Message::AssistantBlocks(_)))
             );
-        let count = (said.tokens > 0).then(|| {
-            let arrow = if awaited { '↑' } else { '↓' };
-            format!(
-                "{arrow} {} tokens",
-                super::workflows::thousands(said.tokens)
-            )
-        });
         let glyph = spinner_frame(elapsed, self.reduced_motion);
-        let row = spinner_row(glyph, &said.look.verb, elapsed, count, "");
+        let (count, note) = self.reply_progress(&said.replies, awaited, now);
+        let row = spinner_row(glyph, &said.look.verb, elapsed, count, &note);
         let age = said.since.saturating_duration_since(started);
         let tip = spinner::tip_row(&said.look, self.picked_tip.as_ref(), age);
         Some((row, tip))
+    }
+
+    /// What the spinner row of an agent's view says of `replies` at `now`: their tokens, and the
+    /// Model's thinking.
+    pub(super) fn reply_progress(
+        &self,
+        replies: &Following,
+        awaited: bool,
+        now: Instant,
+    ) -> (Option<String>, String) {
+        let tokens = match self.reduced_motion {
+            true => replies.tokens(),
+            false => replies.running(now),
+        };
+        (
+            row_count(tokens, !awaited),
+            thinking_note(replies.note(now)),
+        )
     }
 
     /// The rows of the viewed agent's running call at `now`, and whether they stand for the
@@ -479,8 +489,7 @@ mod tests {
             started: Instant::now(),
             since: Instant::now(),
             look: spinner::Look::default(),
-            tokens: 0,
-            called: false,
+            replies: Following::default(),
         };
         // Each round is a reply of three blocks, one of them with nothing to show, and a result.
         for round in 0..40 {

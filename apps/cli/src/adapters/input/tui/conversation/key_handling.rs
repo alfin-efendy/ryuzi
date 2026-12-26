@@ -130,9 +130,10 @@ impl Conversation {
                     conversation,
                 } => {
                     let point = &self.points[at];
-                    // The `/compact` command whose earlier Turns left the classic screen is gone
-                    // back to just after: its summary stays (compact-classic-120x40.json).
-                    let compacted = transcript.iter().any(|e| {
+                    // The `/compact` command whose earlier Turns left the classic screen, or that
+                    // a reopened Session starts at, is gone back to just after: its summary stays
+                    // (compact-classic-120x40.json, compact-resume-120x40.json).
+                    let compacted = self.compacted_at == Some(point.index) || transcript.iter().any(|e| {
                         matches!(e, Entry::Compacted { command, .. } if *command == Some(point.index))
                     });
                     let index = point.index + usize::from(compacted);
@@ -209,14 +210,15 @@ impl Conversation {
                         let point_transcript = point.transcript;
                         self.prompts = index;
                         self.omitted.retain(|&index| index < self.prompts);
-                        // A rebuild from the journal draws the replaced Turns again: only a
-                        // prompt whose entries a rewind summary removed needs one.
+                        // Where a compaction replaced the Turns, only a prompt whose entries a
+                        // rewind summary removed needs a rebuild from the journal.
                         let replaced = super::super::rewind::starts_at_compaction(transcript);
                         let above = transcript.iter().take(point_transcript).next_back();
                         let covered = !compacted && matches!(above, Some(Entry::Summary(_)));
                         self.reprint |= replaced;
                         if let Some(branch) = branch.as_ref().filter(|_| {
-                            (!replaced || covered)
+                            !compacted
+                                && (!replaced || covered)
                                 && point_history.is_none()
                                 && transcript.iter().any(|e| matches!(e, Entry::Summary(_)))
                         }) {
@@ -226,6 +228,8 @@ impl Conversation {
                                 .unwrap()
                                 .lock()
                                 .unwrap_or_else(|p| p.into_inner());
+                            // A reopened Session does not offer all of the journal's prompts.
+                            let oldest = self.points.first().map_or(0, |p| p.index);
                             self.points.clear();
                             *transcript = self::transcript(
                                 &branch.records,
@@ -233,8 +237,10 @@ impl Conversation {
                                 &self.mcp,
                                 &journal,
                                 &mut self.points,
+                                self.classic,
                                 None,
                             );
+                            self.points.retain(|p| p.index >= oldest);
                             resolve_points(&mut self.points, branch, &journal);
                         } else {
                             transcript.truncate(point_transcript);

@@ -33,6 +33,8 @@ pub fn silent(members: &[Folded]) -> bool {
 /// One call of a group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folded {
+    /// The call's ID.
+    pub id: String,
     pub kind: Kind,
     /// The file a Read call read: once one is named, the group counts its files by name and no
     /// longer its Bash reads (chunk-xghz0rbr.js, `readFilePaths` before `readOperationCount`).
@@ -271,6 +273,7 @@ mod tests {
 
     fn call(kind: Kind) -> Folded {
         Folded {
+            id: String::new(),
             kind,
             path: None,
             failed: false,
@@ -280,6 +283,7 @@ mod tests {
 
     fn bash(command: &str, result: &[&str]) -> Folded {
         Folded {
+            id: String::new(),
             kind: bash_kind(Some(command)),
             path: None,
             failed: false,

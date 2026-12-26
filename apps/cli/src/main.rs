@@ -15,7 +15,7 @@ use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::{OpenCode, OpenCodeGo};
-use adapters::output::plugins::{marketplaces, Installed};
+use adapters::output::plugins::marketplaces;
 use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
@@ -38,7 +38,14 @@ use domain::workspace::TrustRoot;
 use ryuzi_engine::{application, domain, identity};
 
 fn main() -> ExitCode {
+    let status = launch();
+    plugins::end_session();
+    status
+}
+
+fn launch() -> ExitCode {
     process::enter_cli();
+    profile::keep_config_dir();
     let args: Vec<_> = env::args_os().skip(1).collect();
     let invocation = match cli::parse(&args) {
         Ok(Invocation::RootPrompt(options)) if !io::stdout().is_terminal() => {
@@ -395,6 +402,7 @@ fn main() -> ExitCode {
             let project_env = project_values.clone().in_print_mode(trusted).env;
             // The plugins are read without running anything; an untrusted Workspace's own
             // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
+            plugins::seeds::register(&workspace);
             let plugins = plugins::load(&workspace, &options.plugin_dirs, trusted);
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
@@ -449,6 +457,12 @@ fn main() -> ExitCode {
             let mut launch = match print::Launch::new(options, &workspace) {
                 Ok(launch) => launch,
                 Err(code) => return code,
+            };
+            // -w names the worktree before the one the Session was in.
+            let resumed = match launched.is_none().then(|| launch.worktree(&workspace)) {
+                Some(Ok(resumed)) => resumed,
+                Some(Err(code)) => return code,
+                None => None,
             };
             let mut picked = sources.pick_for(launch.route());
             let journal = launch.take_journal();
@@ -528,6 +542,17 @@ fn main() -> ExitCode {
             if let Some(launched) = launched {
                 assembled.actions.lock().unwrap_or_else(PoisonError::into_inner)
                     .started_in_worktree(launched);
+            }
+            if let Some(resumed) = resumed {
+                if let Err(error) = env::set_current_dir(&resumed.path) {
+                    return cli::refuse(&format!("Error: {}: {error}", resumed.path.display()), 1);
+                }
+                let mut actions = assembled.actions.lock().unwrap_or_else(PoisonError::into_inner);
+                (assembled.chat).set_environment(&instructions::environment(
+                    &resumed.path,
+                    &actions.advertised(),
+                ));
+                actions.resume_in_worktree(resumed);
             }
             let notices = print::notices(
                 opened,
@@ -725,6 +750,7 @@ fn main() -> ExitCode {
                     }
                 },
             };
+            let workspace = env::current_dir().unwrap_or(workspace);
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
             let updates = marketplaces::update_in_background(&workspace);
@@ -740,37 +766,8 @@ fn main() -> ExitCode {
         Ok(Invocation::PluginRemoval(removal)) => {
             removal.run(&env::current_dir().unwrap_or_default(), figures())
         }
-        Ok(Invocation::PluginInstall { plugin, scope }) => {
-            let workspace = env::current_dir().unwrap_or_default();
-            let figures = figures();
-            match plugins::install(&workspace, &plugin, scope) {
-                Ok(Installed::New { key, ignored }) => {
-                    let mut text = cli::plugin::installed(&plugin, &key, scope, figures.tick);
-                    if let Some((file, why)) = ignored {
-                        text += &cli::plugin::settings_ignored(&file, &why, figures.warning);
-                    }
-                    cli::answer(&text)
-                }
-                Ok(Installed::Again {
-                    key,
-                    root,
-                    recorded,
-                    available,
-                }) => cli::answer(&cli::plugin::already_installed(
-                    &plugin,
-                    &key,
-                    scope,
-                    &root,
-                    (recorded.as_deref(), available.as_deref()),
-                    figures.tick,
-                )),
-                Err(refusal) => {
-                    let (progress, reason) =
-                        cli::plugin::install_refused(&plugin, &refusal, figures.cross);
-                    let _ = cli::answer(&progress);
-                    cli::refuse(&reason, 1)
-                }
-            }
+        Ok(Invocation::PluginInstall(form)) => {
+            form.run(&env::current_dir().unwrap_or_default(), figures())
         }
         Ok(Invocation::Install) => cli::refuse(
             "ryuzi: this build has no installer. Fetch the executable by hand and put it where you run it from.",
@@ -1172,8 +1169,8 @@ fn enter_worktree(name: Option<&str>) -> Result<domain::worktree::Session, ExitC
     let workspace = env::current_dir().unwrap_or_default();
     let settings = settings::worktree_settings(&workspace);
     match git::worktree::create(&workspace, name, &settings, std::process::id()) {
-        Ok(made) => env::set_current_dir(&made.path)
-            .map(|()| made.launched(workspace))
+        Ok(entered) => env::set_current_dir(&entered.path)
+            .map(|()| entered)
             .map_err(|error| cli::refuse(&format!("Error creating worktree: {error}"), 1)),
         Err(git::worktree::Refusal::NotARepository) => Err(cli::refuse(
             &format!(

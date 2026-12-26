@@ -8,7 +8,6 @@
 mod background;
 mod clicks;
 mod hand_over;
-pub(super) use hand_over::{HandedOff, ToService};
 mod job;
 mod key_handling;
 mod list_agents;
@@ -20,6 +19,7 @@ mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
+mod resumed;
 mod running;
 mod spinner;
 mod subagent_view;
@@ -43,6 +43,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::connect::{self, accounts as account_panel};
+use super::departure::Departure;
 use super::draft::Draft;
 use super::effort_panel;
 use super::grouped;
@@ -92,6 +93,7 @@ use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
+use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 use panels::{status_account_kind, PanelHost};
@@ -103,8 +105,8 @@ pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT}
 pub(super) use running::MOVE_HINT;
 use running::{
     call_error, message_rows, no_such_task, resend_may_cure, search_error, single_bash,
-    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Running, Stop, Thinking,
-    Wait, INTERRUPTION, STILL_RUNNING,
+    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Progress, Running, Stop,
+    Thinking, Wait, INTERRUPTION, STILL_RUNNING,
 };
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
@@ -118,6 +120,7 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
+pub(super) use hand_over::{HandedOff, Held, Service};
 pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
@@ -125,6 +128,20 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .transcript_path()
+}
+
+/// The entry the classic renderer's screen starts with after a compaction: it names the journal's
+/// file, `path`, when there is one, and the /rewind point of the `/compact` `command`.
+fn compacted_entry(
+    path: Option<std::path::PathBuf>,
+    places: Option<&Places>,
+    command: Option<usize>,
+) -> Entry {
+    let home = places.and_then(|p| p.home.as_deref());
+    Entry::Compacted {
+        path: path.map(|path| super::view::shown_workspace(&path, home)),
+        command,
+    }
 }
 
 /// Saves a rule a prompt's second choice allows from now on, in the local settings of the folder
@@ -144,11 +161,9 @@ const TIMER: Duration = Duration::from_millis(16_000);
 const POLL: Duration = Duration::from_millis(40);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
-/// How long the spinner says how long the thinking took once the next block starts, and how
-/// often a running group's first cells blink: Ryuzi's own periods, as the fixture does not
-/// compare them (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
+/// How often a running group's first cells blink: Ryuzi's own period, as the fixture does not
+/// compare it (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
-const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
 const BLINK: Duration = Duration::from_millis(500);
 /// The spinner's glyph under `prefersReducedMotion`, which also holds a running group's first
 /// cells still (fixtures/terminal/reduced-motion-120x40.json).
@@ -179,6 +194,26 @@ fn spinner_row(
         row.push_str(&format!(" ({}{note})", duration(elapsed)));
     }
     row
+}
+
+/// What a spinner row says of the Model's thinking: words that change as it goes on, then how
+/// long it took in whole seconds (fixtures/terminal/spinner-token-count-120x40.json).
+fn thinking_note(note: Option<Note>) -> String {
+    let words = match note {
+        None => return String::new(),
+        Some(Note::Thought(took)) => {
+            let seconds = (took.as_millis() + 500) / 1_000;
+            return format!(" · thought for {}s", seconds.max(1));
+        }
+        Some(Note::Thinks(so_far)) => match so_far.as_secs() {
+            0..10 => "thinking",
+            10..20 => "still thinking",
+            20..30 => "thinking more",
+            30..45 => "thinking some more",
+            _ => "deep in thought",
+        },
+    };
+    format!(" · {words}")
 }
 
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
@@ -215,12 +250,14 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
+    /// The Left key that waits for the Session's work to end.
+    pub(super) departure: Option<Departure>,
+    /// Asks the background service for a Session, which the tests answer themselves.
+    pub(super) service: Service,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
     /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
-    /// Hands a Session to the background service.
-    pub(super) to_service: ToService,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -267,8 +304,12 @@ pub struct Conversation {
     points: Vec<Point>,
     /// Checkpoints written for Turns that never entered this Session's history.
     omitted: Vec<usize>,
-    /// How many prompts were started on this journal, the next [`Point::index`].
+    /// How many checkpoints this journal has, the next [`Point::index`]: one for each prompt
+    /// started on it and one for each summary, of which only `/compact` has a point.
     prompts: usize,
+    /// The point of the `/compact` command a reopened Session starts at: nothing before it can be
+    /// restored, and restoring it keeps its summary (fixtures/context/compact-resume-120x40.json).
+    compacted_at: Option<usize>,
     /// The last /loop wake-up's row, under which a later quiet tick folds.
     tick: Option<loops::Tick>,
     pub(super) restored_prompt: Option<String>,
@@ -403,6 +444,23 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
     }
 }
 
+/// The record of the last compaction in `records`, by command or automatic.
+fn last_compaction(records: &[Record]) -> Option<usize> {
+    let summary = |record: &Record| matches!(record, Record::Message(Message::Summary(_)));
+    records.iter().rposition(summary)
+}
+
+/// Whether `records` end with the results of a round of calls, whose Turn goes on: a compaction
+/// there draws nothing in the fullscreen renderer, and the group its reads are in goes on
+/// (fixtures/context/compact-reopen-edges-120x40.json, fullscreen-rounds).
+fn ends_a_round(records: &[Record]) -> bool {
+    let Some(Record::Message(Message::UserBlocks(blocks))) = records.last() else {
+        return false;
+    };
+    blocks.iter().any(|b| matches!(b, Content::ToolResult(_)))
+        && !(blocks.iter()).any(|b| matches!(b, Content::Text(text) if text == USER_INTERRUPT))
+}
+
 /// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
 /// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
 /// denied or refused call; a call the user interrupted, or whose result the journal never got,
@@ -410,15 +468,18 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 /// Turn's completion row (fixtures/sessions/killed-action-continue-120x40.json,
 /// esc-interrupt-resume-120x40.json, resume-picker-and-continue-120x40.json). What the Session
 /// owed and wrote later, such as 'No response requested.', is not shown. A call's file is shown as
-/// `places` show it.
+/// `places` show it. With `classic`, the transcript starts at the last compaction, as the classic
+/// renderer's screen does after one (fixtures/context/compact-resume-120x40.json).
 fn transcript(
     records: &[Record],
     places: Option<&Places>,
     mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
+    classic: bool,
     agent: Option<subagent_view::Run<'_>>,
 ) -> Vec<Entry> {
+    let starts_at = last_compaction(records).filter(|_| classic);
     let mut entries = Vec::new();
     let mut calls = Vec::new();
     let unrecorded = |calls: &mut Vec<Call>, entries: &mut Vec<Entry>| {
@@ -437,18 +498,45 @@ fn transcript(
         .enumerate()
         .peekable();
     let mut turn = None;
+    // The last checkpoint, a point or not: the changes since then are kept under it.
+    let mut last = None;
     for (at, record) in records.iter().enumerate() {
         if let Record::Prompt { model, .. } = record {
             turn = Some((entries.len(), super::resume::model_id(model)));
         }
-        if let Some((index, _)) = checkpoints.next_if(|&(_, position)| position == at) {
-            // /compact checkpoints its summary immediately before the command.
-            let source = if matches!(record, Record::Message(Message::Summary(_))) {
-                records.get(at + 1).unwrap_or(record)
-            } else {
-                record
-            };
-            let line = match source {
+        let checkpoint = checkpoints.next_if(|&(_, position)| position == at);
+        last = checkpoint.map(|(index, _)| index).or(last);
+        // /compact checkpoints its summary immediately before the command. The summary of an
+        // automatic compaction is no point: the prompt after it has its own.
+        let command = match (record, records.get(at + 1)) {
+            (Record::Message(Message::Summary(_)), Some(next @ Record::Command { line, .. })) => {
+                (line.split_whitespace().next() == Some("/compact")).then_some(next)
+            }
+            _ => None,
+        };
+        if let Record::Message(Message::Summary(summary)) = record {
+            if starts_at == Some(at) {
+                let history = journal::history(&records[..at]);
+                let command = command.and(last);
+                let end = entries.len();
+                let start = super::rewind::replace_compacted(
+                    &mut entries,
+                    points,
+                    compacted_entry(recorder.transcript_path(), places, command),
+                    summary.clone(),
+                    journal::shown_reply(&history),
+                    end,
+                );
+                // The Turn that a compaction between its rounds belongs to goes on.
+                if let Some((from, _)) = &mut turn {
+                    *from = (*from).max(start) - start + super::rewind::COMPACTED_HEAD;
+                }
+            } else if agent.is_some() || !ends_a_round(&records[..at]) {
+                entries.push(Entry::Summary(summary.clone()));
+            }
+        }
+        if let Some((index, _)) = checkpoint {
+            let line = match command.unwrap_or(record) {
                 Record::Prompt {
                     message: Message::User(line) | Message::ExpandedPrompt { line, .. },
                     ..
@@ -488,9 +576,6 @@ fn transcript(
                 recorder.transcript_path().as_deref(),
                 places.and_then(|p| p.home.as_deref()),
             ),
-            Record::Message(Message::Summary(summary)) => {
-                entries.push(Entry::Summary(summary.clone()))
-            }
             Record::Message(
                 Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
             )
@@ -577,10 +662,9 @@ fn transcript(
                             shown.describe(call, places);
                             shown.phase = Phase::Running;
                             let kept = agent.as_ref().and_then(|run| run.changes.get(&call.id));
-                            shown.change = kept.cloned().or_else(|| {
-                                let point = points.last()?;
-                                recorder.recorded_change(point.index, call)
-                            });
+                            shown.change = kept
+                                .cloned()
+                                .or_else(|| recorder.recorded_change(last?, call));
                             calls.push(shown);
                         }
                         _ => {}
@@ -682,8 +766,8 @@ fn transcript(
                         entries.push(entry_rows(entering));
                         continue;
                     }
-                    // As live, but for a move into or out of a worktree that succeeded: the
-                    // journal keeps no record of where it went.
+                    // As live, but for the removal of a worktree: the journal keeps no record of
+                    // its branch.
                     let own = match result.outcome {
                         Outcome::Ran(failed) => Some((
                             Report::Ran {
@@ -776,7 +860,7 @@ fn transcript(
                 line: line.clone(),
                 result: result.clone(),
             }),
-            Record::PicturesRemoved { notice, .. } => {
+            Record::PicturesRemoved { notice, .. } | Record::Notice(notice) => {
                 entries.push(Entry::Notice(notice.clone()));
             }
             Record::TurnEnded { elapsed_ms, clock } => {
@@ -797,7 +881,12 @@ fn transcript(
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
-            Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
+            Record::Message(
+                Message::Assistant(_)
+                | Message::System(_)
+                | Message::Attached(_)
+                | Message::Summary(_),
+            )
             | Record::QueuedRefusal
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
@@ -849,6 +938,7 @@ pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
         &McpTools::new(),
         &recorder,
         &mut Vec::new(),
+        false,
         None,
     )
 }
@@ -894,8 +984,13 @@ pub(super) fn gerund(description: &str) -> String {
 }
 
 enum Event {
+    /// A compaction between the Turn's rounds left this summary and kept the round that the
+    /// Model's message starts.
+    Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
+    /// The sub-agent that ran within a call completed: its row's result.
+    AgentDone(String),
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
     Collect(Dialog),
@@ -938,9 +1033,10 @@ impl Event {
         Some(match event {
             // An automatic compaction's failure shows nothing (chunk-apeq4vjx.js, Dyo).
             driver::Event::Requesting
+            | driver::Event::Replied(_)
             | driver::Event::StopHookError
             | driver::Event::CompactionStarted
-            | driver::Event::CompactionFinished(_)
+            | driver::Event::CompactionFinished(Err(_))
             | driver::Event::Part(_)
             | driver::Event::AgentStarted(_)
             | driver::Event::AgentPart(_)
@@ -948,6 +1044,9 @@ impl Event {
             | driver::Event::Fallback(_)
             | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
+            driver::Event::CompactionFinished(Ok(boundary)) => {
+                Event::Compacted(boundary.summary?, boundary.reply)
+            }
             driver::Event::StopBlock(text)
             | driver::Event::StopCapped(text)
             | driver::Event::Reminded(text)
@@ -987,6 +1086,9 @@ impl Event {
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(id, files) => Event::Loaded(id, files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
+            driver::Event::Progress(done) if done.tool.is_none() => {
+                Event::AgentDone(Call::agent_done(&done))
+            }
             // The shell's Actions take up no end within a Turn and tell no start, and only print
             // mode tells a sub-agent's progress.
             driver::Event::Began(_)
@@ -1373,6 +1475,31 @@ struct Submission {
     recorded: Message,
 }
 
+/// The prompt `message` with `notice` as a text of its own before it.
+fn behind(notice: String, message: Message) -> Message {
+    match message {
+        Message::User(text) => Message::ExpandedPrompt {
+            line: text.clone(),
+            metadata: notice,
+            body: text,
+        },
+        Message::ExpandedPrompt {
+            line,
+            metadata,
+            body,
+        } => Message::ExpandedPrompt {
+            line,
+            metadata: format!("{notice}\n{metadata}"),
+            body,
+        },
+        Message::UserBlocks(mut blocks) => {
+            blocks.insert(0, Content::Text(notice));
+            Message::UserBlocks(blocks)
+        }
+        other => other,
+    }
+}
+
 /// What stands in the composer's place.
 enum Panel {
     Background(super::background_panel::Panel),
@@ -1661,7 +1788,7 @@ impl Conversation {
         };
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
-            let pending = op.automatic.unwrap();
+            let mut pending = op.automatic.unwrap();
             if let Ok(OperationResult::Automatic(summary)) = response {
                 let mut recorder = self
                     .journal
@@ -1670,6 +1797,7 @@ impl Conversation {
                 if let Some(recorder) = &mut recorder {
                     recorder.protect(self.chat.credential_mask());
                 }
+                let reply = journal::shown_reply(self.chat.history()).cloned();
                 let saved = summary.apply(
                     &mut self.chat,
                     recorder.as_deref_mut(),
@@ -1679,11 +1807,36 @@ impl Conversation {
                 match saved {
                     Ok((summary, _)) => {
                         self.compact_reads();
+                        self.prompts += 1;
+                        let waits = match &pending {
+                            Waiting::Job(scheduled) => scheduled.row,
+                            Waiting::Prompt(_) => transcript.len(),
+                        };
+                        let mut row = waits;
+                        if self.classic {
+                            let path = self.journal.as_ref().and_then(transcript_path);
+                            let compacted = compacted_entry(path, self.places.as_ref(), None);
+                            let start = super::rewind::replace_compacted(
+                                transcript,
+                                &mut self.points,
+                                compacted,
+                                summary,
+                                reply.as_ref(),
+                                waits,
+                            );
+                            row = waits - start + super::rewind::COMPACTED_HEAD;
+                            self.reprint = true;
+                        } else {
+                            transcript.push(Entry::Summary(summary));
+                        }
+                        if let Waiting::Job(scheduled) = &mut pending {
+                            self.move_tick(waits, row);
+                            scheduled.row = row;
+                        }
                         for point in &mut self.points {
                             point.history = None;
                         }
                         self.omitted.clear();
-                        transcript.push(Entry::Summary(summary));
                     }
                     Err(why) => {
                         transcript.push(Entry::Notice(format!("Could not save the summary: {why}")))
@@ -1766,7 +1919,7 @@ impl Conversation {
                     }
                 }
                 let mut result = vec!["Compacted (ctrl+o to see full summary)".to_owned()];
-                let start = super::rewind::kept_from(transcript, self.chat.history());
+                let reply = journal::shown_reply(self.chat.history()).cloned();
                 let names = self.chat.compact(summary.clone());
                 if !names.is_empty() {
                     result.push(format!("Skills restored ({})", names.join(", ")));
@@ -1777,23 +1930,24 @@ impl Conversation {
                             .push(Entry::Notice(format!("Could not save the command: {why}")));
                     }
                 }
-                let path = journal.as_ref().and_then(|j| j.transcript_path());
                 drop(journal);
                 self.compact_reads();
                 // The classic renderer's screen starts here; the fullscreen one keeps the Turns
                 // and reads the summary after them.
                 if self.classic {
-                    let home = self.places.as_ref().and_then(|p| p.home.as_deref());
-                    let compacted = Entry::Compacted {
-                        path: path.map(|path| super::view::shown_workspace(&path, home)),
-                        command: self.journal.is_some().then_some(self.prompts),
-                    };
+                    let compacted = compacted_entry(
+                        self.journal.as_ref().and_then(transcript_path),
+                        self.places.as_ref(),
+                        self.journal.is_some().then_some(self.prompts),
+                    );
+                    let end = transcript.len();
                     super::rewind::replace_compacted(
                         transcript,
                         &mut self.points,
                         compacted,
                         summary.clone(),
-                        start,
+                        reply.as_ref(),
+                        end,
                     );
                     self.reprint = true;
                 }
@@ -2005,9 +2159,13 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
+            departure: None,
+            service: |workspace, launch| {
+                let held = super::agent_view::hand_over(workspace, launch)?;
+                Ok(Box::new(held))
+            },
             job_reports: Default::default(),
             relaunch: Vec::new(),
-            to_service: super::agent_view::hand_over,
             chat,
             memory: Default::default(),
             effort: Effort::default(),
@@ -2032,6 +2190,7 @@ impl Conversation {
             points: Vec::new(),
             omitted: Vec::new(),
             prompts: 0,
+            compacted_at: None,
             tick: None,
             restored_prompt: None,
             user_shell: None,
@@ -2094,6 +2253,12 @@ impl Conversation {
     /// The permission mode the footer shows.
     pub fn mode(&self) -> Mode {
         tools::judged(&self.judgement).shell_mode()
+    }
+
+    /// Whether Ctrl+B is offered for a running command
+    /// (fixtures/background/agent-switches-120x40.json, disable-bash-key).
+    pub(super) fn moves_commands(&self) -> bool {
+        tools::judged(&self.judgement).moves_commands()
     }
 
     /// The worktree the Session is in, if it is in one.
@@ -2267,13 +2432,23 @@ impl Conversation {
             &self.mcp,
             &recorder,
             &mut points,
+            self.classic,
             None,
         );
         resolve_points(&mut points, reopened, &recorder);
-        let prompts = recorder.checkpoints().len();
+        let checkpoints = recorder.checkpoints();
+        let prompts = checkpoints.len();
+        // Fullscreen shows the Turns before the last compaction too, which no renderer offers.
+        let mut compacted_at = None;
+        if let Some(at) = last_compaction(&reopened.records) {
+            points.retain(|point| checkpoints[point.index] >= at);
+            let oldest = points.first().map(|point| point.index);
+            compacted_at = oldest.filter(|&index| checkpoints[index] == at);
+        }
         self.install_recorder(recorder);
         self.prompts = prompts;
         self.points = points;
+        self.compacted_at = compacted_at;
         rows
     }
 
@@ -2306,6 +2481,7 @@ impl Conversation {
         self.points.clear();
         self.omitted.clear();
         self.prompts = 0;
+        self.compacted_at = None;
     }
 
     /// Switches to a fresh journal after /clear has been recorded there.
@@ -2360,7 +2536,7 @@ impl Conversation {
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
         self.session_name = None;
-        self.job_reports.hide_name();
+        self.job_reports.leave_conversation();
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;
@@ -2384,9 +2560,17 @@ impl Conversation {
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
             actions.clear_session();
-            // The folders granted or added since the last environment message stay working
-            // directories, and the history that announced them is gone: the new Session's
-            // message names them.
+        }
+        self.name_the_folder();
+        self.placeholder = None;
+    }
+
+    /// The environment message names the folder the Session works in now. The folders granted or
+    /// added since the last one stay working directories, and the history that announced them is
+    /// gone: the message names them.
+    fn name_the_folder(&mut self) {
+        if let Some((actions, _)) = &self.actions {
+            let actions = actions.lock().unwrap_or_else(|e| e.into_inner());
             let places = actions.places();
             if let Some(root) = places.root() {
                 self.chat
@@ -2397,7 +2581,6 @@ impl Conversation {
             }
             self.places = Some(places);
         }
-        self.placeholder = None;
     }
 
     /// Whether the Session's name is its terminal title (`terminalTitleFromRename`): such a
@@ -2609,6 +2792,12 @@ impl Conversation {
     /// Takes the way to the agent view out of the footer.
     pub(super) fn turn_off_agent_view(&mut self) {
         self.agents.view_off = true;
+    }
+
+    /// Whether Left before any text leaves the Session for the agent view: not with that view
+    /// switched off or below a panel.
+    pub(super) fn opens_agents(&self) -> bool {
+        !self.agents.view_off && !self.modal()
     }
 
     /// Draws the frame in `theme`.
@@ -3225,9 +3414,11 @@ impl Conversation {
         self.show_all = false;
     }
 
-    /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
-    /// text on the elapsed time and the received text's length divided by four and rounded.
-    /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
+    /// The spinner row of a running Turn at `now`: the frame and verb, and once a reply counts
+    /// for a token the elapsed time and what the Turn's replies come to, on its way there
+    /// ([`Shown`]; `prefersReducedMotion` has it stand while a reply comes,
+    /// [`Progress::standing`]). Before, the elapsed time alone once
+    /// [`TIMER`] has passed or the Model thinks.
     pub fn spinner(&self, now: Instant) -> Option<String> {
         if let Some(op) = &self.operation {
             return Some(op.status.clone());
@@ -3239,20 +3430,20 @@ impl Conversation {
         if let Some(wait) = &running.wait {
             return Some(wait.row(now));
         }
+        let (now, tokens) = match self.reduced_motion {
+            true => running.progress.standing(now),
+            false => (now, running.progress.tokens(now)),
+        };
+        // A test's clock that stands still runs no count.
+        #[cfg(test)]
+        let tokens = match running.fixed_now {
+            Some(_) => running.progress.counted(),
+            None => tokens,
+        };
         let elapsed = now.saturating_duration_since(running.started);
         let glyph = spinner_frame(elapsed, self.reduced_motion);
-        // From a thinking block's start until the next block starts, the spinner says it is
-        // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
-        let note = match (&running.thinking, running.thought) {
-            (Some(_), None) => " · thinking".to_owned(),
-            (_, Some((next, took))) if now < next + THOUGHT_NOTE => {
-                let rounded = Duration::from_secs((took.as_millis() as u64 + 500) / 1000);
-                format!(" · thought for {}", duration(rounded))
-            }
-            _ => String::new(),
-        };
-        let count =
-            (running.received > 0).then(|| format!("↓ {} tokens", (running.received + 2) / 4));
+        let note = thinking_note(running.progress.thinking.note(now));
+        let count = (tokens > 0).then(|| format!("↓ {} tokens", workflows::thousands(tokens)));
         let verb = &running.look.verb;
         Some(spinner_row(glyph, verb, elapsed, count, &note))
     }
@@ -3328,9 +3519,10 @@ impl Conversation {
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
     /// block has stopped and until the text block after it stops: its first two cells blinking,
-    /// the Turn's elapsed time when the block stopped, and the thinking text under it
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
-    /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
+    /// the Turn's elapsed time, which stands at the block's stop once other content comes, and
+    /// the thinking text under it (fixtures/terminal/thinking-and-tool-blocks-120x40.json;
+    /// evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120; spinner-token-count-120x40.json,
+    /// other-thinking).
     pub fn group(&self, now: Instant, width: usize) -> Option<Laid> {
         if self.usage_open() {
             return self.spinner(now).map(|row| vec![row].into());
@@ -3352,23 +3544,27 @@ impl Conversation {
                     call.rows(now, &running.cancel, width, batch, still, self.hosted)
                 };
                 let mut rows = rows_for(call, batch);
+                // The move shortcut belongs below the whole group, and is offered only where a
+                // command can move.
+                let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
                 if batch {
-                    // The move shortcut belongs below the whole group.
-                    let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
                     for next in writes {
                         rows.push(String::new());
                         rows.append(rows_for(next, false));
                     }
-                    rows.rows.extend(hint);
                 }
+                rows.rows.extend(hint.filter(|_| self.moves_commands()));
                 call.push_after(&mut rows, width);
                 rows
             });
         };
-        let stopped = thinking.stopped?;
-        let shown = now.saturating_duration_since(running.started + stopped);
+        let shown = now.saturating_duration_since(running.started + thinking.stopped);
         let blink = bullet(shown, self.reduced_motion);
-        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(stopped))]);
+        let time = match running.progress.thinking.going_on() {
+            true => now.saturating_duration_since(running.started),
+            false => thinking.stopped,
+        };
+        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(time))]);
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
         rows.append(Laid::pieces(&thinking.text, text, "  ⎿  ", "     "));
         Some(rows)
@@ -3441,6 +3637,92 @@ mod tests {
             ]
         );
         assert!(matches!(rows[2..], [Entry::PeerMessage { .. }]), "{rows:?}");
+    }
+
+    /// A compaction between a Turn's rounds: the reopened classic screen starts with the last
+    /// round, whose Turn goes on under it, and offers nothing. Its rows are those recorded live in
+    /// fixtures/context/compact-classic-120x40.json, classic-interrupted.
+    #[test]
+    fn a_reopened_classic_session_keeps_the_round_before_its_compaction() {
+        let read = |id: &str| {
+            let input = serde_json::json!({"file_path": format!("{id}.txt")});
+            let serde_json::Value::Object(input) = input else {
+                unreachable!()
+            };
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(ToolUse {
+                id: id.into(),
+                name: "Read".into(),
+                input,
+            })]))
+        };
+        let ran = |id: &str| {
+            let result = ToolResult::ran(id, "text", None);
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(result)]))
+        };
+        let prompt = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "anthropic::claude-opus-5-5".into(),
+        };
+        let summary = Record::Message(Message::Summary("Condensed.".into()));
+        let reply = |text: &str| Record::Message(Message::Assistant(text.into()));
+        let ended = || Record::TurnEnded {
+            elapsed_ms: 0,
+            clock: "2:00 AM".into(),
+        };
+        let records = [
+            prompt("One?"),
+            reply("One."),
+            ended(),
+            prompt("Two?"),
+            reply("Two."),
+            ended(),
+            prompt("Read both."),
+            read("a"),
+            ran("a"),
+            read("b"),
+            ran("b"),
+            summary,
+            reply("Done."),
+            ended(),
+        ];
+        let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
+        let shown = |classic, agent| {
+            let points = &mut Vec::new();
+            transcript(
+                &records,
+                None,
+                &McpTools::new(),
+                &recorder,
+                points,
+                classic,
+                agent,
+            )
+        };
+        let rows = shown(true, None);
+        let compacted = Entry::Compacted {
+            path: None,
+            command: None,
+        };
+        assert_eq!(rows[..2], [compacted, Entry::Summary("Condensed.".into())]);
+        assert!(
+            matches!(&rows[2..], [round, Entry::Reply { label: Some(_), .. }, Entry::Row(_)]
+                if !matches!(round, Entry::Submitted { .. })),
+            "{rows:#?}"
+        );
+        // Fullscreen draws every Turn and nothing for the compaction, as the live screen did. A
+        // sub-agent's transcript keeps its summary.
+        let summaries = |rows: Vec<Entry>| {
+            assert!(matches!(&rows[0], Entry::Submitted { .. }), "{rows:#?}");
+            let summary = |entry: &&Entry| matches!(entry, Entry::Summary(_));
+            rows.iter().filter(summary).count()
+        };
+        let agent = subagent_view::Run {
+            mate: false,
+            changes: &Default::default(),
+            pending: None,
+        };
+        assert_eq!(summaries(shown(false, None)), 0);
+        assert_eq!(summaries(shown(false, Some(agent))), 1);
     }
 
     #[test]

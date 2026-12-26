@@ -1,6 +1,7 @@
 use super::loops::Scheduled;
 use super::*;
 use crate::domain::looping;
+use crate::domain::worktree::resuming;
 
 impl Conversation {
     /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, or
@@ -144,14 +145,18 @@ impl Conversation {
         if let Some(images) = &images {
             self.chat.note_prompt_context(images.clone());
         }
-        let submitted = self
-            .chat
-            .submit_message(submission.request.clone(), &mentioned);
+        let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
+        if let Some(notice) = &self.job_reports.passed {
+            request = behind(notice.clone(), request);
+            recorded = behind(notice.clone(), recorded);
+        }
+        let submitted = self.chat.submit_message(request, &mentioned);
         if let (Err(_), Some(images)) = (&submitted, &images) {
             self.chat.withdraw_prompt_context(images);
         }
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
+                let passed = self.job_reports.passed.take();
                 let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()
@@ -191,13 +196,14 @@ impl Conversation {
                     outgoing,
                     self.fallback.as_ref(),
                     Some(submission.draft),
-                    (submission.recorded, mode, true),
+                    (recorded, mode, true),
                     attached,
                     hooks,
                     now,
                 );
                 running.asked_title = asked_title;
                 running.unasked_title = unasked_title;
+                running.passed = passed;
                 running.invocation = invocation;
                 running.look = super::spinner::read(self.places.as_ref().and_then(Places::root));
                 self.running = Some(running);
@@ -234,7 +240,9 @@ impl Conversation {
     /// it, and the row under it says why, as a notice after a Cron job's row does; a background
     /// command's notification leaves only its row ([`Conversation::notify`]).
     pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
-        let running = self.running.take();
+        let mut running = self.running.take();
+        let passed = running.as_mut().and_then(|running| running.passed.take());
+        self.job_reports.untold(passed);
         let scheduled = running.as_ref().is_some_and(|running| running.scheduled);
         // A prompt that was not sent names no Session.
         if running.as_ref().is_some_and(|running| running.asked_title) {
@@ -694,6 +702,9 @@ impl Conversation {
         stop: Stop,
         transcript: &mut Vec<Entry>,
     ) -> Option<(Running, Vec<Message>)> {
+        if self.running.is_some() {
+            self.stop_departure();
+        }
         let running = self.running.as_mut()?;
         let saved = match self.turns.interrupt() {
             Interrupted::Stopping => {
@@ -797,6 +808,16 @@ impl Conversation {
                     left,
                     transcript,
                 );
+                continue;
+            }
+            if let Event::Compacted(summary, reply) = event {
+                let banner = self.classic.then(|| {
+                    let path = self.journal.as_ref().and_then(transcript_path);
+                    super::compacted_entry(path, self.places.as_ref(), None)
+                });
+                self.reprint |= banner.is_some();
+                self.prompts += 1;
+                running.compacted(banner, summary, reply, transcript, &mut self.points);
                 continue;
             }
             running.tool_event(
@@ -1067,6 +1088,7 @@ impl Conversation {
     /// arrived, for a Turn a background command's end started, or with no Turn running.
     pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<(Draft, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
+            self.stop_departure();
             op.interrupt.set();
             self.track_interrupted(op.worker);
             match op.automatic {
@@ -1089,23 +1111,24 @@ impl Conversation {
             return None;
         }
         let (running, saved) = self.stop_turn(Stop::Withdraw, transcript)?;
-        // Plan instructions and exits travel with the prompt, before any reply. A Turn no one
-        // typed a prompt for, a notification's or a Cron job's, gives nothing back: it ends as an
-        // interrupted one.
+        // Plan instructions and exits, and a resumed Session's environment update, travel with the
+        // prompt, before any reply. A Turn no one typed a prompt for, a notification's or a Cron
+        // job's, gives nothing back: it ends as an interrupted one.
         if running.keep_prompt
             || running.prompt.is_none()
             || running.delivered
-            || saved
-                .iter()
-                .any(|m| !tools::plan::is_reminder(m) && !tools::plan::is_exit(m))
-            || running.received > 0
+            || saved.iter().any(|m| {
+                !tools::plan::is_reminder(m) && !tools::plan::is_exit(m) && !resuming::is_update(m)
+            })
+            || running.progress.written
             || !running.block.is_empty()
             || !running.reply.is_empty()
         {
             self.finish_interruption(running, saved, true, transcript);
             return None;
         }
-        self.chat.fail();
+        self.chat.take_back(saved);
+        self.job_reports.untold(running.passed);
         // The prompt goes back to the composer, so it no longer waits for a title.
         self.titles.withdraw();
         // stop_turn acknowledged the prompt and fenced further worker writes.
@@ -1220,6 +1243,7 @@ pub(super) fn start(
     Running {
         asked_title: false,
         unasked_title: None,
+        passed: None,
         stopping: None,
         delivered: false,
         before_command: None,
@@ -1238,7 +1262,7 @@ pub(super) fn start(
         fixed_now: None,
         look: super::spinner::Look::default(),
         redrawn: now,
-        received: 0,
+        progress: Progress::default(),
         block: String::new(),
         reply: String::new(),
         waiting: None,

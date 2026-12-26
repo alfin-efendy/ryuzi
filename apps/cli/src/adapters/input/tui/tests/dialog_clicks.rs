@@ -561,7 +561,7 @@ fn leaving_from<'a>(boot: &'a mut Boot, journal: Option<&Path>) -> Shell<'a> {
         None => tool_shell(boot, turns, allow_bash(), None),
     };
     // Answers when nothing looks any more.
-    shell.conversation.to_service = |_, _| {
+    shell.conversation.service = |_, _| {
         thread::sleep(Duration::from_secs(1));
         Err("no service in a test".into())
     };

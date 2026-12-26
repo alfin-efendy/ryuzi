@@ -2,7 +2,7 @@
 //! the Session to the background (F12 R36 and R73;
 //! tests/fixtures/background/exit-dialog-kinds-120x40.json).
 
-use super::super::conversation::ToService;
+use super::super::conversation::{Held, Service};
 use super::subagent_recordings::background_shell;
 use super::*;
 use crate::application::tools::cron::Job;
@@ -402,8 +402,8 @@ fn without_the_agent_view_there_are_two_choices() {
 
 /// Presses keys until the shell asks and chooses to move the Session, which `service` answers:
 /// the shell drew the wait first, and ends as returned.
-fn moved(shell: &mut Shell, service: ToService, asked: &str) -> (Vec<String>, Ending) {
-    shell.conversation.to_service = service;
+fn moved(shell: &mut Shell, service: Service, asked: &str) -> (Vec<String>, Ending) {
+    shell.conversation.service = service;
     match asked {
         "/exit" => assert!(!leaves(shell)),
         _ => ask(shell),
@@ -427,14 +427,14 @@ fn moved(shell: &mut Shell, service: ToService, asked: &str) -> (Vec<String>, En
 #[test]
 fn the_second_choice_hands_the_session_over() {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
-    fn takes(_: &Path, launch: &Launch) -> Result<(), String> {
+    fn takes(_: &Path, launch: &Launch) -> Result<Held, String> {
         assert_eq!(launch.source, Source::Slash);
         let resumed = launch.resumed.as_ref().unwrap();
         assert!(resumed.copy && resumed.from == "session");
         assert_eq!(launch.prompt, None);
         assert_eq!(launch.handed.as_ref().unwrap().intent, "Run it.");
         ASKED.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+        Ok(Box::new(()))
     }
     for (asked, case, label) in [
         ("Ctrl+C", "move-shell", "move-moving"),
@@ -481,7 +481,7 @@ fn a_session_the_service_does_not_take_can_be_resumed() {
     let mut boot = Boot::default();
     let calls = vec![shell_call("bg", "Held shell")];
     let (mut shell, _) = worked(&mut boot, &scratch, calls);
-    let refuses: ToService = |_, _| Err("The service is gone.".into());
+    let refuses: Service = |_, _| Err("The service is gone.".into());
     let (_, ending) = moved(&mut shell, refuses, "Ctrl+C");
     assert_eq!((ending.code, ending.block), (0, None));
     let recorded = recorded("fail-daemon", "move-exit");

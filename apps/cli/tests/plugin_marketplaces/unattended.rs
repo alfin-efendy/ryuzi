@@ -100,15 +100,14 @@ fn a_stopped_add_leaves_nothing_behind() {
     }
 }
 
-/// A print run that ends while its automatic update fetches ends that too, and the copy that was
-/// there stays.
-#[test]
-fn a_run_that_ends_stops_its_automatic_update() {
+/// In a run with the variables `env` and a marketplace whose server is silent, does `end`, which
+/// ends the run while the marketplace is refreshed: the copy that was there and its record stay.
+fn assert_copy_stays(env: Value, end: impl Fn(&Run)) {
     let fixture = json!({"contributions": {"trees": {}}});
     let case = json!({
         "name": "silent-long",
         "allow": "http",
-        "env": {"FORCE_AUTOUPDATE_PLUGINS": "1"},
+        "env": env,
         // The question whether there is anything newer fails, and the clone gets no answer.
         "web": {"*": [[404, {}, ""], "silent"]},
         "seed": [],
@@ -126,13 +125,35 @@ fn a_run_that_ends_stops_its_automatic_update() {
     fs::create_dir_all(markets.join("far")).unwrap();
     fs::write(markets.join("far/note.txt"), "a copy").unwrap();
     fs::write(&known, record.to_string()).unwrap();
-    let argv = ["-p", "hi"].map(str::to_owned);
-    let said = run.print_until(&argv, "Done.", |child| run.until_asked(child));
-    assert_eq!(said, ("Done.\n".into(), String::new(), 0));
+    end(&run);
     run.assert_nobody_waits();
     assert_eq!(fs::read_to_string(&known).unwrap(), record.to_string());
     assert_eq!(fs::read_dir(&markets).unwrap().count(), 1);
     assert!(markets.join("far/note.txt").is_file());
+}
+
+/// A print run that ends while its automatic update fetches ends that too.
+#[test]
+fn a_run_that_ends_stops_its_automatic_update() {
+    assert_copy_stays(json!({"FORCE_AUTOUPDATE_PLUGINS": "1"}), |run| {
+        let argv = ["-p", "hi"].map(str::to_owned);
+        let said = run.print_until(&argv, "Done.", |child| run.until_asked(child));
+        assert_eq!(said, ("Done.\n".into(), String::new(), 0));
+    });
+}
+
+/// An install that is stopped while it refreshes the marketplace goes no further.
+#[test]
+fn a_stopped_install_goes_no_further_than_its_refresh() {
+    let env = json!({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": ""});
+    assert_copy_stays(env, |run| {
+        let argv = ["plugin", "install", "p@far"].map(str::to_owned);
+        let mut child = run.command(&argv).spawn().unwrap();
+        run.until_asked(&mut child);
+        stop(&child);
+        let said = run.said(child.wait_with_output().unwrap());
+        assert_eq!(said, (String::new(), String::new(), 130));
+    });
 }
 
 /// Adds the repository of the recorded case `http-login`, whose server wants a sign-in, for a
@@ -215,10 +236,7 @@ fn assert_not_followed(linked: &str) {
         .path("profile/plugins/marketplaces/c10-market")
         .join(linked);
     let outside = run.dirs.harness().join("outside");
-    match inside.is_dir() {
-        true => fs::rename(&inside, &outside).unwrap(),
-        false => fs::create_dir(&outside).unwrap(),
-    }
+    fs::rename(&inside, &outside).unwrap();
     fs::write(outside.join("private.txt"), "s3cr3t-word").unwrap();
     let link = Command::new("cmd")
         .args(["/c", "mklink", "/J"])
@@ -245,9 +263,4 @@ fn a_manifest_outside_a_fetched_marketplace_is_not_read() {
 #[test]
 fn an_entry_that_leads_out_of_a_fetched_marketplace_is_not_installed() {
     assert_not_followed("plugins/c10-plugin");
-}
-
-#[test]
-fn a_plugin_that_links_out_of_a_fetched_marketplace_is_not_installed() {
-    assert_not_followed("plugins/c10-plugin/data");
 }

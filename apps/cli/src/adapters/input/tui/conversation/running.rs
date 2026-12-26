@@ -17,6 +17,9 @@ pub(super) struct Running {
     /// The prompt whose title request waits for the prompt's hooks, which may block it, and the
     /// request's route.
     pub(super) unasked_title: Option<(TitleRoute, Message)>,
+    /// What told the Model, before the prompt, of a wake-up whose time passed: the next prompt
+    /// tells it when this one is taken back or not recorded.
+    pub(super) passed: Option<String>,
     pub(super) stopping: Option<Stop>,
     /// A prompt taken from the queue is already shown as submitted.
     pub(super) delivered: bool,
@@ -49,18 +52,19 @@ pub(super) struct Running {
     /// row is decided then, as the comparator decides it when it draws them
     /// (fixtures/terminal/turn-spinner-row-120x40.json, spinner-settings-120x40.json).
     pub(super) redrawn: Instant,
-    /// Characters of reply text received.
-    pub(super) received: usize,
+    /// What the spinner row says of the Turn's replies.
+    pub(super) progress: Progress,
     /// The text of the block being received, and of the reply's visible blocks.
     pub(super) block: String,
     pub(super) reply: String,
     /// The prompt of a call that asked while a panel the user opened during the Turn
     /// was open; it opens once that panel closes.
     pub(super) waiting: Option<Panel>,
-    /// The reply's thinking, until the text block after it stops.
+    /// The text of the thinking block being received.
+    pub(super) thought: Option<String>,
+    /// The reply's last thinking block that has text, from its stop until the text block after it
+    /// stops.
     pub(super) thinking: Option<Thinking>,
-    /// When the block after a thinking block started, and how long the thinking took to then.
-    pub(super) thought: Option<(Instant, Duration)>,
     /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
     pub(super) said: Option<String>,
     /// What the active row of the group ending the transcript shows under its title after the
@@ -215,12 +219,98 @@ fn reset_time(reset: u64) -> String {
     }
 }
 
-/// A thinking block of the running Turn: its text, when it started, and the Turn's elapsed time
-/// when it stopped.
+/// A thinking block of the running Turn: its text, and the Turn's elapsed time when it stopped.
 pub(super) struct Thinking {
     pub(super) text: String,
-    pub(super) started: Instant,
-    pub(super) stopped: Option<Duration>,
+    pub(super) stopped: Duration,
+}
+
+/// What the spinner row says of a running Turn's replies: the tokens they came to, and whether
+/// the Model thinks (fixtures/terminal/spinner-token-count-120x40.json).
+#[derive(Default)]
+pub(super) struct Progress {
+    counting: Counting,
+    shown: Shown,
+    pub(super) thinking: counting::Thinking,
+    /// Whether any reply text came, the Model's thinking included.
+    pub(super) written: bool,
+    /// While a reply comes, when the row was last drawn under `prefersReducedMotion`, and the
+    /// count it showed: the row then stands until a block starts or ends, or its words about the
+    /// thinking change (spinner-token-count-120x40.json, reduced-motion).
+    still: Option<(Instant, u64)>,
+    note: Option<std::mem::Discriminant<Note>>,
+}
+
+impl Progress {
+    /// Takes `event` at `now`: whether it can change the row, and whether it ended a thinking.
+    pub(super) fn take(&mut self, event: &driver::Event, now: Instant) -> (bool, bool) {
+        let mut ended = false;
+        let mut drawn = false;
+        match event {
+            // Nothing counted changes yet.
+            driver::Event::Requesting => {
+                self.counting.request();
+                return (false, false);
+            }
+            driver::Event::Part(part) => self.counting.take(part),
+            driver::Event::Delta(Delta::BlockStart { thinking: true }) => {
+                drawn = !self.thinking.going_on();
+                self.thinking.begin(now);
+            }
+            driver::Event::Delta(Delta::BlockStart { thinking: false } | Delta::ToolStart(_)) => {
+                drawn = true;
+                ended = self.thinking.end(now);
+            }
+            driver::Event::Delta(Delta::BlockEnd | Delta::ToolUse(_)) => {
+                drawn = !self.thinking.going_on();
+            }
+            driver::Event::Delta(Delta::Thinking(text)) => self.written |= !text.is_empty(),
+            driver::Event::Delta(Delta::Text(text) | Delta::ToolInput(text)) => {
+                self.written |= !text.is_empty();
+                self.counting.wrote(text);
+            }
+            driver::Event::Replied(output) => {
+                self.counting.reported(*output);
+                ended = self.thinking.end(now);
+                self.still = None;
+            }
+            _ => return (false, false),
+        }
+        self.shown.aim(self.counting.quarters(), now);
+        if drawn {
+            self.still = Some((now, self.counting.quarters()));
+        }
+        (true, ended)
+    }
+
+    /// The words about the thinking go by themselves: a row that stands is then drawn again.
+    pub(super) fn tick(&mut self, now: Instant) {
+        let note = self
+            .thinking
+            .note(now)
+            .map(|note| std::mem::discriminant(&note));
+        if std::mem::replace(&mut self.note, note) != note {
+            if let Some(still) = &mut self.still {
+                *still = (now, self.counting.quarters());
+            }
+        }
+    }
+
+    /// The tokens the row shows at `now`, on their way to those counted so far.
+    pub(super) fn tokens(&self, now: Instant) -> u64 {
+        counting::tokens(self.shown.at(now))
+    }
+
+    #[cfg(test)]
+    pub(super) fn counted(&self) -> u64 {
+        counting::tokens(self.counting.quarters())
+    }
+
+    /// The moment the row shows under `prefersReducedMotion`, and the tokens it shows then.
+    pub(super) fn standing(&self, now: Instant) -> (Instant, u64) {
+        let (at, count) = (self.still).unwrap_or((now, self.counting.quarters()));
+        (at, counting::tokens(count))
+    }
 }
 
 // The Turn holds the Actions lock while waiting for permission and for a server reply.
@@ -347,9 +437,6 @@ impl Running {
             Event::Delta(Delta::ToolStart(tool)) if !grouped::is_task(&tool) => {
                 self.show(Call::streaming(tool, now, context.mcp), transcript);
             }
-            Event::Delta(Delta::ToolInput(text)) => {
-                self.received += text.chars().count();
-            }
             Event::Delta(Delta::ToolUse(call)) => {
                 let mut shown = self
                     .call
@@ -378,6 +465,11 @@ impl Running {
                     call.agent_calls = calls;
                 }
             }
+            Event::AgentDone(done) => {
+                if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
+                    call.done = Some(done);
+                }
+            }
             Event::Running(id) => {
                 let beside = |call: &&mut Call| call.id == id && grouped::is_task(&call.tool);
                 if let Some(call) = self.pending.iter_mut().find(beside) {
@@ -400,6 +492,36 @@ impl Running {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A compaction between the Turn's rounds left `summary` and what `reply` starts. The
+    /// fullscreen renderer keeps every row of the Turn; the classic one's screen starts at its
+    /// `banner` and the last round (fixtures/context/auto-compact-screen-120x40.json, the tool and
+    /// rounds launches). The `points` counted from the history it replaced: the journal restores
+    /// them.
+    pub(super) fn compacted(
+        &mut self,
+        banner: Option<Entry>,
+        summary: String,
+        reply: Option<Message>,
+        transcript: &mut Vec<Entry>,
+        points: &mut Vec<Point>,
+    ) {
+        if let Some(banner) = banner {
+            self.collapse_call(transcript);
+            let end = transcript.len();
+            super::super::rewind::replace_compacted(
+                transcript,
+                points,
+                banner,
+                summary,
+                reply.as_ref(),
+                end,
+            );
+        }
+        for point in points {
+            point.history = None;
         }
     }
 
@@ -541,18 +663,23 @@ impl Running {
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
             let result = if failed {
                 let shown = web_permission_text(content, false);
-                // A teammate that wanted a pane shows as the error it is
-                // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
-                Some(match tools::team::pane_refused(content) {
-                    true => format!("Error: {shown}"),
-                    false => shown.into_owned(),
+                Some(match content {
+                    // The person stopped the sub-agent alone (fixtures/background/
+                    // agent-switch-rows-120x40.json, row-x).
+                    INTERRUPTED => INTERRUPTION.to_owned(),
+                    // A teammate that wanted a pane shows as the error it is
+                    // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
+                    _ if tools::team::pane_refused(content) => format!("Error: {shown}"),
+                    _ => shown.into_owned(),
                 })
             } else {
-                call.result.take()
+                // One that went on in the background replied before, too.
+                call.result.take().filter(|_| call.done.is_some())
             };
             transcript.push(Entry::Agent {
                 managed: false,
                 row: format!("● {}", call.agent_title()),
+                done: call.done.take(),
                 result,
                 prompt,
                 label,
@@ -660,7 +787,10 @@ impl Running {
         // A worktree call shows its own rows at once: where it moved the Session, or why not, and
         // the interruption under a question that got no Yes
         // (fixtures/background/worktree-shell-120x40.json, tools, rows and discard-no).
-        if let Some(title) = &call.moving {
+        // One of a tool a rule removed has the row of any such call
+        // (fixtures/terminal/grouped-other-tools-120x40.json, denied-others).
+        let removed = call.removed_by_rule(content);
+        if let Some(title) = call.moving.as_ref().filter(|_| !removed) {
             let row = format!("● {title}");
             let result = match report {
                 Report::Worktree { record, .. } if record.is_object() => {
@@ -963,11 +1093,9 @@ impl Running {
 
     /// A thinking group that stopped collapses to one row without its text.
     fn collapse(&mut self, transcript: &mut Vec<Entry>) {
-        if let Some(Thinking {
-            stopped: Some(at), ..
-        }) = self.thinking.take_if(|thinking| thinking.stopped.is_some())
-        {
-            transcript.push(Entry::Row(format!("  Thought for {}", duration(at))));
+        if let Some(thinking) = self.thinking.take() {
+            let at = duration(thinking.stopped);
+            transcript.push(Entry::Row(format!("  Thought for {at}")));
         }
     }
 }
@@ -980,6 +1108,8 @@ pub(super) struct Call {
     /// Prompt and time/model label for the detailed transcript.
     agent: Option<(String, String)>,
     agent_calls: Vec<String>,
+    /// What the sub-agent that ran within the call came to ([`Call::agent_done`]).
+    done: Option<String>,
     /// An Agent call of the fork type.
     forks: bool,
     pub(super) move_drawn: bool,
@@ -1119,6 +1249,7 @@ impl Call {
             result: None,
             agent: None,
             agent_calls: Vec::new(),
+            done: None,
             forks: false,
             move_drawn: false,
             move_pending: false,
@@ -1233,6 +1364,20 @@ impl Call {
         format!("{kind}({description})")
     }
 
+    /// The result a sub-agent that completed within its call shows under it
+    /// (fixtures/background/agent-switches-120x40.json, disable-agent; without a call,
+    /// agent-switch-rows-120x40.json, row-end).
+    pub(super) fn agent_done(done: &tools::agent::Progress) -> String {
+        let uses = match done.tool_uses {
+            0 => String::new(),
+            1 => "1 tool use · ".to_owned(),
+            uses => format!("{uses} tool uses · "),
+        };
+        let tokens = super::workflows::thousands(done.tokens);
+        let time = duration(Duration::from_millis(done.duration_ms));
+        format!("Done ({uses}{tokens} tokens · {time})")
+    }
+
     pub(super) fn agent_progress(block: &Content) -> Option<String> {
         let Content::ToolUse(call) = block else {
             return None;
@@ -1281,7 +1426,15 @@ impl Call {
         let shown = now.saturating_duration_since(self.started);
         if self.tool == "Agent" && self.phase == Phase::Running {
             let mut rows = vec![format!("● {}", self.agent_title())];
-            rows.extend(self.agent_calls.iter().map(|line| format!("  ⎿  {line}")));
+            let calls = self.agent_calls.iter();
+            rows.extend(calls.map(|line| format!("  ⎿ \u{a0}{line}")));
+            // Before its first call (fixtures/background/agent-switch-rows-120x40.json, esc
+            // `running`). `Running…` stands until the next reply, also once the calls have ended
+            // (agent-switches-120x40.json, auto-agent `before`).
+            rows.push(match self.agent_calls.is_empty() {
+                true => "  ⎿ \u{a0}Initializing…".into(),
+                false => "     Running…".into(),
+            });
             return rows.into();
         }
         // Its mark stays (fixtures/terminal/own-tool-rows-120x40.json, titles).
@@ -1441,6 +1594,7 @@ impl Call {
     fn folded(&self) -> Option<grouped::Folded> {
         let kind = self.kind()?;
         Some(grouped::Folded {
+            id: self.id.clone(),
             kind,
             path: self.detail_target.clone().filter(|_| self.tool == "Read"),
             failed: self.failed,

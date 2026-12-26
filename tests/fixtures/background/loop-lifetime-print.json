@@ -1,0 +1,1195 @@
+{
+ "case": "loop-lifetime-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
+ "recording": "driver/f12_85_lifetime.py of the stock harness, cases bare-profile, bare-both, bare-empty, bare-long, bare-interval, task-with-file, changing; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/tip-t-f12-85 -File driver/f12_85_lifetime.py -Case <case>; driver/f12_85_review.py, in the same way, cases shrinking, untrusted, link-out",
+ "conditions": [
+  "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
+  "The mock Provider answers claude-opus-5-5 from scriptedReplies in order and any other request (a title) with 'ok'. Local time zone of the machine: UTC+7 without daylight saving."
+ ],
+ "summary": "/loop without a task where a loop.md holds the loop's tasks: the file in the workspace, in the profile and in both, a blank and a long file, an interval alone, a named task beside a file, and a file that changes between wake-ups.",
+ "expected": {
+  "place": "{ws}\\.claude\\loop.md is taken before {profile}\\loop.md; a workspace file of white space alone counts as none, and the profile's is taken.",
+  "long": "a file of more than 25000 characters is cut after its last whole line within them, and a warning after it says so.",
+  "interval": "/loop with an interval alone schedules the literal <<loop.md>> with CronCreate and gives the tasks to run now.",
+  "task": "/loop with a task sends the instruction of loop-print.json, dynamic; no word of the file goes with it.",
+  "tick": "a due <<loop.md-dynamic>> reads the file again. The first tick gives the tasks whole, though the /loop prompt held them (request 3); a tick of an unchanged file refers to the contents given earlier (request 5); a changed file is given whole (request 7); without a file the whole autonomous check is sent, still paced with <<loop.md-dynamic>> (request 9); the profile's file is given whole once it is there (request 11).",
+  "shortened": "a file cut down to the part before its own '---' is a changed file: the next tick gives what is left whole (shrinking, request 5).",
+  "trust": "a print run in a folder that was never trusted takes the workspace's file all the same (untrusted).",
+  "link": "a workspace file that is a symbolic link out of the workspace is followed, and the path told is the link's (link-out)."
+ },
+ "normalizations": [
+  "{home} is the run folder, {ws} its workspace, {profile} the configuration folder, {session} a Session id, {id} another random id.",
+  "{time} masks a wake-up's local time 'HH:MM:SS' and {wait} the seconds to it; {fireTime} a time 'Mon D h:mmam'.",
+  "newMessages holds what a request adds after the last reply, the environment message left out. A text block over 600 characters is an instruction of the comparator's own prose, given by its length, its first line and what it holds; system reminder blocks are marked and left out, a task notification is kept."
+ ],
+ "coverage": "Covered: the print cases above; in untrusted the profile has no .claude.json. Source only: a file that is a folder, a pipe or unreadable counts as none, also a link to /proc, /sys or /dev/fd on Linux, and at most 75003 bytes of one are read (chunk-sv9r8vdb.js, the reader after its 's=25000,m=(s+1)*3'); the contents are given whole again after a compaction (chunk-sv9r8vdb.js, 'first fire post-compact' in chunk-05a8fhbe.js). A <<loop.md>> run of a Cron job is in loop-lifetime-120x40.json, md-shell.",
+ "cases": [
+  {
+   "name": "bare-profile",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{profile}\\loop.md": "PROFILE-TASK: sort the photos.\n"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 2.39,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 2162,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3393,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{profile}\\loop.md"
+           ],
+           "tasks": [
+            "PROFILE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "bare-both",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "WORKSPACE-TASK: tidy the notes.\n",
+    "{profile}\\loop.md": "PROFILE-TASK: sort the photos.\n"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 1.2,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 1125,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3394,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "WORKSPACE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "bare-empty",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": " \n\n",
+    "{profile}\\loop.md": "PROFILE-TASK: sort the photos.\n"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 1.02,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 938,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3387,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{profile}\\loop.md"
+           ],
+           "tasks": [
+            "PROFILE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "bare-long",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "- LONG-TASK 0000: read the next page.\n- LONG-TASK 0001: read the next page.\n- LONG-TASK 0002: read the next page.\n- LONG-TASK 0003: read the next page.\n- LONG-TASK 0004: read the next page.\n- LONG-TASK 0005: read the next page.\n- LONG-TASK 0006: read the next page.\n- LONG-TASK 0007: read the next page.\n- LONG-TASK 0008: read the next page.\n- LONG-TASK 0009: read the next page.\n- LONG-TASK 0010: read the next page.\n- LONG-TASK 0011: read the next page.\n- LONG-TASK 0012: read the next page.\n- LONG-TASK 0013: read the next page.\n- LONG-TASK 0014: read the next page.\n- LONG-TASK 0015: read the next page.\n- LONG-TASK 0016: read the next page.\n- LONG-TASK 0017: read the next page.\n- LONG-TASK 0018: read the next page.\n- LONG-TASK 0019: read the next page.\n- LONG-TASK 0020: read the next page.\n- LONG-TASK 0021: read the next page.\n- LONG-TASK 0022: read the next page.\n- LONG-TASK 0023: read the next page.\n- LONG-TASK 0024: read the next page.\n- LONG-TASK 0025: read the next page.\n- LONG-TASK 0026: read the next page.\n- LONG-TASK 0027: read the next page.\n- LONG-TASK 0028: read the next page.\n- LONG-TASK 0029: read the next page.\n- LONG-TASK 0030: read the next page.\n- LONG-TASK 0031: read the next page.\n- LONG-TASK 0032: read the next page.\n- LONG-TASK 0033: read the next page.\n- LONG-TASK 0034: read the next page.\n- LONG-TASK 0035: read the next page.\n- LONG-TASK 0036: read the next page.\n- LONG-TASK 0037: read the next page.\n- LONG-TASK 0038: read the next page.\n- LONG-TASK 0039: read the next page.\n- LONG-TASK 0040: read the next page.\n- LONG-TASK 0041: read the next page.\n- LONG-TASK 0042: read the next page.\n- LONG-TASK 0043: read the next page.\n- LONG-TASK 0044: read the next page.\n- LONG-TASK 0045: read the next page.\n- LONG-TASK 0046: read the next page.\n- LONG-TASK 0047: read the next page.\n- LONG-TASK 0048: read the next page.\n- LONG-TASK 0049: read the next page.\n- LONG-TASK 0050: read the next page.\n- LONG-TASK 0051: read the next page.\n- LONG-TASK 0052: read the next page.\n- LONG-TASK 0053: read the next page.\n- LONG-TASK 0054: read the next page.\n- LONG-TASK 0055: read the next page.\n- LONG-TASK 0056: read the next page.\n- LONG-TASK 0057: read the next page.\n- LONG-TASK 0058: read the next page.\n- LONG-TASK 0059: read the next page.\n- LONG-TASK 0060: read the next page.\n- LONG-TASK 0061: read the next page.\n- LONG-TASK 0062: read the next page.\n- LONG-TASK 0063: read the next page.\n- LONG-TASK 0064: read the next page.\n- LONG-TASK 0065: read the next page.\n- LONG-TASK 0066: read the next page.\n- LONG-TASK 0067: read the next page.\n- LONG-TASK 0068: read the next page.\n- LONG-TASK 0069: read the next page.\n- LONG-TASK 0070: read the next page.\n- LONG-TASK 0071: read the next page.\n- LONG-TASK 0072: read the next page.\n- LONG-TASK 0073: read the next page.\n- LONG-TASK 0074: read the next page.\n- LONG-TASK 0075: read the next page.\n- LONG-TASK 0076: read the next page.\n- LONG-TASK 0077: read the next page.\n- LONG-TASK 0078: read the next page.\n- LONG-TASK 0079: read the next page.\n- LONG-TASK 0080: read the next page.\n- LONG-TASK 0081: read the next page.\n- LONG-TASK 0082: read the next page.\n- LONG-TASK 0083: read the next page.\n- LONG-TASK 0084: read the next page.\n- LONG-TASK 0085: read the next page.\n- LONG-TASK 0086: read the next page.\n- LONG-TASK 0087: read the next page.\n- LONG-TASK 0088: read the next page.\n- LONG-TASK 0089: read the next page.\n- LONG-TASK 0090: read the next page.\n- LONG-TASK 0091: read the next page.\n- LONG-TASK 0092: read the next page.\n- LONG-TASK 0093: read the next page.\n- LONG-TASK 0094: read the next page.\n- LONG-TASK 0095: read the next page.\n- LONG-TASK 0096: read the next page.\n- LONG-TASK 0097: read the next page.\n- LONG-TASK 0098: read the next page.\n- LONG-TASK 0099: read the next page.\n- LONG-TASK 0100: read the next page.\n- LONG-TASK 0101: read the next page.\n- LONG-TASK 0102: read the next page.\n- LONG-TASK 0103: read the next page.\n- LONG-TASK 0104: read the next page.\n- LONG-TASK 0105: read the next page.\n- LONG-TASK 0106: read the next page.\n- LONG-TASK 0107: read the next page.\n- LONG-TASK 0108: read the next page.\n- LONG-TASK 0109: read the next page.\n- LONG-TASK 0110: read the next page.\n- LONG-TASK 0111: read the next page.\n- LONG-TASK 0112: read the next page.\n- LONG-TASK 0113: read the next page.\n- LONG-TASK 0114: read the next page.\n- LONG-TASK 0115: read the next page.\n- LONG-TASK 0116: read the next page.\n- LONG-TASK 0117: read the next page.\n- LONG-TASK 0118: read the next page.\n- LONG-TASK 0119: read the next page.\n- LONG-TASK 0120: read the next page.\n- LONG-TASK 0121: read the next page.\n- LONG-TASK 0122: read the next page.\n- LONG-TASK 0123: read the next page.\n- LONG-TASK 0124: read the next page.\n- LONG-TASK 0125: read the next page.\n- LONG-TASK 0126: read the next page.\n- LONG-TASK 0127: read the next page.\n- LONG-TASK 0128: read the next page.\n- LONG-TASK 0129: read the next page.\n- LONG-TASK 0130: read the next page.\n- LONG-TASK 0131: read the next page.\n- LONG-TASK 0132: read the next page.\n- LONG-TASK 0133: read the next page.\n- LONG-TASK 0134: read the next page.\n- LONG-TASK 0135: read the next page.\n- LONG-TASK 0136: read the next page.\n- LONG-TASK 0137: read the next page.\n- LONG-TASK 0138: read the next page.\n- LONG-TASK 0139: read the next page.\n- LONG-TASK 0140: read the next page.\n- LONG-TASK 0141: read the next page.\n- LONG-TASK 0142: read the next page.\n- LONG-TASK 0143: read the next page.\n- LONG-TASK 0144: read the next page.\n- LONG-TASK 0145: read the next page.\n- LONG-TASK 0146: read the next page.\n- LONG-TASK 0147: read the next page.\n- LONG-TASK 0148: read the next page.\n- LONG-TASK 0149: read the next page.\n- LONG-TASK 0150: read the next page.\n- LONG-TASK 0151: read the next page.\n- LONG-TASK 0152: read the next page.\n- LONG-TASK 0153: read the next page.\n- LONG-TASK 0154: read the next page.\n- LONG-TASK 0155: read the next page.\n- LONG-TASK 0156: read the next page.\n- LONG-TASK 0157: read the next page.\n- LONG-TASK 0158: read the next page.\n- LONG-TASK 0159: read the next page.\n- LONG-TASK 0160: read the next page.\n- LONG-TASK 0161: read the next page.\n- LONG-TASK 0162: read the next page.\n- LONG-TASK 0163: read the next page.\n- LONG-TASK 0164: read the next page.\n- LONG-TASK 0165: read the next page.\n- LONG-TASK 0166: read the next page.\n- LONG-TASK 0167: read the next page.\n- LONG-TASK 0168: read the next page.\n- LONG-TASK 0169: read the next page.\n- LONG-TASK 0170: read the next page.\n- LONG-TASK 0171: read the next page.\n- LONG-TASK 0172: read the next page.\n- LONG-TASK 0173: read the next page.\n- LONG-TASK 0174: read the next page.\n- LONG-TASK 0175: read the next page.\n- LONG-TASK 0176: read the next page.\n- LONG-TASK 0177: read the next page.\n- LONG-TASK 0178: read the next page.\n- LONG-TASK 0179: read the next page.\n- LONG-TASK 0180: read the next page.\n- LONG-TASK 0181: read the next page.\n- LONG-TASK 0182: read the next page.\n- LONG-TASK 0183: read the next page.\n- LONG-TASK 0184: read the next page.\n- LONG-TASK 0185: read the next page.\n- LONG-TASK 0186: read the next page.\n- LONG-TASK 0187: read the next page.\n- LONG-TASK 0188: read the next page.\n- LONG-TASK 0189: read the next page.\n- LONG-TASK 0190: read the next page.\n- LONG-TASK 0191: read the next page.\n- LONG-TASK 0192: read the next page.\n- LONG-TASK 0193: read the next page.\n- LONG-TASK 0194: read the next page.\n- LONG-TASK 0195: read the next page.\n- LONG-TASK 0196: read the next page.\n- LONG-TASK 0197: read the next page.\n- LONG-TASK 0198: read the next page.\n- LONG-TASK 0199: read the next page.\n- LONG-TASK 0200: read the next page.\n- LONG-TASK 0201: read the next page.\n- LONG-TASK 0202: read the next page.\n- LONG-TASK 0203: read the next page.\n- LONG-TASK 0204: read the next page.\n- LONG-TASK 0205: read the next page.\n- LONG-TASK 0206: read the next page.\n- LONG-TASK 0207: read the next page.\n- LONG-TASK 0208: read the next page.\n- LONG-TASK 0209: read the next page.\n- LONG-TASK 0210: read the next page.\n- LONG-TASK 0211: read the next page.\n- LONG-TASK 0212: read the next page.\n- LONG-TASK 0213: read the next page.\n- LONG-TASK 0214: read the next page.\n- LONG-TASK 0215: read the next page.\n- LONG-TASK 0216: read the next page.\n- LONG-TASK 0217: read the next page.\n- LONG-TASK 0218: read the next page.\n- LONG-TASK 0219: read the next page.\n- LONG-TASK 0220: read the next page.\n- LONG-TASK 0221: read the next page.\n- LONG-TASK 0222: read the next page.\n- LONG-TASK 0223: read the next page.\n- LONG-TASK 0224: read the next page.\n- LONG-TASK 0225: read the next page.\n- LONG-TASK 0226: read the next page.\n- LONG-TASK 0227: read the next page.\n- LONG-TASK 0228: read the next page.\n- LONG-TASK 0229: read the next page.\n- LONG-TASK 0230: read the next page.\n- LONG-TASK 0231: read the next page.\n- LONG-TASK 0232: read the next page.\n- LONG-TASK 0233: read the next page.\n- LONG-TASK 0234: read the next page.\n- LONG-TASK 0235: read the next page.\n- LONG-TASK 0236: read the next page.\n- LONG-TASK 0237: read the next page.\n- LONG-TASK 0238: read the next page.\n- LONG-TASK 0239: read the next page.\n- LONG-TASK 0240: read the next page.\n- LONG-TASK 0241: read the next page.\n- LONG-TASK 0242: read the next page.\n- LONG-TASK 0243: read the next page.\n- LONG-TASK 0244: read the next page.\n- LONG-TASK 0245: read the next page.\n- LONG-TASK 0246: read the next page.\n- LONG-TASK 0247: read the next page.\n- LONG-TASK 0248: read the next page.\n- LONG-TASK 0249: read the next page.\n- LONG-TASK 0250: read the next page.\n- LONG-TASK 0251: read the next page.\n- LONG-TASK 0252: read the next page.\n- LONG-TASK 0253: read the next page.\n- LONG-TASK 0254: read the next page.\n- LONG-TASK 0255: read the next page.\n- LONG-TASK 0256: read the next page.\n- LONG-TASK 0257: read the next page.\n- LONG-TASK 0258: read the next page.\n- LONG-TASK 0259: read the next page.\n- LONG-TASK 0260: read the next page.\n- LONG-TASK 0261: read the next page.\n- LONG-TASK 0262: read the next page.\n- LONG-TASK 0263: read the next page.\n- LONG-TASK 0264: read the next page.\n- LONG-TASK 0265: read the next page.\n- LONG-TASK 0266: read the next page.\n- LONG-TASK 0267: read the next page.\n- LONG-TASK 0268: read the next page.\n- LONG-TASK 0269: read the next page.\n- LONG-TASK 0270: read the next page.\n- LONG-TASK 0271: read the next page.\n- LONG-TASK 0272: read the next page.\n- LONG-TASK 0273: read the next page.\n- LONG-TASK 0274: read the next page.\n- LONG-TASK 0275: read the next page.\n- LONG-TASK 0276: read the next page.\n- LONG-TASK 0277: read the next page.\n- LONG-TASK 0278: read the next page.\n- LONG-TASK 0279: read the next page.\n- LONG-TASK 0280: read the next page.\n- LONG-TASK 0281: read the next page.\n- LONG-TASK 0282: read the next page.\n- LONG-TASK 0283: read the next page.\n- LONG-TASK 0284: read the next page.\n- LONG-TASK 0285: read the next page.\n- LONG-TASK 0286: read the next page.\n- LONG-TASK 0287: read the next page.\n- LONG-TASK 0288: read the next page.\n- LONG-TASK 0289: read the next page.\n- LONG-TASK 0290: read the next page.\n- LONG-TASK 0291: read the next page.\n- LONG-TASK 0292: read the next page.\n- LONG-TASK 0293: read the next page.\n- LONG-TASK 0294: read the next page.\n- LONG-TASK 0295: read the next page.\n- LONG-TASK 0296: read the next page.\n- LONG-TASK 0297: read the next page.\n- LONG-TASK 0298: read the next page.\n- LONG-TASK 0299: read the next page.\n- LONG-TASK 0300: read the next page.\n- LONG-TASK 0301: read the next page.\n- LONG-TASK 0302: read the next page.\n- LONG-TASK 0303: read the next page.\n- LONG-TASK 0304: read the next page.\n- LONG-TASK 0305: read the next page.\n- LONG-TASK 0306: read the next page.\n- LONG-TASK 0307: read the next page.\n- LONG-TASK 0308: read the next page.\n- LONG-TASK 0309: read the next page.\n- LONG-TASK 0310: read the next page.\n- LONG-TASK 0311: read the next page.\n- LONG-TASK 0312: read the next page.\n- LONG-TASK 0313: read the next page.\n- LONG-TASK 0314: read the next page.\n- LONG-TASK 0315: read the next page.\n- LONG-TASK 0316: read the next page.\n- LONG-TASK 0317: read the next page.\n- LONG-TASK 0318: read the next page.\n- LONG-TASK 0319: read the next page.\n- LONG-TASK 0320: read the next page.\n- LONG-TASK 0321: read the next page.\n- LONG-TASK 0322: read the next page.\n- LONG-TASK 0323: read the next page.\n- LONG-TASK 0324: read the next page.\n- LONG-TASK 0325: read the next page.\n- LONG-TASK 0326: read the next page.\n- LONG-TASK 0327: read the next page.\n- LONG-TASK 0328: read the next page.\n- LONG-TASK 0329: read the next page.\n- LONG-TASK 0330: read the next page.\n- LONG-TASK 0331: read the next page.\n- LONG-TASK 0332: read the next page.\n- LONG-TASK 0333: read the next page.\n- LONG-TASK 0334: read the next page.\n- LONG-TASK 0335: read the next page.\n- LONG-TASK 0336: read the next page.\n- LONG-TASK 0337: read the next page.\n- LONG-TASK 0338: read the next page.\n- LONG-TASK 0339: read the next page.\n- LONG-TASK 0340: read the next page.\n- LONG-TASK 0341: read the next page.\n- LONG-TASK 0342: read the next page.\n- LONG-TASK 0343: read the next page.\n- LONG-TASK 0344: read the next page.\n- LONG-TASK 0345: read the next page.\n- LONG-TASK 0346: read the next page.\n- LONG-TASK 0347: read the next page.\n- LONG-TASK 0348: read the next page.\n- LONG-TASK 0349: read the next page.\n- LONG-TASK 0350: read the next page.\n- LONG-TASK 0351: read the next page.\n- LONG-TASK 0352: read the next page.\n- LONG-TASK 0353: read the next page.\n- LONG-TASK 0354: read the next page.\n- LONG-TASK 0355: read the next page.\n- LONG-TASK 0356: read the next page.\n- LONG-TASK 0357: read the next page.\n- LONG-TASK 0358: read the next page.\n- LONG-TASK 0359: read the next page.\n- LONG-TASK 0360: read the next page.\n- LONG-TASK 0361: read the next page.\n- LONG-TASK 0362: read the next page.\n- LONG-TASK 0363: read the next page.\n- LONG-TASK 0364: read the next page.\n- LONG-TASK 0365: read the next page.\n- LONG-TASK 0366: read the next page.\n- LONG-TASK 0367: read the next page.\n- LONG-TASK 0368: read the next page.\n- LONG-TASK 0369: read the next page.\n- LONG-TASK 0370: read the next page.\n- LONG-TASK 0371: read the next page.\n- LONG-TASK 0372: read the next page.\n- LONG-TASK 0373: read the next page.\n- LONG-TASK 0374: read the next page.\n- LONG-TASK 0375: read the next page.\n- LONG-TASK 0376: read the next page.\n- LONG-TASK 0377: read the next page.\n- LONG-TASK 0378: read the next page.\n- LONG-TASK 0379: read the next page.\n- LONG-TASK 0380: read the next page.\n- LONG-TASK 0381: read the next page.\n- LONG-TASK 0382: read the next page.\n- LONG-TASK 0383: read the next page.\n- LONG-TASK 0384: read the next page.\n- LONG-TASK 0385: read the next page.\n- LONG-TASK 0386: read the next page.\n- LONG-TASK 0387: read the next page.\n- LONG-TASK 0388: read the next page.\n- LONG-TASK 0389: read the next page.\n- LONG-TASK 0390: read the next page.\n- LONG-TASK 0391: read the next page.\n- LONG-TASK 0392: read the next page.\n- LONG-TASK 0393: read the next page.\n- LONG-TASK 0394: read the next page.\n- LONG-TASK 0395: read the next page.\n- LONG-TASK 0396: read the next page.\n- LONG-TASK 0397: read the next page.\n- LONG-TASK 0398: read the next page.\n- LONG-TASK 0399: read the next page.\n- LONG-TASK 0400: read the next page.\n- LONG-TASK 0401: read the next page.\n- LONG-TASK 0402: read the next page.\n- LONG-TASK 0403: read the next page.\n- LONG-TASK 0404: read the next page.\n- LONG-TASK 0405: read the next page.\n- LONG-TASK 0406: read the next page.\n- LONG-TASK 0407: read the next page.\n- LONG-TASK 0408: read the next page.\n- LONG-TASK 0409: read the next page.\n- LONG-TASK 0410: read the next page.\n- LONG-TASK 0411: read the next page.\n- LONG-TASK 0412: read the next page.\n- LONG-TASK 0413: read the next page.\n- LONG-TASK 0414: read the next page.\n- LONG-TASK 0415: read the next page.\n- LONG-TASK 0416: read the next page.\n- LONG-TASK 0417: read the next page.\n- LONG-TASK 0418: read the next page.\n- LONG-TASK 0419: read the next page.\n- LONG-TASK 0420: read the next page.\n- LONG-TASK 0421: read the next page.\n- LONG-TASK 0422: read the next page.\n- LONG-TASK 0423: read the next page.\n- LONG-TASK 0424: read the next page.\n- LONG-TASK 0425: read the next page.\n- LONG-TASK 0426: read the next page.\n- LONG-TASK 0427: read the next page.\n- LONG-TASK 0428: read the next page.\n- LONG-TASK 0429: read the next page.\n- LONG-TASK 0430: read the next page.\n- LONG-TASK 0431: read the next page.\n- LONG-TASK 0432: read the next page.\n- LONG-TASK 0433: read the next page.\n- LONG-TASK 0434: read the next page.\n- LONG-TASK 0435: read the next page.\n- LONG-TASK 0436: read the next page.\n- LONG-TASK 0437: read the next page.\n- LONG-TASK 0438: read the next page.\n- LONG-TASK 0439: read the next page.\n- LONG-TASK 0440: read the next page.\n- LONG-TASK 0441: read the next page.\n- LONG-TASK 0442: read the next page.\n- LONG-TASK 0443: read the next page.\n- LONG-TASK 0444: read the next page.\n- LONG-TASK 0445: read the next page.\n- LONG-TASK 0446: read the next page.\n- LONG-TASK 0447: read the next page.\n- LONG-TASK 0448: read the next page.\n- LONG-TASK 0449: read the next page.\n- LONG-TASK 0450: read the next page.\n- LONG-TASK 0451: read the next page.\n- LONG-TASK 0452: read the next page.\n- LONG-TASK 0453: read the next page.\n- LONG-TASK 0454: read the next page.\n- LONG-TASK 0455: read the next page.\n- LONG-TASK 0456: read the next page.\n- LONG-TASK 0457: read the next page.\n- LONG-TASK 0458: read the next page.\n- LONG-TASK 0459: read the next page.\n- LONG-TASK 0460: read the next page.\n- LONG-TASK 0461: read the next page.\n- LONG-TASK 0462: read the next page.\n- LONG-TASK 0463: read the next page.\n- LONG-TASK 0464: read the next page.\n- LONG-TASK 0465: read the next page.\n- LONG-TASK 0466: read the next page.\n- LONG-TASK 0467: read the next page.\n- LONG-TASK 0468: read the next page.\n- LONG-TASK 0469: read the next page.\n- LONG-TASK 0470: read the next page.\n- LONG-TASK 0471: read the next page.\n- LONG-TASK 0472: read the next page.\n- LONG-TASK 0473: read the next page.\n- LONG-TASK 0474: read the next page.\n- LONG-TASK 0475: read the next page.\n- LONG-TASK 0476: read the next page.\n- LONG-TASK 0477: read the next page.\n- LONG-TASK 0478: read the next page.\n- LONG-TASK 0479: read the next page.\n- LONG-TASK 0480: read the next page.\n- LONG-TASK 0481: read the next page.\n- LONG-TASK 0482: read the next page.\n- LONG-TASK 0483: read the next page.\n- LONG-TASK 0484: read the next page.\n- LONG-TASK 0485: read the next page.\n- LONG-TASK 0486: read the next page.\n- LONG-TASK 0487: read the next page.\n- LONG-TASK 0488: read the next page.\n- LONG-TASK 0489: read the next page.\n- LONG-TASK 0490: read the next page.\n- LONG-TASK 0491: read the next page.\n- LONG-TASK 0492: read the next page.\n- LONG-TASK 0493: read the next page.\n- LONG-TASK 0494: read the next page.\n- LONG-TASK 0495: read the next page.\n- LONG-TASK 0496: read the next page.\n- LONG-TASK 0497: read the next page.\n- LONG-TASK 0498: read the next page.\n- LONG-TASK 0499: read the next page.\n- LONG-TASK 0500: read the next page.\n- LONG-TASK 0501: read the next page.\n- LONG-TASK 0502: read the next page.\n- LONG-TASK 0503: read the next page.\n- LONG-TASK 0504: read the next page.\n- LONG-TASK 0505: read the next page.\n- LONG-TASK 0506: read the next page.\n- LONG-TASK 0507: read the next page.\n- LONG-TASK 0508: read the next page.\n- LONG-TASK 0509: read the next page.\n- LONG-TASK 0510: read the next page.\n- LONG-TASK 0511: read the next page.\n- LONG-TASK 0512: read the next page.\n- LONG-TASK 0513: read the next page.\n- LONG-TASK 0514: read the next page.\n- LONG-TASK 0515: read the next page.\n- LONG-TASK 0516: read the next page.\n- LONG-TASK 0517: read the next page.\n- LONG-TASK 0518: read the next page.\n- LONG-TASK 0519: read the next page.\n- LONG-TASK 0520: read the next page.\n- LONG-TASK 0521: read the next page.\n- LONG-TASK 0522: read the next page.\n- LONG-TASK 0523: read the next page.\n- LONG-TASK 0524: read the next page.\n- LONG-TASK 0525: read the next page.\n- LONG-TASK 0526: read the next page.\n- LONG-TASK 0527: read the next page.\n- LONG-TASK 0528: read the next page.\n- LONG-TASK 0529: read the next page.\n- LONG-TASK 0530: read the next page.\n- LONG-TASK 0531: read the next page.\n- LONG-TASK 0532: read the next page.\n- LONG-TASK 0533: read the next page.\n- LONG-TASK 0534: read the next page.\n- LONG-TASK 0535: read the next page.\n- LONG-TASK 0536: read the next page.\n- LONG-TASK 0537: read the next page.\n- LONG-TASK 0538: read the next page.\n- LONG-TASK 0539: read the next page.\n- LONG-TASK 0540: read the next page.\n- LONG-TASK 0541: read the next page.\n- LONG-TASK 0542: read the next page.\n- LONG-TASK 0543: read the next page.\n- LONG-TASK 0544: read the next page.\n- LONG-TASK 0545: read the next page.\n- LONG-TASK 0546: read the next page.\n- LONG-TASK 0547: read the next page.\n- LONG-TASK 0548: read the next page.\n- LONG-TASK 0549: read the next page.\n- LONG-TASK 0550: read the next page.\n- LONG-TASK 0551: read the next page.\n- LONG-TASK 0552: read the next page.\n- LONG-TASK 0553: read the next page.\n- LONG-TASK 0554: read the next page.\n- LONG-TASK 0555: read the next page.\n- LONG-TASK 0556: read the next page.\n- LONG-TASK 0557: read the next page.\n- LONG-TASK 0558: read the next page.\n- LONG-TASK 0559: read the next page.\n- LONG-TASK 0560: read the next page.\n- LONG-TASK 0561: read the next page.\n- LONG-TASK 0562: read the next page.\n- LONG-TASK 0563: read the next page.\n- LONG-TASK 0564: read the next page.\n- LONG-TASK 0565: read the next page.\n- LONG-TASK 0566: read the next page.\n- LONG-TASK 0567: read the next page.\n- LONG-TASK 0568: read the next page.\n- LONG-TASK 0569: read the next page.\n- LONG-TASK 0570: read the next page.\n- LONG-TASK 0571: read the next page.\n- LONG-TASK 0572: read the next page.\n- LONG-TASK 0573: read the next page.\n- LONG-TASK 0574: read the next page.\n- LONG-TASK 0575: read the next page.\n- LONG-TASK 0576: read the next page.\n- LONG-TASK 0577: read the next page.\n- LONG-TASK 0578: read the next page.\n- LONG-TASK 0579: read the next page.\n- LONG-TASK 0580: read the next page.\n- LONG-TASK 0581: read the next page.\n- LONG-TASK 0582: read the next page.\n- LONG-TASK 0583: read the next page.\n- LONG-TASK 0584: read the next page.\n- LONG-TASK 0585: read the next page.\n- LONG-TASK 0586: read the next page.\n- LONG-TASK 0587: read the next page.\n- LONG-TASK 0588: read the next page.\n- LONG-TASK 0589: read the next page.\n- LONG-TASK 0590: read the next page.\n- LONG-TASK 0591: read the next page.\n- LONG-TASK 0592: read the next page.\n- LONG-TASK 0593: read the next page.\n- LONG-TASK 0594: read the next page.\n- LONG-TASK 0595: read the next page.\n- LONG-TASK 0596: read the next page.\n- LONG-TASK 0597: read the next page.\n- LONG-TASK 0598: read the next page.\n- LONG-TASK 0599: read the next page.\n- LONG-TASK 0600: read the next page.\n- LONG-TASK 0601: read the next page.\n- LONG-TASK 0602: read the next page.\n- LONG-TASK 0603: read the next page.\n- LONG-TASK 0604: read the next page.\n- LONG-TASK 0605: read the next page.\n- LONG-TASK 0606: read the next page.\n- LONG-TASK 0607: read the next page.\n- LONG-TASK 0608: read the next page.\n- LONG-TASK 0609: read the next page.\n- LONG-TASK 0610: read the next page.\n- LONG-TASK 0611: read the next page.\n- LONG-TASK 0612: read the next page.\n- LONG-TASK 0613: read the next page.\n- LONG-TASK 0614: read the next page.\n- LONG-TASK 0615: read the next page.\n- LONG-TASK 0616: read the next page.\n- LONG-TASK 0617: read the next page.\n- LONG-TASK 0618: read the next page.\n- LONG-TASK 0619: read the next page.\n- LONG-TASK 0620: read the next page.\n- LONG-TASK 0621: read the next page.\n- LONG-TASK 0622: read the next page.\n- LONG-TASK 0623: read the next page.\n- LONG-TASK 0624: read the next page.\n- LONG-TASK 0625: read the next page.\n- LONG-TASK 0626: read the next page.\n- LONG-TASK 0627: read the next page.\n- LONG-TASK 0628: read the next page.\n- LONG-TASK 0629: read the next page.\n- LONG-TASK 0630: read the next page.\n- LONG-TASK 0631: read the next page.\n- LONG-TASK 0632: read the next page.\n- LONG-TASK 0633: read the next page.\n- LONG-TASK 0634: read the next page.\n- LONG-TASK 0635: read the next page.\n- LONG-TASK 0636: read the next page.\n- LONG-TASK 0637: read the next page.\n- LONG-TASK 0638: read the next page.\n- LONG-TASK 0639: read the next page.\n- LONG-TASK 0640: read the next page.\n- LONG-TASK 0641: read the next page.\n- LONG-TASK 0642: read the next page.\n- LONG-TASK 0643: read the next page.\n- LONG-TASK 0644: read the next page.\n- LONG-TASK 0645: read the next page.\n- LONG-TASK 0646: read the next page.\n- LONG-TASK 0647: read the next page.\n- LONG-TASK 0648: read the next page.\n- LONG-TASK 0649: read the next page.\n- LONG-TASK 0650: read the next page.\n- LONG-TASK 0651: read the next page.\n- LONG-TASK 0652: read the next page.\n- LONG-TASK 0653: read the next page.\n- LONG-TASK 0654: read the next page.\n- LONG-TASK 0655: read the next page.\n- LONG-TASK 0656: read the next page.\n- LONG-TASK 0657: read the next page.\n- LONG-TASK 0658: read the next page.\n- LONG-TASK 0659: read the next page.\n- LONG-TASK 0660: read the next page.\n- LONG-TASK 0661: read the next page.\n- LONG-TASK 0662: read the next page.\n- LONG-TASK 0663: read the next page.\n- LONG-TASK 0664: read the next page.\n- LONG-TASK 0665: read the next page.\n- LONG-TASK 0666: read the next page.\n- LONG-TASK 0667: read the next page.\n- LONG-TASK 0668: read the next page.\n- LONG-TASK 0669: read the next page.\n- LONG-TASK 0670: read the next page.\n- LONG-TASK 0671: read the next page.\n- LONG-TASK 0672: read the next page.\n- LONG-TASK 0673: read the next page.\n- LONG-TASK 0674: read the next page.\n- LONG-TASK 0675: read the next page.\n- LONG-TASK 0676: read the next page.\n- LONG-TASK 0677: read the next page.\n- LONG-TASK 0678: read the next page.\n- LONG-TASK 0679: read the next page.\n- LONG-TASK 0680: read the next page.\n- LONG-TASK 0681: read the next page.\n- LONG-TASK 0682: read the next page.\n- LONG-TASK 0683: read the next page.\n- LONG-TASK 0684: read the next page.\n- LONG-TASK 0685: read the next page.\n- LONG-TASK 0686: read the next page.\n- LONG-TASK 0687: read the next page.\n- LONG-TASK 0688: read the next page.\n- LONG-TASK 0689: read the next page.\n- LONG-TASK 0690: read the next page.\n- LONG-TASK 0691: read the next page.\n- LONG-TASK 0692: read the next page.\n- LONG-TASK 0693: read the next page.\n- LONG-TASK 0694: read the next page.\n- LONG-TASK 0695: read the next page.\n- LONG-TASK 0696: read the next page.\n- LONG-TASK 0697: read the next page.\n- LONG-TASK 0698: read the next page.\n- LONG-TASK 0699: read the next page.\n- LONG-TASK 0700: read the next page.\n- LONG-TASK 0701: read the next page.\n- LONG-TASK 0702: read the next page.\n- LONG-TASK 0703: read the next page.\n- LONG-TASK 0704: read the next page.\n- LONG-TASK 0705: read the next page.\n- LONG-TASK 0706: read the next page.\n- LONG-TASK 0707: read the next page.\n- LONG-TASK 0708: read the next page.\n- LONG-TASK 0709: read the next page.\n- LONG-TASK 0710: read the next page.\n- LONG-TASK 0711: read the next page.\n- LONG-TASK 0712: read the next page.\n- LONG-TASK 0713: read the next page.\n- LONG-TASK 0714: read the next page.\n- LONG-TASK 0715: read the next page.\n- LONG-TASK 0716: read the next page.\n- LONG-TASK 0717: read the next page.\n- LONG-TASK 0718: read the next page.\n- LONG-TASK 0719: read the next page.\n- LONG-TASK 0720: read the next page.\n- LONG-TASK 0721: read the next page.\n- LONG-TASK 0722: read the next page.\n- LONG-TASK 0723: read the next page.\n- LONG-TASK 0724: read the next page.\n- LONG-TASK 0725: read the next page.\n- LONG-TASK 0726: read the next page.\n- LONG-TASK 0727: read the next page.\n- LONG-TASK 0728: read the next page.\n- LONG-TASK 0729: read the next page.\n- LONG-TASK 0730: read the next page.\n- LONG-TASK 0731: read the next page.\n- LONG-TASK 0732: read the next page.\n- LONG-TASK 0733: read the next page.\n- LONG-TASK 0734: read the next page.\n- LONG-TASK 0735: read the next page.\n- LONG-TASK 0736: read the next page.\n- LONG-TASK 0737: read the next page.\n- LONG-TASK 0738: read the next page.\n- LONG-TASK 0739: read the next page.\n- LONG-TASK 0740: read the next page.\n- LONG-TASK 0741: read the next page.\n- LONG-TASK 0742: read the next page.\n- LONG-TASK 0743: read the next page.\n- LONG-TASK 0744: read the next page.\n- LONG-TASK 0745: read the next page.\n- LONG-TASK 0746: read the next page.\n- LONG-TASK 0747: read the next page.\n- LONG-TASK 0748: read the next page.\n- LONG-TASK 0749: read the next page.\n- LONG-TASK 0750: read the next page.\n- LONG-TASK 0751: read the next page.\n- LONG-TASK 0752: read the next page.\n- LONG-TASK 0753: read the next page.\n- LONG-TASK 0754: read the next page.\n- LONG-TASK 0755: read the next page.\n- LONG-TASK 0756: read the next page.\n- LONG-TASK 0757: read the next page.\n- LONG-TASK 0758: read the next page.\n- LONG-TASK 0759: read the next page.\n- LONG-TASK 0760: read the next page.\n- LONG-TASK 0761: read the next page.\n- LONG-TASK 0762: read the next page.\n- LONG-TASK 0763: read the next page.\n- LONG-TASK 0764: read the next page.\n- LONG-TASK 0765: read the next page.\n- LONG-TASK 0766: read the next page.\n- LONG-TASK 0767: read the next page.\n- LONG-TASK 0768: read the next page.\n- LONG-TASK 0769: read the next page.\n- LONG-TASK 0770: read the next page.\n- LONG-TASK 0771: read the next page.\n- LONG-TASK 0772: read the next page.\n- LONG-TASK 0773: read the next page.\n- LONG-TASK 0774: read the next page.\n- LONG-TASK 0775: read the next page.\n- LONG-TASK 0776: read the next page.\n- LONG-TASK 0777: read the next page.\n- LONG-TASK 0778: read the next page.\n- LONG-TASK 0779: read the next page.\n- LONG-TASK 0780: read the next page.\n- LONG-TASK 0781: read the next page.\n- LONG-TASK 0782: read the next page.\n- LONG-TASK 0783: read the next page.\n- LONG-TASK 0784: read the next page.\n- LONG-TASK 0785: read the next page.\n- LONG-TASK 0786: read the next page.\n- LONG-TASK 0787: read the next page.\n- LONG-TASK 0788: read the next page.\n- LONG-TASK 0789: read the next page.\n- LONG-TASK 0790: read the next page.\n- LONG-TASK 0791: read the next page.\n- LONG-TASK 0792: read the next page.\n- LONG-TASK 0793: read the next page.\n- LONG-TASK 0794: read the next page.\n- LONG-TASK 0795: read the next page.\n- LONG-TASK 0796: read the next page.\n- LONG-TASK 0797: read the next page.\n- LONG-TASK 0798: read the next page.\n- LONG-TASK 0799: read the next page.\n"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 1.76,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 1547,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 28406,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "longTasks": {
+            "first": "0000",
+            "last": "0656",
+            "count": 657
+           },
+           "truncationTold": true,
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "bare-interval",
+   "argv": [
+    "-p",
+    "/loop 5m",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "WORKSPACE-TASK: tidy the notes.\n"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.98,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 869,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>5m</command-args>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 1675,
+          "headline": "# /loop — schedule loop.md tasks",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "WORKSPACE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": true,
+           "ScheduleWakeup": false,
+           "noop": false
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "task-with-file",
+   "argv": [
+    "-p",
+    "/loop check the build",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "WORKSPACE-TASK: tidy the notes.\n"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.97,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 858,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>check the build</command-args>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 5951,
+          "headline": "# /loop — schedule a recurring or self-paced prompt",
+          "holds": {
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": true,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "changing",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_0",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-0"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_1",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-1"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_2",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-2"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_3",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-3"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_4",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-4"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "LOOP-STOPPED"
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "WORKSPACE-TASK: tidy the notes.\n"
+   },
+   "fileChanges": [
+    {
+     "afterRequest": 6,
+     "files": {
+      "{ws}\\.claude\\loop.md": "CHANGED-TASK: water the plants.\n"
+     }
+    },
+    {
+     "afterRequest": 8,
+     "files": {
+      "{ws}\\.claude\\loop.md": null
+     }
+    },
+    {
+     "afterRequest": 10,
+     "files": {
+      "{profile}\\loop.md": "PROFILE-TASK: sort the photos.\n"
+     }
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 551.94,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 1855,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3391,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "WORKSPACE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "atMs": 1929,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_0",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 3,
+      "atMs": 72303,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1514,
+          "headline": "# /loop tick — tasks from {ws}\\.claude\\loop.md",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "WORKSPACE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 4,
+      "atMs": 72349,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_1",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 5,
+      "atMs": 192319,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1151,
+          "headline": "# /loop tick — loop.md tasks (dynamic pacing)",
+          "holds": {
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 6,
+      "atMs": 192374,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_2",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 7,
+      "atMs": 312454,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1514,
+          "headline": "# /loop tick — tasks from {ws}\\.claude\\loop.md",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "CHANGED-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 8,
+      "atMs": 312532,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_3",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 9,
+      "atMs": 432550,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 6192,
+          "headline": "# Autonomous loop check\r",
+          "holds": {
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": true,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 10,
+      "atMs": 432621,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_4",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 11,
+      "atMs": 551919,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1510,
+          "headline": "# /loop tick — tasks from {profile}\\loop.md",
+          "holds": {
+           "file": [
+            "{profile}\\loop.md"
+           ],
+           "tasks": [
+            "PROFILE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 12,
+      "atMs": 551952,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_stop",
+          "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "shrinking",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_c_0",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-0"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_1",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching.",
+       "prompt": "<<loop.md-dynamic>>"
+      }
+     }
+    },
+    {
+     "text": "REPLY-1"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_c_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "LOOP-STOPPED"
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "FIRST-TASK: tidy the notes.\n\n---\n\nSECOND-TASK: water the plants.\n"
+   },
+   "fileChanges": [
+    {
+     "afterRequest": 4,
+     "files": {
+      "{ws}\\.claude\\loop.md": "FIRST-TASK: tidy the notes.\n"
+     }
+    }
+   ],
+   "observed": {
+    "exitCode": 0,
+    "seconds": 208.18,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 695,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3427,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "FIRST-TASK",
+            "SECOND-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "atMs": 754,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_0",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 3,
+      "atMs": 87990,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1548,
+          "headline": "# /loop tick — tasks from {ws}\\.claude\\loop.md",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "FIRST-TASK",
+            "SECOND-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 4,
+      "atMs": 88062,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_1",
+          "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 5,
+      "atMs": 208100,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "instructionChars": 1511,
+          "headline": "# /loop tick — tasks from {ws}\\.claude\\loop.md",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "FIRST-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": true,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "n": 6,
+      "atMs": 208134,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_c_stop",
+          "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "untrusted",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "WORKSPACE-TASK: tidy the notes.\n"
+   },
+   "trusted": false,
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.78,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 709,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3394,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "WORKSPACE-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "link-out",
+   "argv": [
+    "-p",
+    "/loop",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "text": "Done."
+    }
+   ],
+   "workspaceFiles": {
+    "{ws}\\.claude\\loop.md": "LINKED-TASK: read the outside notes.\n"
+   },
+   "links": {
+    "{ws}\\.claude\\loop.md": "{home}\\outside\\notes.md"
+   },
+   "observed": {
+    "exitCode": 0,
+    "seconds": 0.84,
+    "stderrUtf8": "",
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 743,
+      "newMessages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "systemReminder": true
+         },
+         {
+          "type": "text",
+          "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n"
+         },
+         {
+          "type": "text",
+          "instructionChars": 3396,
+          "headline": "# /loop — loop.md tasks with dynamic pacing",
+          "holds": {
+           "file": [
+            "{ws}\\.claude\\loop.md"
+           ],
+           "tasks": [
+            "LINKED-TASK"
+           ],
+           "sentinels": [
+            "<<loop.md-dynamic>>"
+           ],
+           "autonomousCheck": false,
+           "refersToEarlierContents": false,
+           "CronCreate": false,
+           "ScheduleWakeup": true,
+           "noop": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

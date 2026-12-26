@@ -115,12 +115,21 @@ impl Conversation {
         };
         #[cfg(test)]
         let now = running.fixed_now.unwrap_or(now);
+        running.progress.tick(now);
         let mut launched = None;
         let (ended, request_failed) = loop {
             let next = match running.handoff.take() {
                 Some(reply) => Ok(Event::TakePrompts(reply)),
                 None => loop {
                     let received = running.events.try_recv();
+                    if let Ok(event) = &received {
+                        let (changed, ended) = running.progress.take(event, now);
+                        took |= changed;
+                        if ended {
+                            // The end of the thinking draws the Turn's rows again.
+                            running.redrawn = now;
+                        }
+                    }
                     // The prompt's hooks let it through and the journal has it.
                     if matches!(received, Ok(driver::Event::Requesting)) {
                         self.job_reports.turn_sent(self.job.as_deref(), running);
@@ -149,37 +158,38 @@ impl Conversation {
                 }
             };
             match event {
-                Event::Delta(Delta::BlockStart { thinking: true }) => {
-                    running.thinking = Some(Thinking {
-                        text: String::new(),
-                        started: now,
-                        stopped: None,
+                Event::Compacted(summary, reply) => {
+                    let banner = self.classic.then(|| {
+                        let path = self.journal.as_ref().and_then(transcript_path);
+                        super::compacted_entry(path, self.places.as_ref(), None)
                     });
+                    self.reprint |= banner.is_some();
+                    self.prompts += 1;
+                    running.compacted(banner, summary, reply, transcript, &mut self.points);
                 }
-                Event::Delta(Delta::BlockStart { thinking: false }) => {
-                    if let Some(thinking) = &running.thinking {
-                        let took = now.saturating_duration_since(thinking.started);
-                        running.thought.get_or_insert((now, took));
-                    }
+                Event::Delta(Delta::BlockStart { thinking: true }) => {
+                    running.thought = Some(String::new());
                 }
                 Event::Delta(Delta::Thinking(text)) => {
-                    running.received += text.chars().count();
-                    if let Some(thinking) = &mut running.thinking {
-                        thinking.text.push_str(&text);
+                    if let Some(thought) = &mut running.thought {
+                        thought.push_str(&text);
                     }
                 }
-                Event::Delta(Delta::Text(text)) => {
-                    running.received += text.chars().count();
-                    running.block.push_str(&text);
-                }
+                Event::Delta(Delta::Text(text)) => running.block.push_str(&text),
                 Event::Delta(Delta::BlockEnd) => {
-                    // A block's end draws the Turn's rows again.
-                    running.redrawn = now;
-                    match &mut running.thinking {
-                        Some(thinking) if thinking.stopped.is_none() => {
-                            thinking.stopped = Some(now.saturating_duration_since(running.started));
+                    match running.thought.take() {
+                        // Thinking that says nothing draws nothing.
+                        Some(text) if is_blank(&text) => {}
+                        Some(text) => {
+                            running.redrawn = now;
+                            running.thinking = Some(Thinking {
+                                text,
+                                stopped: now.saturating_duration_since(running.started),
+                            });
                         }
-                        _ => {
+                        None => {
+                            // A block's end draws the Turn's rows again.
+                            running.redrawn = now;
                             running.collapse_call(transcript);
                             running.end_block(transcript, self.chat.model_id(), &self.preferences);
                         }
@@ -268,7 +278,12 @@ impl Conversation {
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
-                Event::TakePrompts(reply) if input_pending => {
+                // A Session being left sends no further request here.
+                Event::TakePrompts(reply)
+                    if input_pending
+                        || self.departure.is_some()
+                        || matches!(self.panel, Some(Panel::Backgrounding(_))) =>
+                {
                     running.handoff = Some(reply);
                     return true;
                 }
@@ -417,6 +432,13 @@ impl Conversation {
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
         let stopped = matches!(&ended, Ok(Some(turn)) if turn.stopped);
+        if let Some(departure) = self
+            .departure
+            .as_mut()
+            .filter(|_| stopped || ended.is_err())
+        {
+            departure.stopped = true;
+        }
         if let Ok(Some(turn)) = &ended {
             self.usage.add(ReplyUsage::from(&turn.reply));
             self.usage.cached = self
