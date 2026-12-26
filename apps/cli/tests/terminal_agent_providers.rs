@@ -1,0 +1,476 @@
+//! Sub-agents of the shell on a Model of another connected Provider (ADR 0100), with the packaged
+//! binary on a pseudo console against two mock Providers: the conversation runs on Anthropic, and
+//! a sub-agent's file or a workflow's call names a Model of OpenAI. What each mock received tells
+//! that nothing reaches OpenAI before a person's yes, nothing after a no, and after a yes the
+//! sub-agent's own conversation alone, with OpenAI's key.
+//!
+//! It builds and runs `tools/conpty-capture`, so it runs only when asked for:
+//! `cargo test --test terminal_agent_providers -- --ignored --test-threads=1`.
+
+#![cfg(windows)]
+
+mod common;
+
+use common::json::Json;
+use common::mock::{text_script, tool_use_script, MockProvider};
+use common::shell::{
+    exit_by_ctrl_c_twice, keys, post, sleep, text, tree, wait_exit, wait_for, wait_for_within,
+    Capture, Probe, Step,
+};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+
+const MODEL: &str = "claude-opus-5-5";
+/// What the main conversation's requests hold and no sub-agent's does.
+const MAIN: &str = "MAIN_PROMPT start the reviewer.";
+/// The key saved for OpenAI: it reaches that Provider alone.
+const OPENAI_KEY: &str = "sk-elsewhere-openai-key-NOT-REAL-0123456789abcdef";
+const QUESTION: &str = "Send sub-agents to OpenAI?";
+const YES: &str = "1. Yes, allow OpenAI for sub-agents in this session";
+/// The question's rows under its rule, as the reviewer leads to it.
+const PANEL: [&str; 11] = [
+    "  Send sub-agents to OpenAI?",
+    "  reviewer agent \"Review the change\" asks to run on openai::gpt-mock",
+    "",
+    "  OpenAI gets each sub-agent's own conversation: its task and instructions, the messages sent to it, and whatever it",
+    "  reads and gets back from its tools. This conversation is not sent. A yes holds for every sub-agent on OpenAI, in",
+    "  workflows too, until this session ends.",
+    "",
+    "    1. Yes, allow OpenAI for sub-agents in this session",
+    "  ❯ 2. No, do not send",
+    "",
+    "  Enter to confirm · Esc to cancel",
+];
+/// What a refused call tells the Model after a no.
+const DECLINED: &str = "The user chose not to send a sub-agent to OpenAI (openai::gpt-mock)";
+/// What it is told where nobody can answer, as before.
+const UNANSWERED: &str = "Sending this conversation to OpenAI (openai::gpt-mock) needs your \
+                          confirmation, which a non-interactive run cannot give. Nothing was sent.";
+
+/// A shell in a workspace of its own, connected to both Providers, and the replies the first one
+/// gives the main conversation.
+struct Run {
+    probe: Probe,
+    ws: PathBuf,
+    queue: Vec<String>,
+    mode: &'static str,
+}
+
+/// What a run left: its screens, what each Provider got, and the sub-agents' metadata.
+struct Left {
+    capture: Capture,
+    first: Vec<Json>,
+    /// The requests and the ticks the second Provider logged, in order.
+    second: Vec<Json>,
+    metadata: Vec<Value>,
+}
+
+impl Run {
+    fn new() -> Run {
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(
+            r#"{"theme":"auto","skipDangerousModePermissionPrompt":true,"permissions":{"allow":["Agent","Workflow"]}}"#,
+        );
+        let folder = ws.join(".ryuzi/agents");
+        fs::create_dir_all(&folder).unwrap();
+        let reviewer = "---\nname: reviewer\ndescription: Reviews a change\n\
+                        model: openai::gpt-mock\n---\nREVIEWER_BODY\n";
+        fs::write(folder.join("reviewer.md"), reviewer).unwrap();
+        Run {
+            probe,
+            ws,
+            queue: Vec::new(),
+            mode: "default",
+        }
+    }
+
+    fn mode(mut self, mode: &'static str) -> Run {
+        self.mode = mode;
+        self
+    }
+
+    /// The next reply of the main conversation calls `tool`.
+    fn calls(&mut self, id: &str, tool: &str, input: Value) {
+        let script = tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string());
+        self.queue.push(script);
+    }
+
+    fn says(&mut self, reply: &str) {
+        let id = format!("msg_text{}", self.queue.len());
+        self.queue.push(text_script(&id, reply));
+    }
+
+    /// The next reply starts the reviewer in the background, with `prompt` as its task.
+    fn reviews(&mut self, id: &str, prompt: &str) {
+        let input = json!({"description": "Review the change", "prompt": prompt,
+                           "subagent_type": "reviewer"});
+        self.calls(id, "Agent", input);
+    }
+
+    /// Runs the program with `args`, both Providers answering, the second one with `answers`.
+    fn launch(self, answers: &[&str], args: &[&str], steps: impl Fn(&str) -> Vec<Step>) -> Left {
+        let folder = self.probe.dir("first");
+        let mut first = vec!["--reply".to_owned(), "NOTED".to_owned()];
+        for (n, script) in self.queue.iter().enumerate() {
+            let file = folder.join(format!("{n}.sse"));
+            fs::write(&file, format!("@match {MAIN}\n\n{script}")).unwrap();
+            first.push("--queue-events".to_owned());
+            first.push(file.to_string_lossy().into_owned());
+        }
+        let first: Vec<&str> = first.iter().map(String::as_str).collect();
+        let first = MockProvider::start_with(&folder, &first);
+        let answers: Vec<String> = answers.iter().map(|a| format!("reply:{a}")).collect();
+        let mut second = vec!["--reply", "SECOND_DEFAULT"];
+        for answer in &answers {
+            second.extend(["--respond", answer.as_str()]);
+        }
+        let second = MockProvider::start_with(&self.probe.dir("second"), &second);
+        let mut env = vec![
+            ("OPENAI_BASE_URL", second.openai_base_url()),
+            ("ANTHROPIC_BASE_URL", first.base_url()),
+        ];
+        // Print mode reads the key of a Provider its Model does not name from the environment.
+        match args.contains(&"-p") {
+            true => env.push(("OPENAI_API_KEY", OPENAI_KEY.to_owned())),
+            false => (self.probe).save_key(&self.ws, "openai", "OpenAI", OPENAI_KEY, &env[..1]),
+        }
+        let steps = steps(&format!("{}/__mock/tick?n=0", second.base_url()));
+        let mut all = vec!["--model", "anthropic::claude-opus-5-5"];
+        all.extend(["--permission-mode", self.mode]);
+        all.extend(args);
+        let capture = (self.probe).launch_with(&all, &self.ws, (120, 40), &steps, &env);
+        assert_eq!(capture.exit_code(), 0);
+        let root = self.probe.profile.join("projects");
+        let metadata = (tree(&root).iter())
+            .filter(|path| path.contains("agent-") && path.ends_with(".meta.json"))
+            .map(|path| serde_json::from_slice(&fs::read(root.join(path)).unwrap()).unwrap())
+            .collect();
+        Left {
+            capture,
+            first: first.finish(),
+            second: second.finish_log(),
+            metadata,
+        }
+    }
+}
+
+/// The shell's steps: the main prompt, `steps`, and the exit.
+fn asked(steps: Vec<Step>) -> Vec<Step> {
+    let mut all = vec![
+        wait_for("composer", MODEL),
+        text("type-main", MAIN),
+        keys("submit-main", &["Enter"]),
+    ];
+    all.extend(steps);
+    all.extend(exit_by_ctrl_c_twice());
+    all
+}
+
+impl Left {
+    fn rows(&self, label: &str) -> Vec<String> {
+        self.capture.screen(label)["rows"].strings()
+    }
+
+    fn assert_shows(&self, label: &str, words: &str) {
+        let rows = self.rows(label);
+        // Words may stand on both sides of a row's end.
+        let shown = rows.join(" ");
+        let shown: Vec<&str> = shown.split_whitespace().collect();
+        assert!(shown.join(" ").contains(words), "{words}: {rows:#?}");
+    }
+
+    /// The bodies the second Provider got, after requiring that each came after the tick `before`
+    /// of them, with that Provider's key alone, and holds nothing of the main conversation.
+    fn sent_elsewhere(&self) -> Vec<Value> {
+        let mut bodies = Vec::new();
+        for record in &self.second {
+            if record["type"].str() != "request" {
+                continue;
+            }
+            assert_eq!(record["path"].str(), "/v1/chat/completions");
+            let headers = record["headers"].array();
+            let bearer = format!("Bearer {OPENAI_KEY}");
+            let carried = (headers.iter())
+                .find(|pair| pair[0].str().eq_ignore_ascii_case("authorization"))
+                .map(|pair| pair[1].str());
+            assert_eq!(carried, Some(bearer.as_str()));
+            assert!(!(headers.iter()).any(|p| p[0].str().eq_ignore_ascii_case("x-api-key")));
+            let body = record["bodyUtf8"].str();
+            assert!(!body.contains("MAIN_PROMPT"), "{body}");
+            bodies.push(serde_json::from_str(body).unwrap());
+        }
+        bodies
+    }
+
+    /// How many requests the second Provider had got at its first tick.
+    fn before_the_first_tick(&self) -> usize {
+        let records = self.second.iter().map(|record| record["type"].str());
+        records
+            .take_while(|kind| *kind != "tick")
+            .filter(|kind| *kind == "request")
+            .count()
+    }
+
+    /// The text of every request the first Provider got.
+    fn first_got(&self) -> String {
+        let bodies = self.first.iter().map(|request| request["bodyUtf8"].str());
+        let bodies = bodies.collect::<Vec<_>>().join("\n");
+        assert!(!bodies.contains(OPENAI_KEY));
+        bodies
+    }
+}
+
+/// A reviewer whose file names an OpenAI Model asks first, naming the Provider, the Model, the
+/// sub-agent and what goes there. A yes sends its own conversation there, and its metadata and its
+/// row name that Provider and Model; the next one asks no more.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agent_goes_to_another_provider_after_a_yes() {
+    let mut run = Run::new();
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.reviews("toolu_two", "REVIEW_TWO");
+    run.says("BOTH_LAUNCHED");
+    let left = run.launch(&["FINDINGS", "FINDINGS"], &[], |tick| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            post("before", tick),
+            sleep("settled", 500),
+            keys("yes", &["1"]),
+            wait_for_within("launched", "BOTH_LAUNCHED", 60_000),
+            wait_for_within("ended", "/tasks to see subagents", 60_000),
+            text("type-tasks", "/tasks"),
+            sleep("typed-tasks", 300),
+            keys("open-tasks", &["Enter"]),
+            wait_for("tasks", "openai::gpt-mock"),
+            keys("close-tasks", &["Esc"]),
+        ])
+    });
+    let asked = left.rows("asked");
+    let top = asked.iter().position(|row| row.starts_with('▔')).unwrap();
+    assert_eq!(asked[top + 1..top + 12], PANEL.map(str::to_owned));
+    assert_eq!(left.before_the_first_tick(), 0);
+    let sent = left.sent_elsewhere();
+    assert_eq!(sent.len(), 2, "{sent:#?}");
+    for (body, task) in sent.iter().zip(["REVIEW_ONE", "REVIEW_TWO"]) {
+        assert_eq!(body["model"], "gpt-mock");
+        assert!(body.to_string().contains(task));
+        assert!(body.to_string().contains("REVIEWER_BODY"));
+    }
+    // The first Provider got the sub-agents' reports and none of their requests.
+    assert!(!left.first_got().contains("REVIEWER_BODY"));
+    assert_eq!(left.metadata.len(), 2);
+    for meta in &left.metadata {
+        assert_eq!(meta["model"], "openai::gpt-mock", "{meta}");
+        assert_eq!(meta["pickedEffortModel"], MODEL);
+    }
+}
+
+/// A no refuses the call with a reason the Model can act on and sends nothing, and the next call
+/// asks again: Esc and the focus the question opens with are both a no.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_no_sends_nothing_and_the_next_call_asks_again() {
+    let mut run = Run::new();
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.reviews("toolu_two", "REVIEW_TWO");
+    run.says("NONE_LAUNCHED");
+    let left = run.launch(&[], &[], |_| {
+        asked(vec![
+            wait_for_within("first", YES, 60_000),
+            sleep("first-settled", 500),
+            keys("escape", &["Esc"]),
+            sleep("between", 500),
+            wait_for_within("second", YES, 60_000),
+            sleep("second-settled", 500),
+            keys("enter", &["Enter"]),
+            wait_for_within("done", "NONE_LAUNCHED", 60_000),
+        ])
+    });
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
+    assert_eq!(left.first_got().matches(DECLINED).count(), 3);
+}
+
+/// A message resumes a sub-agent that ended on the other Provider: its conversation goes on there,
+/// with no second question.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_sub_agent_goes_on_where_it_ran() {
+    let mut run = Run::new();
+    let input = json!({"description": "Review the change", "prompt": "REVIEW_ONE",
+                       "subagent_type": "reviewer", "name": "rev"});
+    run.calls("toolu_one", "Agent", input);
+    run.says("FIRST_LAUNCHED");
+    run.says("FIRST_NOTED");
+    let load = json!({"query": "select:SendMessage"});
+    run.calls("toolu_load", "ToolSearch", load);
+    let message = json!({"to": "rev", "message": "REVIEW_MORE", "summary": "More"});
+    run.calls("toolu_send", "SendMessage", message);
+    run.says("MESSAGE_SENT");
+    run.says("SECOND_NOTED");
+    let left = run.launch(&["FINDINGS_ONE", "FINDINGS_TWO"], &[], |_| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("yes", &["1"]),
+            wait_for_within("noted", "FIRST_NOTED", 60_000),
+            text("type-again", MAIN),
+            keys("submit-again", &["Enter"]),
+            wait_for_within("resumed", "SECOND_NOTED", 60_000),
+        ])
+    });
+    let sent = left.sent_elsewhere();
+    assert_eq!(sent.len(), 2, "{sent:#?}");
+    let again = sent[1].to_string();
+    for words in ["REVIEW_ONE", "FINDINGS_ONE", "REVIEW_MORE"] {
+        assert!(again.contains(words), "{words}: {again}");
+    }
+}
+
+/// The agents of a workflow that wait for the same answer lead to one question, although the
+/// Session bypasses permissions; the yes then holds for the shell's own sub-agents too.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_workflows_waiting_agents_lead_to_one_question_while_permissions_are_bypassed() {
+    let script = "export const meta = { name: 'three', description: 'Three reviewers' };\n\
+                  const all = await parallel(['ONE', 'TWO', 'THREE'].map((n) => () => \
+                  agent('REVIEW_' + n, { label: 'review-' + n, model: 'openai::gpt-mock' })));\n\
+                  return { all };\n";
+    let mut run = Run::new().mode("bypassPermissions");
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("WORKFLOW_LAUNCHED");
+    run.reviews("toolu_after", "REVIEW_AFTER");
+    run.says("AFTER_LAUNCHED");
+    let answers = ["FINDINGS"; 4];
+    let left = run.launch(&answers, &[], |tick| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("all-wait", 1_500),
+            post("before", tick),
+            keys("yes", &["Up", "Enter"]),
+            wait_for_within("after", "AFTER_LAUNCHED", 60_000),
+            sleep("settled", 3_000),
+        ])
+    });
+    left.assert_shows("asked", "review-");
+    assert_eq!(left.before_the_first_tick(), 0);
+    let sent = left.sent_elsewhere();
+    let sent: Vec<String> = sent.iter().map(Value::to_string).collect();
+    for task in ["REVIEW_ONE", "REVIEW_TWO", "REVIEW_THREE", "REVIEW_AFTER"] {
+        assert_eq!(
+            sent.iter().filter(|b| b.contains(task)).count(),
+            1,
+            "{task}"
+        );
+    }
+    let named = |meta: &&Value| meta["inWorkflowRun"] == true;
+    let agents: Vec<&Value> = left.metadata.iter().filter(named).collect();
+    assert_eq!(agents.len(), 3);
+    assert!(agents
+        .iter()
+        .all(|meta| meta["model"] == "openai::gpt-mock"));
+    // One question: it was gone once answered.
+    left.assert_shows("after", "AFTER_LAUNCHED");
+    assert!(!left
+        .rows("settled")
+        .iter()
+        .any(|row| row.contains(QUESTION)));
+}
+
+/// /clear ends the yes: the new Session asks again.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_cleared_session_asks_again() {
+    let mut run = Run::new();
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.says("FIRST_LAUNCHED");
+    run.says("FIRST_NOTED");
+    run.reviews("toolu_two", "REVIEW_TWO");
+    run.says("SECOND_REFUSED");
+    let left = run.launch(&["FINDINGS"], &[], |_| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("yes", &["1"]),
+            wait_for_within("noted", "FIRST_NOTED", 60_000),
+            text("type-clear", "/clear"),
+            sleep("typed-clear", 300),
+            keys("clear", &["Enter"]),
+            sleep("cleared", 1_500),
+            text("type-again", MAIN),
+            keys("submit-again", &["Enter"]),
+            wait_for_within("again", YES, 60_000),
+            sleep("again-settled", 500),
+            keys("escape", &["Esc"]),
+            wait_for_within("refused", "SECOND_REFUSED", 60_000),
+        ])
+    });
+    let sent = left.sent_elsewhere();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].to_string().contains("REVIEW_ONE"));
+}
+
+/// A logout of the Provider ends the yes, and its sub-agents are refused as before, with how to
+/// get access back; nothing is asked.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_logout_ends_the_yes() {
+    let mut run = Run::new();
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.says("FIRST_LAUNCHED");
+    run.says("FIRST_NOTED");
+    run.reviews("toolu_two", "REVIEW_TWO");
+    run.says("SECOND_REFUSED");
+    let left = run.launch(&["FINDINGS"], &[], |_| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("yes", &["1"]),
+            wait_for_within("noted", "FIRST_NOTED", 60_000),
+            text("type-logout", "/logout openai"),
+            sleep("typed-logout", 300),
+            keys("logout", &["Enter"]),
+            wait_for("logged-out", "logged out from your OpenAI account"),
+            text("type-again", MAIN),
+            keys("submit-again", &["Enter"]),
+            wait_for_within("refused", "SECOND_REFUSED", 60_000),
+        ])
+    });
+    assert_eq!(left.sent_elsewhere().len(), 1);
+    assert!(left.first_got().contains("Run /login openai"));
+}
+
+/// A shell that never asks refuses as before, and asks nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_shell_that_does_not_ask_still_refuses() {
+    let mut run = Run::new().mode("dontAsk");
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.says("NOT_LAUNCHED");
+    let left = run.launch(&[], &[], |_| {
+        asked(vec![wait_for_within("done", "NOT_LAUNCHED", 60_000)])
+    });
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
+    assert!(left.first_got().contains(UNANSWERED));
+}
+
+/// Print mode, which has nobody to ask, refuses both kinds of sub-agent as before, also while it
+/// bypasses permissions.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn print_mode_still_refuses() {
+    let script = "export const meta = { name: 'one', description: 'One reviewer' };\n\
+                  return await agent('REVIEW_WF', { model: 'openai::gpt-mock' });\n";
+    let mut run = Run::new().mode("bypassPermissions");
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("PRINT_DONE");
+    run.says("PRINT_NOTED");
+    let left = run.launch(&[], &["-p", MAIN], |_| {
+        vec![wait_for_within("done", "PRINT_", 60_000), wait_exit("exit")]
+    });
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
+    assert!(left.first_got().matches(UNANSWERED).count() >= 2);
+}

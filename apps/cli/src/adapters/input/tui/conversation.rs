@@ -91,6 +91,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
+use crate::domain::release::Release;
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
@@ -1448,7 +1449,12 @@ enum Panel {
 
 enum SwitchReason {
     Cache,
-    Transfer { name: String, messages: usize },
+    Transfer {
+        name: String,
+        messages: usize,
+    },
+    /// Sub-agents are to go to another Provider than the conversation's (ADR 0100).
+    SubAgents(Release),
 }
 
 struct Switch {
@@ -2780,10 +2786,13 @@ impl Conversation {
         true
     }
 
-    /// Whether a call's permission prompt is open, or its answer is not Yes and the Turn has not
+    /// Whether a call's permission prompt or a sub-agent's question about another Provider is
+    /// open, or its answer is not Yes and the Turn has not
     /// taken it yet.
     pub fn asking(&self) -> bool {
         matches!(self.panel, Some(Panel::Permission(_)))
+            || matches!(&self.panel, Some(Panel::Switch(switch))
+                if matches!(switch.reason, SwitchReason::SubAgents(_)))
             || self
                 .running
                 .as_ref()
