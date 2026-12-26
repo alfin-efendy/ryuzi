@@ -26,6 +26,7 @@ use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::json::{quote, Json};
+use super::tools;
 
 /// Ryuzi's eight-cell mark with a space on each side. Including the gap in
 /// fixtures/terminal/first-run-120x40.json, the header text starts in column 12.
@@ -1764,46 +1765,19 @@ pub fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Builds `tools/clipboard-stand-in` into its own target directory once per test run, and
-/// returns the folder of its binary, `powershell.exe`: first on a launch's PATH, it answers the
-/// image paste key's clipboard commands as `CLIPBOARD_STAND_IN` says (its README.md).
+/// The folder of the program of `tools/clipboard-stand-in`, `powershell.exe`, built once per test
+/// process ([`tools::build`]): first on a launch's PATH, it answers the image paste key's clipboard
+/// commands as `CLIPBOARD_STAND_IN` says (its README.md).
 pub fn clipboard_stand_in() -> &'static Path {
     static TOOL: OnceLock<PathBuf> = OnceLock::new();
     TOOL.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/clipboard-stand-in");
-        let target = package.join("target");
-        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let status = Command::new(cargo)
-            .args(["build", "--release", "--locked", "--manifest-path"])
-            .arg(package.join("Cargo.toml"))
-            .arg("--target-dir")
-            .arg(&target)
-            .status()
-            .expect("run cargo to build clipboard-stand-in");
-        assert!(
-            status.success(),
-            "building clipboard-stand-in failed: {status}"
-        );
-        target.join("release")
+        let program = tools::build("clipboard-stand-in", "powershell");
+        program.parent().unwrap().to_owned()
     })
 }
 
-/// Builds `tools/conpty-capture` into its own target directory once per test run.
-fn conpty_capture() -> &'static Path {
+/// `tools/conpty-capture`, built once per test process ([`tools::build`]).
+pub fn conpty_capture() -> &'static Path {
     static TOOL: OnceLock<PathBuf> = OnceLock::new();
-    TOOL.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/conpty-capture");
-        let target = package.join("target");
-        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let status = Command::new(cargo)
-            .env_remove("RYUZI_LIVE_OPENCODE_GO_KEY")
-            .args(["build", "--release", "--locked", "--manifest-path"])
-            .arg(package.join("Cargo.toml"))
-            .arg("--target-dir")
-            .arg(&target)
-            .status()
-            .expect("run cargo to build conpty-capture");
-        assert!(status.success(), "building conpty-capture failed: {status}");
-        target.join("release/conpty-capture.exe")
-    })
+    TOOL.get_or_init(|| tools::build("conpty-capture", "conpty-capture"))
 }
