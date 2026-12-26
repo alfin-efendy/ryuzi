@@ -758,6 +758,11 @@ impl AgentTurn {
         self.model.as_deref()
     }
 
+    /// What its first request went out on, once it did.
+    pub fn ran(&self) -> Option<&AgentRoute> {
+        self.ran.get()
+    }
+
     /// The same sub-agent for a run a message resumes: its next request is its first again, on
     /// the Provider and account of the Turn that resumes it.
     pub(super) fn fresh(&self) -> Self {

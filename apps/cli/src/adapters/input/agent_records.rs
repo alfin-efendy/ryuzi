@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::adapters::output::journal::{Entrypoint, OpenError, Writer};
-use crate::application::chat::{AgentRoute, CredentialMask, Outgoing};
+use crate::application::chat::{AgentRoute, AgentTurn, CredentialMask, Outgoing};
 use crate::application::driver::launcher::{Keep, Transcript};
 use crate::application::driver::{SharedRecorder, TurnLog};
 use crate::application::session::Recorder;
@@ -49,6 +49,8 @@ impl Records {
                 prompt: launched.prompt.clone(),
                 resumed: launched.resumed.clone(),
                 meta: metadata(task, launched, &route, &outgoing.model().id, &self.mask),
+                named: launched.choices.named.clone(),
+                turn: launched.turn.clone(),
                 model: route.model,
                 mask: self.mask.clone(),
                 failed: self.failed.clone(),
@@ -63,9 +65,6 @@ impl Records {
 
 /// The metadata of the sub-agent `task`, whose requests go out on `route` where the Session's
 /// name the Model ID `turn`: with its depth and, for a nested one, the agent that launched it.
-/// A Model its call named is told as it gave it (fixtures/background/subagent-scope-print.json,
-/// entriesAfterExit.metadata), any other as the one it runs on, marked. The effort is the level
-/// its requests carry (ADR 0096).
 fn metadata(
     task: &Background,
     launched: &Launched,
@@ -101,17 +100,26 @@ fn metadata(
     ] {
         meta[name] = value;
     }
-    let named = launched.choices.named.as_ref();
+    tell_route(&mut meta, launched.choices.named.as_deref(), route);
+    meta["pickedEffortModel"] = turn.into();
+    meta["finished"] = false.into();
+    meta
+}
+
+/// Says in `meta` that the sub-agent runs on `route`: a Model its call `named` as it gave it
+/// (fixtures/background/subagent-scope-print.json, entriesAfterExit.metadata), any other as the
+/// one its requests name, marked, and the effort level they carry, if any (ADR 0096).
+fn tell_route(meta: &mut Value, named: Option<&str>, route: &AgentRoute) {
     meta["model"] = json!(named.unwrap_or(&route.model.id));
     if named.is_none() {
         meta["modelNotNamed"] = true.into();
     }
-    if let Some(effort) = &route.effort {
-        meta["effort"] = json!(effort);
+    match &route.effort {
+        Some(effort) => meta["effort"] = json!(effort),
+        None => {
+            meta.as_object_mut().unwrap().shift_remove("effort");
+        }
     }
-    meta["pickedEffortModel"] = turn.into();
-    meta["finished"] = false.into();
-    meta
 }
 
 /// One sub-agent's run, on its thread.
@@ -124,6 +132,8 @@ struct Kept {
     prompt: String,
     /// What a run a message resumed adds to the conversation before its first request.
     resumed: Option<Vec<Message>>,
+    named: Option<String>,
+    turn: AgentTurn,
     model: ModelRef,
     mask: CredentialMask,
     meta: Value,
@@ -212,6 +222,10 @@ impl Transcript for Kept {
         let Some((mut file, mut meta)) = self.metadata.take() else {
             return;
         };
+        // The settings can have changed between its launch and its first request.
+        if let Some(ran) = self.turn.ran() {
+            tell_route(&mut meta, self.named.as_deref(), ran);
+        }
         let members = meta.as_object_mut().unwrap();
         if self.worktree.folder().is_none() {
             members.shift_remove("worktreePath");
@@ -230,5 +244,34 @@ impl Transcript for Kept {
         if let Err(error) = result {
             (self.failed)(&self.id, error.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a sub-agent's first request went out on takes the place of what was told of it at its
+    /// launch; the Model its call named stays as it was written.
+    #[test]
+    fn a_later_route_replaces_the_one_told_first() {
+        let route = |id: &str, effort: Option<&str>| AgentRoute {
+            model: ModelRef {
+                provider: "anthropic".into(),
+                id: id.into(),
+            },
+            effort: effort.map(str::to_owned),
+        };
+        let mut meta = json!({});
+        tell_route(&mut meta, None, &route("first", Some("low")));
+        assert_eq!(
+            meta,
+            json!({"model": "first", "modelNotNamed": true, "effort": "low"})
+        );
+        tell_route(&mut meta, None, &route("second", None));
+        assert_eq!(meta, json!({"model": "second", "modelNotNamed": true}));
+        let mut meta = json!({});
+        tell_route(&mut meta, Some("haiku"), &route("first", Some("low")));
+        assert_eq!(meta, json!({"model": "haiku", "effort": "low"}));
     }
 }
