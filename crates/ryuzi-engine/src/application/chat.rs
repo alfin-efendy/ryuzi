@@ -719,6 +719,11 @@ impl AgentTurn {
         self.model.as_deref()
     }
 
+    /// The effort chosen for its requests, if any ([`AgentTurn::chosen`]).
+    pub fn effort(&self) -> Option<&str> {
+        self.effort.as_deref()
+    }
+
     /// The same sub-agent for a run a message resumes: its next request is its first again, on
     /// the Provider and account of the Turn that resumes it.
     pub(super) fn fresh(&self) -> Self {
@@ -1062,6 +1067,15 @@ impl Outgoing {
             event,
             &interrupt.for_turn(turn),
         )
+    }
+
+    /// The effort the requests of a sub-agent carry that go to the Model ID `model` and ask for
+    /// `asked` ([`Outgoing::isolated`]), as things stand now; none where they name no level.
+    pub(crate) fn effort_sent(&self, model: &str, asked: Option<&str>) -> Option<String> {
+        let (provider, credential, _) = self.responder()?;
+        let level = provider.effort_sent(model, credential, asked)?;
+        // OpenAI's own word for no level.
+        (level != "none").then_some(level)
     }
 
     /// Sends a sub-agent's short helper `request` within `bounds`, after this Turn's client line

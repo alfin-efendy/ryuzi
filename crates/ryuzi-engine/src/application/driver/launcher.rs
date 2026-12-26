@@ -851,12 +851,14 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     retyped: None,
                 });
             }
+            let carried = outgoing.effort_sent(&model.id, launched.effort.as_deref());
             let recorder = (attempt.begin)(Began {
                 id: &id,
                 kind: &launched.kind,
                 built_in: launched.built_in,
                 model: &model.id,
                 turn: &turn.id,
+                effort: carried.as_deref(),
             });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)

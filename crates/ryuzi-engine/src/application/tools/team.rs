@@ -308,6 +308,7 @@ impl Teammate {
                 denials: Vec::new(),
                 usage: Default::default(),
                 model: None,
+                effort: None,
                 depth: 1,
                 parent: None,
                 stats: Default::default(),
