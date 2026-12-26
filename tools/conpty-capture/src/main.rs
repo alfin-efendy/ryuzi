@@ -11,7 +11,8 @@ mod screen;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -91,6 +92,29 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 /// Sends an empty POST to a loopback URL (for example a mock provider's tick
 /// route) and returns the response status. Other hosts are refused.
 fn post_loopback(url: &str) -> Result<u16> {
+    post_loopback_by(url, POST_LIMIT, send_request)
+}
+
+/// How long a post may take to be sent, and then its response to come.
+const POST_LIMIT: Duration = Duration::from_secs(5);
+/// Windows has no socket buffer left (WSAENOBUFS): a loaded computer frees some soon.
+const NO_BUFFERS: i32 = 10055;
+
+/// Connects to `addr` and sends `request` in one write.
+fn send_request(addr: &SocketAddr, request: &str, limit: Duration) -> io::Result<TcpStream> {
+    let mut stream = TcpStream::connect_timeout(addr, limit)?;
+    stream.write_all(request.as_bytes())?;
+    Ok(stream)
+}
+
+/// [`post_loopback`], its request sent by `send` within `limit`. A request that Windows had no
+/// socket buffer for did not leave, so it is sent again. Any other failure ends the post, and so
+/// does one after the request was sent: a second request would release more events.
+fn post_loopback_by(
+    url: &str,
+    limit: Duration,
+    mut send: impl FnMut(&SocketAddr, &str, Duration) -> io::Result<TcpStream>,
+) -> Result<u16> {
     let rest = url
         .strip_prefix("http://")
         .ok_or("post: only http:// URLs")?;
@@ -98,21 +122,29 @@ fn post_loopback(url: &str) -> Result<u16> {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
-    let addr: std::net::SocketAddr = authority
+    let addr: SocketAddr = authority
         .replace("localhost", "127.0.0.1")
         .parse()
         .map_err(|e| format!("post {url}: {e}"))?;
     if !addr.ip().is_loopback() {
         return Err(format!("post {url}: not a loopback address"));
     }
-    let timeout = Duration::from_secs(5);
-    let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout)
-        .map_err(|e| format!("post {url}: {e}"))?;
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let begin = Instant::now();
+    let stream = loop {
+        let left = limit.saturating_sub(begin.elapsed());
+        match send(&addr, &request, left.max(Duration::from_millis(1))) {
+            Err(e) if e.raw_os_error() == Some(NO_BUFFERS) && !left.is_zero() => {
+                thread::sleep(Duration::from_millis(50).min(left));
+            }
+            sent => break sent.map_err(|e| format!("post {url}: {e}"))?,
+        }
+    };
     stream
-        .set_read_timeout(Some(timeout))
+        .set_read_timeout(Some(limit))
         .map_err(|e| e.to_string())?;
-    write!(stream, "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-        .map_err(|e| format!("post {url}: {e}"))?;
     let mut line = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line)
         .map_err(|e| format!("post {url}: {e}"))?;
@@ -832,8 +864,9 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::post_loopback;
-    use std::io::{Read, Write};
+    use super::{post_loopback, post_loopback_by, send_request, NO_BUFFERS};
+    use std::io::{self, Read, Write};
+    use std::time::Duration;
 
     #[test]
     fn post_reaches_only_loopback() {
@@ -866,6 +899,55 @@ mod tests {
             .join()
             .unwrap()
             .starts_with("POST /__mock/tick?n=2 HTTP/1.1\r\n"));
+    }
+
+    #[test]
+    fn a_post_without_a_socket_buffer_is_sent_again() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/tick", listener.local_addr().unwrap());
+        let mut tries = 0;
+        let status = post_loopback_by(&url, Duration::from_secs(5), |addr, request, limit| {
+            tries += 1;
+            if tries < 3 {
+                return Err(io::Error::from_raw_os_error(NO_BUFFERS));
+            }
+            let sent = send_request(addr, request, limit)?;
+            let (mut stream, _) = listener.accept()?;
+            assert!(stream.read(&mut [0; 512])? > 0);
+            stream.write_all(b"HTTP/1.1 204 No Content\r\n\r\n")?;
+            Ok(sent)
+        });
+        assert_eq!(status, Ok(204));
+        assert_eq!(tries, 3);
+    }
+
+    #[test]
+    fn a_post_without_a_socket_buffer_fails_at_its_limit() {
+        let limit = Duration::from_millis(200);
+        let begin = std::time::Instant::now();
+        let mut tries = 0;
+        let failed = post_loopback_by("http://127.0.0.1:1/tick", limit, |_, _, _| {
+            tries += 1;
+            Err(io::Error::from_raw_os_error(NO_BUFFERS))
+        });
+        assert!(failed.unwrap_err().contains("os error 10055"));
+        assert!(tries > 1, "sent once");
+        assert!(begin.elapsed() >= limit);
+    }
+
+    #[test]
+    fn a_post_that_fails_for_another_reason_is_not_sent_again() {
+        // WSAECONNREFUSED and WSAECONNRESET.
+        for code in [10061, 10054] {
+            let mut tries = 0;
+            let limit = Duration::from_secs(5);
+            let failed = post_loopback_by("http://127.0.0.1:1/tick", limit, |_, _, _| {
+                tries += 1;
+                Err(io::Error::from_raw_os_error(code))
+            });
+            assert!(failed.unwrap_err().contains(&format!("os error {code}")));
+            assert_eq!(tries, 1);
+        }
     }
 
     #[test]
