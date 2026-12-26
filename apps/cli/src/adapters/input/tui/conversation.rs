@@ -84,6 +84,7 @@ use crate::application::tools::{
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::agent::Agent;
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary, SavedMode};
 use crate::domain::model::ModelRef;
@@ -126,6 +127,9 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .unwrap_or_else(|p| p.into_inner())
         .transcript_path()
 }
+
+/// Reads the agents the Agent tool and the @ list offer, as their files are now.
+pub(super) type AgentFiles = Box<dyn Fn() -> Vec<Agent>>;
 
 /// Saves a rule a prompt's second choice allows from now on, in the workspace's local settings.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
@@ -356,6 +360,10 @@ pub struct Conversation {
     journal: Option<SharedRecorder>,
     /// Reads what a submitted prompt's mentions attach; none attaches nothing.
     attach: Option<Attach>,
+    /// Reads the agent files as they are now.
+    agent_files: Option<AgentFiles>,
+    /// The agents a prompt took up, until the @ list has them.
+    fresh_agents: Option<Vec<Agent>>,
     /// The footer's mode and the policy shared with the running Turn. The Turn
     /// holds the Actions lock while waiting for replies, but not this one.
     judgement: tools::SharedJudgement,
@@ -2037,6 +2045,8 @@ impl Conversation {
             title_from_rename: true,
             wheel: Default::default(),
             attach: None,
+            agent_files: None,
+            fresh_agents: None,
             judgement: Default::default(),
             policy: None,
             picked_tip: None,
@@ -2106,6 +2116,29 @@ impl Conversation {
     pub fn with_attach(mut self, attach: Attach) -> Conversation {
         self.attach = Some(attach);
         self
+    }
+
+    /// Each prompt takes up the agent files as `read` gives them then.
+    pub(super) fn with_agent_files(mut self, read: AgentFiles) -> Conversation {
+        self.agent_files = Some(read);
+        self
+    }
+
+    /// The agents the last prompt took up, when they changed.
+    pub(super) fn take_fresh_agents(&mut self) -> Option<Vec<Agent>> {
+        self.fresh_agents.take()
+    }
+
+    /// Before a prompt goes out: the Agent tool lists and starts the agents whose files are there
+    /// now. A replaced Turn can still hold the Actions, so this goes through their judgement.
+    fn take_up_agent_files(&mut self) {
+        let Some(read) = &self.agent_files else {
+            return;
+        };
+        let agents = read();
+        if tools::judged(&self.judgement).refresh_agents(&agents) {
+            self.fresh_agents = Some(agents);
+        }
     }
 
     pub(super) fn recipient(&self, persist: bool) -> Option<String> {

@@ -1,12 +1,15 @@
-//! What the shell's background agents run on (F12 R12), with the Anthropic adapter against a
-//! loopback server.
+//! What the shell's background agents run on (F12 R12) and the agent files a prompt takes up (F12
+//! R13), with the Anthropic adapter against a loopback server where the request itself is told.
 
 use super::*;
 use crate::adapters::output::anthropic::Anthropic;
 use crate::domain::agent::{Agent, Definition, Source, Tools};
+use crate::domain::context::Context;
 use serde_json::json;
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::rc::Rc;
 use std::sync::mpsc;
 
 const MODEL: &str = "claude-opus-5-5";
@@ -204,4 +207,59 @@ fn an_agents_model_and_effort_are_on_its_request() {
     shell.key(Key::Esc);
     drop(open);
     shell.wait(|s| !s.conversation.agents_running() && !s.conversation.busy());
+}
+
+/// A Workspace without files, for the @ list.
+#[derive(Debug)]
+struct NoFiles;
+
+impl Paths for NoFiles {
+    fn top_level(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn index(&self) -> mention::Index {
+        mention::Index::default()
+    }
+}
+
+/// Each prompt takes up the agent files as they are then: the request that carries it lists
+/// them, and so does the @ list.
+#[test]
+fn a_prompt_takes_up_the_agent_files_as_they_are() {
+    let provider = anthropic().turns(vec![text("First."), text("Second.")]);
+    let provider = provider.shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    chat.set_context(Context {
+        environment: Some("Workspace".into()),
+        ..Context::default()
+    });
+    let old = vec![file_agent("old", Definition::default())];
+    let actions = Arc::new(Mutex::new(agent_actions(old.clone())));
+    let files = Rc::new(RefCell::new(old));
+    let read = files.clone();
+    let conversation = (talk(chat).0)
+        .with_actions(actions, Box::new(|_| {}))
+        .with_agent_files(Box::new(move || read.borrow().clone()));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.login_recording("anthropic");
+    let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+    shell.composer = Composer::new(catalog, Some(Box::new(NoFiles)));
+    let listed = |shell: &mut Shell<'_>, prompt: &str| {
+        shell.prompt(prompt);
+        let request = provider.requests().pop().unwrap();
+        let context = request.context.environment.clone().unwrap_or_default();
+        ["old", "new"].map(|name| context.contains(&format!("- {name}: Described {name}")))
+    };
+    assert_eq!(listed(&mut shell, "One."), [true, false]);
+    files.replace(vec![file_agent("new", Definition::default())]);
+    assert_eq!(listed(&mut shell, "Two."), [false, true]);
+    shell.tick(Instant::now());
+    type_text(&mut shell, "@");
+    let screen = shell.screen().join("\n");
+    assert!(
+        screen.contains("new (agent)") && !screen.contains("old (agent)"),
+        "{screen}"
+    );
 }

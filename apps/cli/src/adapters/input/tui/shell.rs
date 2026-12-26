@@ -2155,6 +2155,7 @@ impl Shell<'_> {
             self.composer.restore_shell(&command);
             self.scroll = 0;
         }
+        self.tick_agents();
         self.tick_skills(now);
         // The /powerup panel waits for its own chords (list-bindings-120x40.json).
         let panel_chord = self.conversation.powerup_open();
@@ -2186,6 +2187,13 @@ impl Shell<'_> {
             self.conversation.recalled_prompts();
             self.conversation.queue_paused = false;
             self.composer.take_back(&prompts);
+        }
+    }
+
+    /// The @ list offers the agents the last prompt took up ([`Conversation::submit`]).
+    fn tick_agents(&mut self) {
+        if let Some(agents) = self.conversation.take_fresh_agents() {
+            self.composer.set_agents(agents);
         }
     }
 

@@ -580,11 +580,12 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     if let Some(attachments) = attachments {
         actions.attach_with(attachments);
     }
-    let mut user = ports.agents.user();
-    user.extend(plugins.agents());
-    let agents = agent::merged(user, ports.agents.project(&workspace));
-    // merged keeps the second list's agent of a name both lists have.
-    let agents = agent::merged(agents, launch_agents.definitions);
+    let agents = agents(
+        ports.agents,
+        &workspace,
+        plugins.agents(),
+        launch_agents.definitions,
+    );
     // RYUZI_DISABLE_EXPLORE_PLAN_AGENTS, RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS and
     // RYUZI_FORK_SUBAGENT: the comparator's CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS,
     // CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS and CLAUDE_CODE_FORK_SUBAGENT (ADR 0004).
@@ -653,6 +654,21 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         journal: journal.map(|journal| Arc::new(Journal::from(journal))),
     };
     Ok((session, notices))
+}
+
+/// The agents the Agent tool can start besides the built-in types, as their `files` are now: the
+/// user's and the `plugins`', hidden by the project's of the same name in `workspace`, which a
+/// definition of `--agents` replaces.
+pub fn agents(
+    files: &dyn AgentFiles,
+    workspace: &Path,
+    plugins: Vec<Agent>,
+    definitions: Vec<Agent>,
+) -> Vec<Agent> {
+    let mut user = files.user();
+    user.extend(plugins);
+    // merged keeps the second list's agent of a name both lists have.
+    agent::merged(agent::merged(user, files.project(workspace)), definitions)
 }
 
 /// Name the remote servers while their background startup is in progress.

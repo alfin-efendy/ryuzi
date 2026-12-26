@@ -1,7 +1,8 @@
 //! What a background agent of the shell runs on, with the packaged binary on a pseudo console
 //! against the mock Provider: the Model, the effort and the worktree its Agent call or its type
-//! names (spec f12-background-and-delegated-work R12 and R61), and what its metadata and /tasks
-//! tell of them. Each effort is read from the request the mock received.
+//! names (spec f12-background-and-delegated-work R12 and R61), what its metadata and /tasks tell
+//! of them, and the agent files the shell takes up while it runs (R13). Each effort is read from
+//! the request the mock received.
 
 #![cfg(windows)]
 
@@ -422,4 +423,55 @@ fn an_isolated_agent_works_in_a_worktree_of_its_own() {
     assert_eq!(trees[0].file_name().unwrap(), name);
     let registered = ws.join(".git/worktrees").join(name);
     assert!(registered.is_dir() && !registered.join("locked").exists());
+}
+
+/// The next prompt after an agent file was added, changed or removed takes the change up: the
+/// Agent tool's list of types and what a call of one starts.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_next_prompt_takes_up_a_changed_agent_file() {
+    let mut run = Run::new();
+    agent_file(&run.ws, "leaving", "");
+    let late = json!({"subagent_type": "late"});
+    run.main(&[
+        Say::Text("FIRST_ANSWER"),
+        Say::Call("toolu_added", call("Late agent", "AGENT_ADDED", late)),
+        Say::Text("SECOND_ANSWER"),
+    ]);
+    run.agent("AGENT_ADDED", "AGENT_DONE", false);
+    let ws = run.ws.clone();
+    let left = run.launch(
+        |release| {
+            vec![
+                wait_for("composer", MODEL),
+                text("type-first", MAIN),
+                keys("submit-first", &["Enter"]),
+                wait_for_within("first", "FIRST_ANSWER", 60_000),
+                release("change"),
+                sleep("changed", 1_000),
+                text("type-second", "Use the new type."),
+                keys("submit-second", &["Enter"]),
+                wait_for_within("second", "SECOND_ANSWER", 60_000),
+                sleep("settled", 3_000),
+            ]
+        },
+        vec![Box::new(move || {
+            agent_file(&ws, "late", "effort: low\n");
+            fs::remove_file(ws.join(".ryuzi/agents/leaving.md")).unwrap();
+        })],
+    );
+    let listed = |body: &Value, name: &str| {
+        let line = format!("- {name}: Described {name}");
+        body["messages"].to_string().contains(&line)
+    };
+    let first = &left.bodies[0];
+    assert!(listed(first, "leaving") && !listed(first, "late"));
+    let second = (left.bodies.iter())
+        .find(|body| body.to_string().contains("Use the new type."))
+        .expect("the second prompt's request");
+    assert!(listed(second, "late"), "an added type is not listed");
+    assert!(!listed(second, "leaving"), "a removed type is still listed");
+    let sent = left.first("AGENT_ADDED");
+    assert!(sent["system"].to_string().contains("BODY_late"));
+    assert_eq!(sent["output_config"]["effort"], "low");
 }

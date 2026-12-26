@@ -1,6 +1,7 @@
 //! Session judgement, tool inventory, and the state retained from file reads.
 
 use super::*;
+use crate::domain::agent::Agent;
 use crate::domain::orchestration::Switches;
 use crate::domain::proactivity;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -50,6 +51,9 @@ pub struct Judgement {
     pub background_agents: bool,
     /// The list of agent types a request carries while it offers the Agent tool.
     pub(super) agent_list: String,
+    /// The agents of the agent files and the built-in types the list is made of.
+    pub(super) agent_files: Arc<Vec<Agent>>,
+    pub(super) built_ins: Vec<agent::BuiltIn>,
     /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
     /// agent types give it.
     pub(super) agent_spec: Option<ToolSpec>,
@@ -762,6 +766,8 @@ impl<E: Effects> Actions<E> {
                 active_agent: None,
                 background_agents: false,
                 agent_list: String::new(),
+                agent_files: Arc::default(),
+                built_ins: Vec::new(),
                 agent_spec: None,
                 agent_shell: None,
                 workflow_spec: None,

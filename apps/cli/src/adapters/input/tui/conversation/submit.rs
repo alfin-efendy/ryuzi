@@ -145,6 +145,7 @@ impl Conversation {
         if let Some(images) = &images {
             self.chat.note_prompt_context(images.clone());
         }
+        self.take_up_agent_files();
         let submitted = self
             .chat
             .submit_message(submission.request.clone(), &mentioned);

@@ -380,7 +380,7 @@ impl Switches {
 
 /// A built-in agent type, in list order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BuiltIn {
+pub(super) enum BuiltIn {
     Explore,
     General,
     Plan,
@@ -547,8 +547,9 @@ pub struct Runner {
     /// ([`Actions::set_peers`]).
     pub(super) peers: Option<super::messaging::SharedPeers>,
     context: Context,
-    /// The agents of the launch's agent files, in the order of their names.
-    file_agents: Vec<Agent>,
+    /// The agents of the agent files, in the order of their names, as the last Agent call found
+    /// them ([`super::Judgement::refresh_agents`]).
+    file_agents: Arc<Vec<Agent>>,
     /// The built-in types the switches leave, in list order.
     built_ins: Vec<BuiltIn>,
     /// How the fork type is offered, `Off` in the shell, whose description says it has none.
@@ -1328,6 +1329,7 @@ impl<E: Effects> Actions<E> {
             false => fork,
         };
         let foreground = switches.no_background && !shell;
+        let agents = Arc::new(agents);
         // An observer is a background sub-agent: none where nothing runs in the background.
         let observers_on = switches.observers && !shell && !switches.no_background;
         {
@@ -1335,6 +1337,8 @@ impl<E: Effects> Actions<E> {
             judged.teams = switches.teams;
             judged.agents = Scope::Main;
             judged.agent_list = list(&agents, &built_ins, &judged.policy);
+            judged.agent_files.clone_from(&agents);
+            judged.built_ins.clone_from(&built_ins);
             let general = find(&agents, &built_ins, GENERAL).is_ok();
             // Beside a deny rule for the fork type the tool does not describe it
             // (workflow-agent-types-print.json, agent-fork).
@@ -1429,6 +1433,20 @@ impl<E: Effects> Actions<E> {
                 .retain(|reminder| *reminder != attribution);
         }
         Ok(())
+    }
+}
+
+impl super::Judgement {
+    /// Takes up `agents`, the agents as their files are now: the next request lists them, and the
+    /// next Agent call or workflow starts them. Whether they differ from those before. The
+    /// sub-agents that run keep the types they started with.
+    pub fn refresh_agents(&mut self, agents: &[Agent]) -> bool {
+        if *self.agent_files == agents {
+            return false;
+        }
+        self.agent_files = Arc::new(agents.to_vec());
+        self.agent_list = list(agents, &self.built_ins, &self.policy);
+        true
     }
 }
 
@@ -2066,9 +2084,13 @@ fn prepare<E: Effects>(
     model: &str,
     teammate: bool,
 ) -> Result<Child, String> {
+    let (files, policy) = {
+        let judged = actions.judged();
+        (judged.agent_files.clone(), judged.policy.clone())
+    };
+    actions.agents.file_agents = files;
     let runner = &actions.agents;
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
-    let policy = actions.judged().policy.clone();
     let given = call.text("subagent_type");
     let forked = given.is_some_and(|given| normalized(given) == FORK) && runner.fork != Fork::Off;
     let kind = match given {
@@ -2389,12 +2411,14 @@ impl<E: Effects> Actions<E> {
         let mut child = self.judged().clone();
         child.agents = Scope::Child(Vec::new());
         child.mcp_tools.clear();
+        let file_agents = child.agent_files.clone();
         Template {
             places: self.places(),
             // The progress summaries are the Agent tool's background sub-agents' alone: the
             // comparator's workflow engine does not run its agents on the runner that
             // summarizes (chunk-4zpg8dzx.js, `GMe`).
             runner: Runner {
+                file_agents,
                 summaries: None,
                 ..self.agents.for_worker()
             },
@@ -4355,6 +4379,39 @@ mod tests {
         });
         print.retain(|member| member != "model");
         assert_eq!(members(&offered(&actions.judged())), print);
+    }
+
+    /// The agent files read again are listed at once and started by the next call, and a call of
+    /// a type whose file is gone is refused with the types there are now.
+    #[test]
+    fn refreshed_agent_files_are_listed_and_started() {
+        let mut port = Worktrees::default();
+        let places = super::super::tests::places();
+        let mut actions = Actions::new(Default::default(), places, &mut port);
+        let old = vec![agent("old", "Described"), agent("same", "Described")];
+        actions.enable_agents(&Context::default(), old.clone(), None);
+        assert!(!actions.judged().refresh_agents(&old));
+        let mut new = agent("new", "Described");
+        new.definition.effort = Some("low".into());
+        let now = [new, agent("same", "Changed")];
+        assert!(actions.judged().refresh_agents(&now));
+        let listed = actions.judged().agent_list.clone();
+        assert!(listed.contains("\n- new: Described") && listed.contains("\n- same: Changed"));
+        assert!(!listed.contains("- old:"), "{listed}");
+        let mut start = |kind: &str| {
+            let input =
+                format!(r#"{{"description":"Try","prompt":"Try it","subagent_type":"{kind}"}}"#);
+            prepare(&mut actions, &agent_call(&input), &[], "m", false)
+        };
+        let Ok(started) = start("new") else {
+            panic!("the new type did not start");
+        };
+        assert!(started.choices.any);
+        let Err(gone) = start("old") else {
+            panic!("a type without a file started");
+        };
+        assert!(gone.starts_with("Agent type 'old' not found."), "{gone}");
+        assert!(gone.contains("new, Plan, same"), "{gone}");
     }
 
     /// FORCE is on for 1, true, yes and on alone, as the reference reads it (source only,
