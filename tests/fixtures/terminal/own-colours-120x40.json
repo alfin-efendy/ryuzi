@@ -104,8 +104,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -994,8 +994,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -1870,8 +1870,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -2137,8 +2137,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "open",
@@ -2474,8 +2474,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "open",
@@ -2806,8 +2806,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "late",
@@ -3408,8 +3408,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "late",
@@ -3994,8 +3994,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "run",
@@ -4602,8 +4602,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "run",
@@ -5264,8 +5264,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -6113,8 +6113,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -6930,8 +6930,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -7309,8 +7309,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -7683,8 +7683,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -8539,8 +8539,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -9378,8 +9378,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "blocks",
@@ -9604,8 +9604,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "blocks",
@@ -9818,8 +9818,8 @@
    "environment": {
     "NO_COLOR": null
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "up-again",
@@ -10012,8 +10012,8 @@
     "NO_COLOR": null,
     "TERM_PROGRAM": "vscode"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -10760,8 +10760,8 @@
     "NO_COLOR": null,
     "TERM_PROGRAM": "vscode"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -11503,8 +11503,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -11686,8 +11686,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -11868,8 +11868,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -12101,8 +12101,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "write",
@@ -12331,8 +12331,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "edit",
@@ -12603,8 +12603,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "edit",
@@ -12863,8 +12863,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
@@ -13031,8 +13031,8 @@
    "environment": {
     "NO_COLOR": "1"
    },
-   "nonLoopback": null,
-   "stepFailures": null,
+   "nonLoopback": [],
+   "stepFailures": [],
    "steps": [
     {
      "label": "attrs",
