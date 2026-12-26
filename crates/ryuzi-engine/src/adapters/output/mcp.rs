@@ -305,13 +305,18 @@ impl Relisted {
         slot.tools = None;
     }
 
-    /// The one rule of both transports after a call: the stored list is taken up only when the
-    /// session is still live after the server answered; a session found ended or failed drops
-    /// it, and every list that arrives later.
+    /// The rule after a call over HTTP: the stored list is taken up only when the session is
+    /// still live after the server answered; a session found ended or failed drops it, and every
+    /// list that arrives later. A call over a stdio server's pipe holds to the same rule
+    /// ([`PipeCall::after`]).
     fn after_call(&self, live: bool) -> Option<Vec<Tool>> {
         if !live {
             self.end();
         }
+        self.take()
+    }
+
+    fn take(&self) -> Option<Vec<Tool>> {
         lock(&self.0).tools.take()
     }
 
@@ -342,8 +347,6 @@ struct MarkState {
     pending: bool,
     /// Start-up has listed the tools: a notification before that is covered by its list.
     listed: bool,
-    /// Calls that wait for a stdio server's pipe or hold it.
-    calls: usize,
     /// The session ended: nothing is listed any more.
     closed: bool,
 }
@@ -363,34 +366,65 @@ impl Mark {
         });
     }
 
-    /// Waits until a listing is due and no call wants the pipe, and takes the mark. False once
-    /// the session has ended.
+    /// Waits until a listing is due and takes the mark. False once the session has ended.
     fn next(&self) -> bool {
         let mut state = lock(&self.state);
         loop {
             if state.closed {
                 return false;
             }
-            if state.pending && state.calls == 0 {
+            if state.pending {
                 state.pending = false;
                 return true;
             }
             state = self.wake.wait(state).unwrap_or_else(|e| e.into_inner());
         }
     }
+}
 
-    /// Whether a running listing gives the pipe up: a call wants it, or the session ended.
-    fn interrupted(&self) -> bool {
-        let state = lock(&self.state);
-        state.calls > 0 || state.closed
+/// The requests that wait for an answer which comes among those of others, by their ID: over a
+/// stdio server's output or a legacy SSE stream. Once that ended, why it did; each request that
+/// waits then finds its channel closed.
+struct Waiting<T, E>(Mutex<Result<BTreeMap<String, mpsc::Sender<T>>, E>>);
+
+impl<T, E> Default for Waiting<T, E> {
+    fn default() -> Self {
+        Self(Mutex::new(Ok(BTreeMap::new())))
+    }
+}
+
+impl<T, E: Clone> Waiting<T, E> {
+    /// Where the answer to the request `id`, not yet sent, will come.
+    fn enter(&self, id: &Value) -> mpsc::Receiver<T> {
+        let (send, answer) = mpsc::channel();
+        if let Ok(requests) = &mut *lock(&self.0) {
+            requests.insert(id.to_string(), send);
+        }
+        answer
+    }
+
+    /// Takes out the request `id`: where its answer goes, if it still waits.
+    fn take(&self, id: &Value) -> Option<mpsc::Sender<T>> {
+        lock(&self.0).as_mut().ok()?.remove(&id.to_string())
+    }
+
+    /// Fails every request that waits and every later one. The first reason stands.
+    fn end(&self, why: E) {
+        let mut requests = lock(&self.0);
+        if requests.is_ok() {
+            *requests = Err(why);
+        }
+    }
+
+    fn ended(&self) -> Option<E> {
+        lock(&self.0).as_ref().err().cloned()
     }
 }
 
 const START_LIMIT: Duration = Duration::from_secs(30);
-/// How often a listing after a change looks whether a call wants the stdio pipe.
-const YIELD_POLL: Duration = Duration::from_millis(100);
-/// How often a call that waits looks at its cancel, and one that waits for the pipe whether it is
-/// free.
+/// How often a request that reads a stdio server's output looks at its cancel.
+const READ_POLL: Duration = Duration::from_millis(100);
+/// How often a call that waits looks at its cancel, and whether it is to read the server's output.
 const PIPE_POLL: Duration = Duration::from_millis(10);
 /// The failure of a call given up at its cancel.
 const CANCELLED: &str = "MCP call cancelled";
@@ -1342,9 +1376,6 @@ impl Mcp for Client {
             Some(cancel),
         );
         let timeout = peer.launch.as_ref().and_then(|l| l.timeout);
-        if matches!(result, Err(Error::Timeout)) && timeout.is_some() {
-            return answered(server, tool, timeout, result);
-        }
         if let Some(tools) = peer.relisted.take() {
             let added = self.relist(server, tools);
             self.added.extend(added);
@@ -1452,7 +1483,7 @@ struct Left {
     closed: bool,
 }
 
-type StdioProtocol = Arc<Mutex<Protocol<Pipes<PipeWriter>>>>;
+type StdioProtocol = Protocol<Pipes<PipeWriter>>;
 
 #[derive(Clone, Copy)]
 enum Discovery {
@@ -1490,16 +1521,15 @@ enum Transport {
         config: Arc<StdioConfig>,
         live: LivePeer,
     },
-    // Fields drop in order. Close stdin before waiting for the server to exit. Only a listing
-    // after a list change holds the protocol besides the Peer, and only while it runs; the
-    // relister closes stdin first, without waiting for that listing.
+    // Fields drop in order. Close stdin before waiting for the server to exit. The calls that
+    // run and the listing after a list change have holds of their own on the protocol; the
+    // relister closes stdin first, without waiting for any of them.
     Stdio {
-        relister: Relister,
-        protocol: StdioProtocol,
-        relisted: Relisted,
+        _relister: Relister,
+        protocol: Box<StdioProtocol>,
         process: Owner,
     },
-    Http(Box<Protocol<http::Session>>),
+    Http(Arc<Mutex<Option<Protocol<http::Session>>>>),
 }
 
 /// The Peer's hold on its server's process. A call that runs apart holds the process too: the
@@ -1519,49 +1549,23 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What a call over a stdio server's pipe uses, which the thread of a call that runs apart
-/// ([`Peer::start_call`]) shares with its [`Peer`].
+/// What a call over a stdio server's pipe uses: its own hold on the protocol, so that it is sent
+/// while others wait and is stopped alone.
 struct PipeCall {
-    mark: Arc<Mark>,
     protocol: StdioProtocol,
-    relisted: Relisted,
     process: Arc<stdio::Process>,
-    /// The server's input, which takes a request while another call holds the pipe.
-    input: Input,
     /// The launch's time limit of a call, for a server the launch declared.
     timeout: Option<Duration>,
     launched: bool,
 }
 
 impl PipeCall {
-    /// The pipe, once no other call holds it: none if `cancel` is set while another holds it, as
-    /// a call that runs apart may hold the pipe for long. A call that runs `apart` itself does not
-    /// take a free pipe either once it is cancelled.
-    fn pipe(
-        &self,
-        cancel: Option<&Cancel>,
-        apart: bool,
-    ) -> Option<std::sync::MutexGuard<'_, Protocol<Pipes<PipeWriter>>>> {
-        loop {
-            let given_up = cancel.is_some_and(Cancel::is_cancelled);
-            if apart && given_up {
-                return None;
-            }
-            match self.protocol.try_lock() {
-                Ok(pipe) => return Some(pipe),
-                Err(TryLockError::Poisoned(pipe)) => return Some(pipe.into_inner()),
-                Err(TryLockError::WouldBlock) if given_up => return None,
-                Err(TryLockError::WouldBlock) => thread::sleep(PIPE_POLL),
-            }
-        }
-    }
-
     /// Makes the call of `name` with `arguments` and gives its reply with what it left: with
     /// `tasks` the call declares the Tasks extension, and the reply may be the server's Task of
-    /// it. Every call follows `cancel` while it waits for the pipe; once it holds the pipe, only
-    /// a call that runs `apart` or goes over a shell's pipe does.
+    /// it. The call follows `cancel`; one that runs `apart` and is cancelled before it is sent is
+    /// not sent.
     fn make(
-        &self,
+        &mut self,
         name: &str,
         arguments: &Value,
         tool_use_id: &str,
@@ -1569,17 +1573,12 @@ impl PipeCall {
         apart: bool,
         tasks: bool,
     ) -> (Result<Replied, Error>, Left) {
-        // A running listing gives the pipe up for the call.
-        self.mark.update(|state| state.calls += 1);
-        let pipe = self.pipe(cancel, apart);
-        let Some(mut pipe) = pipe else {
-            self.mark.update(|state| state.calls -= 1);
+        if apart && cancel.is_some_and(Cancel::is_cancelled) {
             return (Err(Error::Failed(CANCELLED.into())), Left::default());
-        };
-        if apart || pipe.io.interactive {
-            pipe.io.cancel = cancel.cloned();
-            pipe.io.apart = apart;
         }
+        let pipe = &mut self.protocol;
+        pipe.io.cancel = cancel.cloned();
+        pipe.io.apart = apart;
         let deadline = self.timeout.map(|d| Instant::now() + d);
         let result = pipe.call_for(name, arguments, tool_use_id, deadline, tasks);
         pipe.io.cancel = None;
@@ -1588,9 +1587,7 @@ impl PipeCall {
             let last = pipe.next_id - 1;
             let _ = pipe.io.send(&cancellation(json!(last), TIMEOUT_REASON));
         }
-        let left = self.after(&pipe);
-        drop(pipe);
-        self.mark.update(|state| state.calls -= 1);
+        let left = self.after();
         let result = match result {
             Err(Error::Rpc(error)) if self.launched => Ok(Replied::Result(plain_failure(
                 self.process
@@ -1605,58 +1602,52 @@ impl PipeCall {
     /// answer is taken up by a later call: the second request of the recorded Turn has no
     /// announcement (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule). A
     /// server that closed its output or was ended gives none.
-    fn after(&self, pipe: &Protocol<Pipes<PipeWriter>>) -> Left {
-        let live = pipe.io.frames.is_some();
-        if !live {
-            self.process.end_tree();
-        }
+    fn after(&mut self) -> Left {
+        let io = &mut self.protocol.io;
+        let relisted = io.listed.take();
+        let Some(ended) = io.shared.waiting.ended() else {
+            return Left {
+                relisted,
+                closed: false,
+            };
+        };
+        self.process.end_tree();
+        io.shared.relisted.end();
         Left {
-            relisted: self.relisted.after_call(live),
-            closed: !live && pipe.io.eof,
+            relisted: None,
+            closed: ended.eof,
         }
     }
 
-    /// Asks the server for the state of its `task`, holding the pipe for this question alone: its
-    /// reply, and whether the server can still be asked; none when `cancel` was set before one
-    /// came. What it leaves is kept in `apart`.
+    /// Asks the server for the state of its `task`: its reply, and whether the server can still
+    /// be asked; none when `cancel` was set before one came. What it leaves is kept in `apart`.
     fn ask(
-        &self,
+        &mut self,
         task: &ServerTask,
         cancel: &Cancel,
         apart: &Mutex<Left>,
     ) -> Option<(Result<Value, Error>, bool)> {
-        self.mark.update(|state| state.calls += 1);
-        let Some(mut pipe) = self.pipe(Some(cancel), true) else {
-            self.mark.update(|state| state.calls -= 1);
+        if cancel.is_cancelled() {
             return None;
-        };
+        }
+        let pipe = &mut self.protocol;
         pipe.io.cancel = Some(cancel.clone());
         pipe.io.apart = true;
         pipe.io.left = Some(task.left.clone());
         let reply = pipe.ask_task(&task.id, Instant::now() + POLL_LIMIT);
         pipe.io.cancel = None;
         pipe.io.left = None;
-        let live = pipe.io.frames.is_some();
-        leave(apart, self.after(&pipe));
-        drop(pipe);
-        self.mark.update(|state| state.calls -= 1);
+        let live = pipe.io.shared.waiting.ended().is_none();
+        leave(apart, self.after());
         (reply.is_ok() || !cancel.is_cancelled()).then_some((reply, live))
     }
 
-    /// Sends `stop`, the request that cancels the server's Task `id`, without waiting for its
-    /// answer, which the next exchange skips. While another call holds the pipe, and with it the
-    /// next number, the request is named after the Task.
-    fn cancel_task(&self, id: &str, mut stop: Value) {
-        stop["id"] = match self.protocol.try_lock() {
-            Ok(mut pipe) => {
-                let Protocol { io, next_id, .. } = &mut *pipe;
-                json!(io.allocate(next_id))
-            }
-            Err(_) => json!(format!("tasks-cancel-{id}")),
-        };
-        // A server whose input is closed has ended with its Tasks.
-        let input = lock(&self.input);
-        let _ = (input.as_ref()).map(|lines| lines.try_send(format!("{stop}\n").into_bytes()));
+    /// Sends `stop`, the request that cancels a Task of the server, without waiting for its
+    /// answer. A server whose input is closed has ended with its Tasks.
+    fn cancel_task(&mut self, mut stop: Value) {
+        let Protocol { io, next_id, .. } = &mut self.protocol;
+        stop["id"] = json!(io.allocate(next_id));
+        let _ = io.send(&stop);
     }
 
     /// Asks the server about its `task` of a call until the Task ends: what the call is answered
@@ -1667,15 +1658,16 @@ impl PipeCall {
     /// Task on the server with `stop`, unless the Session leaves it there. So do an answer no Task
     /// has and a Task that asks for input, which Ryuzi cannot give (F12 R36, ticket 61); both fail.
     fn follow(
-        &self,
+        &mut self,
         task: &ServerTask,
         told: bool,
         stop: Value,
         cancel: &Cancel,
         apart: &Mutex<Left>,
     ) -> Answer {
+        let process = self.process.clone();
         let failed = |why: String| Answer::Done(Err(why));
-        let said = |text: &Value| text.as_str().map(|text| self.process.clean(text));
+        let said = |text: &Value| text.as_str().map(|text| process.clean(text));
         let limit = if told { POLL_LOST } else { Duration::ZERO };
         let mut failures = 0;
         // Since when the server gives no state of the Task.
@@ -1688,7 +1680,7 @@ impl PipeCall {
                 .flatten();
             let Some((reply, live)) = asked else {
                 if !task.left.load(Ordering::SeqCst) {
-                    self.cancel_task(&task.id, stop);
+                    self.cancel_task(stop);
                 }
                 return failed(CANCELLED.into());
             };
@@ -1707,7 +1699,7 @@ impl PipeCall {
                         continue;
                     }
                     // A stdio request never fails as HTTP, which alone names its server.
-                    let why = why("", self.process.mask(error));
+                    let why = why("", process.mask(error));
                     return failed(match again {
                         true => format!(
                             "The server failed {failures} questions in a row about its task, \
@@ -1728,7 +1720,7 @@ impl PipeCall {
                 Some("completed") if state["result"].is_object() || state["result"].is_null() => {
                     return match call_result(state["result"].take()) {
                         Ok(result) => {
-                            let clean = |text: &str| self.process.clean(text);
+                            let clean = |text: &str| process.clean(text);
                             Answer::Done(Ok(cleaned(result, clean)))
                         }
                         Err(_) => failed("Missing tool result content".into()),
@@ -1746,13 +1738,13 @@ impl PipeCall {
                     );
                 }
                 Some("input_required") => {
-                    self.cancel_task(&task.id, stop);
+                    self.cancel_task(stop);
                     return failed(
                         "The server's task asks for input, which Ryuzi cannot give yet".into(),
                     );
                 }
                 _ => {
-                    self.cancel_task(&task.id, stop);
+                    self.cancel_task(stop);
                     return failed(
                         "The server's answer about its task could not be read, so Ryuzi asked \
                          the server to cancel the task"
@@ -1843,9 +1835,8 @@ fn cleaned(mut result: CallResult, clean: impl Fn(&str) -> String) -> CallResult
     result
 }
 
-/// A stdio server's mark and input, outside the protocol a listing can hold. Dropping it ends the
-/// listing and closes the server's input at once, so that the end of the Session waits for no
-/// listing.
+/// A stdio server's mark and input. Dropping it ends the wait for the next list change and closes
+/// the server's input at once, whatever still waits for the server.
 struct Relister {
     mark: Arc<Mark>,
     input: Input,
@@ -1858,39 +1849,25 @@ impl Drop for Relister {
     }
 }
 
-/// For a stdio server that declared tools.listChanged true, lists its tools again after its
-/// notifications/tools/list_changed, as soon as no call wants the pipe
+/// For a stdio server that declared tools.listChanged true, lists its tools again at once after
+/// its notifications/tools/list_changed, beside the calls that wait
 /// (fixtures/protocols/mcp-stdio-list-changed-print.json peerTranscript: the notification after
 /// the call's answer, then tools/list). Notifications are coalesced in the [`Mark`]; several in a
-/// row are not recorded. A listing gives the pipe up within [`YIELD_POLL`] when a call wants it,
-/// and runs again after the call; its late answer is skipped as any answer to another request.
-/// A failed listing keeps the tools Ryuzi has (the comparator's code keeps them too, by static
-/// reading; not measured).
-fn relist_stdio(protocol: Weak<Mutex<Protocol<Pipes<PipeWriter>>>>, mark: Arc<Mark>) -> Relisted {
-    let relisted = Relisted::default();
-    let slot = relisted.clone();
-    // The Relister ends this loop with the Peer. Without the thread, nothing reacts.
+/// row are not recorded. A failed listing keeps the tools Ryuzi has (the comparator's code keeps
+/// them too, by static reading; not measured).
+fn relist_stdio(mut protocol: StdioProtocol) {
+    // The Relister ends this loop with the Peer, and the server's end a listing it runs. Without
+    // the thread, nothing reacts.
     let _ = thread::Builder::new().spawn(move || {
-        while mark.next() {
-            let Some(protocol) = protocol.upgrade() else {
-                break;
-            };
-            let mut protocol = lock(&protocol);
-            if protocol.io.frames.is_none() {
-                break;
-            }
-            protocol.io.yielding = true;
+        while protocol.io.mark.next() {
             let listed = protocol.list_tools(Instant::now() + START_LIMIT);
-            protocol.io.yielding = false;
-            match listed {
-                // Stored while the pipe is held, so a call takes up only a listing finished
-                // before its answer.
-                Ok(tools) => slot.store(tools),
-                Err(_) => mark.update(|state| state.pending |= state.calls > 0),
+            // The answer to this listing took up the one before, which a failure keeps.
+            let earlier = protocol.io.listed.take();
+            if let Some(tools) = listed.ok().or(earlier) {
+                protocol.io.shared.relisted.store(tools);
             }
         }
     });
-    relisted
 }
 
 impl Peer {
@@ -1989,25 +1966,21 @@ impl Peer {
                 mark: protocol.io.mark.clone(),
                 input: protocol.io.writer.lines.clone(),
             };
-            let protocol = Arc::new(Mutex::new(protocol));
-            let relisted = if info.capabilities["tools"]["listChanged"] == true {
+            // A server that declared false gets no reaction
+            // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
+            // expected.rule).
+            if info.capabilities["tools"]["listChanged"] == true {
                 // A notification before the first list ended is answered by that list.
                 relister.mark.update(|state| state.listed = true);
-                relist_stdio(Arc::downgrade(&protocol), relister.mark.clone())
-            } else {
-                // A server that declared false gets no reaction
-                // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
-                // expected.rule).
-                Relisted::default()
-            };
+                relist_stdio(protocol.clone());
+            }
             return Ok((
                 Self {
                     launch: None,
                     info,
                     transport: Transport::Stdio {
-                        relister,
-                        protocol,
-                        relisted,
+                        _relister: relister,
+                        protocol: Box::new(protocol),
                         process: Owner(process),
                     },
                     relisted: None,
@@ -2050,20 +2023,14 @@ impl Peer {
     /// What a call over the server's pipe uses; none for a server without one of its own.
     fn pipe_call(&self) -> Option<PipeCall> {
         let Transport::Stdio {
-            relister,
-            protocol,
-            relisted,
-            process,
+            protocol, process, ..
         } = &self.transport
         else {
             return None;
         };
         Some(PipeCall {
-            mark: relister.mark.clone(),
-            protocol: protocol.clone(),
-            relisted: relisted.clone(),
+            protocol: StdioProtocol::clone(protocol),
             process: process.0.clone(),
-            input: relister.input.clone(),
             timeout: self.launch.as_ref().and_then(|launch| launch.timeout),
             launched: self.launch.is_some(),
         })
@@ -2071,11 +2038,11 @@ impl Peer {
 
     /// Makes the call of `name` with `arguments` on a thread of its own, as
     /// [`Peer::call_until_cancel`] makes it, stopped through `cancel` alone: the channel its
-    /// [`Answer`] comes on. `tasks` says whether the call declares the Tasks extension, and
-    /// whether the server's Task is told at once; the thread follows that Task to its end. Only a
-    /// stdio server's call runs apart. What it leaves for the server's next use is there before
-    /// its answer ([`Client::settle`]); a later call to the same server waits for the pipe until
-    /// then, but for a followed Task's questions, which hold it each on their own.
+    /// [`Answer`] comes on. Other calls to the same server go beside it
+    /// (fixtures/background/mcp-move-servers-print.json). `tasks` says whether the call declares
+    /// the Tasks extension, which only a stdio server's does, and whether the server's Task is
+    /// told at once; the thread follows that Task to its end. What the call leaves for the
+    /// server's next use is there before its answer ([`Client::settle`]).
     fn start_call(
         &mut self,
         server: &str,
@@ -2085,21 +2052,22 @@ impl Peer {
         cancel: &Cancel,
         tasks: Tasks,
     ) -> Option<mpsc::Receiver<Answer>> {
-        let apart = self.apart.clone();
         // The shell's server is behind its panel's control: what its calls leave is this Peer's.
         if let Transport::Interactive { live, .. } = &self.transport {
+            let apart = Some(self.apart.clone());
             let mut live = lock(live);
             let peer = live.as_mut()?;
             return peer.start_apart(apart, server, name, arguments, tool_use_id, cancel, tasks);
         }
-        self.start_apart(apart, server, name, arguments, tool_use_id, cancel, tasks)
+        self.start_apart(None, server, name, arguments, tool_use_id, cancel, tasks)
     }
 
-    /// [`Peer::start_call`] over this Peer's own pipe, leaving what it leaves in `apart`.
+    /// [`Peer::start_call`] over this Peer's own connection, leaving what it leaves in `apart`,
+    /// else with this Peer.
     #[allow(clippy::too_many_arguments)]
     fn start_apart(
         &mut self,
-        apart: Arc<Mutex<Left>>,
+        apart: Option<Arc<Mutex<Left>>>,
         server: &str,
         name: &str,
         arguments: Value,
@@ -2107,53 +2075,81 @@ impl Peer {
         cancel: &Cancel,
         tasks: Tasks,
     ) -> Option<mpsc::Receiver<Answer>> {
-        self.pipe_call()?;
         let (send, answer) = mpsc::channel();
         let (server, name, tool_use_id) =
             (server.to_owned(), name.to_owned(), tool_use_id.to_owned());
+        let spawn = |call: Box<dyn FnOnce() + Send>| {
+            let thread = thread::Builder::new().name("mcp-call".into());
+            thread.spawn(call).ok()
+        };
+        if let Transport::Http(session) = &self.transport {
+            let session = Arc::downgrade(session);
+            let apart = apart.unwrap_or_else(|| self.apart.clone());
+            let cancel = cancel.clone();
+            spawn(Box::new(move || {
+                let call = http::call(
+                    &session,
+                    &name,
+                    arguments,
+                    &tool_use_id,
+                    Some(&cancel),
+                    true,
+                );
+                let (result, relisted) = call;
+                leave(
+                    &apart,
+                    Left {
+                        relisted,
+                        closed: false,
+                    },
+                );
+                let _ = send.send(Answer::Done(answered(&server, &name, None, result)));
+            }))?;
+            return Some(answer);
+        }
         let timeout = self.launch.as_ref().and_then(|launch| launch.timeout);
         if let Err(error) = self.restart_closed() {
             let _ = send.send(Answer::Done(answered(&server, &name, timeout, Err(error))));
             return Some(answer);
         }
-        let call = self.pipe_call()?;
+        let mut call = self.pipe_call()?;
+        // This Peer's own is a new one with a server that was started again: what a call to the
+        // server before it still leaves is not taken for the new server's.
+        let apart = apart.unwrap_or_else(|| self.apart.clone());
         let cancel = cancel.clone();
-        thread::Builder::new()
-            .name("mcp-call".into())
-            .spawn(move || {
-                let declare = tasks != Tasks::Off;
-                let (reply, left) = call.make(
-                    &name,
-                    &arguments,
-                    &tool_use_id,
-                    Some(&cancel),
-                    true,
-                    declare,
-                );
-                leave(&apart, left);
-                let end = match reply {
-                    Ok(Replied::Task { id, poll, stop }) => {
-                        let task = ServerTask {
-                            id,
-                            poll,
-                            left: Default::default(),
-                        };
-                        if tasks == Tasks::Apart {
-                            let _ = send.send(Answer::Task(task.clone()));
-                        }
-                        call.follow(&task, tasks == Tasks::Apart, stop, &cancel, &apart)
+        spawn(Box::new(move || {
+            let declare = tasks != Tasks::Off;
+            let (reply, left) = call.make(
+                &name,
+                &arguments,
+                &tool_use_id,
+                Some(&cancel),
+                true,
+                declare,
+            );
+            leave(&apart, left);
+            let end = match reply {
+                Ok(Replied::Task { id, poll, stop }) => {
+                    let task = ServerTask {
+                        id,
+                        poll,
+                        left: Default::default(),
+                    };
+                    if tasks == Tasks::Apart {
+                        let _ = send.send(Answer::Task(task.clone()));
                     }
-                    Ok(Replied::Result(result)) => {
-                        let result = cleaned(result, |text| call.process.clean(text));
-                        Answer::Done(answered(&server, &name, timeout, Ok(result)))
-                    }
-                    Err(error) => Answer::Done(answered(&server, &name, timeout, Err(error))),
-                };
-                // The server ends with its Session, which may not wait for this thread.
-                drop(call);
-                let _ = send.send(end);
-            })
-            .ok()?;
+                    call.follow(&task, tasks == Tasks::Apart, stop, &cancel, &apart)
+                }
+                Ok(Replied::Result(result)) => {
+                    let result = cleaned(result, |text| call.process.clean(text));
+                    Answer::Done(answered(&server, &name, timeout, Ok(result)))
+                }
+                Err(error) => Answer::Done(answered(&server, &name, timeout, Err(error))),
+            };
+            // The server ends with its Session, which may not wait for this thread.
+            drop(call);
+            let _ = send.send(end);
+        }))?;
         Some(answer)
     }
 
@@ -2165,7 +2161,7 @@ impl Peer {
         cancel: Option<&Cancel>,
     ) -> Result<CallResult, Error> {
         self.restart_closed()?;
-        if let Some(call) = self.pipe_call() {
+        if let Some(mut call) = self.pipe_call() {
             let (reply, left) = call.make(name, &arguments, tool_use_id, cancel, false, false);
             let result = reply.map(|reply| match reply {
                 Replied::Result(result) => result,
@@ -2188,13 +2184,11 @@ impl Peer {
                 result
             }
             Transport::Stdio { .. } => unreachable!("made over its pipe"),
-            Transport::Http(protocol) => {
-                let result = protocol
-                    .call_http(name, arguments, tool_use_id)
-                    .map_err(|error| protocol.io.mask(error));
-                // A session that failed (401 or 403, or no reconnect) gives none.
-                self.relisted = protocol.io.relisted().after_call(protocol.io.live());
-                result.map(|result| cleaned(result, |text| protocol.io.clean(text)))
+            Transport::Http(session) => {
+                let session = Arc::downgrade(session);
+                let call = http::call(&session, name, arguments, tool_use_id, cancel, false);
+                self.relisted = call.1;
+                call.0
             }
         }
     }
@@ -2209,11 +2203,12 @@ impl Peer {
 type Frames = mpsc::SyncSender<io::Result<Value>>;
 /// The queue to the writer. Taking the sender out closes the server's input.
 type Input = Arc<Mutex<Option<mpsc::SyncSender<Vec<u8>>>>>;
+#[derive(Clone)]
 struct PipeWriter {
     lines: Input,
     broken: Arc<AtomicBool>,
     #[cfg(test)]
-    worker: Box<thread::JoinHandle<()>>,
+    worker: Arc<thread::JoinHandle<()>>,
 }
 
 impl PipeWriter {
@@ -2234,7 +2229,7 @@ impl PipeWriter {
             lines: Arc::new(Mutex::new(Some(send))),
             broken,
             #[cfg(test)]
-            worker: Box::new(_worker),
+            worker: Arc::new(_worker),
         })
     }
 }
@@ -2259,21 +2254,67 @@ impl Write for PipeWriter {
     }
 }
 
+/// What the holds on one stdio server's pipe share. Requests wait beside each other, and one of
+/// them at a time reads the server's output for all.
+#[derive(Default)]
+struct Shared {
+    /// The server's output; none once the pipe has ended.
+    frames: Mutex<Option<mpsc::Receiver<io::Result<Value>>>>,
+    /// The requests that wait, each for the server's answer and the tools listed again that no
+    /// earlier answer took up.
+    waiting: Waiting<(Value, Option<Vec<Tool>>), PipeEnd>,
+    /// The next request's ID.
+    ids: Mutex<u64>,
+    relisted: Relisted,
+}
+
+/// Why a stdio server's pipe ended.
+#[derive(Clone)]
+struct PipeEnd {
+    /// The server closed its output.
+    eof: bool,
+    why: String,
+}
+
+impl Shared {
+    /// The server's output, unless another request reads it.
+    fn output(
+        &self,
+    ) -> Option<std::sync::MutexGuard<'_, Option<mpsc::Receiver<io::Result<Value>>>>> {
+        match self.frames.try_lock() {
+            Ok(frames) => Some(frames),
+            Err(TryLockError::Poisoned(frames)) => Some(frames.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
+    /// Once the pipe has ended, releases a reader waiting to deliver a frame even if the peer is
+    /// retained. A request that still reads the output finds the end and does this after.
+    fn release(&self) {
+        if self.waiting.ended().is_some() {
+            if let Some(mut frames) = self.output() {
+                frames.take();
+            }
+        }
+    }
+}
+
+/// One hold on a stdio server's pipe, for a call or a listing of its own.
+#[derive(Clone)]
 struct Pipes<W> {
     writer: W,
     #[cfg(test)]
-    reader: Box<thread::JoinHandle<()>>,
-    frames: Option<mpsc::Receiver<io::Result<Value>>>,
+    reader: Arc<thread::JoinHandle<()>>,
+    shared: Arc<Shared>,
+    /// The tools listed again that the last answers took up.
+    listed: Option<Vec<Tool>>,
     /// Set by the server's notifications/tools/list_changed.
     mark: Arc<Mark>,
-    /// A listing after a change runs: it gives the pipe up when the mark says so.
-    yielding: bool,
     list_page: usize,
     starting: bool,
-    eof: bool,
     interactive: bool,
     cancel: Option<Cancel>,
-    /// The call that holds the pipe runs apart, so that its stop says it was aborted.
+    /// The call runs apart, so that its stop says it was aborted.
     apart: bool,
     /// Set once the Session leaves the server's Task that the pipe is asked about: the server is
     /// then not told that the question is given up.
@@ -2308,6 +2349,7 @@ trait Exchange {
     }
 }
 
+#[derive(Clone)]
 struct Protocol<T> {
     io: T,
     next_id: u64,
@@ -2395,13 +2437,15 @@ impl<W: Write> Protocol<Pipes<W>> {
             io: Pipes {
                 writer,
                 #[cfg(test)]
-                reader: Box::new(_reader),
-                frames: Some(frames),
+                reader: Arc::new(_reader),
+                shared: Arc::new(Shared {
+                    frames: Mutex::new(Some(frames)),
+                    ..Shared::default()
+                }),
+                listed: None,
                 mark,
-                yielding: false,
                 list_page: 0,
                 starting: false,
-                eof: false,
                 interactive: false,
                 cancel: None,
                 apart: false,
@@ -2723,10 +2767,13 @@ impl<T: Exchange> Protocol<T> {
 }
 
 impl<W: Write> Pipes<W> {
+    /// Ends the pipe for every hold on it: each request that waits fails with `error`.
     fn close(&mut self, error: io::Error) -> Error {
-        // Release a reader waiting to deliver a frame even if the peer is retained.
-        self.frames = None;
-        self.eof = error.kind() == io::ErrorKind::UnexpectedEof;
+        self.shared.waiting.end(PipeEnd {
+            eof: error.kind() == io::ErrorKind::UnexpectedEof,
+            why: error.to_string(),
+        });
+        self.shared.release();
         if self.starting
             && matches!(
                 error.kind(),
@@ -2739,7 +2786,7 @@ impl<W: Write> Pipes<W> {
     }
 
     fn send(&mut self, message: &Value) -> Result<(), Error> {
-        if self.frames.is_none() {
+        if self.shared.waiting.ended().is_some() {
             return Err(Error::Failed("MCP server closed its output".into()));
         }
         // Formatting a Value directly into ChildStdin writes even the opening
@@ -2748,6 +2795,106 @@ impl<W: Write> Pipes<W> {
             .write_all(format!("{message}\n").as_bytes())
             .and_then(|_| self.writer.flush())
             .map_err(|error| self.close(error))
+    }
+
+    /// Waits for the `answer` to the request `id`, reading the server's output for every request
+    /// that waits while no other one does. Its cancel tells the server that this request alone is
+    /// cancelled.
+    fn wait(
+        &mut self,
+        id: &Value,
+        answer: &mpsc::Receiver<(Value, Option<Vec<Tool>>)>,
+        deadline: Option<Instant>,
+    ) -> Result<(Value, Option<Vec<Tool>>), Error> {
+        let shared = self.shared.clone();
+        loop {
+            // While this request holds the output no other takes an answer from it.
+            let output = shared.output();
+            match answer.try_recv() {
+                Ok(answer) => return Ok(answer),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let ended = shared.waiting.ended();
+                    let why = ended.map_or("MCP reader stopped".into(), |ended| ended.why);
+                    return Err(Error::Failed(why));
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
+                let stopped = self.cancel.as_ref().is_some_and(Cancel::stopped);
+                let reason = match self.apart && stopped {
+                    true => ABORTED,
+                    false => USER_CANCEL,
+                };
+                let left = self.left.as_ref();
+                if !left.is_some_and(|left| left.load(Ordering::SeqCst)) {
+                    self.send(&cancellation(id.clone(), reason))?;
+                }
+                // Nothing waits for a late answer any more.
+                return Err(Error::Failed(CANCELLED.into()));
+            }
+            // The writer may have failed while a different frame occupied the queue.
+            self.writer.flush().map_err(|error| self.close(error))?;
+            let mut wait = READ_POLL;
+            if let Some(end) = deadline {
+                let remaining = end.checked_duration_since(Instant::now());
+                wait = wait.min(remaining.ok_or(Error::Timeout)?);
+            }
+            let Some(output) = output else {
+                match answer.recv_timeout(wait.min(PIPE_POLL)) {
+                    Ok(answer) => return Ok(answer),
+                    Err(_) => continue,
+                }
+            };
+            // Without an output the pipe has ended, which closed the channel.
+            let Some(frames) = output.as_ref() else {
+                continue;
+            };
+            match frames.recv_timeout(wait) {
+                Ok(frame) => self.dispatch(frame)?,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(Error::Failed("MCP reader stopped".into()));
+                }
+            }
+        }
+    }
+
+    /// Takes up one `frame` of the server's output: an answer goes to the request that waits for
+    /// it, one that nothing waits for is skipped, and a request of the server's is answered.
+    fn dispatch(&mut self, frame: io::Result<Value>) -> Result<(), Error> {
+        let message = frame.map_err(|error| self.close(error))?;
+        let Some(peer_id) = message.get("id") else {
+            return Ok(()); // notification
+        };
+        // The server has its own request IDs, which can coincide with ours.
+        if let Some(method) = message.get("method") {
+            let reply = match method.as_str() {
+                Some("roots/list") => {
+                    let uri = url::Url::from_file_path(&self.workspace)
+                        .map_err(|_| Error::Failed("Invalid workspace path".into()))?;
+                    json!({"result":{"roots":[{"uri":uri.as_str()}]},"jsonrpc":"2.0","id":peer_id})
+                }
+                Some("ping") => json!({"result":{},"jsonrpc":"2.0","id":peer_id}),
+                _ => json!({"error":{"code":-32601,"message":"Method not found"},
+                    "jsonrpc":"2.0","id":peer_id}),
+            };
+            return self.send(&reply);
+        }
+        if self.unanswered
+            && self.starting
+            && peer_id == PROBE_ID
+            && message.get("result").is_some()
+            && message.get("error").is_none()
+            && supports_modern(&message)
+        {
+            self.restart = true;
+            return Err(Error::Failed("Late MCP discovery".into()));
+        }
+        if let Some(waiting) = self.shared.waiting.take(peer_id) {
+            // Taken with the answer: a list that comes after it is a later call's.
+            let _ = waiting.send((message, self.shared.relisted.take()));
+        }
+        Ok(())
     }
 }
 
@@ -2781,6 +2928,15 @@ impl<W: Write> Exchange for Pipes<W> {
         }
     }
 
+    /// One counter for every hold on the pipe.
+    fn allocate(&mut self, next: &mut u64) -> u64 {
+        let mut ids = lock(&self.shared.ids);
+        let id = (*ids).max(*next);
+        *ids = id + 1;
+        *next = id + 1;
+        id
+    }
+
     /// Print mode's connection has nobody to answer.
     fn answer_input(&self, method: &str) -> Option<Value> {
         cancelled_question(method).filter(|_| !self.interactive)
@@ -2800,7 +2956,6 @@ impl<W: Write> Exchange for Pipes<W> {
         }
     }
 
-    /// The server has its own request IDs, which can coincide with ours.
     fn exchange(&mut self, request: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
         if deadline.is_some() {
             let mut step = self.step.lock().unwrap_or_else(|e| e.into_inner());
@@ -2815,88 +2970,21 @@ impl<W: Write> Exchange for Pipes<W> {
                 _ => "request".into(),
             };
         }
-        self.send(request)?;
         let Some(id) = request.get("id") else {
-            return Ok(Value::Null);
+            return self.send(request).map(|()| Value::Null);
         };
-        loop {
-            if self.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
-                let stopped = self.cancel.as_ref().is_some_and(Cancel::stopped);
-                let reason = match self.apart && stopped {
-                    true => ABORTED,
-                    false => USER_CANCEL,
-                };
-                let left = self.left.as_ref();
-                if !left.is_some_and(|left| left.load(Ordering::SeqCst)) {
-                    self.send(&cancellation(id.clone(), reason))?;
-                }
-                // A late reply has this id and is skipped by the next exchange.
-                return Err(Error::Failed(CANCELLED.into()));
-            }
-            if self.yielding && self.mark.interrupted() {
-                return Err(Error::Failed("MCP listing gave the pipe up".into()));
-            }
-            // The writer may have failed while a different frame occupied the queue.
-            self.writer.flush().map_err(|error| self.close(error))?;
-            let frames = self.frames.as_ref().expect("send checked the open pipe");
-            let frame = match deadline {
-                Some(end) => {
-                    let remaining = end
-                        .checked_duration_since(Instant::now())
-                        .ok_or(Error::Timeout)?;
-                    let wait = match self.yielding || self.cancel.is_some() {
-                        true => remaining.min(YIELD_POLL),
-                        false => remaining,
-                    };
-                    match frames.recv_timeout(wait) {
-                        Ok(frame) => frame,
-                        Err(mpsc::RecvTimeoutError::Timeout) if wait < remaining => continue,
-                        Err(mpsc::RecvTimeoutError::Timeout) => return Err(Error::Timeout),
-                        Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            return Err(Error::Failed("MCP reader stopped".into()))
-                        }
-                    }
-                }
-                None if self.cancel.is_some() => match frames.recv_timeout(YIELD_POLL) {
-                    Ok(frame) => frame,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        return Err(Error::Failed("MCP reader stopped".into()))
-                    }
-                },
-                None => frames
-                    .recv()
-                    .map_err(|_| Error::Failed("MCP reader stopped".into()))?,
-            };
-            let message = frame.map_err(|error| self.close(error))?;
-            let Some(peer_id) = message.get("id") else {
-                continue; // notification
-            };
-            if let Some(method) = message.get("method") {
-                let reply = match method.as_str() {
-                    Some("roots/list") => {
-                        let uri = url::Url::from_file_path(&self.workspace)
-                            .map_err(|_| Error::Failed("Invalid workspace path".into()))?;
-                        json!({"result":{"roots":[{"uri":uri.as_str()}]},"jsonrpc":"2.0","id":peer_id})
-                    }
-                    Some("ping") => json!({"result":{},"jsonrpc":"2.0","id":peer_id}),
-                    _ => json!({"error":{"code":-32601,"message":"Method not found"},
-                        "jsonrpc":"2.0","id":peer_id}),
-                };
-                self.send(&reply)?;
-            } else if self.unanswered
-                && peer_id == PROBE_ID
-                && message.get("result").is_some()
-                && message.get("error").is_none()
-                && supports_modern(&message)
-                && deadline.is_some()
-            {
-                self.restart = true;
-                return Err(Error::Failed("Late MCP discovery".into()));
-            } else if peer_id == id {
-                return Ok(message);
-            }
-        }
+        let answer = self.shared.waiting.enter(id);
+        let sent = self.send(request);
+        let answered = sent.and_then(|()| self.wait(id, &answer, deadline));
+        self.shared.waiting.take(id);
+        self.shared.release();
+        let (reply, listed) = match answered {
+            Ok((message, listed)) => (Ok(message), listed),
+            // The answer may have come as the request was given up: what it took up is kept.
+            Err(error) => (Err(error), answer.recv().ok().and_then(|late| late.1)),
+        };
+        self.listed = listed.or(self.listed.take());
+        reply
     }
 }
 
@@ -3679,6 +3767,257 @@ mod tests {
                 assert!(request["params"].get("inputResponses").is_none());
             }
         }
+    }
+
+    /// An answer that another request reads just as its own is given up took up the tools listed
+    /// again before it: they are kept for the next call.
+    #[test]
+    fn an_answer_that_comes_as_its_call_is_given_up_leaves_the_tools_listed_again() {
+        /// Gives each request its answer as the server is told that it is cancelled, as the hold
+        /// that reads the output for all may.
+        #[derive(Clone, Default)]
+        struct Late(Arc<std::sync::OnceLock<Arc<Shared>>>);
+        impl Write for Late {
+            fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+                let message: Value = serde_json::from_slice(line).unwrap();
+                if message["method"] == "notifications/cancelled" {
+                    let shared = self.0.get().unwrap();
+                    let id = &message["params"]["requestId"];
+                    let waiting = shared.waiting.take(id).expect("the request waits");
+                    let answer = (json!({"result":{}}), shared.relisted.take());
+                    waiting.send(answer).unwrap();
+                }
+                Ok(line.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let late = Late::default();
+        let mut protocol = recorded(b"", late.clone(), workspace());
+        let shared = protocol.io.shared.clone();
+        let _ = late.0.set(shared.clone());
+        shared.relisted.store(vec![Tool {
+            name: "late".into(),
+            title: None,
+            description: None,
+            input_schema: json!({}),
+        }]);
+        let cancel = Cancel::default();
+        cancel.cancel();
+        protocol.io.cancel = Some(cancel);
+        let given_up = protocol.request("tools/call", None, None);
+        assert_eq!(given_up, Err(Error::Failed(CANCELLED.into())));
+        let listed = protocol.io.listed.expect("the list is kept");
+        assert_eq!(listed[0].name, "late");
+    }
+
+    /// A stdio server's pipe with the test as the server: the messages it gets, until the test
+    /// drops them, and what it writes.
+    fn piped() -> (StdioProtocol, mpsc::Receiver<Value>, io::PipeWriter) {
+        struct Input(mpsc::Sender<Value>);
+        impl Write for Input {
+            fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+                let sent = self.0.send(serde_json::from_slice(line).unwrap());
+                sent.map_err(|_| io::ErrorKind::BrokenPipe)?;
+                Ok(line.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (send, sent) = mpsc::channel();
+        let (output, server) = io::pipe().unwrap();
+        let writer = |errors| PipeWriter::start(Input(send), errors);
+        let protocol = Protocol::new(io::BufReader::new(output), writer, workspace());
+        (protocol.unwrap(), sent, server)
+    }
+
+    /// How a request ended, with the names of the tools listed again that it took up.
+    type Ended = (Result<Value, Error>, Option<Vec<String>>);
+
+    /// Makes a call on a hold of its own: where its end comes.
+    fn ask(
+        protocol: &StdioProtocol,
+        cancel: &Cancel,
+        limit: Option<Duration>,
+    ) -> mpsc::Receiver<Ended> {
+        let mut hold = protocol.clone();
+        hold.io.cancel = Some(cancel.clone());
+        let (send, ended) = mpsc::channel();
+        thread::spawn(move || {
+            let reply = hold.request(
+                "tools/call",
+                None,
+                limit.map(|limit| Instant::now() + limit),
+            );
+            let listed = hold.io.listed.take();
+            let names = listed.map(|tools| tools.into_iter().map(|tool| tool.name).collect());
+            let _ = send.send((reply, names));
+        });
+        ended
+    }
+
+    /// The next of what `from` gives, within five seconds.
+    fn next<T>(from: &mpsc::Receiver<T>) -> T {
+        from.recv_timeout(Duration::from_secs(5)).expect("it comes")
+    }
+
+    fn reaches(state: impl Fn() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !state() {
+            assert!(Instant::now() < limit, "the expected state is not reached");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The answer to the `request` the server got, with its ID as the result.
+    fn echo(request: &Value) -> String {
+        format!(
+            "{}\n",
+            json!({"id":request["id"],"result":{"of":request["id"]}})
+        )
+    }
+
+    /// The end of a call that got its answer of [`echo`].
+    fn echoed(request: &Value) -> Ended {
+        (Ok(json!({"of":request["id"]})), None)
+    }
+
+    /// One request reads the server's output for all. However it leaves, by its answer, its
+    /// cancel or its time limit, the other one gets its own answer, and the late answer to a
+    /// request that was given up is skipped.
+    #[test]
+    fn a_request_that_leaves_hands_the_reading_to_the_other() {
+        for (limit, cancelled) in [
+            (None, false),
+            (None, true),
+            (Some(Duration::from_millis(200)), false),
+        ] {
+            let (protocol, sent, mut server) = piped();
+            let (own, other) = (Cancel::default(), Cancel::default());
+            let reading = ask(&protocol, &own, limit);
+            let first = next(&sent);
+            let waiting = ask(&protocol, &other, None);
+            let second = next(&sent);
+            let answers = echo(&first) + &echo(&second);
+            if cancelled {
+                own.cancel();
+            }
+            if cancelled || limit.is_some() {
+                let given_up = match cancelled {
+                    true => Error::Failed(CANCELLED.into()),
+                    false => Error::Timeout,
+                };
+                assert_eq!(next(&reading), (Err(given_up), None));
+                server.write_all(answers.as_bytes()).unwrap();
+            } else {
+                server.write_all(answers.as_bytes()).unwrap();
+                assert_eq!(next(&reading), echoed(&first));
+            }
+            assert_eq!(next(&waiting), echoed(&second));
+        }
+    }
+
+    /// The end of a server's pipe fails the requests that wait and every later one, and ends the
+    /// thread that reads the output, although holds on the pipe stay: when the output ends, and
+    /// when one request finds the input broken while another reads what the server writes on.
+    #[test]
+    fn the_end_of_a_servers_pipe_ends_its_requests_and_its_reader() {
+        for broken in [false, true] {
+            let (protocol, sent, mut server) = piped();
+            let cancel = Cancel::default();
+            let reading = ask(&protocol, &cancel, None);
+            next(&sent);
+            let (waiting, server) = if broken {
+                drop(sent);
+                let line = b"{\"id\":\"other\",\"result\":{}}\n";
+                let server = thread::spawn(move || while server.write_all(line).is_ok() {});
+                (ask(&protocol, &cancel, None), Some(server))
+            } else {
+                let waiting = ask(&protocol, &cancel, None);
+                next(&sent);
+                drop(server);
+                (waiting, None)
+            };
+            for ended in [&reading, &waiting] {
+                assert!(next(ended).0.is_err());
+            }
+            let closed = Error::Failed("MCP server closed its output".into());
+            assert_eq!(next(&ask(&protocol, &cancel, None)).0, Err(closed));
+            reaches(|| protocol.io.reader.is_finished());
+            reaches(|| server.as_ref().is_none_or(|server| server.is_finished()));
+        }
+    }
+
+    /// With calls beside each other, the tools listed again are taken up once, by the first call
+    /// answered after the list, never by one answered before it. A listing that fails keeps them,
+    /// and a later notification lists again.
+    #[test]
+    fn the_tools_listed_again_go_to_the_next_call_that_is_answered() {
+        let (protocol, sent, mut server) = piped();
+        let shared = protocol.io.shared.clone();
+        protocol.io.mark.update(|state| state.listed = true);
+        relist_stdio(protocol.clone());
+        let cancel = Cancel::default();
+        let call = || {
+            let ended = ask(&protocol, &cancel, None);
+            (ended, next(&sent))
+        };
+        let (first, second) = (call(), call());
+        let mut tell = |line: String| server.write_all(line.as_bytes()).unwrap();
+        let changed = json!({"method":"notifications/tools/list_changed"});
+        let list = |names: &[&str]| -> Value {
+            let tools = names.iter().map(|name| json!({"name":name}));
+            json!({"tools":tools.collect::<Vec<_>>()})
+        };
+        tell(echo(&first.1));
+        assert_eq!(next(&first.0), echoed(&first.1));
+
+        tell(format!("{changed}\n"));
+        let listing = next(&sent);
+        tell(format!(
+            "{}\n",
+            json!({"id":listing["id"],"result":list(&["one"])})
+        ));
+        reaches(|| shared.relisted.names().is_some());
+        tell(format!("{changed}\n"));
+        let failing = next(&sent);
+        let refused = json!({"id":failing["id"],"error":{"code":-32603,"message":"no"}});
+        tell(format!("{refused}\n{changed}\n"));
+        // The next listing begins once the failed one has ended.
+        let listing = next(&sent);
+        assert_eq!(listing["method"], "tools/list");
+        tell(echo(&second.1));
+        let names = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+        assert_eq!(next(&second.0), (echoed(&second.1).0, names(&["one"])));
+
+        tell(format!(
+            "{}\n",
+            json!({"id":listing["id"],"result":list(&["one", "two"])})
+        ));
+        reaches(|| shared.relisted.names().is_some());
+        for taken in [names(&["one", "two"]), None] {
+            let (ended, request) = call();
+            tell(echo(&request));
+            assert_eq!(next(&ended), (echoed(&request).0, taken));
+        }
+        protocol.io.mark.update(|state| state.closed = true);
+    }
+
+    /// The tools listed again once a call was answered are a later call's, also when the call
+    /// has not taken its answer from the request that read it yet
+    /// (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule).
+    #[test]
+    fn the_tools_listed_after_an_answer_are_a_later_calls() {
+        let mut pipe = recorded(b"", io::sink(), workspace()).io;
+        let id = json!(0);
+        let answer = pipe.shared.waiting.enter(&id);
+        pipe.dispatch(Ok(json!({"id":id,"result":{}}))).unwrap();
+        pipe.shared.relisted.store(Vec::new());
+        let (_, listed) = pipe.wait(&id, &answer, None).unwrap();
+        assert!(listed.is_none());
+        assert!(pipe.shared.relisted.names().is_some());
     }
 
     /// A call cancelled after its server asked and before it is made again sends the server

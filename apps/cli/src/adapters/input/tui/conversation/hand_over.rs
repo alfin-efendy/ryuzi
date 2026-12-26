@@ -539,7 +539,7 @@ fn not_opened(reason: &str) -> Entry {
 }
 
 /// The text a person typed in `message`, when it is a prompt: not a command kept for the Model,
-/// nor a reminder or a tool's result.
+/// nor a reminder, a tool's result or what another agent sent.
 fn typed(message: &Message) -> Option<String> {
     let text = match message {
         Message::User(text) => text,
@@ -549,7 +549,7 @@ fn typed(message: &Message) -> Option<String> {
         })?,
         _ => return None,
     };
-    (!text.starts_with('<')).then(|| text.clone())
+    (!text.starts_with('<') && peers::replayed(text).is_none()).then(|| text.clone())
 }
 
 /// The last text of a reply in `message`.

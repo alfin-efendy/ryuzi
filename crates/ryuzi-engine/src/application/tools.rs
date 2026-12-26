@@ -4650,6 +4650,7 @@ mod tests {
                     | Step::AgentAnswered(..)
                     | Step::AgentPart(_)
                     | Step::AgentReply(..)
+                    | Step::Messaged(..)
                     | Step::AgentSpent(_) => unreachable!("no sub-agent"),
                     Step::Stopped(_) => "stopped".to_owned(),
                     Step::Began(_) => "began".to_owned(),

@@ -564,7 +564,7 @@ impl Conversation {
         }
         self.workflows.take_up();
         // A finished Turn's completion row, which the journal keeps for a reopened transcript.
-        let worked = |conversation: &mut Conversation| {
+        let worked = |conversation: &mut Conversation, transcript: &[Entry]| {
             let clock = conversation.preferences.clock(false);
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
@@ -573,7 +573,9 @@ impl Conversation {
                 conversation.workflows.pending(),
             );
             match workflows::waiting_row(agents, runs) {
-                Some(row) if runs == 0 => return Some(Entry::Row(row)),
+                Some(row) if runs == 0 => {
+                    return (!peers::still_waits(transcript, &row)).then_some(Entry::Row(row))
+                }
                 Some(row) => {
                     return Some(Entry::Waiting {
                         row,
@@ -672,11 +674,13 @@ impl Conversation {
                     .any(|m| matches!(m, Message::UserBlocks(_) | Message::System(_))) =>
             {
                 self.chat.finish_with(turn.messages);
-                transcript.extend(worked(self));
+                let row = worked(self, transcript);
+                transcript.extend(row);
             }
             Ok(_) => {
                 self.chat.finish(&reply);
-                transcript.extend(worked(self));
+                let row = worked(self, transcript);
+                transcript.extend(row);
             }
             Err(error) => {
                 self.check_go_access();

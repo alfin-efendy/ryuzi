@@ -311,6 +311,8 @@ struct AgentView {
     draft: Draft,
     cleared: Option<String>,
     notice: Notice,
+    /// What the notice was before a [`Notice::Said`] that came by itself took its place.
+    covered: Notice,
     removals: removal::Removals,
     replies: reply::Replies,
     /// How many of the stops, removals and replies asked for have no answer yet.
@@ -337,6 +339,7 @@ impl AgentView {
             draft: Draft::default(),
             cleared: None,
             notice: Notice::None,
+            covered: Notice::None,
             removals: removal::Removals::default(),
             replies: reply::Replies::default(),
             unanswered: 0,
@@ -477,12 +480,29 @@ impl AgentView {
         Entered::Open(short)
     }
 
+    /// Shows `said`, what came by itself of something asked for before: a first Ctrl+C or Escape
+    /// still counts.
+    fn say(&mut self, said: String) {
+        let before = std::mem::replace(&mut self.notice, Notice::Said(said));
+        if !matches!(before, Notice::Said(_)) {
+            self.covered = before;
+        }
+    }
+
+    /// The notice the last key left.
+    fn pressed(&self) -> &Notice {
+        match self.notice {
+            Notice::Said(_) => &self.covered,
+            _ => &self.notice,
+        }
+    }
+
     /// Takes Ctrl+C; whether it is the second within the exit window. As in the shell, presses are
     /// paired by when they arrived, not by when the view, which reads files between two frames,
     /// takes them up.
     fn second_ctrl_c(&mut self, console: &Console) -> bool {
         let read = console.last_read;
-        if matches!(self.notice, Notice::Exit(since) if read < since + EXIT_WINDOW) {
+        if matches!(self.pressed(), Notice::Exit(since) if read < *since + EXIT_WINDOW) {
             return true;
         }
         self.notice = Notice::Exit(read);
@@ -492,8 +512,8 @@ impl AgentView {
     /// Takes Escape with a draft: the second within the exit window clears it.
     fn escape_draft(&mut self, console: &Console) {
         let read = console.last_read;
-        self.notice = match self.notice {
-            Notice::Clear(since) if read < since + EXIT_WINDOW => {
+        self.notice = match self.pressed() {
+            Notice::Clear(since) if read < *since + EXIT_WINDOW => {
                 self.cleared = Some(self.draft.text());
                 self.draft.clear();
                 Notice::Cleared
@@ -535,7 +555,7 @@ impl AgentView {
             Ok(()) => true,
             Err(why) => {
                 self.opening = None;
-                self.notice = Notice::Said(why);
+                self.say(why);
                 false
             }
         }
@@ -617,7 +637,7 @@ impl AgentView {
     fn answer(&mut self, short: &str, failure: Option<String>) {
         self.pending.retain(|row| row.short != short);
         if let Some(reason) = failure {
-            self.notice = Notice::Said(reason);
+            self.say(reason);
         }
     }
 
@@ -2301,6 +2321,40 @@ mod tests {
             console.last_read = start + Duration::from_millis(gap);
             assert_eq!(view.second_ctrl_c(&console), paired, "Ctrl+C, {gap} ms");
         }
+    }
+
+    /// What came of something asked for before can arrive between two presses, as the end of a
+    /// removal does: it shows, and the second press is still the second.
+    #[test]
+    fn an_answer_between_two_presses_does_not_part_them() {
+        let start = Instant::now();
+        let later = start + Duration::from_millis(300);
+        let mut console = terminal::scripted("");
+        let mut view = view();
+        console.last_read = start;
+        assert!(!view.second_ctrl_c(&console));
+        view.answer("a", Some("Couldn't start".into()));
+        view.answer("b", Some("Couldn't start either".into()));
+        assert_eq!(shown(&view, 0, later)[39], "  Couldn't start either");
+        console.last_read = later;
+        assert!(view.second_ctrl_c(&console));
+
+        view.draft.insert("draft");
+        console.last_read = start;
+        view.escape_draft(&console);
+        view.answer("a", Some("Couldn't start".into()));
+        console.last_read = later;
+        view.escape_draft(&console);
+        assert!(view.draft.is_empty());
+
+        // A key between them parts them.
+        view.update(filtered(false));
+        console.last_read = start;
+        assert!(!view.second_ctrl_c(&console));
+        view.step(true);
+        view.answer("a", Some("Couldn't start".into()));
+        console.last_read = later;
+        assert!(!view.second_ctrl_c(&console));
     }
 
     #[test]

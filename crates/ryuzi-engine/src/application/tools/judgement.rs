@@ -477,6 +477,13 @@ impl Judgement {
         self.teams && self.team_block.is_none()
     }
 
+    /// SendMessage as this conversation is offered it. A sub-agent reaches the main conversation by
+    /// its name, but a teammate its lead.
+    pub(super) fn send_spec(&self) -> ToolSpec {
+        let by_agent = matches!(self.agents, agent::Scope::Child(_)) && self.teammate.is_none();
+        messaging::send_spec(self.takes_protocol(), by_agent)
+    }
+
     /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
     /// list while the existing permission checks still govern every call. With tool search
     /// off, server tools follow the built-in tools in server configuration order
@@ -514,10 +521,8 @@ impl Judgement {
         if self.teams {
             spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
         }
-        if self.takes_protocol() {
-            if let Some(send) = tools.iter_mut().find(|t| t.name == messaging::SEND.name) {
-                *send = messaging::SEND_TEAMED;
-            }
+        if let Some(send) = (tools.iter_mut()).find(|tool| tool.name == messaging::SEND.name) {
+            *send = self.send_spec();
         }
         if self.team_block.is_some() {
             spec = Some(super::team::nameless(spec.unwrap_or(agent::SPEC)));
@@ -1105,7 +1110,8 @@ impl<E: Effects> Actions<E> {
     /// Drops the read state that belonged to the previous Session. Its grants stay, as the
     /// comparator keeps them through /clear: the mode, the Session's allow rules and every
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
-    /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
+    /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day). The sub-agents that run go
+    /// on unlisted, and what they send the main conversation reaches the next one.
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
         // The observers at work go on with what they were sent, and the new conversation gets its
@@ -1114,10 +1120,9 @@ impl<E: Effects> Actions<E> {
         if let Some(observing) = &self.agents.observing {
             observing.retire();
         }
-        self.agents.listed.clear();
         // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
         self.agents.team.stop_all();
-        self.agents.names = Default::default();
+        self.agents.known = Default::default();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();
