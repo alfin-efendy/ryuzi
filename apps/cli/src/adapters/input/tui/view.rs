@@ -808,9 +808,14 @@ pub enum Entry {
         title: String,
         parts: Vec<Part>,
     },
-    /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
-    /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
-    Cut(String),
+    /// A monitor's event: its `row`, cut at the screen's edge with '…' when it is wider
+    /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row), and
+    /// `whole`, which the detailed transcript shows instead: the monitor's name and the event's
+    /// lines under it (fixtures/terminal/reopened-call-kinds-120x100.json, told).
+    Event {
+        row: String,
+        whole: String,
+    },
     /// A message another Session sent, under the name it gives: its first line, drawn dim, and
     /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
     /// chunk-9pcrr9y5.js `q`; read from the source and not measured). A teammate's message, and the
@@ -866,7 +871,6 @@ pub enum Entry {
         summary: String,
         title: String,
         result: Vec<String>,
-        loaded: Vec<String>,
     },
     /// A Workflow call (F12 R66): its row, the row the detailed transcript shows in its place,
     /// the Task whose run its result rows follow while that run is listed, and those rows.
@@ -1059,9 +1063,8 @@ impl Entry {
                 summary,
                 title,
                 result,
-                loaded,
             } => {
-                let mut laid = if verbose || (classic && title.starts_with("● Bash(")) {
+                if verbose || (classic && title.starts_with("● Bash(")) {
                     let apart = match alone {
                         Alone::No => false,
                         Alone::Commands => title.starts_with("● Bash("),
@@ -1072,11 +1075,7 @@ impl Entry {
                     vec![format!("{summary} (ctrl+o to expand)")].into()
                 } else {
                     vec![summary.clone()].into()
-                };
-                for file in loaded {
-                    laid.push(format!("  ⎿ \u{a0}Loaded {file}"));
                 }
-                laid
             }
             Entry::Row(row) => vec![row.clone()].into(),
             Entry::Waiting {
@@ -1096,7 +1095,7 @@ impl Entry {
                 laid
             }
             Entry::Framed { title, parts } => framed(title, parts, width).into(),
-            Entry::Cut(row) => vec![cut(row, width)].into(),
+            Entry::Event { row, .. } if !verbose => vec![cut(row, width)].into(),
             Entry::PeerMessage {
                 name,
                 summary: Some(_),
@@ -1139,7 +1138,7 @@ impl Entry {
                 let text = format!("Message from @{name}{preview} (ctrl+o to expand)");
                 Laid::wrapped(&text, width.saturating_sub(2), "› ", "  ")
             }
-            Entry::Wrapped(row) => {
+            Entry::Wrapped(row) | Entry::Event { whole: row, .. } => {
                 // Lines of its own after the first start two cells in: a teammate's result
                 // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
                 let (row, under) = (row.split_once('\n'))
@@ -1473,8 +1472,18 @@ fn other_call(entry: &Entry) -> Option<bool> {
 /// The errors of tools Ryuzi lacks that joined a call's rows are failed calls of their own.
 fn sum(entry: &Entry, counts: &mut grouped::Counts) -> Option<usize> {
     if let Entry::Group(members) = entry {
+        // One that a call which did not run ends keeps its rows, as such a call's do alone.
+        if members
+            .iter()
+            .any(|member| member.kind == grouped::Kind::NotRun)
+        {
+            return None;
+        }
         counts.add(members.iter());
         return Some(1);
+    }
+    if matches!(entry, Entry::Refusal(row) if grouped::is_loaded(row)) {
+        return Some(0);
     }
     if let Some((added, removed)) = changed_lines(entry) {
         counts.edits += 1;
@@ -1581,7 +1590,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             summary: Some(_), ..
         }
         | Entry::Framed { .. }
-        | Entry::Cut(_)
+        | Entry::Event { .. }
         | Entry::Rows(_)
         | Entry::OwnCall { .. }
         | Entry::Answered { .. } => roles.fill(Role::Calls),
@@ -1671,7 +1680,10 @@ pub fn export(
                     })
                     .collect(),
             },
-            Entry::Cut(row) => Entry::Cut(redact(row)),
+            Entry::Event { row, whole } => Entry::Event {
+                row: redact(row),
+                whole: redact(whole),
+            },
             Entry::PeerMessage {
                 name,
                 summary,
@@ -1852,6 +1864,18 @@ struct DrawnEdit {
 
 pub(super) fn set_max_prose_width(width: Option<usize>) {
     MAX_PROSE_WIDTH.set(width);
+}
+
+/// A thinking's rows in the detailed transcript: its markdown as a reply's, `∴ ` before the first
+/// (fixtures/terminal/thinking-with-calls-120x40.json, main-long `detail`).
+pub(super) fn thought_rows(text: &str, width: usize) -> Laid {
+    let mut laid = reply_rows(text, width, None);
+    if let Some(row) = laid.rows.first_mut() {
+        if let Some(rest) = row.strip_prefix("● ") {
+            *row = format!("∴ {rest}");
+        }
+    }
+    laid
 }
 
 /// A reply's rows on a screen `width` columns wide: its markdown in a column two cells in, its
@@ -2901,6 +2925,22 @@ impl Frame<'_> {
                     hidden = 0;
                     &rendered
                 }
+                // The focus view names no file a read attached (reopened-call-kinds-120x100.json,
+                // loaded-focus).
+                (Entry::Refusal(row), _)
+                    if self.focus && !self.detailed && grouped::is_loaded(row) =>
+                {
+                    continue
+                }
+                (Entry::Group(members), _)
+                    if self.focus
+                        && !self.detailed
+                        && members.iter().any(|m| m.kind == grouped::Kind::Loaded) =>
+                {
+                    let calls = members.iter().filter(|m| m.kind != grouped::Kind::Loaded);
+                    rendered = Entry::Group(calls.cloned().collect());
+                    &rendered
+                }
                 (Entry::Folded(folded), _) if self.detailed => folded,
                 (Entry::CallError { detail, .. }, _) if self.detailed => {
                     rendered = Entry::ToolError(detail.clone());
@@ -3038,7 +3078,7 @@ impl Frame<'_> {
                     } else {
                         None
                     };
-                    let entry = preview.as_ref().unwrap_or(entry);
+                    let entry = preview.as_ref().map_or(entry, |(preview, _)| preview);
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
                     // A missing tool's errors stand under the change, outside what a click opens.
                     let errors = match entry {
@@ -6155,12 +6195,20 @@ pub(super) mod tests {
     /// call does there (chunk-95501bc6.js, `expandRows`), and wraps under its parenthesis.
     #[test]
     fn a_read_that_loaded_files_wraps_under_its_parenthesis_in_the_detailed_transcript() {
-        let transcript = [Entry::Tool {
-            summary: "  Read 1 file".into(),
-            title: format!("● Read({})", "n".repeat(150)),
-            result: vec!["Read 2 lines".into()],
-            loaded: vec!["AGENTS.md".into()],
-        }];
+        let read = grouped::Folded {
+            id: "r".into(),
+            kind: grouped::Kind::Read,
+            path: None,
+            failed: false,
+            detail: Some((
+                format!("● Read({})", "n".repeat(150)),
+                vec!["Read 2 lines".into()],
+            )),
+        };
+        let transcript = [Entry::Group(vec![
+            read,
+            grouped::Folded::loaded("AGENTS.md"),
+        ])];
         let second_row = |detailed| {
             let frame = Frame {
                 workspace: "w",

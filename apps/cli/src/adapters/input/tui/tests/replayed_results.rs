@@ -263,13 +263,13 @@ fn a_reopened_denied_declined_or_interrupted_edit_keeps_its_rows() {
     }
 }
 
-/// A journal that kept no change of the file for the call draws it as any call that ran.
+/// A call whose change the journal does not give keeps its row alone.
 #[test]
 fn a_reopened_call_without_a_recorded_change_keeps_its_row() {
     let result = ToolResult::ran("call", "The file has been updated.", None);
     assert_eq!(
         unrecorded("Edit", edit_of_note(), result),
-        [Entry::Row("  Ran 1 call".into())]
+        [Entry::Rows(vec!["● Update(note.txt)".into()])]
     );
 }
 

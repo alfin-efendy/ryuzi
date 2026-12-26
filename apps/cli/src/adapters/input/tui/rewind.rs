@@ -2,6 +2,7 @@
 use std::time::Instant;
 
 use super::draft::Draft;
+use super::grouped::Kind;
 use super::keys::Key;
 use super::option_clicks::Options;
 use super::view::Entry as Transcript;
@@ -435,18 +436,25 @@ pub(super) fn saved_line(location: &str) -> String {
     format!("Earlier messages are saved in {location}")
 }
 
-/// The first entry that a compaction keeps: the one that draws `reply`, the
-/// Model's last message ([`crate::domain::journal::shown_reply`]), or the end when that message
-/// leaves the screen too. A message without words starts at its last call that ran, or at the row
-/// of one that did not.
-pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> usize {
-    let (mut words, mut calls) = (0, false);
+/// Where what a compaction keeps starts among `entries`, all that draws `reply`, the Model's last
+/// message ([`crate::domain::journal::shown_reply`]): the entry and, in a group, the member; or
+/// the end when that message leaves the screen too. The thinking a message begins with is its
+/// first row (fixtures/context/compact-detail-thinking-120x40.json).
+pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> (usize, usize) {
+    let (mut words, mut thoughts, mut calls) = (0, 0, Vec::new());
     match reply {
         Some(Message::AssistantBlocks(blocks)) => {
             for block in blocks {
                 match block {
                     Content::Text(text) => words += usize::from(!text.trim().is_empty()),
-                    Content::ToolUse(_) => calls = true,
+                    // Its last words tell where a message starts, but for what came before them.
+                    _ if words > 0 => {}
+                    Content::Thinking {
+                        thinking,
+                        took: Some(_),
+                        ..
+                    } => thoughts += usize::from(!thinking.trim().is_empty()),
+                    Content::ToolUse(call) => calls.push(call),
                     _ => {}
                 }
             }
@@ -459,44 +467,88 @@ pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> usize {
         Transcript::Folded(entry) => matches!(**entry, Transcript::Reply { .. }),
         entry => matches!(entry, Transcript::Reply { .. }),
     };
-    let at = if words > 0 {
+    let mut start = (entries.len(), 0);
+    if words > 0 {
         let mut replies = (0..entries.len()).rev().filter(|&at| replied(&entries[at]));
-        replies.nth(words - 1)
-    } else if calls {
-        // The words of a reply and a group of other calls end the rows of an earlier message.
-        let earlier = entries.iter().rposition(|entry| match entry {
-            Transcript::Group(members) => !members.iter().any(|call| calls_in(reply, call)),
-            entry => replied(entry),
-        });
-        let from = earlier.map_or(0, |at| at + 1);
-        let ran = |entry: &Transcript| {
-            matches!(
-                entry,
-                Transcript::Group(_)
-                    | Transcript::SuccessfulCall(_)
-                    | Transcript::Answered { .. }
-                    | Transcript::FileChange { .. }
-                    | Transcript::FileError { .. }
-                    | Transcript::Tool { .. }
-                    | Transcript::Workflow { .. }
-                    | Transcript::Agent { .. }
-                    | Transcript::ApprovedPlan { .. }
-                    | Transcript::RejectedPlan { .. }
-            )
+        let Some(first) = replies.nth(words - 1) else {
+            return start;
         };
-        let rows = &entries[from..];
-        let not_run = |entry: &Transcript| matches!(entry, Transcript::Rows(_));
-        let shown = (rows.iter().rposition(ran)).or_else(|| rows.iter().rposition(not_run));
-        shown.map(|at| from + at)
-    } else {
-        None
+        start = (first, 0);
+        // The history has a Turn without calls as its words alone: the thinking right above them
+        // is of the same message.
+        if let (Some(Message::Assistant(_)), Some(Transcript::Group(members))) =
+            (reply, entries[..first].last())
+        {
+            let above = members.iter().rev();
+            thoughts = above.take_while(|member| member.is_thought()).count();
+        }
+    }
+    // The calls in a group have their IDs there. Of the others that leave rows only the number is
+    // known.
+    let members = || {
+        entries.iter().flat_map(|entry| match entry {
+            Transcript::Group(members) => members.as_slice(),
+            _ => &[],
+        })
     };
-    at.unwrap_or(entries.len())
+    calls.retain(|call| leaves_rows(&call.name));
+    let all = calls.len();
+    calls.retain(|call| members().any(|member| member.id == call.id));
+    let mut joined = calls.len();
+    let mut alone = all - joined;
+    for (at, entry) in entries[..start.0].iter().enumerate().rev() {
+        if thoughts + joined + alone == 0 {
+            break;
+        }
+        match entry {
+            Transcript::Group(members) => {
+                for (member, call) in members.iter().enumerate().rev() {
+                    if call.is_thought() && thoughts > 0 {
+                        thoughts -= 1;
+                    } else if makes_call(reply, &call.id) {
+                        joined = joined.saturating_sub(1);
+                    } else if call.kind == Kind::Loaded {
+                        continue;
+                    } else {
+                        return start;
+                    }
+                    start = (at, member);
+                }
+            }
+            entry if replied(entry) => break,
+            entry if alone > 0 && draws_call(entry) => {
+                alone -= 1;
+                start = (at, 0);
+            }
+            _ => {}
+        }
+    }
+    start
 }
 
-/// Whether `reply` made the call that a group folded as `member`.
-fn calls_in(reply: Option<&Message>, member: &super::grouped::Folded) -> bool {
-    makes_call(reply, &member.id)
+/// Whether a call of `tool` leaves something in the transcript.
+fn leaves_rows(tool: &str) -> bool {
+    !matches!(
+        tool,
+        "ToolSearch" | "ListAgents" | "SendMessage" | "ScheduleWakeup"
+    )
+}
+
+/// Whether `entry` is of the kinds that draw one call, which ran or did not.
+fn draws_call(entry: &Transcript) -> bool {
+    matches!(
+        entry,
+        Transcript::Rows(_)
+            | Transcript::SuccessfulCall(_)
+            | Transcript::Answered { .. }
+            | Transcript::FileChange { .. }
+            | Transcript::FileError { .. }
+            | Transcript::Tool { .. }
+            | Transcript::Workflow { .. }
+            | Transcript::Agent { .. }
+            | Transcript::ApprovedPlan { .. }
+            | Transcript::RejectedPlan { .. }
+    )
 }
 
 /// Whether `reply` made the call `id`.
@@ -506,13 +558,44 @@ pub(super) fn makes_call(reply: Option<&Message>, id: &str) -> bool {
     ))
 }
 
+/// `reply` but for its call `id`.
+pub(super) fn without_call(reply: &Message, id: &str) -> Message {
+    let mut reply = reply.clone();
+    if let Message::AssistantBlocks(blocks) = &mut reply {
+        blocks.retain(|block| !matches!(block, Content::ToolUse(call) if call.id == id));
+    }
+    reply
+}
+
+/// [`kept_from`], or `pending` when what waits for the compaction comes first. Thinking that
+/// `reply` begins with has no time from here on ([`Kind::Thought`]).
+fn cut(entries: &mut [Transcript], reply: Option<&Message>, pending: usize) -> (usize, usize) {
+    let (at, first) = kept_from(entries, reply);
+    if at >= pending {
+        return (pending, 0);
+    }
+    if let Transcript::Group(members) = &mut entries[at] {
+        // Thinking after the message's first call is drawn above that call all the same.
+        let begins = match reply {
+            Some(Message::AssistantBlocks(blocks)) => {
+                matches!(blocks.first(), Some(Content::Thinking { .. }))
+            }
+            _ => true,
+        };
+        if let (true, Kind::Thought(took)) = (begins, &mut members[first].kind) {
+            *took = None;
+        }
+    }
+    (at, first)
+}
+
 /// The entries a compaction puts above what the classic renderer keeps.
 pub(super) const COMPACTED_HEAD: usize = 2;
 
 /// The classic renderer's transcript after a compaction: `compacted`, its summary and the entries
 /// from the one that draws `reply` on, or from `pending` on when no entry draws it: what waits for
-/// the compaction stays. Gives the first entry kept. A group that earlier rounds share keeps the
-/// calls of `reply`. The points of the prompts still drawn follow their entries; those of removed
+/// the compaction stays. Gives the first entry kept. A group that earlier rounds share keeps what
+/// is of `reply`. The points of the prompts still drawn follow their entries; those of removed
 /// prompts go (fixtures/context/compact-classic-120x40.json, auto-compact-screen-120x40.json).
 pub fn replace_compacted(
     entries: &mut Vec<Transcript>,
@@ -522,9 +605,9 @@ pub fn replace_compacted(
     reply: Option<&Message>,
     pending: usize,
 ) -> usize {
-    let start = kept_from(entries, reply).min(pending);
+    let (start, first) = cut(entries, reply, pending);
     if let Some(Transcript::Group(members)) = entries.get_mut(start) {
-        members.retain(|call| calls_in(reply, call));
+        members.drain(..first);
     }
     let head: [_; COMPACTED_HEAD] = [compacted, Transcript::Summary(summary)];
     entries.splice(..start, head);
@@ -540,7 +623,7 @@ pub fn replace_compacted(
 /// goes above the one that draws `reply`, or above `pending` when no entry draws it
 /// (fixtures/context/compact-detail-120x40.json). Gives the place it took among them, which the
 /// points below follow. In a group that earlier rounds share it takes none: it goes above the
-/// first call of `reply` there, and the group stays one
+/// first member of `reply` there, and the group stays one
 /// (fixtures/context/compact-detail-edges-120x40.json).
 pub(super) fn insert_summary(
     entries: &mut Vec<Transcript>,
@@ -549,10 +632,9 @@ pub(super) fn insert_summary(
     reply: Option<&Message>,
     pending: usize,
 ) -> Option<usize> {
-    let at = kept_from(entries, reply).min(pending);
+    let (at, first) = cut(entries, reply, pending);
     if let Some(Transcript::Group(members)) = entries.get_mut(at) {
-        let first = members.iter().position(|call| calls_in(reply, call));
-        if let Some(first) = first.filter(|&first| !super::grouped::silent(&members[..first])) {
+        if !super::grouped::silent(&members[..first]) {
             members.insert(first, super::grouped::Folded::compacted(&summary));
             return None;
         }
@@ -562,17 +644,6 @@ pub(super) fn insert_summary(
         point.transcript += 1;
     }
     Some(at)
-}
-
-/// Whether `entries` draw a part of `reply`, the round that ends them: its words, or a call in
-/// the last group.
-pub(super) fn draws_round(entries: &[Transcript], reply: Option<&Message>) -> bool {
-    let words = matches!(reply, Some(Message::AssistantBlocks(blocks)) if blocks.iter().any(
-        |block| matches!(block, Content::Text(text) if !text.trim().is_empty())
-    ));
-    words
-        || matches!(entries.last(), Some(Transcript::Group(members))
-            if members.iter().any(|call| calls_in(reply, call)))
 }
 
 /// Apply the same transcript edit live and while reading a journal.

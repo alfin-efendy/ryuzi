@@ -49,6 +49,18 @@ impl Effects for Offline {
         })
     }
 
+    fn start_task(
+        &mut self,
+        shell: &tools::ShellCommand<'_>,
+        _: &str,
+    ) -> Result<tools::Task, String> {
+        self.ran.lock().unwrap().push(shell.command.into());
+        Ok(tools::Task {
+            id: "own".into(),
+            file: PathBuf::from(r"D:\t\own.output"),
+        })
+    }
+
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
@@ -214,7 +226,7 @@ fn opened<'a>(requests: &'a [Request], prompt: &str) -> &'a Request {
         .unwrap_or_else(|| panic!("no sub-agent was sent {prompt}: {requests:?}"))
 }
 
-fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
+pub(super) fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
     background_shell_with(boot, provider, false)
 }
 
@@ -807,6 +819,8 @@ fn subagent_run() {
         let child = queue[2]["text"].as_str().unwrap();
         let main = queue[1]["text"].as_str().unwrap();
         let turns = vec![queued(agent), text(child), text(main)];
+        let mut provider = anthropic().turns(turns);
+        (provider.input_tokens, provider.output_tokens) = (12, 5);
         let mut boot = Boot::default();
         let setup = Setup {
             switches: Switches {
@@ -815,7 +829,7 @@ fn subagent_run() {
             },
             ..Setup::default()
         };
-        let (mut shell, record) = background_shell_from(&mut boot, anthropic().turns(turns), setup);
+        let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
         let steps = &run["steps"];
         let steps_rx = shell.conversation.hold_steps();
         shell.enter(steps[3]["input"]["text"].as_str().unwrap());
@@ -844,7 +858,7 @@ fn subagent_run() {
         assert_eq!(screen[8], rows["8"]);
         // Its totals, and its report in the detailed transcript
         // (agent-switches-120x40.json, disable-agent).
-        assert!(screen[9].starts_with("  ⎿ \u{a0}Done (") && !screen[9].contains("tool use"));
+        assert_eq!(screen[9], "  ⎿ \u{a0}Done (17 tokens)");
         assert_eq!(screen[12], steps[8]["rows"]["11"]);
         shell.key(Key::CtrlO);
         let detailed = shell.screen();
@@ -3436,4 +3450,54 @@ fn subagent_view_activity_of_a_failed_sub_agent_is_kept_until_it_is_cleared() {
     }
     assert!(!shows(&shell, "failed · "), "{:#?}", shell.screen());
     assert_eq!(shell.conversation.kept_agent_views(), 0);
+}
+
+/// Background agents, one of which a later Turn is told of, reopen as they showed
+/// (fixtures/terminal/reopened-call-kinds-120x100.json, ran and more).
+#[test]
+fn background_agents_reopen_as_they_showed() {
+    use super::one_transcript::{agent, compared};
+    let mut boot = Boot::default();
+    let calls = vec![
+        agent("a1", "One task", "CHILD_ONE", true),
+        agent("a2", "Another task", "CHILD_TWO", true),
+    ];
+    let told = text("Both told.");
+    let turns = vec![calls, text("Launched."), told.clone(), told, vec![], vec![]];
+    let mut provider = anthropic().turns(turns);
+    let held = ["CHILD_ONE", "CHILD_TWO"].map(|prompt| provider.hold_prompt(prompt));
+    let setup = Setup {
+        switches: Switches {
+            fork: Fork::Off,
+            ..Switches::default()
+        },
+        ..Setup::default()
+    };
+    let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
+    let journal = WaitingJournal::default();
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.enter("Launch them.");
+    shell.wait(|shell| !shell.conversation.busy() && record.provider.requests().len() == 4);
+    for (child, report) in held.iter().zip(["First report.", "Second report."]) {
+        let asked = record.provider.requests().len();
+        child.send(text(report)).unwrap();
+        shell.wait(|shell| {
+            !shell.conversation.busy() && record.provider.requests().len() == asked + 1
+        });
+    }
+    let made = conversation::preview(&journal.records.lock().unwrap());
+    // A reopened Session waits for none of them: its Turns ended.
+    let ended = |entries: &[Entry]| {
+        let mut entries = compared(entries);
+        for entry in &mut entries {
+            if matches!(entry, Entry::Row(row) if row.starts_with("✻ ")) {
+                *entry = Entry::Row("✻".into());
+            }
+        }
+        entries
+    };
+    assert_eq!(ended(&made), ended(&shell.transcript));
 }

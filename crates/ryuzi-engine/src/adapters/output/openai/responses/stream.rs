@@ -562,6 +562,7 @@ impl<'a> Stream<'a> {
                     thinking: thinking.clone(),
                     origin: None,
                     signature: signature.clone(),
+                    took: None,
                 },
                 Block::ToolUse(call) => {
                     (sinks.delta)(Delta::ToolUse(call.clone()));

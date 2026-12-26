@@ -95,6 +95,7 @@ fn request(id: &str) -> Request {
                     thinking: "prior".into(),
                     signature: "previous".into(),
                     origin: None,
+                    took: None,
                 },
                 Content::ToolUse(ToolUse {
                     id: "call-1".into(),
@@ -497,6 +498,7 @@ fn legacy_go_reasoning_stays_out_of_resumed_requests() {
                 thinking: "legacy".into(),
                 signature: String::new(),
                 origin: Some([OpenCodeGo::ID.into(), String::new()]),
+                took: None,
             },
             Content::Text("visible".into()),
         ])),

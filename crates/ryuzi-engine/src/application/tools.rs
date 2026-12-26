@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod bash;
+pub mod board;
 pub mod coordinator;
 pub mod cron;
 mod effects;
@@ -32,9 +33,7 @@ use permission_check::{
     many_matches, CHANGED_SINCE_READ, DANGEROUS_REMOVAL, DANGEROUS_REMOVAL_PROSE, MODIFIED,
     NOT_A_NOTEBOOK_PATH, NO_CHANGE, STALE,
 };
-pub use permission_check::{
-    refused_change, unanswered_text, MISSING_FILE, NOT_READ, UNCLEAR_ARITHMETIC,
-};
+pub use permission_check::{refusal, unanswered_text, MISSING_FILE, NOT_READ, UNCLEAR_ARITHMETIC};
 pub mod plan;
 pub use plan::PlanEntry;
 pub mod question;
@@ -136,6 +135,9 @@ pub struct Actions<E: Effects> {
     plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
+    /// Where the background commands and the moved calls to tool servers are posted while they
+    /// run.
+    board: board::Board,
     agent_owner: Option<agent::Owner>,
     /// The notifications of background commands whose ends were taken up before they could be
     /// delivered ([`Actions::take_up_ends`]), in the order they ended.
@@ -4728,6 +4730,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The notice of a background command's end holds its description with entities, as a monitor's
+    /// does (fixtures/terminal/reopened-call-kinds-120x100.json, told, journal).
+    #[test]
+    fn a_background_commands_end_holds_its_description_with_entities() {
+        let input = r#"{"command": "echo bg", "description": "Wait <a> & go",
+                "run_in_background": true}"#;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+        actions.run(&call("t1", "Bash", input), Grant::Mode, &Cancel::default());
+        exited(&mut actions, "b1", 0);
+        let told = actions.notification().unwrap();
+        let summary = "Background command \"Wait <a> & go\" completed (exit code 0)";
+        assert_eq!(told.summary, summary);
+        let held = bash::summary_of(&told.prompt).unwrap();
+        assert_eq!(held, monitor::escape(summary));
+        assert_ne!(held, summary);
     }
 
     /// A Monitor call `id` for `command`, described as `description`, with the timeout 10000 ms.

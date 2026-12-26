@@ -58,8 +58,8 @@ fn digits_choose_in_the_fullscreen_offer() {
 }
 
 /// exit-dialog-digits-120x40.json: a digit takes the option with its number wherever the focus
-/// is, and 0 and a number above the last option change nothing. Ryuzi does not offer `Move to
-/// background and exit`, so `Stay` is its option 2 and 3 is above the last one.
+/// is, and 0 and a number above the last option change nothing. Nothing keeps this Session, so it
+/// cannot be moved: `Stay` is option 2 and 3 is above the last one (exit_kinds.rs has all three).
 #[test]
 fn digits_choose_in_the_exit_dialog() {
     enum Then {
