@@ -9,6 +9,8 @@ pub mod mock;
 pub mod plugin;
 #[cfg(windows)]
 pub mod shell;
+#[cfg(windows)]
+pub mod worktree;
 
 use std::env;
 use std::ffi::{OsStr, OsString};

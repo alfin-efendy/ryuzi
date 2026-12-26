@@ -30,7 +30,8 @@ use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
     self, plan, question, structured_output, team, Actions, Answer, Background, Cancel, Effects,
-    Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
+    Notification, Question, Report, RunningShell, SharedJudgement, Step, TurnRequest,
+    WaitingPrompt,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
@@ -211,6 +212,8 @@ struct SessionState {
     workers: Mutex<launcher::Workers>,
     /// The workflow switches of the Session ([`Handle::orchestrate`]).
     orchestration: OnceLock<Switches>,
+    /// Another process goes on with the Session ([`Handle::handed_over`]).
+    handed_over: AtomicBool,
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -498,6 +501,13 @@ impl TurnLog {
                 }
                 record
             }
+            Some(tools::RecordDetail::Moved(stay)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.worktree(stay.as_ref())?;
+                    journal.message(&message)?;
+                }
+                Record::Message(message)
+            }
             Some(tools::RecordDetail::PlanWrite(change, owner)) => {
                 let record = Record::PlanWrite(message, owner);
                 if let Some(journal) = &mut recorder {
@@ -550,6 +560,8 @@ pub struct SessionHooks {
     commands: Arc<Mutex<dyn PromptHooks + Send>>,
     profile: PathBuf,
     workspace: PathBuf,
+    /// Where the Session works, a git worktree or not; `workspace` without it.
+    judgement: Option<SharedJudgement>,
     session: String,
     told: Arc<Mutex<Told>>,
 }
@@ -594,9 +606,21 @@ impl SessionHooks {
             commands: Arc::new(Mutex::new(commands)),
             profile,
             workspace,
+            judgement: None,
             session: session.to_owned(),
             told: Arc::default(),
         }
+    }
+
+    /// The hooks run where `judgement` says the Session works.
+    pub fn following(mut self, judgement: SharedJudgement) -> Self {
+        self.judgement = Some(judgement);
+        self
+    }
+
+    /// The launch's folder is `workspace` from now on.
+    pub fn set_workspace(&mut self, workspace: &Path) {
+        self.workspace = workspace.to_path_buf();
     }
 
     /// Names the Session the next Turns belong to. Another Session than before is told again
@@ -639,7 +663,8 @@ impl SessionHooks {
             told: self.told.clone(),
             transcript,
             profile: self.profile.clone(),
-            cwd: self.workspace.clone(),
+            workspace: self.workspace.clone(),
+            judgement: self.judgement.clone(),
             session: self.session.clone(),
             prompt_id,
             effort: effort.unwrap_or_else(|| "medium".into()),
@@ -718,7 +743,8 @@ pub struct TurnHooks {
     told: Arc<Mutex<Told>>,
     transcript: PathBuf,
     profile: PathBuf,
-    cwd: PathBuf,
+    workspace: PathBuf,
+    judgement: Option<SharedJudgement>,
     session: String,
     prompt_id: String,
     effort: String,
@@ -826,6 +852,15 @@ impl TurnHooks {
         told.submitted.take().unwrap_or_default()
     }
 
+    /// The folder `hook` runs in: the Session's as it is now. The hooks of a resume run before the
+    /// Session goes back to its worktree (measured on the pinned 2.1.337 on 2026-12-26).
+    fn folder(&self, hook: Hook<'_>) -> PathBuf {
+        let follow = !matches!(hook, Hook::SessionResume);
+        let judgement = self.judgement.as_ref().filter(|_| follow);
+        let works = judgement.and_then(|it| Some(tools::judged(it).places.root()?.to_path_buf()));
+        works.unwrap_or_else(|| self.workspace.clone())
+    }
+
     /// Runs `hook`, and sends what it reports to the Turn's client once the driver runs it.
     fn run(
         &self,
@@ -849,10 +884,11 @@ impl TurnHooks {
         notice: &mut dyn FnMut(String),
         progress: &mut dyn FnMut(HookProgress),
     ) -> Result<hooks::Responses, hooks::Blocked> {
+        let folder = self.folder(hook);
         let input = Input {
             session_id: &self.session,
             transcript_path: &self.transcript,
-            cwd: &self.cwd,
+            cwd: &folder,
             profile: &self.profile,
             hook,
         };
@@ -1010,7 +1046,7 @@ fn run<E: Effects>(
     };
     // A typed line asks by its words; an expanded command's line starts with `/` and asks for
     // nothing. A Turn that answers a Session handed over added these already.
-    let orchestration = match (session.orchestration.get(), &recorded_before) {
+    let mut orchestration = match (session.orchestration.get(), &recorded_before) {
         (Some(switches), None) if actions.is_some() => {
             let request = &outgoing.request;
             let line = match &recorded {
@@ -1029,6 +1065,13 @@ fn run<E: Effects>(
         _ => Vec::new(),
     };
     let resumed = recorded_before.is_some();
+    // A `!` command of the user leaves the update to the next prompt
+    // (fixtures/background/worktree-resume-120x40.json, kept).
+    let command = matches!(&recorded, Message::UserBlocks(blocks) if matches!(blocks.first(),
+        Some(Content::Text(text)) if text.starts_with("<bash-input>")));
+    if !resumed && !command {
+        orchestration.extend(outgoing.moved());
+    }
     let prepare = || -> Result<_, PromptFailure> {
         if let Some(context) = recorded_before {
             return Ok(context);
@@ -1040,6 +1083,12 @@ fn run<E: Effects>(
                 false => (hooks.submit(prompt, mode, &ended, &mut notice))
                     .map_err(PromptFailure::Blocked)?,
             };
+            let unjudged = !prompt_hooks_ran && ended.is_set() && hooks.judges_prompts();
+            if unjudged && session.handed_over.load(Ordering::SeqCst) {
+                return Err(PromptFailure::Blocked(
+                    "The Session was handed over.".into(),
+                ));
+            }
         }
         if let Some(journal) = &journal {
             let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
@@ -1079,6 +1128,9 @@ fn run<E: Effects>(
         notes.clear();
     }
     if !orchestration.is_empty() {
+        if !command {
+            outgoing.told_of_the_move();
+        }
         let added = orchestration.iter().cloned();
         let request = &mut outgoing.request;
         request.messages.extend(added.clone());
@@ -2333,13 +2385,15 @@ impl Confirmation {
 }
 
 /// A submitted Turn: what stops it, its worker log, the confirmation of its
-/// prompt's record while it is awaited, whether it was signalled, where it is, whether it has
-/// ended, and how a new owner thread takes the Session's next Turns once it is interrupted.
+/// prompt's record while it is awaited, whether hooks may still block the prompt before that,
+/// whether it was signalled, where it is, whether it has ended, and how a new owner thread takes
+/// the Session's next Turns once it is interrupted.
 struct Current {
     interrupt: Interrupt,
     cancel: Cancel,
     log: Arc<Mutex<TurnLog>>,
     first: Option<Arc<Mutex<Confirmation>>>,
+    hooked: bool,
     signalled: bool,
     phase: Arc<Mutex<Phase>>,
     ended: Arc<AtomicBool>,
@@ -2422,6 +2476,9 @@ impl<E: Effects + Send + 'static> Handle<E> {
             first: turn
                 .confirms_record()
                 .then(|| Arc::new(Mutex::new(Confirmation::Waiting(first)))),
+            hooked: turn.submitted().is_some()
+                && !turn.input.prompt_hooks_ran
+                && (turn.input.hooks.as_ref()).is_some_and(TurnHooks::judges_prompts),
             signalled: false,
             phase: phase.clone(),
             ended: ended.clone(),
@@ -2466,6 +2523,23 @@ impl<E: Effects + Send + 'static> Handle<E> {
             Some(first) => lock(&first).result(true).expect("waited for the record"),
             None => Ok(()),
         }
+    }
+
+    /// Whether the current prompt's hooks still look at it, so that it is neither recorded nor
+    /// refused.
+    pub fn prompt_in_hooks(&self) -> bool {
+        let mut shared = self.lock();
+        let first = shared
+            .current()
+            .filter(|turn| turn.hooked)
+            .and_then(|turn| turn.first.as_ref());
+        first.is_some_and(|first| lock(first).result(false).is_none())
+    }
+
+    /// Another process goes on with the Session: a prompt whose hooks an interrupt stops from now
+    /// on is not recorded, as that process would send it with nothing having judged it.
+    pub fn handed_over(&self) {
+        self.owner.session.handed_over.store(true, Ordering::SeqCst);
     }
 
     /// Adds to each Turn what `switches` ask of the Model: the `ultracode` setting's standing

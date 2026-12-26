@@ -4024,19 +4024,27 @@ fn rewind_summary_empty_slot_is_not_a_boundary() {
 #[test]
 fn the_compaction_heartbeat_beats_until_its_work_returns() {
     let beats = std::sync::atomic::AtomicUsize::new(0);
+    let every = std::time::Duration::from_millis(20);
+    let started = std::time::Instant::now();
     let result = heartbeat(
-        std::time::Duration::from_millis(20),
+        every,
         || {
             beats.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         },
         || {
-            std::thread::sleep(std::time::Duration::from_millis(250));
+            // The work lasts until the second beat: a busy machine starts the thread that beats
+            // when it likes.
+            while beats.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+                assert!(started.elapsed().as_secs() < 20, "fewer than two beats");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             7
         },
     );
     assert_eq!(result, 7);
     let counted = beats.load(std::sync::atomic::Ordering::SeqCst);
-    assert!((2..=13).contains(&counted), "{counted} beats");
+    let most = started.elapsed().as_millis() / every.as_millis();
+    assert!(counted as u128 <= most, "{counted} beats of {most}");
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert_eq!(beats.load(std::sync::atomic::Ordering::SeqCst), counted);
     assert_eq!(COMPACTING_STATUS_EVERY, std::time::Duration::from_secs(30));

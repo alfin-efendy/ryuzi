@@ -19,14 +19,28 @@ const MOVING: &str = "Moving to the background…";
 const NOTHING_YET: &str = "Nothing to background yet. Send a message first.";
 /// What the Session keeps of a command that prints nothing.
 const NO_CONTENT: &str = "(no content)";
+/// What names the job of a conversation without a prompt.
+const UNNAMED: &str = "(backgrounded)";
 
-/// A handoff the service has not answered yet: the command's line, when it began, the id of the
-/// Session it asks for and the service's answer.
+/// How the service is asked for the Session of a launch in a workspace; why it is not there.
+pub(in super::super) type Service = fn(&Path, &Launch) -> Result<daemon::Accepted, String>;
+
+/// A handoff the service has not answered yet: the command's line, none for the Left key, when it
+/// began, the id of the Session it asks for and the service's answer.
 pub(super) struct Backgrounding {
-    line: String,
+    line: Option<String>,
     started: Instant,
     short: String,
-    answer: Receiver<Result<(), String>>,
+    answer: Receiver<Result<daemon::Accepted, String>>,
+}
+
+/// How the shell ends once the service holds its Session.
+#[derive(Debug, PartialEq, Eq)]
+pub(in super::super) enum HandedOff {
+    /// Under this block, printed as the shell ends.
+    Block(String),
+    /// As the agent view, with the Session of this short id in it.
+    View(String),
 }
 
 impl Backgrounding {
@@ -40,7 +54,10 @@ impl Backgrounding {
 impl Conversation {
     /// Runs `/background`, typed as `line` with `prompt`, in the Session `session` working in
     /// `workspace`: a background Session sends its Client to the agent view and drops the prompt;
-    /// any other shell hands its conversation over, unless it has none yet.
+    /// any other shell hands its conversation over, unless it has none yet. A prompt its hooks
+    /// still look at is none (slash-background-hook-120x40.json): with nothing before it the
+    /// notice for the row above the draft is given back and the Turn goes on; otherwise the prompt
+    /// is left behind, and the copy waits for one.
     pub(in super::super) fn background(
         &mut self,
         line: String,
@@ -48,37 +65,125 @@ impl Conversation {
         session: &str,
         workspace: &Path,
         transcript: &mut Vec<Entry>,
-    ) {
+    ) -> Option<&'static str> {
         if let Some(job) = self.job.clone() {
             self.keep_command(&line, "background", prompt, NO_CONTENT, transcript);
-            let left = daemon::Profile::current()
-                .ok_or_else(|| "no profile folder".to_owned())
-                .and_then(|profile| daemon::leave(&profile, &job));
-            if let Err(reason) = left {
-                transcript.push(Entry::Notice(format!(
-                    "Couldn't open the agent view: {reason}"
-                )));
-            }
-            return;
+            give_to_view(&job, transcript);
+            return None;
         }
-        let said = |message: &Message| {
-            typed(message).is_some()
-                || replied(message).is_some()
-                || matches!(
-                    message,
-                    Message::Summary(_) | Message::ExpandedPrompt { .. }
-                )
-        };
-        if self.running.is_none() && !self.chat.history().iter().any(said) {
+        if !self.begun() {
             self.keep_command(&line, "background", prompt, NOTHING_YET, transcript);
-            return;
+            return None;
         }
-        let launch = self.handed_launch(prompt, session, workspace);
+        if self.judged().is_some() && !self.said() {
+            return Some(NOTHING_YET);
+        }
+        let launch = self.handed_launch(Source::Slash, prompt, session, workspace);
+        self.hand_over(Some(line), launch);
+        None
+    }
+
+    /// Sends the Client of this background Session to the agent view, as Left asks on an empty
+    /// composer: the Session runs on (agent-view-actions-120x40.json, `attached`).
+    pub(in super::super) fn give_client(&self, transcript: &mut Vec<Entry>) {
+        if let Some(job) = &self.job {
+            give_to_view(job, transcript);
+        }
+    }
+
+    /// Hands the Session `session` in `workspace` over for a shell that becomes the agent view,
+    /// or a Session that waits for its first prompt where it has none yet
+    /// (agent-view-actions-120x40.json). The `prompts` that wait go along
+    /// (agent-view-leaving-120x40.json, `queued`).
+    pub(in super::super) fn leave_for_agents(
+        &mut self,
+        prompts: &[Draft],
+        session: &str,
+        workspace: &Path,
+    ) {
+        let prompt = Draft::join(prompts).echo();
+        let mut launch = self.handed_launch(Source::Left, &prompt, session, workspace);
+        if !self.said() && (self.running.is_none() || self.judged().is_some()) {
+            launch.resumed = None;
+        }
+        self.hand_over(None, launch);
+    }
+
+    /// Whether work runs that a Session handed over now would lose or repeat: the running Turn,
+    /// until it waits before its next request ([`Running::handoff`]), a compaction or another
+    /// operation, and a command typed in shell mode.
+    pub(in super::super) fn works(&self) -> bool {
+        let turn = (self.running.as_ref()).is_some_and(|running| running.handoff.is_none());
+        turn || self.operation.is_some() || self.user_shell.is_some()
+    }
+
+    /// The prompt that no journal holds yet: it waits for an automatic compaction or for its hooks.
+    pub(in super::super) fn unrecorded_prompt(&self) -> Option<&Draft> {
+        if let Some(running) = self.judged() {
+            return running.prompt.as_ref();
+        }
+        match self.operation.as_ref()?.automatic.as_ref()? {
+            Waiting::Prompt(waiting) => Some(&waiting.submission.draft),
+            Waiting::Job(_) => None,
+        }
+    }
+
+    /// The running Turn while hooks still look at its prompt, which they may block or add to.
+    fn judged(&self) -> Option<&Running> {
+        (self.running.as_ref()).filter(|_| self.turns.prompt_in_hooks())
+    }
+
+    /// Whether the words of a reply come in now.
+    pub(in super::super) fn replying(&self) -> bool {
+        (self.running.as_ref()).is_some_and(|running| !running.block.is_empty())
+    }
+
+    /// How many sub-agents of the running Turn it waits for.
+    pub(in super::super) fn running_agents(&self) -> usize {
+        self.running.as_ref().map_or(0, |running| {
+            let calls = running.call.iter().chain(&running.pending);
+            calls
+                .filter(|call| call.tool == "Agent" && call.phase == Phase::Running)
+                .count()
+        })
+    }
+
+    /// Keeps a Session here that waits to be left: its work was stopped, or failed.
+    pub(super) fn stop_departure(&mut self) {
+        if let Some(departure) = &mut self.departure {
+            departure.stopped = true;
+        }
+    }
+
+    /// Whether the conversation has something to hand over: a prompt, a command for the shell
+    /// (agent-view-leaving-120x40.json, `shell-only`), a reply or a running Turn. What a command
+    /// of Ryuzi's said is nothing.
+    fn begun(&self) -> bool {
+        self.running.is_some() || self.said()
+    }
+
+    /// Whether the history holds something to hand over.
+    fn said(&self) -> bool {
+        let command =
+            |text: &str| text.starts_with("<local-command-") || text.starts_with("<command-name>");
+        let said = |message: &Message| match message {
+            Message::System(_) | Message::Attached(_) => false,
+            Message::UserBlocks(blocks) => {
+                (blocks.iter()).any(|block| !matches!(block, Content::Text(text) if command(text)))
+            }
+            _ => true,
+        };
+        self.chat.history().iter().any(said)
+    }
+
+    /// Asks the service for the Session `launch`, as the command `line` or the Left key wants it.
+    fn hand_over(&mut self, line: Option<String>, launch: Launch) {
         let short = launch.short().to_owned();
         let (sender, answer) = mpsc::channel();
+        let service = self.service;
         thread::spawn(move || {
             let workspace = Path::new(&launch.workspace).to_path_buf();
-            let _ = sender.send(super::super::agent_view::hand_over(&workspace, &launch));
+            let _ = sender.send(service(&workspace, &launch));
         });
         self.panel = Some(Panel::Backgrounding(Backgrounding {
             line,
@@ -88,10 +193,18 @@ impl Conversation {
         }));
     }
 
-    /// The request that hands the Session `session` in `workspace` over as a copy: the launch's
-    /// options with the Model or Combo and the permission mode the shell has now, `prompt`, or
-    /// without one and during a Turn the request to answer it again.
-    fn handed_launch(&self, prompt: &str, session: &str, workspace: &Path) -> Launch {
+    /// The request of `source` that hands the Session `session` in `workspace` over as a copy: the
+    /// launch's options with the Model or Combo and the permission mode the shell has now, during
+    /// a Turn the request to answer it again, and `prompt`. One given with `/background` takes the
+    /// Turn's place; one that waited for the Turn follows it. A Turn whose prompt hooks still look
+    /// at has nothing to answer.
+    fn handed_launch(
+        &self,
+        source: Source,
+        prompt: &str,
+        session: &str,
+        workspace: &Path,
+    ) -> Launch {
         let mut options = self.relaunch.clone();
         let model = (self.chat.combo_name().map(str::to_owned))
             .or_else(|| self.chat.active().map(|model| model.qualified()));
@@ -100,15 +213,21 @@ impl Conversation {
         }
         let mode = self.mode().name().to_owned();
         options.extend(["--permission-mode".to_owned(), mode]);
-        if self.running.is_some() && prompt.is_empty() {
+        let turn = self.running.as_ref();
+        let judged = self.judged().is_some();
+        if turn.is_some() && !judged && (prompt.is_empty() || source == Source::Left) {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
-        // The job is named after the prompt given now, or else the conversation's first one.
-        let intent = prompt.clone().or_else(|| {
-            let first = self.chat.history().iter().find_map(typed);
-            first.or_else(|| self.running.as_ref()?.prompt.as_ref().map(Draft::text))
-        });
+        // The job is named after the prompt given with the command, or else the conversation's last
+        // one (agent-view-leaving-120x40.json, `named`; chunk-91ax2v50.js, `aUt`).
+        let given = prompt.clone().filter(|_| source == Source::Slash);
+        // A prompt `/background` leaves behind names nothing (slash-background-hook-120x40.json).
+        let running = turn.filter(|_| !judged || source == Source::Left);
+        let intent = given
+            .or_else(|| running?.prompt.as_ref().map(Draft::text))
+            .or_else(|| self.chat.history().iter().rev().find_map(typed))
+            .or_else(|| self.begun().then(|| UNNAMED.to_owned()));
         let reply = (self.chat.history().iter().rev()).find_map(replied);
         // The job record takes these from the conversation: no credential Ryuzi holds goes there.
         let mask = self.credential_mask();
@@ -122,7 +241,7 @@ impl Conversation {
             prompt,
             options,
             created_at: crate::adapters::output::process::now_ms(),
-            source: Source::Slash,
+            source,
             resumed: Some(Resumed {
                 from: session.to_owned(),
                 copy: true,
@@ -131,10 +250,13 @@ impl Conversation {
         }
     }
 
-    /// Takes the service's answer to a handoff. Once it holds the Session, the running Turn stops
-    /// with nothing more recorded, and the block to print as the shell ends is returned. A
-    /// failure leaves the Session here and says why under the command's line.
-    pub(in super::super) fn handed_off(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
+    /// Takes the service's answer to a handoff. Once it holds the Session, the work of this one
+    /// stops with nothing more recorded, and how the shell ends is returned. A failure leaves the
+    /// Session here and says why, under the command's line where there is one.
+    pub(in super::super) fn handed_off(
+        &mut self,
+        transcript: &mut Vec<Entry>,
+    ) -> Option<HandedOff> {
         let Some(Panel::Backgrounding(handoff)) = &self.panel else {
             return None;
         };
@@ -146,22 +268,28 @@ impl Conversation {
         let Some(Panel::Backgrounding(handoff)) = self.panel.take() else {
             return None;
         };
-        match answer {
-            Ok(()) => {
-                self.leave_turn();
-                Some(crate::adapters::input::cli::background::block(
-                    &handoff.short,
-                    false,
-                    None,
-                ))
+        match (answer, handoff.line) {
+            (Ok(held), line) => {
+                self.turns.handed_over();
+                self.leave_work();
+                drop(held);
+                Some(match line {
+                    Some(_) => HandedOff::Block(crate::adapters::input::cli::background::block(
+                        &handoff.short,
+                        false,
+                        None,
+                    )),
+                    None => HandedOff::View(handoff.short),
+                })
             }
-            Err(reason) => {
+            (Err(reason), Some(line)) => {
                 let result = vec![reason];
-                self.command(&handoff.line, &result);
-                transcript.push(Entry::Submitted {
-                    line: handoff.line,
-                    result,
-                });
+                self.command(&line, &result);
+                transcript.push(Entry::Submitted { line, result });
+                None
+            }
+            (Err(reason), None) => {
+                transcript.push(not_opened(&reason));
                 None
             }
         }
@@ -227,12 +355,16 @@ impl Conversation {
         self.running = Some(running);
     }
 
-    /// Ends the work that holds the Session's Actions as the shell ends: the running Turn and a
+    /// Ends the work of the Session as the shell ends: the running Turn, a compaction and a
     /// command typed in shell mode. A command of theirs would keep the worktree it works in from
     /// its removal (fixtures/background/worktree-shell-120x40.json, command-remove and
-    /// shell-remove). The work in the background ends as the Actions are dropped.
+    /// shell-remove), and run on under a shell that becomes the agent view. The work in the
+    /// background ends as the Actions are dropped.
     pub(in super::super) fn leave_work(&mut self) {
         self.leave_turn();
+        if let Some(op) = self.operation.take() {
+            op.interrupt.set();
+        }
         let deadline = Instant::now() + Duration::from_secs(5);
         self.leave_user_shell(deadline);
         while !self.turns.interrupted_ended() && Instant::now() < deadline {
@@ -246,7 +378,8 @@ impl Conversation {
         if self.running.is_none() {
             return;
         }
-        // An unconfirmed prompt is waited for: the copy takes it from the journal.
+        // An unconfirmed prompt is waited for: the copy takes it from the journal, unless its
+        // hooks were still at it.
         let deadline = Instant::now() + Duration::from_secs(5);
         while matches!(self.turns.interrupt(), Interrupted::Stopping) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
@@ -305,6 +438,20 @@ impl Conversation {
             result,
         });
     }
+}
+
+/// Sends the Client attached to the background Session of the job `job` to the agent view.
+fn give_to_view(job: &str, transcript: &mut Vec<Entry>) {
+    let left = daemon::Profile::current()
+        .ok_or_else(|| "no profile folder".to_owned())
+        .and_then(|profile| daemon::leave(&profile, job));
+    if let Err(reason) = left {
+        transcript.push(not_opened(&reason));
+    }
+}
+
+fn not_opened(reason: &str) -> Entry {
+    Entry::Notice(format!("Couldn't open the agent view: {reason}"))
 }
 
 /// The text a person typed in `message`, when it is a prompt: not a command kept for the Model,

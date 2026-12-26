@@ -16,9 +16,10 @@ use std::path::Path;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice, fixture_rows,
-    keys, quick, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, wait_gone,
-    Capture, Probe, Step, COMMAND, CONSENT_QUIET_MS, LOGO, PRODUCT, VERSION,
+    acting, assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice,
+    fixture_rows, keys, quick, resize, row, sleep, substitute, text, tree, wait_exit, wait_for,
+    wait_for_rows, wait_gone, Capture, Probe, Step, COMMAND, CONSENT_QUIET_MS, LOGO, PRODUCT,
+    VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -1025,8 +1026,10 @@ fn check_resume_mode(case: &str, expected: &str) {
         steps.extend([
             wait_for("composer", MODEL),
             raw("other", "Beta two.\r"),
-            wait_for("other reply", "Second reply."),
+            quick(wait_for("other reply", "Second reply.")),
+            wait_gone("other end", INTERRUPT),
             raw("list", "/resume\r"),
+            wait_for("picker", PICKER_END),
             keys("choose", &["Enter"]),
         ]);
     }
@@ -1035,15 +1038,16 @@ fn check_resume_mode(case: &str, expected: &str) {
     } else {
         "Second reply."
     };
-    // Each footer read waits for the restored mode: the transcript can be drawn before the mode,
-    // and the reply before the Turn ends.
+    // Each footer read waits for the restored mode: the transcript can be drawn before the mode.
+    // The reply is drawn before the Turn ends, and until then the footer says more.
     let mode = expected.trim_end();
     steps.extend([
         quick(wait_for("restored", "Saved reply.")),
         wait_for("chosen", mode),
         raw("follow up", "Next.\r"),
         quick(wait_for("replied", reply)),
-        wait_for("done", mode),
+        quick(wait_for("mode", mode)),
+        wait_gone("done", INTERRUPT),
     ]);
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(second, &ws, SIZE, &steps, &env);
@@ -2744,6 +2748,35 @@ fn slash_resume_search_esc_keeps_the_launch_session() {
     assert_drawn_cursor(cancelled, 37, 2, "cancel");
 }
 
+/// `step`, its snapshot taken once the `rows` that hold no recorded placeholder are drawn: each
+/// run of consecutive ones is waited for, as the first new row alone can stand in a half-drawn
+/// frame.
+fn settled(step: Step, rows: &[(usize, String)]) -> Vec<Step> {
+    let label = step.label();
+    let mut runs: Vec<Vec<(usize, String)>> = Vec::new();
+    for (at, text) in rows.iter().filter(|(_, text)| !text.contains('{')) {
+        match runs.last_mut() {
+            Some(run) if run.last().unwrap().0 + 1 == *at => run.push((*at, text.clone())),
+            _ => runs.push(vec![(*at, text.clone())]),
+        }
+    }
+    let mut steps = vec![acting(step)];
+    for (n, run) in runs.iter().enumerate() {
+        steps.push(match n + 1 == runs.len() {
+            true => wait_for_rows(&label, run, SIZE.1),
+            false => quick(wait_for_rows(&format!("{label} {n}"), run, SIZE.1)),
+        });
+    }
+    steps
+}
+
+/// The picker's last words, drawn with the rest of its frame above them. A key read before that
+/// frame is whole is dropped.
+const PICKER_END: &str = "rename · Esc to close";
+
+/// What the footer says more while a Turn runs.
+const INTERRUPT: &str = "esc to interrupt";
+
 /// sessions/resume-picker-and-continue-120x40.json, launches 6 and 7.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -2777,20 +2810,36 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
     }
     // Launch 6's first frame is an ordinary launch. Compare with a shell that
     // never opens the picker, including its existing missing timed notices.
-    let mut control = vec![wait_for("initial", MODEL)];
+    let mut control = vec![wait_for("initial", common::shell::DEFAULT_FOOTER)];
     control.extend(exit_by_ctrl_c_twice());
     let baseline = probe.launch_with(&[], &ws, SIZE, &control, &env);
-    let mut steps = vec![
-        wait_for("composer", MODEL),
-        // Keys in the opening batch precede the first frame and must be dropped.
-        common::shell::raw("list", "/resume\r\x1b[B\r"),
-        keys("cancel", &["Esc"]),
-        text("again", "/resume"),
-        keys("open", &["Enter"]),
-        keys("older", &["Down"]),
-        common::shell::raw("selected", "\rearly\r"),
-        sleep("expired", 10600),
-    ];
+    let recorded = |step: usize| -> Vec<(usize, String)> {
+        let rows = fixture_rows(&launch["steps"][step]["rows"], SIZE.0, "");
+        let overline = "▔".repeat(SIZE.0);
+        (rows.into_iter())
+            .map(|(at, text)| (at, text.replace("{overlineFullWidth}", &overline)))
+            .collect()
+    };
+    let with_footer = |step: usize| {
+        let mut rows = recorded(step);
+        rows.push((39, common::shell::DEFAULT_FOOTER.to_owned()));
+        rows
+    };
+    let mut steps = vec![wait_for("composer", common::shell::DEFAULT_FOOTER)];
+    // Keys in the opening batch precede the first frame and must be dropped.
+    let list = common::shell::raw("list", "/resume\r\x1b[B\r");
+    steps.extend(settled(list, &recorded(0)));
+    steps.extend(settled(keys("cancel", &["Esc"]), &with_footer(1)));
+    steps.extend([
+        acting(text("again", "/resume")),
+        wait_gone("again", "? for shortcuts"),
+        acting(keys("open", &["Enter"])),
+        wait_for("open", PICKER_END),
+    ]);
+    steps.extend(settled(keys("older", &["Down"]), &recorded(2)));
+    let selected = common::shell::raw("selected", "\rearly\r");
+    steps.extend(settled(selected, &with_footer(3)));
+    steps.push(sleep("expired", 10600));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&[], &ws, SIZE, &steps, &env);
     assert_eq!(capture.exit_code(), 0);
@@ -2802,7 +2851,7 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
     }
     for (i, label) in ["list", "cancel", "older", "selected"].iter().enumerate() {
         let screen = capture.screen(label);
-        for (n, expected) in fixture_rows(&launch["steps"][i]["rows"], SIZE.0, "") {
+        for (n, expected) in recorded(i) {
             let actual = row(screen, n);
             if expected.contains("{age}") {
                 let (age, size) = actual.split_once(" · HEAD · ").unwrap();
@@ -2811,7 +2860,6 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
             } else if expected.contains("{verb}") {
                 assert!(actual.contains(" · done "));
             } else {
-                let expected = expected.replace("{overlineFullWidth}", &"▔".repeat(SIZE.0));
                 assert_eq!(actual, expected, "{label} row {n}");
             }
         }
@@ -4479,4 +4527,150 @@ fn a_picked_failed_edit() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_picked_wrapped_write() {
     replayed::replay("wide", &["slash", "focus"]);
+}
+
+// fixtures/background/worktree-resume-120x40.json: a Session that was in a worktree, resumed (F12
+// R56 and R58).
+#[path = "terminal_sessions/worktree.rs"]
+mod worktree;
+
+/// cut: the window was closed in the worktree. `--resume` shows that folder in the header, and `!`
+/// commands, /status and the Bash tool work there; ExitWorktree brings the Session back. cut-w:
+/// the worktree of `-w`.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_session_goes_on_in_its_worktree() {
+    for case in ["cut", "cut-w"] {
+        worktree::replay(case);
+    }
+}
+
+/// /exit in a resumed Session: the question about the worktree, Keep, Remove, and no question for
+/// a worktree with nothing to lose. After Keep, `--resume` alone starts in the launch folder.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_session_is_asked_about_its_worktree() {
+    for case in ["cut-keep", "cut-exit", "cut-clean"] {
+        worktree::replay(case);
+    }
+}
+
+/// Ctrl+C twice at the question leaves the Session in its worktree.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_unanswered_question_leaves_the_session_in_its_worktree() {
+    worktree::replay("ctrlc");
+}
+
+/// The Session after /clear is in the worktree too.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_session_after_clear_goes_back_to_the_worktree() {
+    worktree::replay("cut-clear");
+}
+
+/// /resume in the shell does as `--resume`, also when the worktree is gone or replaced.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_goes_back_to_the_worktree() {
+    for case in ["cut-slash", "cut-slash-gone", "cut-slash-plain"] {
+        worktree::replay(case);
+    }
+}
+
+/// /resume of a Session in no worktree, from one in a worktree: it works where the shell was
+/// started, also with `-w`, and the end asks nothing about the worktree of the one before it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_leaves_the_worktree_of_the_session_before_it() {
+    for case in ["away-enter", "away-w", "away-w-kept"] {
+        worktree::replay(case);
+    }
+    worktree::start_hooks();
+}
+
+/// A Session picked from the list of `--resume` goes back to its worktree (not recorded: the
+/// comparator's list has no such Session, cut-picker).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_session_goes_back_to_its_worktree() {
+    worktree::pick();
+}
+
+/// `-c` passes over a Session that is in a worktree.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn continue_takes_no_session_in_a_worktree() {
+    worktree::replay("cut-continue");
+}
+
+/// The worktree removed, or only its folder deleted: the launch folder, a notice that the next
+/// resume shows again, and the environment update with the next prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_worktree_that_is_gone_is_told_of() {
+    for case in ["cut-gone", "cut-folder-gone"] {
+        worktree::replay(case);
+    }
+}
+
+/// A plain folder in the worktree's place, and a link there, are not entered.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_folder_that_is_no_worktree_is_not_entered() {
+    for case in ["cut-plain", "cut-link"] {
+        worktree::replay(case);
+    }
+}
+
+/// A worktree another running process has locked is entered, and Remove leaves it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_worktree_held_by_another_process_is_not_removed() {
+    worktree::replay("cut-held");
+}
+
+/// After ExitWorktree the Session starts in the launch folder and says nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_session_that_left_its_worktree_starts_in_the_launch_folder() {
+    worktree::replay("left");
+}
+
+/// The end of the shell ends the stay: after Keep, and for a worktree entered by `path`,
+/// `--resume` alone starts in the launch folder.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_kept_worktree_is_left_at_the_end_of_the_shell() {
+    for case in ["kept", "w", "path", "far"] {
+        worktree::replay(case);
+    }
+}
+
+/// The command of the last rows, `--worktree <name> --resume <id>`, goes on in the worktree and
+/// owns it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_printed_command_goes_on_in_the_worktree() {
+    for case in ["w-again", "w-again-leave", "w-again-clean"] {
+        worktree::replay(case);
+    }
+}
+
+/// `-w` with the name of a worktree that is there enters it; one that is gone is made again.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_launch_with_w_enters_the_worktree_of_that_name() {
+    for case in ["w-exists", "w-again-held", "w-again-gone"] {
+        worktree::replay(case);
+    }
+}
+
+/// `-w` refuses a plain folder and a link of that name.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_launch_with_w_refuses_a_folder_that_is_no_worktree() {
+    for case in ["w-again-plain", "w-again-link"] {
+        worktree::replay(case);
+    }
 }

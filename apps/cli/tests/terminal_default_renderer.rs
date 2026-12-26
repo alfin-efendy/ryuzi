@@ -2174,24 +2174,6 @@ fn a_tall_draft_keeps_the_footer_row() {
         .str()
         .contains("rows / 2 − 5"));
     for (columns, rows, lines) in [(80, 24, 12), (120, 40, 20)] {
-        let probe = Probe::new();
-        let workspace = probe.dir("ws");
-        probe.seed_profile(&[&workspace]);
-        let mut steps = vec![composer(), sleep("idle", 2500)];
-        for n in 1..=lines {
-            steps.push(text(&format!("line{n:02}"), &format!("line {n:02}")));
-            if n < lines {
-                steps.push(keys(&format!("nl{n:02}"), &["Ctrl+J"]));
-            }
-        }
-        steps.push(keys_apart("ups", &vec!["Up"; lines - 1], 60));
-        steps.push(sleep("top", 300));
-        for n in 1..=4 {
-            steps.push(keys(&format!("down-{n}"), &["Down"]));
-        }
-        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
-        steps.extend(exit_steps());
-        let capture = probe.launch(&workspace, (columns, rows), &steps);
         let area = rows / 2 - 5;
         let lower = rows - 2;
         // (label, lines in the draft, the cursor's line): the area starts so that the cursor's
@@ -2200,8 +2182,9 @@ fn a_tall_draft_keeps_the_footer_row() {
             (1..=lines).map(|n| (format!("line{n:02}"), n, n)).collect();
         plan.push(("top".into(), lines, 1));
         plan.extend((1..=4).map(|n| (format!("down-{n}"), lines, 1 + n)));
+        // The rows and the drawn cursor's row of each, with the keys that lead there.
+        let mut frames = Vec::new();
         for (label, count, line) in plan {
-            let context = format!("{columns}x{rows}: {label}");
             let first = (line - 1)
                 .saturating_sub(area / 2)
                 .min(count.saturating_sub(area))
@@ -2223,11 +2206,51 @@ fn a_tall_draft_keeps_the_footer_row() {
                 (rows - 1, DRAFT_FOOTER.into()),
             ];
             expected.extend((upper + 1..).zip(shown));
-            let screen = capture.screen(&label);
-            assert_rows(screen, &expected, &context);
-            assert_drawn_cursor(screen, upper + 1 + line - first, 9, &context);
+            let step = match label.strip_prefix("line") {
+                Some(n) => text(&label, &format!("line {n}")),
+                None if label == "top" => keys_apart("top", &vec!["Up"; lines - 1], 60),
+                None => keys(&label, &["Down"]),
+            };
+            frames.push((label, step, expected, upper + 1 + line - first));
+        }
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        let mut before = None;
+        for (label, step, expected, cursor) in &frames {
+            if label.starts_with("line") && label != "line01" {
+                steps.push(keys(&format!("nl-{label}"), &["Ctrl+J"]));
+            }
+            // The frame is drawn once its rows are, the footer's last word is gone and only the
+            // cursor's new cell is inverse.
+            let part = |what: &str| format!("{label}-{what}");
+            steps.push(acting(step.clone()));
+            steps.push(quick(wait_gone(&part("footer"), "shortcuts")));
+            steps.push(quick(wait_for_inverse(&part("cursor"), *cursor, 9)));
+            // The Ups go through the line below the first.
+            let left = if label == "top" {
+                Some(*cursor + 1)
+            } else {
+                before
+            };
+            if let Some(old) = left.filter(|old| old != cursor) {
+                steps.push(quick(wait_for_not_inverse(&part("left"), old, 9)));
+            }
+            steps.push(wait_for_rows(label, expected, rows));
+            before = Some(*cursor);
         }
         let cleared = frame_rows(columns, rows, PROMPT);
+        steps.extend(clear_draft("clear", "hint-gone"));
+        steps.push(wait_for_rows("cleared", &cleared, rows));
+        steps.extend(exit_steps());
+        let capture = probe.launch(&workspace, (columns, rows), &steps);
+        for (label, _, expected, cursor) in &frames {
+            let context = format!("{columns}x{rows}: {label}");
+            let screen = capture.screen(label);
+            assert_rows(screen, expected, &context);
+            assert_drawn_cursor(screen, *cursor, 9, &context);
+        }
         assert_rows(
             capture.screen("cleared"),
             &cleared,

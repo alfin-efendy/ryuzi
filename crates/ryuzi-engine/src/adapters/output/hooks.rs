@@ -234,6 +234,8 @@ pub struct Commands {
     shell: bool,
     /// Whether `disableAllHooks` turned every hook off.
     disabled: bool,
+    /// The folder of the launch, whose settings these hooks are.
+    project: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Copy)]
@@ -306,6 +308,7 @@ impl Commands {
         let mut withheld = Vec::new();
         let empty = || Self {
             shell: entrypoint == Entrypoint::Shell,
+            project: Some(workspace.to_path_buf()),
             ..Self::default()
         };
         let mut commands = empty();
@@ -437,7 +440,7 @@ impl Commands {
         let failure = matching(&self.failure);
         let bash = self.bash.clone();
         let entrypoint = self.entrypoint();
-        let cwd = cwd.to_owned();
+        let (cwd, launch) = (cwd.to_owned(), self.project.clone());
         Box::new(move |call, result, elapsed, mut report| {
             let (event, handlers) = match result {
                 Completion::Failure(_) => ("PostToolUseFailure", failure),
@@ -454,7 +457,8 @@ impl Commands {
                     break;
                 }
                 let effort = input["effort"]["level"].as_str();
-                let command = handler.command(bash.as_deref(), &cwd, effort, entrypoint);
+                let folders = folders(&cwd, launch.as_deref());
+                let command = handler.command(bash.as_deref(), folders, effort, entrypoint);
                 let output = handler.run(command, &stdin, &interrupt, false, &mut |progress| {
                     report(event, progress)
                 });
@@ -722,6 +726,14 @@ fn command_handlers(group: &Value) -> impl Iterator<Item = Handler> + '_ {
         })
 }
 
+/// The folder a hook of a Session that works in `cwd` runs in, and the project's, the launch's.
+/// One that is gone, as a worktree may be, gives way to the other: a guard that cannot start would
+/// let every call through.
+fn folders<'a>(cwd: &'a Path, launch: Option<&'a Path>) -> (&'a Path, &'a Path) {
+    let project = launch.filter(|folder| folder.is_dir()).unwrap_or(cwd);
+    (if cwd.is_dir() { cwd } else { project }, project)
+}
+
 impl Handler {
     fn matches(&self, tool: &str) -> bool {
         let older = OLDER_NAMES
@@ -734,11 +746,11 @@ impl Handler {
     fn command(
         &self,
         bash: Option<&Path>,
-        cwd: &Path,
+        (cwd, project): (&Path, &Path),
         effort: Option<&str>,
         entrypoint: Entrypoint,
     ) -> std::process::Command {
-        let project = profile::project_key(cwd);
+        let project = profile::project_key(project);
         let mut paths = vec![("RYUZI_PROJECT_DIR", project.as_str())];
         let data;
         if let Some(plugin) = &self.plugin {
@@ -872,7 +884,7 @@ pub fn status_line(
     };
     let mut child = handler.command(
         Some(&bash),
-        cwd,
+        (cwd, cwd),
         input["effort"]["level"].as_str(),
         Entrypoint::Shell,
     );
@@ -932,7 +944,7 @@ pub fn subagent_status_line(
         timeout: Duration::from_secs(5),
         plugin: None,
     };
-    let mut child = handler.command(Some(&bash), cwd, None, Entrypoint::Shell);
+    let mut child = handler.command(Some(&bash), (cwd, cwd), None, Entrypoint::Shell);
     child
         .env("RYUZI_PID", std::process::id().to_string())
         .env("RYUZI_SESSION_ATTENDED", "1")
@@ -1097,8 +1109,9 @@ impl PromptHooks for Commands {
             if interrupt.is_set() {
                 break;
             }
+            let folders = folders(input.cwd, self.project.as_deref());
             let mut command =
-                handler.command(self.bash.as_deref(), input.cwd, effort, self.entrypoint());
+                handler.command(self.bash.as_deref(), folders, effort, self.entrypoint());
             if let Some(dir) = &env_dir {
                 command.env(
                     "RYUZI_ENV_FILE",
@@ -1278,7 +1291,7 @@ fn blocking_error(
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     }) {
-        let folder = journal::tool_results(input.profile, input.cwd, input.session_id);
+        let folder = journal::results_of(input.transcript_path);
         let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
         let hash: String = digest.as_ref()[..16]
             .iter()
@@ -2319,8 +2332,8 @@ exit 2
                 data: "data".into(),
             }),
         );
-        let command =
-            commands.startup[0].command(None, Path::new("workspace"), None, Entrypoint::Print);
+        let folder = Path::new("workspace");
+        let command = commands.startup[0].command(None, (folder, folder), None, Entrypoint::Print);
         assert_eq!(
             command.get_program(),
             "plugin ${RYUZI_PROJECT_DIR} `name`/bin/helper"
@@ -2545,6 +2558,56 @@ exit 2
         assert!(start.elapsed() < Duration::from_secs(5));
         thread::sleep(Duration::from_millis(2200));
         assert!(!cwd.join("survivor").exists());
+    }
+
+    /// A worktree that someone else deletes does not switch off the hooks of the Session in it: a
+    /// guard runs in the launch's folder then. Ryuzi's own: the comparator's process works in the
+    /// worktree, and Windows deletes no such folder.
+    #[test]
+    fn a_hook_runs_in_the_launch_folder_once_the_sessions_is_gone() {
+        use crate::domain::action::ToolUse;
+        let scratch = Scratch::new("hook-gone");
+        let gone = scratch.0.join("wt");
+        let settings = json!({"hooks":{
+            "PreToolUse":[{"hooks":[{"type":"command","command":"touch pre; echo GUARD >&2; exit 2"}]}],
+            "PostToolUse":[{"hooks":[{"type":"command","command":"touch post"}]}]
+        }});
+        let mut commands = Commands {
+            project: Some(scratch.0.clone()),
+            ..Commands::from_settings(&settings)
+        };
+        let call = ToolUse {
+            id: "id".into(),
+            name: "Bash".into(),
+            input: Default::default(),
+        };
+        let input = Input {
+            session_id: "s",
+            transcript_path: &scratch.0.join("s.jsonl"),
+            cwd: &gone,
+            profile: &scratch.0,
+            hook: Hook::PreToolUse {
+                prompt_id: "p",
+                mode: Mode::Default,
+                effort: "medium",
+                call: &call,
+                child: false,
+            },
+        };
+        fs::create_dir(&gone).unwrap();
+        let there = commands.run(&input, &Interrupt::default(), &mut |_| {});
+        let after = there.unwrap().verdict.unwrap().after.unwrap();
+        assert!(gone.join("pre").is_file());
+        fs::remove_dir_all(&gone).unwrap();
+
+        let run = crate::application::tools::ShellRun::default();
+        let report = Box::new(|_: &str, _: Progress<'_>| {});
+        after(&call, Completion::Bash(&run), Duration::ZERO, report);
+        assert!(scratch.0.join("post").is_file());
+        let verdict = commands.run(&input, &Interrupt::default(), &mut |_| {});
+        let before = verdict.unwrap().verdict.unwrap().before;
+        assert!(matches!(before, Some(Verdict::Block(why)) if why.contains("GUARD")));
+        assert!(scratch.0.join("pre").is_file());
     }
 
     /// fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json, hookEnvironment:

@@ -5,8 +5,9 @@
 //! options reach each Session it dispatches, and its footer names them
 //! (agent-view-options-120x40.json). Up and Down choose a heading or a Session, and Enter hides
 //! the heading's rows or attaches this Client to the Session, which gives it back to the view
-//! when it is left or ends (agent-view-open-120x40.json). Reply and removal (ticket
-//! f12-background-and-delegated-work/91) and the keys of its other actions (F02) are not built.
+//! when it is left or ends (agent-view-open-120x40.json). Space takes a reply to the selected
+//! Session ([`reply`]) and Ctrl+X removes it ([`removal`]); the keys of the view's other actions
+//! (F02) are not built.
 
 use std::collections::BTreeSet;
 use std::env;
@@ -32,13 +33,22 @@ use super::{
 };
 use crate::adapters::input::cli::view_options::ViewOptions;
 use crate::adapters::output::{catalog, daemon, history, settings};
-use crate::domain::background::{shown as plain, started_in, Launch, Source};
+use crate::domain::background::{self, shown as plain, started_in, Launch, Source};
 use crate::domain::permission::{self, Mode};
+use crate::domain::removal::Consent;
+
+mod removal;
+mod reply;
 
 /// The composer's placeholder.
 const PLACEHOLDER: &str = "describe a task for a new session";
 /// What the empty view says below its sections, with Ryuzi's name (ADR 0003).
 const INTRODUCTION: &str = "A different way to work with Ryuzi: hand off a bigger task than you would chat through, and Ryuzi organizes it in the sections above so you know when it needs you.";
+/// What the view says above its sections while it stands in for the shell a person left, before
+/// what becomes of that shell's Session as the view exits (agent-view-actions-120x40.json, `idle`).
+const MOVED: &str = "Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and";
+/// The name of that Session while nothing names it (`empty`).
+const CURRENT: &str = "current session";
 /// How often the list is read again, so that ages and states move on.
 const REFRESH: Duration = Duration::from_secs(1);
 
@@ -72,19 +82,33 @@ impl Section {
     }
 }
 
-/// One listed Session: its job's short id, its name, its section, whether a Turn runs, whether a
-/// permission question waits for an answer, whether it was started in the view's Workspace, its
-/// job's detail, when its job was made, once it ended, when, and what its section sorts by, the
-/// latest first.
+/// What tells a Session from the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Known {
+    /// Its name, or the prompt it was started with.
+    Named,
+    /// Neither.
+    Unnamed,
+    /// Neither, and it waits for its first prompt ([`background::unstarted`]).
+    Unstarted,
+}
+
+/// One listed Session: its job's short id, its name, what it is known by, its section, whether a
+/// Turn runs, whether a permission question waits for an answer, whether it was started in the
+/// view's Workspace, its job's detail, what its job waits for and what it delivered, when its job
+/// was made, once it ended, when, and what its section sorts by, the latest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
     short: String,
     name: String,
+    known: Known,
     section: Section,
     busy: bool,
     asks: bool,
     here: bool,
     detail: String,
+    needs: Option<String>,
+    result: Option<String>,
     created: u64,
     ended: Option<u64>,
     order: u64,
@@ -134,6 +158,17 @@ impl Row {
         } else {
             (None, job["updatedAt"].as_u64())
         };
+        let given = |key: &str| job[key].as_str().is_some_and(|text| !text.is_empty());
+        let known = match () {
+            _ if background::unstarted(job) => Known::Unstarted,
+            _ if ["name", "displayIntent", "intent"].into_iter().any(given) => Known::Named,
+            _ => Known::Unnamed,
+        };
+        // One that waits for its first prompt shows its folder (agent-view-actions-120x40.json,
+        // `shell-empty`).
+        let folder = (section == Section::NeedsInput && known == Known::Unstarted)
+            .then(|| Path::new(job["cwd"].as_str()?).file_name()?.to_str())
+            .flatten();
         let name = if let Some(name) = job["name"].as_str().filter(|s| !s.is_empty()) {
             plain(name)
         } else {
@@ -149,14 +184,18 @@ impl Row {
                 plain(job["template"].as_str().unwrap_or_default())
             }
         };
+        let told = |text: &Value| text.as_str().map(plain).filter(|text| !text.is_empty());
         Row {
+            needs: told(&job["needs"]).filter(|_| section != Section::Completed),
+            result: told(&job["output"]["result"]),
             short: entry["id"].as_str().unwrap_or_default().to_owned(),
             name,
+            known,
             section,
             busy,
             asks: entry["waitingFor"] == "permission prompt",
             here: false,
-            detail: plain(job["detail"].as_str().unwrap_or_default()),
+            detail: plain(folder.or(job["detail"].as_str()).unwrap_or_default()),
             created,
             ended,
             order: order.unwrap_or(created),
@@ -185,20 +224,23 @@ impl Row {
 
     /// How long the Session has been, until it ended.
     fn age(&self, now: u64) -> String {
-        let ms = self.ended.unwrap_or(now).saturating_sub(self.created);
-        // After the first minute the reference carries a rounded 60 s into the next
-        // minute before taking the largest unit (chunk-k1v8mcjf.js `Mn`).
-        let seconds = if ms < 60_000 {
-            ms
-        } else {
-            ms.saturating_add(500)
-        } / 1000;
-        match seconds {
-            0..60 => format!("{seconds}s"),
-            60..3600 => format!("{}m", seconds / 60),
-            3600..86400 => format!("{}h", seconds / 3600),
-            _ => format!("{}d", seconds / 86400),
-        }
+        lasting(self.ended.unwrap_or(now).saturating_sub(self.created))
+    }
+}
+
+/// `ms` milliseconds in their largest unit. After the first minute the reference carries a rounded
+/// 60 s into the next minute before taking it (chunk-k1v8mcjf.js `Mn`).
+fn lasting(ms: u64) -> String {
+    let seconds = if ms < 60_000 {
+        ms
+    } else {
+        ms.saturating_add(500)
+    } / 1000;
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86400 => format!("{}h", seconds / 3600),
+        _ => format!("{}d", seconds / 86400),
     }
 }
 
@@ -233,6 +275,10 @@ enum Entered {
     Open(String),
     /// To dispatch this prompt.
     Dispatch(String),
+    /// To give the Session of this short id this reply.
+    Reply(String, String),
+    /// To ask this of the service.
+    Ask(removal::Asked),
 }
 
 /// The view's state.
@@ -258,9 +304,17 @@ struct AgentView {
     /// The Session opened last, or the one an attached Client came from with `/background`:
     /// Enter on its row returns.
     from: Option<String>,
+    /// The Session of the shell that became this view, which Escape returns to.
+    origin: Option<String>,
+    /// Whether that Session was opened from here, and so runs on after the view.
+    stays: bool,
     draft: Draft,
     cleared: Option<String>,
     notice: Notice,
+    removals: removal::Removals,
+    replies: reply::Replies,
+    /// How many of the stops, removals and replies asked for have no answer yet.
+    unanswered: usize,
 }
 
 impl AgentView {
@@ -278,9 +332,14 @@ impl AgentView {
             collapsed: BTreeSet::new(),
             opening: None,
             from: None,
+            origin: None,
+            stays: false,
             draft: Draft::default(),
             cleared: None,
             notice: Notice::None,
+            removals: removal::Removals::default(),
+            replies: reply::Replies::default(),
+            unanswered: 0,
         }
     }
 
@@ -293,7 +352,9 @@ impl AgentView {
     }
 
     /// Takes the list `rows` read now; the pending rows it holds are pending no more.
-    fn update(&mut self, rows: Vec<Row>) {
+    fn update(&mut self, mut rows: Vec<Row>) {
+        self.removals.apply(&mut rows);
+        self.replies.apply(&mut rows);
         self.pending
             .retain(|pending| !rows.iter().any(|row| row.short == pending.short));
         // `rm` ends a Session before it removes it.
@@ -309,7 +370,7 @@ impl AgentView {
     /// the newest.
     fn members(&self, section: Section) -> Vec<&Row> {
         let mut members: Vec<&Row> = (self.listed().into_iter())
-            .filter(|row| row.section == section)
+            .filter(|row| self.removals.place(row) == section)
             .collect();
         members.sort_by_key(|row| std::cmp::Reverse((row.order, row.created)));
         members
@@ -382,6 +443,9 @@ impl AgentView {
     /// shows them again, and a Session opens once the service has it.
     fn enter(&mut self) -> Entered {
         self.notice = Notice::None;
+        if let Some(entered) = self.reply() {
+            return entered;
+        }
         if !self.draft.is_empty() {
             let prompt = self.draft.text().trim().to_owned();
             if prompt.is_empty() {
@@ -397,14 +461,29 @@ impl AgentView {
                     self.collapsed.insert(section);
                 }
                 self.settle();
+                Entered::Nothing
             }
-            Some(Selected::Job(short)) if self.rows.iter().any(|row| row.short == short) => {
-                self.opening = Some(short.clone());
-                return Entered::Open(short);
-            }
-            _ => {}
+            Some(Selected::Job(short)) => self.open(short),
+            None => Entered::Nothing,
         }
-        Entered::Nothing
+    }
+
+    /// Opens the Session `short`, once the list holds it.
+    fn open(&mut self, short: String) -> Entered {
+        if !self.rows.iter().any(|row| row.short == short) {
+            return Entered::Nothing;
+        }
+        self.opening = Some(short.clone());
+        Entered::Open(short)
+    }
+
+    /// Takes Escape without a draft: back to the Session of the shell that became this view,
+    /// while it is there. None leaves the view.
+    fn escape(&mut self) -> Option<Entered> {
+        let origin = self.origin.clone()?;
+        self.notice = Notice::None;
+        self.listed().iter().find(|row| row.short == origin)?;
+        Some(self.open(origin))
     }
 
     /// Whether `input` is for the view. While a Session opens, Escape and Ctrl+C give that up, an
@@ -447,6 +526,7 @@ impl AgentView {
     /// Takes the view back from the Session `short`, opened from here, with what it says of it.
     fn returned(&mut self, short: &str, notice: Notice) {
         self.opening = None;
+        self.stays |= self.origin.as_deref() == Some(short);
         self.from = Some(short.to_owned());
         self.selected = Some(Selected::Job(short.to_owned()));
         self.notice = notice;
@@ -471,13 +551,39 @@ impl AgentView {
         }
     }
 
+    /// The Session of the shell that became this view, when it ends with it: one that still waits
+    /// for its first prompt and was not opened since (agent-view-actions-120x40.json,
+    /// `shell-ends`).
+    fn ends(&self) -> Option<&str> {
+        let origin = self.origin.as_deref().filter(|_| !self.stays)?;
+        let mut rows = self.rows.iter();
+        rows.any(|row| row.short == origin && row.known == Known::Unstarted)
+            .then_some(origin)
+    }
+
+    /// What the row above the sections says of the Session of the shell that became this view.
+    fn moved(&self) -> String {
+        let fate = match self.ends() {
+            Some(_) => "ends it",
+            None => "it keeps running",
+        };
+        format!("{MOVED} {fate}")
+    }
+
+    /// The name `row` shows.
+    fn name<'a>(&self, row: &'a Row) -> &'a str {
+        match self.origin.as_ref() == Some(&row.short) && row.known != Known::Named {
+            true => CURRENT,
+            false => &row.name,
+        }
+    }
+
     /// The Sessions that keep running after the view exits, those a filter leaves out included
     /// (agents-filters-120x40.json, `agents-cwd` `exit-1`).
     fn running(&self) -> usize {
-        let listed = self.listed();
-        listed
-            .iter()
-            .filter(|row| row.section != Section::Completed)
+        let ends = self.ends();
+        (self.listed().iter())
+            .filter(|row| row.section != Section::Completed && ends != Some(&row.short))
             .count()
             + self.elsewhere
     }
@@ -501,6 +607,9 @@ impl AgentView {
             let into_frame = elapsed.as_millis() % SPIN.as_millis();
             deadline = deadline.min(now + SPIN - Duration::from_millis(into_frame as u64));
         }
+        if let Some(until) = self.removals.deadline() {
+            deadline = deadline.min(until);
+        }
         if let Notice::Exit(since) | Notice::Clear(since) = self.notice {
             if since + EXIT_WINDOW > now {
                 deadline = deadline.min(since + EXIT_WINDOW);
@@ -520,6 +629,10 @@ impl AgentView {
             named.push(keys.to_owned());
             cut(&named.join(" · "))
         };
+        let replying = self.replying();
+        if let Some(asks) = self.removals.hint().filter(|_| replying.is_none()) {
+            return asks.to_owned();
+        }
         match &self.notice {
             Notice::Exit(since) if now < *since + EXIT_WINDOW => {
                 let running = self.running();
@@ -535,6 +648,9 @@ impl AgentView {
             Notice::Ended(job) => {
                 let from = self.from.clone().map(Selected::Job);
                 cut(&ended(job, self.selection() == from))
+            }
+            _ if replying.is_some() => {
+                cut(&replying.map_or_else(String::new, |row| self.reply_hint(row)))
             }
             _ if !self.draft.is_empty() => {
                 keys("enter to create · esc×2 to clear · ctrl+f to find")
@@ -576,6 +692,19 @@ impl AgentView {
     }
 }
 
+/// The console title: the Sessions that wait for their person before the view's name
+/// (chunk-d49htyb6.js `sp`).
+fn title(view: &AgentView) -> String {
+    let rows = view.listed();
+    let waiting = (rows.iter())
+        .filter(|row| row.section == Section::NeedsInput)
+        .count();
+    match waiting {
+        0 => format!("{COMMAND} agents"),
+        _ => format!("{waiting} awaiting input · {COMMAND} agents"),
+    }
+}
+
 /// The view's screen of `width` by `height` cells at `now` (milliseconds since the epoch for the
 /// ages, an instant for the notices), one string per row without trailing spaces.
 fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) -> Vec<String> {
@@ -591,8 +720,21 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         format!("{} New sessions: {}", LOGO[1], view.new_sessions),
     );
     put(3, format!("{} {}", LOGO[2], view.counts()));
-    // The body runs from row 5 to the blank row above the composer's first rule.
-    let end = height.saturating_sub(5);
+    // The body runs from row 5, or below the row on the shell's Session, to the blank row above
+    // the composer's first rule or the box of a reply.
+    let foot = height.saturating_sub(1);
+    let room = foot.saturating_sub(7);
+    let replying = (view.replying()).map(|row| view.reply_box(row, width, room, now));
+    let below = foot.saturating_sub(replying.as_ref().map_or(3, Vec::len));
+    let end = below.saturating_sub(1);
+    let mut top = 5;
+    if view.origin.is_some() {
+        put(
+            top,
+            format!("  {}", view::cut(&view.moved(), width.saturating_sub(4))),
+        );
+        top += 2;
+    }
     let listed = view.listed();
     // The sections with their descriptions and the introduction, while there is little to list.
     let guide = view.draft.is_empty() && (listed.is_empty() || view.alone());
@@ -601,7 +743,7 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
         true => "❯ ",
         false => "  ",
     };
-    let names = (listed.iter()).map(|row| wrap::cells(&row.name)).max();
+    let names = (listed.iter()).map(|row| wrap::cells(view.name(row))).max();
     let names = names.unwrap_or_default().max(12).min(40.max(width / 3));
     let frame = spinner_frame(
         at.saturating_duration_since(view.opened),
@@ -635,45 +777,60 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
             if selected {
                 marked = body.len();
             }
-            let opening = (view.opening.as_ref() == Some(&row.short)).then(|| row.opening());
-            let row = opening.as_ref().unwrap_or(row);
-            body.push(entry(row, mark(selected), names, width, now, frame));
+            let changed = match view.opening.as_ref() == Some(&row.short) {
+                true => Some(row.opening()),
+                false => (view.removals.said(row)).map(|detail| Row {
+                    detail,
+                    ..row.clone()
+                }),
+            };
+            let row = changed.as_ref().unwrap_or(row);
+            let name = view.name(row);
+            body.push(entry(row, name, mark(selected), names, width, now, frame));
         }
     }
     if guide {
         let introduction = wrap::words(INTRODUCTION, width.saturating_sub(4));
         let first = end.saturating_sub(introduction.len());
-        if first >= 5 + body.len() {
+        if first >= top + body.len() {
             for (offset, line) in introduction.into_iter().enumerate() {
                 put(first + offset, format!("  {line}"));
             }
         }
     }
     // A list longer than the screen moves up as far as the selected row needs.
-    let room = end.saturating_sub(5);
+    let room = end.saturating_sub(top);
     let above = (marked + 1).saturating_sub(room);
     for (offset, line) in body.into_iter().skip(above).enumerate().take(room) {
-        put(5 + offset, line);
+        put(top + offset, line);
     }
-    let rule = "─".repeat(width);
-    put(height.saturating_sub(4), rule.clone());
-    let draft = match view.draft.is_empty() {
-        true => PLACEHOLDER.to_owned(),
-        false => view.draft.text(),
-    };
-    put(height.saturating_sub(3), format!("❯ {draft}"));
-    put(height.saturating_sub(2), rule);
-    put(
-        height.saturating_sub(1),
-        format!("  {}", view.hint(at, width)),
-    );
+    let composer = replying.unwrap_or_else(|| {
+        let rule = "─".repeat(width);
+        let draft = match view.draft.is_empty() {
+            true => PLACEHOLDER.to_owned(),
+            false => view.draft.text(),
+        };
+        vec![rule.clone(), format!("❯ {draft}"), rule]
+    });
+    for (offset, line) in composer.into_iter().enumerate() {
+        put(below + offset, line);
+    }
+    put(foot, format!("  {}", view.hint(at, width)));
     rows
 }
 
-/// A Session's row: the selection mark, its glyph, its name padded to `names` cells and its
+/// A Session's row: the selection mark, its glyph, its `name` padded to `names` cells and its
 /// detail, with its age at the right edge of `width` (agents-filters-120x40.json); a detail too
 /// long for the row is cut with an ellipsis (agent-view-open-120x40.json, `given-up`).
-fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: char) -> String {
+fn entry(
+    row: &Row,
+    name: &str,
+    mark: &str,
+    names: usize,
+    width: usize,
+    now: u64,
+    frame: char,
+) -> String {
     let age = row.age(now);
     let names = names.min(width.saturating_sub(6 + age.len()));
     if names == 0 {
@@ -686,7 +843,7 @@ fn entry(row: &Row, mark: &str, names: usize, width: usize, now: u64, frame: cha
             .take(width)
             .collect();
     }
-    let name = view::cut(&row.name, names);
+    let name = view::cut(name, names);
     let padding = " ".repeat(names.saturating_sub(wrap::cells(&name)));
     let left = format!("{mark}{} {name}{padding}  ", row.glyph(frame));
     let room = width.saturating_sub(wrap::cells(&left) + age.len());
@@ -726,18 +883,30 @@ fn named(options: &ViewOptions) -> Vec<String> {
 /// `agents` on a terminal: the view of the profile's Sessions under `cwd`, dispatching with
 /// `options`, until two Ctrl+C or an Escape with an empty composer end it with status 0.
 pub fn open(cwd: Option<String>, options: ViewOptions) -> ExitCode {
-    shown(cwd, None, options)
+    show(cwd, None, false, options)
 }
 
 /// The view an attached Client of the Session `short` goes to with `/background`, that Session
 /// selected (fixtures/background/slash-background-120x40.json, `idle`). The Client is the view's
 /// from then on (agent-view-open-120x40.json, `attached`).
 pub fn from_session(short: &str) -> ExitCode {
-    shown(None, Some(short), ViewOptions::default())
+    show(None, Some(short), false, ViewOptions::default())
 }
 
-/// Shows the view and attaches this Client to each Session it opens, until the view ends.
-fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> ExitCode {
+/// The view a shell becomes when its person leaves it with Left, its Session `short` selected
+/// (agent-view-actions-120x40.json, `idle`).
+pub(super) fn from_shell(short: &str) -> ExitCode {
+    show(None, Some(short), true, ViewOptions::default())
+}
+
+/// Shows the view and attaches this Client to each Session it opens, until the view ends. The
+/// Session `from` was open before it, in this process's shell with `shell`.
+fn show(
+    cwd: Option<String>,
+    from: Option<&str>,
+    shell: bool,
+    mut options: ViewOptions,
+) -> ExitCode {
     let (Some(profile), Ok(workspace)) = (daemon::Profile::current(), env::current_dir()) else {
         return cli::unsupported();
     };
@@ -764,6 +933,7 @@ fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> E
         view.reduced_motion = settings::reduced_motion(&workspace);
         if let Some(short) = from {
             view.returned(short, Notice::None);
+            view.origin = shell.then(|| short.to_owned());
         }
         let dispatches = mpsc::channel();
         loop {
@@ -777,6 +947,15 @@ fn shown(cwd: Option<String>, from: Option<&str>, mut options: ViewOptions) -> E
             );
             console.close(&[], false)?;
             let Some(short) = ran? else {
+                for told in view.finish(&dispatches.1) {
+                    cli::report(told);
+                }
+                if let Some(short) = view.ends() {
+                    let job = daemon::job(&profile, short);
+                    if job.is_some_and(|job| background::unstarted(&job)) {
+                        daemon::remove(&profile, short, &Consent::default());
+                    }
+                }
                 return Ok(0);
             };
             // The console's reader leaves its input to the Client of the Session.
@@ -904,6 +1083,12 @@ enum Answer {
     Dispatched(String, Option<String>),
     /// The service runs it, or why it does not.
     Ready(String, Result<(), String>),
+    /// It is stopped, or why that is not known.
+    Stopped(String, Option<String>),
+    /// It has its person's reply, or why it does not.
+    Replied(String, Option<String>),
+    /// What came of its removal with these consents.
+    Removed(String, Consent, Box<daemon::Rm>),
 }
 
 /// Shows `view` until it ends, or until it opens a Session: that one's short id, once the
@@ -917,7 +1102,7 @@ fn run(
     (sender, answers): &(mpsc::Sender<Answer>, mpsc::Receiver<Answer>),
 ) -> io::Result<Option<String>> {
     console.enter_alternate()?;
-    terminal::write(&terminal::title(&format!("{COMMAND} agents")))?;
+    let mut titled = String::new();
     let mut terminal = Terminal::new(backend())?;
     let mut refreshed: Option<Instant> = None;
     loop {
@@ -930,9 +1115,15 @@ fn run(
                         return Ok(Some(short));
                     }
                 }
+                Answer::Stopped(short, failure) => view.stop_answered(&short, failure),
+                Answer::Replied(short, failure) => view.replied(&short, failure),
+                Answer::Removed(short, consent, removed) => {
+                    view.removed(&short, &consent, *removed)
+                }
             }
         }
         let now = Instant::now();
+        view.expire(now);
         if refreshed.is_none_or(|at| now >= at + REFRESH) {
             let rows = |filter| -> Vec<Row> {
                 let sessions = daemon::sessions(profile, filter);
@@ -956,6 +1147,11 @@ fn run(
             refreshed = Some(now);
         }
         let at_ms = process::now_ms();
+        let named = title(view);
+        if named != titled {
+            terminal::write(&terminal::title(&named))?;
+            titled = named;
+        }
         terminal.draw(|frame| {
             let area = frame.area();
             let rows = screen(view, area.width.into(), area.height.into(), at_ms, now);
@@ -970,12 +1166,25 @@ fn run(
             continue;
         }
         let now = Instant::now();
+        view.expire(now);
+        if view.gives_up(&input) || view.replies_take(&input) {
+            continue;
+        }
         match input {
+            input if removal::pressed(&input) => {
+                for asked in view.ctrl_x(now, process::now_ms()) {
+                    removal::ask(profile, asked, sender, console.waker());
+                }
+            }
             Input::Key(Key::CtrlC) => match view.notice {
                 Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(None),
                 _ => view.notice = Notice::Exit(now),
             },
-            Input::Key(Key::Esc) if view.draft.is_empty() => return Ok(None),
+            Input::Key(Key::Esc) if view.draft.is_empty() => match view.escape() {
+                Some(Entered::Open(short)) => wake(profile, short, sender, console.waker()),
+                Some(_) => {}
+                None => return Ok(None),
+            },
             Input::Key(Key::Esc) => match view.notice {
                 Notice::Clear(since) if now < since + EXIT_WINDOW => {
                     view.cleared = Some(view.draft.text());
@@ -997,6 +1206,10 @@ fn run(
                     let row = dispatch(workspace, prompt, options, sender, console.waker());
                     view.dispatched(row);
                 }
+                Entered::Reply(short, text) => {
+                    reply::send(profile, short, text, sender, console.waker());
+                }
+                Entered::Ask(asked) => removal::ask(profile, asked, sender, console.waker()),
             },
             Input::Key(key @ (Key::Up | Key::Down)) => view.step(key == Key::Down),
             Input::Key(Key::Backspace) => {
@@ -1055,11 +1268,14 @@ fn dispatch(
     let row = Row {
         short: launch.short().to_owned(),
         name: prompt_name(&plain(&prompt)),
+        known: Known::Named,
         section: Section::Working,
         busy: true,
         asks: false,
         here: true,
         detail: plain(&prompt),
+        needs: None,
+        result: None,
         created: launch.created_at,
         ended: None,
         order: launch.created_at,
@@ -1076,7 +1292,7 @@ fn dispatch(
 }
 
 /// Starts the profile's service when none runs and hands it `launch`; why not, in Ryuzi's words.
-pub(super) fn hand_over(workspace: &Path, launch: &Launch) -> Result<(), String> {
+pub(super) fn hand_over(workspace: &Path, launch: &Launch) -> Result<daemon::Accepted, String> {
     if !crate::workspace_trusted() {
         return Err(format!(
             "Workspace not trusted. Run `{COMMAND}` in {} once and accept the trust prompt, then retry.",
@@ -1085,7 +1301,7 @@ pub(super) fn hand_over(workspace: &Path, launch: &Launch) -> Result<(), String>
     }
     let profile = daemon::Profile::current().ok_or("no profile folder")?;
     cli::background::start_service(&profile, workspace, || {})
-        .and_then(|()| daemon::dispatch(&profile, launch).map(drop))
+        .and_then(|()| daemon::dispatch(&profile, launch))
         .map_err(cli::background::failed)
 }
 
@@ -1104,6 +1320,10 @@ mod tests {
     /// What the tests' new Sessions start with, in place of the recording's `Opus 5.5 · medium
     /// effort · ~\ws` (ADR 0001: the Model's id unchanged).
     const NEW_SESSIONS: &str = r"claude-opus-5-5 · medium effort · ~\ws";
+    const ACTIONS: &str =
+        include_str!("../../../../../../tests/fixtures/background/agent-view-actions-120x40.json");
+    const LEAVING: &str =
+        include_str!("../../../../../../tests/fixtures/background/agent-view-leaving-120x40.json");
 
     fn fixture(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
@@ -1151,11 +1371,11 @@ mod tests {
         assert_eq!(got.len(), want.len());
     }
 
-    fn shown(view: &AgentView, now: u64, at: Instant) -> Vec<String> {
+    pub(super) fn shown(view: &AgentView, now: u64, at: Instant) -> Vec<String> {
         screen(view, 120, 40, now, at)
     }
 
-    fn view() -> AgentView {
+    pub(super) fn view() -> AgentView {
         AgentView::new(NEW_SESSIONS.into())
     }
 
@@ -1246,11 +1466,14 @@ mod tests {
                     "new-row" => view.pending.push(Row {
                         short: "0c12c12c".into(),
                         name: "ok".into(),
+                        known: Known::Named,
                         section: Section::Working,
                         busy: false,
                         asks: false,
                         here: true,
                         detail: "AVO_DONE".into(),
+                        needs: None,
+                        result: None,
                         created: 0,
                         ended: None,
                         order: 0,
@@ -1280,11 +1503,14 @@ mod tests {
             let row = Row {
                 short: "0c12c12c".into(),
                 name: prompt.into(),
+                known: Known::Named,
                 section: Section::Working,
                 busy: false,
                 asks: false,
                 here: true,
                 detail: prompt.into(),
+                needs: None,
+                result: None,
                 created: 10_000,
                 ended: None,
                 order: 10_000,
@@ -1302,7 +1528,7 @@ mod tests {
 
     /// A Session of agent-view-open-120x40.json, made at `created` and changed then last, its id
     /// its name's first word in the recording.
-    fn session(short: &str, section: Section, created: u64) -> Row {
+    pub(super) fn session(short: &str, section: Section, created: u64) -> Row {
         let (name, detail) = match short {
             "ask" => ("ASK_PROMPT", "approve Bash: mkdir open-marker"),
             "late" => ("LATE_PROMPT", "approve Bash: mkdir late-marker"),
@@ -1319,11 +1545,14 @@ mod tests {
         Row {
             short: short.into(),
             name: name.into(),
+            known: Known::Named,
             section,
             busy: detail == "starting…",
             asks: section == Section::NeedsInput,
             here: true,
             detail: detail.into(),
+            needs: None,
+            result: None,
             created,
             ended: (section == Section::Completed).then_some(created + 1),
             order: created,
@@ -1331,7 +1560,7 @@ mod tests {
     }
 
     /// The four Sessions the launches `arrows`, `headings` and `open` start with.
-    fn four() -> Vec<Row> {
+    pub(super) fn four() -> Vec<Row> {
         vec![
             session("idle", Section::Working, 1),
             session("done", Section::Completed, 2),
@@ -1344,11 +1573,31 @@ mod tests {
         fixture(OPEN)["launches"].as_array().unwrap().clone()
     }
 
-    /// Whether `view` shows the recorded screen `label` of `launch`: every row but the ages and
-    /// the star's frame, which tests of their own compare.
+    /// The recorded screen `label` of the launch `launch` in agent-view-actions-120x40.json or
+    /// agent-view-leaving-120x40.json.
+    pub(super) fn action(launch: &str, label: &str) -> Vec<String> {
+        let launches = [ACTIONS, LEAVING].map(|text| fixture(text)["launches"].take());
+        let of = (launches
+            .iter()
+            .flat_map(|launches| launches.as_array().unwrap()))
+        .find(|of| of["label"] == launch);
+        recorded(of.unwrap(), label)
+    }
+
+    /// As [`assert_shows`], against the fixtures of [`action`].
+    pub(super) fn assert_action(view: &AgentView, launch: &str, label: &str) {
+        assert_screen(view, action(launch, label), &format!("{launch} {label}"));
+    }
+
     fn assert_shows(view: &AgentView, launch: &str, label: &str) {
         let launches = opened();
         let of = (launches.iter()).find(|of| of["label"] == launch).unwrap();
+        assert_screen(view, recorded(of, label), &format!("{launch} {label}"));
+    }
+
+    /// Whether `view` shows the recorded screen `want`: every row but the ages and the star's
+    /// frame, which tests of their own compare.
+    fn assert_screen(view: &AgentView, want: Vec<String>, label: &str) {
         let plain = |rows: Vec<String>| -> Vec<String> {
             let still = |(at, c): (usize, char)| match at == 2 && "·✢*✶✻✽".contains(c) {
                 true => '✻',
@@ -1367,9 +1616,9 @@ mod tests {
                 .collect()
         };
         let got = plain(shown(view, 10, Instant::now()));
-        let want = plain(recorded(of, label));
+        let want = plain(want);
         for (index, (got, want)) in got.iter().zip(&want).enumerate() {
-            assert_eq!(got, want, "{launch} {label}: row {index}");
+            assert_eq!(got, want, "{label}: row {index}");
         }
     }
 
@@ -1895,11 +2144,14 @@ mod tests {
         let short = Row {
             short: "0c12c12c".into(),
             name: "ok".into(),
+            known: Known::Named,
             section: Section::Working,
             busy: false,
             asks: false,
             here: true,
             detail: "BG_FILTER_DONE".into(),
+            needs: None,
+            result: None,
             created: 100_000,
             ended: None,
             order: 100_000,
@@ -1907,11 +2159,14 @@ mod tests {
         let second = Row {
             short: "1d23d23d".into(),
             name: "BG_FILTER_ACTIVE".into(),
+            known: Known::Named,
             section: Section::Working,
             busy: true,
             asks: false,
             here: false,
             detail: "starting…".into(),
+            needs: None,
+            result: None,
             created: 108_000,
             ended: None,
             order: 108_000,

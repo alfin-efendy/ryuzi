@@ -87,6 +87,29 @@ fn x_twice_on_a_teammate_leaves_the_next_one_running() {
     );
 }
 
+/// What the Session's person replies from the agent view is the Session's prompt, also while the
+/// view of a teammate is open there, whose lines go to the teammate.
+#[test]
+fn a_reply_passes_the_view_of_a_teammate() {
+    let mut boot = Boot::default();
+    let (mut shell, record, replies) = team_shell(&mut boot, &["Go."]);
+    replies[0].send(vec![spawn("alpha")]).unwrap();
+    shell.enter("Go.");
+    shell.wait(|s| !s.conversation.busy() && agents(s).len() == 1);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    assert!(shell.conversation.viewed_teammate().is_some());
+    shell.reply("REPLY_PROMPT", Instant::now());
+    let prompt = user("REPLY_PROMPT");
+    shell.wait(|_| {
+        let requests = record.provider.requests();
+        (requests.iter()).any(|request| request.messages.last() == Some(&prompt))
+    });
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell.conversation.viewed_teammate().is_some());
+}
+
 /// F12 R62: `x` on the row of a teammate that waits for mail takes the row away at once
 /// (mate-idle-x-run-1).
 #[test]

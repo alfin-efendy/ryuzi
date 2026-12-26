@@ -112,10 +112,7 @@ impl Composer {
             }
         }
         self.vim_mode_after(vim_before);
-        let submitted = effects
-            .iter()
-            .any(|effect| matches!(effect, Effect::Submit(_)));
-        if submitted {
+        if effects.iter().any(|it| matches!(it, Effect::Submit(_))) {
             self.forget_undo();
             self.restore_stash(now);
         }
@@ -142,6 +139,13 @@ impl Composer {
             self.end_clearing_for_redrawn_list(edited);
         }
         self.update_hints(lines, now);
+        self.keep_history(effects, now)
+    }
+
+    /// Keeps the lines that `effects` put in the history at `now`, for Up and Ctrl+R. Those not
+    /// to be kept, or kept last, go no further.
+    pub(super) fn keep_history(&mut self, effects: Vec<Effect>, now: Instant) -> Vec<Effect> {
+        let submitted = effects.iter().any(|it| matches!(it, Effect::Submit(_)));
         effects
             .into_iter()
             .filter(|effect| match effect {

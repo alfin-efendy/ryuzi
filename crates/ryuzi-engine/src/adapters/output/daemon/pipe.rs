@@ -212,7 +212,7 @@ impl Connection {
     /// the pipe buffer can succeed with zero bytes even on an empty pipe. Offer
     /// at most one reader chunk at a time.
     pub(super) fn write_while(
-        mut self,
+        &mut self,
         mut bytes: &[u8],
         waiting: impl Fn() -> bool,
     ) -> io::Result<()> {
