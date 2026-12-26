@@ -78,7 +78,10 @@ impl Misread {
 impl fmt::Display for Misread {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (text, option) = (print::cut(&self.text, QUOTED), &self.option);
-        write!(f, "\"{text}\" was read as a value of {option}, not as a prompt")
+        write!(
+            f,
+            "\"{text}\" was read as a value of {option}, not as a prompt"
+        )
     }
 }
 
@@ -138,9 +141,8 @@ mod tests {
 
     use super::*;
 
-    const VALUES: &str = include_str!(
-        "../../../../../../../tests/fixtures/background/bg-launch-values-piped.json"
-    );
+    const VALUES: &str =
+        include_str!("../../../../../../../tests/fixtures/background/bg-launch-values-piped.json");
 
     /// What a launch with `argv` says of a prompt that an option took.
     fn said(argv: &[&str]) -> Option<String> {
@@ -187,7 +189,10 @@ mod tests {
         for (option, values) in [
             ("--allowedTools", &["Read", "PowerShell(git status:*)"][..]),
             ("--allowedTools", &["Read", "Grep", "PowerShell"]),
-            ("--allowedTools", &["Read", "Bash(git log:*),PowerShell(git log:*)"]),
+            (
+                "--allowedTools",
+                &["Read", "Bash(git log:*),PowerShell(git log:*)"],
+            ),
             ("--allowedTools", &["Read", "Bash(echo (a) b), Task"]),
             ("--allowedTools", &["Read", ""]),
             ("--allowedTools", &["mcp__server", "mcp__server__*"]),
