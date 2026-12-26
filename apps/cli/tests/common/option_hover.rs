@@ -67,12 +67,9 @@ fn recorded(name: &str) -> Vec<(String, Json, Marks)> {
 /// The waits for the far cell of the marks that a gesture of case `name` draws and of those it
 /// takes away; the inverse cells too when the case has no colours. None when no mark changes.
 fn changes(name: &str, before: &Marks, after: &Marks) -> Vec<Wait> {
-    let drawn = (after.marked.iter())
-        .filter(|(cell, colour)| before.marked.get(cell) != Some(colour))
-        .next_back();
-    let gone = (before.marked.keys())
-        .filter(|cell| !after.marked.contains_key(cell))
-        .next_back();
+    let drawn =
+        (after.marked.iter()).rfind(|(cell, colour)| before.marked.get(cell) != Some(colour));
+    let gone = (before.marked.keys()).rfind(|cell| !after.marked.contains_key(cell));
     let mut waits = Vec::new();
     waits.extend(drawn.map(|(&cell, colour)| background(cell, colour)));
     waits.extend(gone.map(|&cell| background(cell, "")));
