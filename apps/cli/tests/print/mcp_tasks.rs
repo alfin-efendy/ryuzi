@@ -761,8 +761,9 @@ fn task_stop_ends_a_moved_call_and_no_notification_follows() {
 
 /// A moved call whose server never answers does not hold the run: print mode's wait ceiling stops
 /// it as it stops the other background work without a deadline (chunk-jweyq8hm.js `Hv.park` and
-/// `Nv`, chunk-mtjk75ex.js `I$a`; read from the source, not recorded). stderr names the call, the
-/// server is told it is cancelled, and no notification Turn follows.
+/// `Nv`, chunk-mtjk75ex.js `I$a`, and the recorded stdio-beside). stderr names the call and no
+/// notification Turn follows. The server is told that the call is cancelled, where the recorded
+/// one sees only the end of its input (R36's gap).
 #[test]
 fn the_wait_ceiling_ends_a_moved_call_that_is_never_answered() {
     let env = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "1000")];
