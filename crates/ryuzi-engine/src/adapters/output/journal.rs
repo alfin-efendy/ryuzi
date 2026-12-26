@@ -26,7 +26,7 @@ mod tests;
 
 pub use owner_lock::{held, OpenError};
 pub use projects::{
-    find, latest, list, path, project_key, session_of, tool_results, Entrypoint, Projects,
+    find, latest, list, path, project_key, read, session_of, tool_results, Entrypoint, Projects,
 };
 pub use writer::{environment_recipient, matches_recipient, Writer};
 

@@ -153,6 +153,17 @@ pub(super) struct Viewed {
 }
 
 impl Viewed {
+    /// A conversation that is kept elsewhere: its `entries` and its calls with no result yet,
+    /// which run since `since`.
+    pub(super) fn kept(entries: Vec<Entry>, running: Vec<Call>, since: Instant) -> Viewed {
+        Viewed {
+            entries,
+            running,
+            since: Some(since),
+            ..Viewed::default()
+        }
+    }
+
     /// The entries, without the last where the running call's rows count it.
     pub(super) fn entries(&self, counted: bool) -> &[Entry] {
         &self.entries[..self.entries.len() - usize::from(counted)]
