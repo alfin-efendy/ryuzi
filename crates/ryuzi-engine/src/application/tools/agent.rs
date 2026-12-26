@@ -1067,8 +1067,10 @@ pub struct Launched {
     pub denials: Vec<ToolUse>,
     /// Once it ended on a thread of its own: the usage of every reply it got.
     pub usage: Usage,
-    /// The Model ID its requests name when its call, type or the environment chose one.
+    /// The Model ID its requests name when its call, type or the environment chose one, and the
+    /// effort they ask for when one of these did.
     pub model: Option<String>,
+    pub effort: Option<String>,
     /// Its depth, 1 for the main conversation's, and the ID of the sub-agent that launched it
     /// (fixtures/background/nested-agents-120x40.json, expected.files.metadata).
     pub depth: usize,
@@ -1207,6 +1209,7 @@ impl Child {
                 denials: Vec::new(),
                 usage: Usage::default(),
                 model: self.turn.model().map(str::to_owned),
+                effort: self.turn.effort().map(str::to_owned),
                 depth: self.place.depth,
                 parent: self.place.parent.clone(),
                 stats: Stats::default(),

@@ -109,6 +109,7 @@ fn an_isolated_calls_attempt_works_in_the_runs_numbered_worktree() {
     for named in [made.as_path(), Path::new(r"D:\p\ws")] {
         assert!(note.contains(&format!("`{}`", named.display())), "{note}");
     }
+    assert_eq!(unframed(&prompt), "Do it.");
     assert_eq!(*lock(&log), ["made wf_0123abcd-456-1"]);
     end.send(completed("DONE", 13, 0)).unwrap();
     assert_eq!(pending.answer(), Settlement::Value(Some(json!("DONE"))));

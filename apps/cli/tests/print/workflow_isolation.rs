@@ -461,6 +461,8 @@ fn session_records(finished: &Finished) -> Value {
                 _ => {}
             }
         }
+        // Ryuzi alone keeps an agent's effort (ADR 0098).
+        row.shift_remove("effort");
         // Ryuzi's rows have no summary of the last tool call (ticket 47).
         assert!(!row.contains_key("lastToolSummary"));
     }

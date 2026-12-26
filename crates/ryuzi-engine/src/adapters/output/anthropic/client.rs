@@ -808,6 +808,10 @@ impl Provider for Anthropic {
         Ok(Catalog::default())
     }
 
+    fn effort_sent(&self, model: &str, _key: &Credential, asked: Option<&str>) -> Option<String> {
+        self.effort.level_asked(Self::PROVIDER, model, asked).ok()?
+    }
+
     fn compaction_limits(
         &self,
         model: &str,

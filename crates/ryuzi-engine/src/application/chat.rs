@@ -320,6 +320,12 @@ pub trait Provider: Send + Sync {
     }
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
+    /// The effort [`Provider::stream`] sends with `key` for a request to `model` that asks for
+    /// `asked`: that level where the Model takes it, else the one in force. None where the request
+    /// names no level, as on a Provider without effort.
+    fn effort_sent(&self, _model: &str, _key: &Credential, _asked: Option<&str>) -> Option<String> {
+        None
+    }
     /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
     /// list them: by default any Model ID, as a Provider that takes any ID it is given does.
     fn unread(&self) -> Option<&[String]> {
@@ -713,6 +719,11 @@ impl AgentTurn {
         self.model.as_deref()
     }
 
+    /// The effort chosen for its requests, if any ([`AgentTurn::chosen`]).
+    pub fn effort(&self) -> Option<&str> {
+        self.effort.as_deref()
+    }
+
     /// The same sub-agent for a run a message resumes: its next request is its first again, on
     /// the Provider and account of the Turn that resumes it.
     pub(super) fn fresh(&self) -> Self {
@@ -1056,6 +1067,15 @@ impl Outgoing {
             event,
             &interrupt.for_turn(turn),
         )
+    }
+
+    /// The effort the requests of a sub-agent carry that go to the Model ID `model` and ask for
+    /// `asked` ([`Outgoing::isolated`]), as things stand now; none where they name no level.
+    pub(crate) fn effort_sent(&self, model: &str, asked: Option<&str>) -> Option<String> {
+        let (provider, credential, _) = self.responder()?;
+        let level = provider.effort_sent(model, credential, asked)?;
+        // OpenAI's own word for no level.
+        (level != "none").then_some(level)
     }
 
     /// Sends a sub-agent's short helper `request` within `bounds`, after this Turn's client line

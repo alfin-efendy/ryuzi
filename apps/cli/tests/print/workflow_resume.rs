@@ -547,7 +547,8 @@ impl Played {
     }
 
     /// The last run's snapshot holds the recorded log lines and progress entries: the members
-    /// of each in the recorded order, and what they say but the times and the agents' IDs.
+    /// of each in the recorded order but for the effort that Ryuzi alone keeps (ADR 0098), and what
+    /// they say but the times and the agents' IDs.
     fn assert_snapshot(&self) {
         let snapshot = self.snapshot();
         let recorded = &self.case["expect"]["snapshot"];
@@ -561,7 +562,7 @@ impl Played {
             let members = |entry: &Value| -> Vec<String> {
                 let members = entry.as_object().unwrap().keys();
                 members
-                    .filter(|name| !name.starts_with("lastTool"))
+                    .filter(|name| !name.starts_with("lastTool") && *name != "effort")
                     .cloned()
                     .collect()
             };

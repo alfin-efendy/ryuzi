@@ -338,10 +338,13 @@ fn a_call_starts_one_attempt_with_its_framed_prompt_and_answers_with_the_final_m
 
 #[test]
 fn the_task_is_framed_with_every_line_indented_by_two_spaces() {
-    let framed = framed("first line\nsecond\n\nfourth");
+    let prompt = "first line\nsecond\n\nfourth";
+    let framed = framed(prompt);
     let (frame, task) = framed.rsplit_once(":\n").unwrap();
     assert!(!frame.is_empty());
     assert_eq!(task, "  first line\n  second\n  \n  fourth");
+    assert_eq!(unframed(&framed), prompt);
+    assert_eq!(unframed("  no frame"), "  no frame");
 }
 
 #[test]

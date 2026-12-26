@@ -23,11 +23,18 @@ fn agent(label: &str, standing: Standing) -> SeenAgent {
         phase: Some("Fan".into()),
         standing,
         model: None,
+        effort: None,
         isolated: false,
         tokens: matches!(standing, Standing::Done | Standing::Failed).then_some(0),
         time: (!matches!(standing, Standing::Queued | Standing::Stopped))
             .then_some(Duration::from_secs(5)),
         idle: Duration::ZERO,
+        id: (standing != Standing::Queued).then(|| format!("a-{label}")),
+        kind: None,
+        task: Some(format!("Do {label}.")),
+        result: None,
+        error: None,
+        cached: false,
     }
 }
 
@@ -53,6 +60,7 @@ fn run(name: &str, state: State, seconds: u64, agents: Vec<SeenAgent>) -> Seen {
         took: Duration::from_secs(seconds),
         total: agents.len(),
         tokens: 0,
+        folder: None,
         phases: vec![declared("Fan")],
         agents,
     }

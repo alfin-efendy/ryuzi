@@ -161,6 +161,7 @@ fn began(id: &str) -> Began<'_> {
         built_in: true,
         model: MODEL,
         turn: MODEL,
+        effort: None,
     }
 }
 

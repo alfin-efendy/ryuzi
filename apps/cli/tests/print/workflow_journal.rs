@@ -201,12 +201,16 @@ fn recorded_files(case: &Value) -> Vec<String> {
 }
 
 /// A snapshot with its run's times named as the recording names them, its error cut after its
-/// first line, and without what Ryuzi does not write.
+/// first line, and without what Ryuzi does not write, nor the effort that Ryuzi alone keeps of an
+/// agent (ADR 0098).
 pub(super) fn comparable(snapshot: &Value) -> Value {
     fn walk(value: &mut Value) {
         match value {
             Value::Object(members) => {
                 members.shift_remove("lastToolSummary");
+                if members.get("type").is_some_and(|t| t == "workflow_agent") {
+                    members.shift_remove("effort");
+                }
                 for (name, member) in members.iter_mut() {
                     let number = member.is_u64();
                     match name.as_str() {

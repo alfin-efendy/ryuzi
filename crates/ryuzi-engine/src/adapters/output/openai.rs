@@ -340,6 +340,10 @@ impl Provider for OpenAi {
         self.effort.codex_limits(model, key)
     }
 
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        self.effort.openai_level(model, key, asked).ok()?
+    }
+
     fn stream(
         &self,
         request: &Request,

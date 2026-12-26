@@ -300,6 +300,10 @@ impl Provider for OpenCodeGo {
         })
     }
 
+    fn effort_sent(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        self.effort.level_asked(Self::ID, model, asked).ok()?
+    }
+
     fn model_limits(&self, model: &str, _: &Credential) -> crate::domain::turn::ModelLimits {
         self.effort
             .go_model(model)

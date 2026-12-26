@@ -1081,6 +1081,42 @@ fn a_types_model_and_effort_stand_between_the_calls_and_the_variables() {
     }
 }
 
+/// The snapshot keeps the effort level each agent's requests carried (ADR 0098), whichever source
+/// chose it: the call, the agent's type or the level in force. An agent whose requests carry
+/// none, as with a number for `effort` or on a Model without levels, tells none.
+#[test]
+fn the_snapshot_keeps_the_effort_each_agents_requests_carry() {
+    let calls_of = [
+        ("plain", "{}"),
+        ("called", "{ effort: 'high' }"),
+        ("typed", "{ agentType: 'reviewer' }"),
+        ("both", "{ agentType: 'reviewer', effort: 'max' }"),
+        ("number", "{ effort: 3 }"),
+        ("levelless", "{ model: 'no-such-model' }"),
+    ];
+    let agents = calls_of.iter().map(|(name, _)| says(name, "ok")).collect();
+    let mut scenario = Scenario::unmeasured(&calls_of, &[], agents);
+    scenario.args = reviewer(json!({"effort": "low"}));
+    let run = scenario.run();
+    let snapshot = Left::from(run.records.clone()).snapshot();
+    let rows = snapshot["workflowProgress"].as_array().unwrap();
+    assert_eq!(rows.len(), calls_of.len());
+    let expected = [
+        Some("medium"),
+        Some("high"),
+        Some("low"),
+        Some("max"),
+        None,
+        None,
+    ];
+    for ((row, (name, _)), expected) in rows.iter().zip(calls_of).zip(expected) {
+        let carried = &run.agent(name)["output_config"]["effort"];
+        assert_eq!(carried.as_str(), expected, "{name}: the request");
+        assert_eq!(row["effort"].as_str(), expected, "{name}: {row}");
+        assert_eq!(row.get("effort").is_some(), expected.is_some(), "{name}");
+    }
+}
+
 /// A call whose narrowing is refused makes no worktree: the refusal is the narrowing's, also
 /// outside a git repository, and its row names no worktree. A call after one that was refused
 /// its isolation keeps its own phase in its records.
