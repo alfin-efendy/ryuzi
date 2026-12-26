@@ -1748,11 +1748,11 @@ fn add_folder(folder: &Path) -> Vec<Step> {
 /// The text of the last tool result in `request`.
 fn last_result(request: &Value) -> String {
     let messages = request["messages"].as_array().unwrap();
-    let results = (messages.iter())
+    let result = (messages.iter())
         .filter_map(|message| message["content"].as_array())
         .flatten()
-        .filter(|block| block["type"] == "tool_result");
-    let result = results.last().expect("a tool result");
+        .rfind(|block| block["type"] == "tool_result")
+        .expect("a tool result");
     match &result["content"] {
         Value::String(text) => text.clone(),
         blocks => blocks.to_string(),
@@ -1986,7 +1986,7 @@ fn what_the_person_set_is_in_no_file_others_can_read() {
     });
     assert_eq!(capture.exit_code(), 0);
     let (rules, folders, access, kept) = seen.expect("the check ran");
-    assert_eq!(rules, [kept.clone()]);
+    assert_eq!(rules, folders);
     assert_eq!(folders, [kept]);
     // One entry, the user's, and none the folder gives.
     assert_eq!(access.matches(":(").count(), 1, "{access}");
