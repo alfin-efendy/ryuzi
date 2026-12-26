@@ -347,9 +347,9 @@ fn an_exit_typed_during_a_turn_leaves_no_line() {
     assert!(!echoed(&shell));
 }
 
-/// asking: a permission prompt takes no exit key.
+/// asking: Ctrl+D does nothing at a permission prompt.
 #[test]
-fn an_exit_key_does_nothing_at_a_permission_prompt() {
+fn ctrl_d_does_nothing_at_a_permission_prompt() {
     let mut boot = Boot::default();
     let mut shell = permission_shell(&mut boot);
     list_workflow(&mut shell);
@@ -388,8 +388,8 @@ fn a_compaction_goes_on_under_the_question() {
     assert!(!shell.conversation.background_exit_open());
 }
 
-/// shell-mode-ctrlc: nor does the Ctrl+C that stops a command of shell mode, which comes back as a
-/// draft.
+/// shell-mode and shell-mode-ctrlc: the question does not name the command that shell mode runs,
+/// and the Ctrl+C that stops it, which gives it back as a draft, does not count toward the exit.
 #[test]
 fn a_shell_mode_command_is_stopped_before_the_exit_is_armed() {
     let mut boot = Boot::default();
@@ -406,6 +406,12 @@ fn a_shell_mode_command_is_stopped_before_the_exit_is_armed() {
     shell.key(Key::Char('!'));
     shell.enter("wait");
     shell.wait(|_| record.ran() == ["wait"]);
+    assert!(shell.key(Key::CtrlD).is_empty());
+    assert_eq!(shell.key(Key::CtrlD), [Effect::Exit]);
+    assert!(shell.leave(None, WIDTH).is_none());
+    let named = |row: &String| row.starts_with("  shell · ");
+    assert!(!shell.screen().iter().any(named));
+    assert!(shell.key(Key::Esc).is_empty());
     assert!(shell.key(Key::CtrlC).is_empty());
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(shell.composer.draft().text(), "wait");
