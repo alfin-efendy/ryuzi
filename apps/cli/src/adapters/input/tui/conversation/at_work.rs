@@ -103,8 +103,7 @@ impl AtWork<'_> {
                 call.kind().is_some()
             }
             Some(call) => {
-                call.counted().is_some()
-                    && (members.iter().all(Folded::is_thought) || self.calls.begun())
+                call.counted().is_some() && (grouped::thoughts(members) || self.calls.begun())
             }
             None => self.calls.thinks(last),
         }
