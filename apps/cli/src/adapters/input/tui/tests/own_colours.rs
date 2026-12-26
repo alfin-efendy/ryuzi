@@ -386,6 +386,59 @@ fn a_shell_commands_output_takes_its_own_colours() {
     assert_styles("detail", &detail, &full(&shell, 200), &apart);
 }
 
+/// AC2, bang-classic: the classic renderer prints a command once it ended, with what it printed. Until
+/// then the command stands in the frame that the next one replaces.
+#[test]
+fn the_classic_renderer_prints_a_command_at_its_end() {
+    let mut boot = Boot::default();
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        vec![text("Seen.")],
+        allow_bash(),
+        Some(("red", release.clone())),
+        places,
+        vec![("red".into(), b"a \x1b[31mred\x1b[0m word\n".to_vec())],
+    );
+    shell.conversation = shell.conversation.with_theme(Theme::at(Level::TrueColour));
+    shell.composer.classic = true;
+    let mut drawing: Drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let mut draw = |shell: &mut Shell| {
+        let mut drawn = (Vec::new(), Vec::new());
+        shell
+            .draw_with(
+                &mut drawing,
+                || Ok((WIDTH, HEIGHT)),
+                |_, printed, rows| {
+                    drawn = (printed.to_vec(), rows.to_vec());
+                    Ok(())
+                },
+            )
+            .unwrap();
+        drawn
+    };
+    shell.enter("!red");
+    shell.wait(|_| record.ran() == ["red"]);
+    let (printed, frame) = draw(&mut shell);
+    assert_eq!(printed, Vec::<String>::new());
+    assert_eq!(frame[..3], ["! red", "  ⎿ \u{a0}Running…", ""]);
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+    let (printed, frame) = draw(&mut shell);
+    let red = "  ⎿ \u{a0}a \x1b[0m\x1b[38;5;1mred\x1b[0m word";
+    assert_eq!(printed[..3], ["! red", red, ""]);
+    assert!(!frame.iter().any(|row| row.starts_with("! ")), "{frame:#?}");
+}
+
 /// AC3: a colour that is never reset goes to the end of its own output, the row that counts the
 /// lines left out included, and into neither the next entry nor the draft or the footer.
 #[test]
