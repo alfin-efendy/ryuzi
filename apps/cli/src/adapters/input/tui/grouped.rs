@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use super::view::{expanded_call, Alone, Laid};
+use super::view::{compact_summary, expanded_call, Alone, Laid, COMPACT_LABEL};
 
 /// What a folded call counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,10 @@ pub enum Kind {
     /// A Task call that ran: the group counts and draws nothing of it, but the classic renderer's
     /// detailed transcript names it (fixtures/terminal/grouped-other-tools-120x40.json).
     Unshown,
+    /// No call: the summary of a compaction between the rounds whose calls the group holds. Only
+    /// the fullscreen renderer's detailed transcript draws it
+    /// (fixtures/context/compact-detail-edges-120x40.json).
+    Compacted,
 }
 
 /// Whether `tool` is a Task call, which leaves no row of its own.
@@ -42,6 +46,22 @@ pub struct Folded {
     pub failed: bool,
     /// The call's row and result in the detailed transcript.
     pub detail: Option<(String, Vec<String>)>,
+}
+
+impl Folded {
+    /// The `summary` of a compaction, between the calls of the rounds before and after it.
+    pub fn compacted(summary: &str) -> Folded {
+        Folded {
+            id: String::new(),
+            kind: Kind::Compacted,
+            path: None,
+            failed: false,
+            detail: Some((
+                COMPACT_LABEL.to_owned(),
+                summary.lines().map(str::to_owned).collect(),
+            )),
+        }
+    }
 }
 
 /// The kind of a Bash call with `command`: a listing before a search before a read
@@ -228,6 +248,13 @@ pub(super) fn laid(
             if let Some((title, _)) = member.detail.as_ref().filter(|_| verbose && classic) {
                 flush(&mut run, &mut parts);
                 parts.push(vec![title.clone()].into());
+            }
+            continue;
+        }
+        if member.kind == Kind::Compacted {
+            if let Some((_, lines)) = member.detail.as_ref().filter(|_| alone == Alone::Every) {
+                flush(&mut run, &mut parts);
+                parts.push(compact_summary(lines, width));
             }
             continue;
         }

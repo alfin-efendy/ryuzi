@@ -130,6 +130,10 @@ impl Expanded {
                 *entry = moved(*entry);
             }
         }
+        if let Some(Target::Result(entry)) = &mut self.hover.target {
+            *entry = moved(*entry);
+        }
+        self.hover.left = self.hover.left.map(moved);
         let closing = std::mem::take(&mut self.closing);
         self.closing = closing
             .into_iter()

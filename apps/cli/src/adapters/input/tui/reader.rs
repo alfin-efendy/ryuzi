@@ -298,11 +298,13 @@ fn entry_lines(
     let entry = printable::entry(entry, printable::Place::Read);
     let entry = entry.as_ref();
     match entry {
-        Entry::Summary(summary) if detailed => std::iter::once("Compact summary")
-            .chain(summary.lines().map(str::trim_end))
-            .map(str::to_owned)
-            .collect(),
-        Entry::Summary(_) => Vec::new(),
+        Entry::Summary(summary) | Entry::Summarized(summary) if detailed => {
+            std::iter::once("Compact summary")
+                .chain(summary.lines().map(str::trim_end))
+                .map(str::to_owned)
+                .collect()
+        }
+        Entry::Summary(_) | Entry::Summarized(_) => Vec::new(),
         // The banner without its mark, and the saved-file line wrapped at the screen's edge with
         // no indent (compact-classic-120x40.json, the reader launches).
         Entry::Compacted { path, .. } => {
@@ -641,7 +643,7 @@ fn group_lines(members: &[Folded], detailed: bool, verbose: bool) -> Vec<String>
                 };
                 lines.extend(call_lines(&title, result, member.failed));
             }
-            _ if member.kind == Kind::Unshown => {}
+            _ if matches!(member.kind, Kind::Unshown | Kind::Compacted) => {}
             _ => run.push(member.clone()),
         }
     }

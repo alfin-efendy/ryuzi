@@ -6298,7 +6298,7 @@ fn rewind_summary_command_after_restore() {
     shell.key(Key::CtrlU);
     shell.prompt("/context");
     let live = shell.transcript.clone();
-    assert!(live.iter().any(|e| matches!(e, Entry::Summary(_))));
+    assert!(live.iter().any(|e| matches!(e, Entry::Summarized(_))));
     drop(shell);
     let (shell, _) = journal_shell(&mut boot, vec![], allow_bash(), None, &path);
     assert_eq!(shell.transcript, live);

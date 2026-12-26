@@ -496,8 +496,13 @@ pub fn kept_from(entries: &[Transcript], reply: Option<&Message>) -> usize {
 
 /// Whether `reply` made the call that a group folded as `member`.
 fn calls_in(reply: Option<&Message>, member: &super::grouped::Folded) -> bool {
+    makes_call(reply, &member.id)
+}
+
+/// Whether `reply` made the call `id`.
+pub(super) fn makes_call(reply: Option<&Message>, id: &str) -> bool {
     matches!(reply, Some(Message::AssistantBlocks(blocks)) if blocks.iter().any(
-        |block| matches!(block, Content::ToolUse(call) if call.id == member.id)
+        |block| matches!(block, Content::ToolUse(call) if call.id == id)
     ))
 }
 
@@ -533,27 +538,41 @@ pub fn replace_compacted(
 
 /// The fullscreen renderer's transcript after a compaction: every entry stays, and `summary`
 /// goes above the one that draws `reply`, or above `pending` when no entry draws it
-/// (fixtures/context/compact-detail-120x40.json). Gives its place; the points below follow.
+/// (fixtures/context/compact-detail-120x40.json). Gives the place it took among them, which the
+/// points below follow. In a group that earlier rounds share it takes none: it goes above the
+/// first call of `reply` there, and the group stays one
+/// (fixtures/context/compact-detail-edges-120x40.json).
 pub(super) fn insert_summary(
     entries: &mut Vec<Transcript>,
     points: &mut [Point],
     summary: String,
     reply: Option<&Message>,
     pending: usize,
-) -> usize {
+) -> Option<usize> {
     let at = kept_from(entries, reply).min(pending);
+    if let Some(Transcript::Group(members)) = entries.get_mut(at) {
+        let first = members.iter().position(|call| calls_in(reply, call));
+        if let Some(first) = first.filter(|&first| !super::grouped::silent(&members[..first])) {
+            members.insert(first, super::grouped::Folded::compacted(&summary));
+            return None;
+        }
+    }
     entries.insert(at, Transcript::Summary(summary));
     for point in points.iter_mut().filter(|point| point.transcript >= at) {
         point.transcript += 1;
     }
-    at
+    Some(at)
 }
 
-const SUMMARIZED: &str = "● Summarized conversation";
-
-/// Whether `entry` is the label of a /rewind summary, which follows it.
-pub(super) fn is_summarized(entry: &Transcript) -> bool {
-    matches!(entry, Transcript::Rows(rows) if rows.first().is_some_and(|row| row == SUMMARIZED))
+/// Whether `entries` draw a part of `reply`, the round that ends them: its words, or a call in
+/// the last group.
+pub(super) fn draws_round(entries: &[Transcript], reply: Option<&Message>) -> bool {
+    let words = matches!(reply, Some(Message::AssistantBlocks(blocks)) if blocks.iter().any(
+        |block| matches!(block, Content::Text(text) if !text.trim().is_empty())
+    ));
+    words
+        || matches!(entries.last(), Some(Transcript::Group(members))
+            if members.iter().any(|call| calls_in(reply, call)))
 }
 
 /// Apply the same transcript edit live and while reading a journal.
@@ -579,7 +598,7 @@ pub fn show_summary(
     };
     let direction = if boundary.before { "up to" } else { "from" };
     let mut rows = vec![
-        SUMMARIZED.into(),
+        "● Summarized conversation".into(),
         match boundary.count {
             Some(n) => format!("    ⎿  Summarized {n} messages {direction} this point"),
             None => format!("    ⎿  Summarized {direction} this point"),
@@ -595,7 +614,7 @@ pub fn show_summary(
             start..start,
             [
                 Transcript::Rows(rows),
-                Transcript::Summary(boundary.summary.clone()),
+                Transcript::Summarized(boundary.summary.clone()),
             ],
         );
         for point in &mut points[at..] {
@@ -622,7 +641,7 @@ pub fn show_summary(
         }
     }
     entries.push(Transcript::Rows(rows));
-    entries.push(Transcript::Summary(boundary.summary.clone()));
+    entries.push(Transcript::Summarized(boundary.summary.clone()));
     for point in &mut points[at..] {
         point.transcript = entries.len();
     }

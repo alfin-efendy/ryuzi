@@ -496,10 +496,12 @@ impl Running {
     }
 
     /// A compaction between the Turn's rounds left `summary` and what `reply` starts. The
-    /// fullscreen renderer keeps every row of the Turn; the classic one's screen starts at its
-    /// `banner` and the last round (fixtures/context/auto-compact-screen-120x40.json, the tool and
-    /// rounds launches). The `points` counted from the history it replaced: the journal restores
-    /// them.
+    /// fullscreen renderer keeps every row of the Turn, and its detailed transcript shows the
+    /// summary above the last round (fixtures/context/compact-detail-edges-120x40.json); the
+    /// classic one's screen starts at its `banner` and the last round
+    /// (fixtures/context/auto-compact-screen-120x40.json, the tool and rounds launches). The
+    /// `points` counted from the history it replaced: the journal restores them. Gives the place
+    /// of an entry put above others.
     pub(super) fn compacted(
         &mut self,
         banner: Option<Entry>,
@@ -507,22 +509,32 @@ impl Running {
         reply: Option<Message>,
         transcript: &mut Vec<Entry>,
         points: &mut Vec<Point>,
-    ) {
+    ) -> Option<usize> {
+        use super::super::rewind;
+        for point in points.iter_mut() {
+            point.history = None;
+        }
         if let Some(banner) = banner {
             self.collapse_call(transcript);
             let end = transcript.len();
-            super::super::rewind::replace_compacted(
-                transcript,
-                points,
-                banner,
-                summary,
-                reply.as_ref(),
-                end,
-            );
+            rewind::replace_compacted(transcript, points, banner, summary, reply.as_ref(), end);
+            return None;
         }
-        for point in points {
-            point.history = None;
+        // The round's last call is drawn under the entries until the next one: when nothing else
+        // draws the round, the summary goes above that call once it joins them.
+        let ran = |call: &&mut Call| {
+            call.phase == Phase::Ran && rewind::makes_call(reply.as_ref(), &call.id)
+        };
+        match self.call.as_mut().filter(ran) {
+            Some(call) if !rewind::draws_round(transcript, reply.as_ref()) => {
+                call.summary = Some(summary);
+                return None;
+            }
+            Some(_) => {}
+            None => self.collapse_call(transcript),
         }
+        let end = transcript.len();
+        rewind::insert_summary(transcript, points, summary, reply.as_ref(), end)
     }
 
     /// The call whose rows the running Turn shows.
@@ -1039,6 +1051,14 @@ impl Running {
                 transcript.last(),
                 Some(Entry::Group(members)) if !grouped::silent(members)
             );
+            if let Some(summary) = call.summary.take() {
+                match transcript.last_mut() {
+                    Some(Entry::Group(members)) if joins && call.kind().is_some() => {
+                        members.push(grouped::Folded::compacted(&summary));
+                    }
+                    _ => transcript.push(Entry::Summary(summary)),
+                }
+            }
             call.record_run(transcript);
             if let Some(Entry::Group(_)) = transcript.last() {
                 let hint = call.group_hint();
@@ -1146,6 +1166,8 @@ pub(super) struct Call {
     /// What the Task calls answered while this call is drawn leave after it
     /// ([`Running::answered_beside`]).
     after: Vec<Entry>,
+    /// The summary of a compaction that keeps this call, which goes above it.
+    summary: Option<String>,
     /// The calls of the group refused with the user's words: the first one's target, and how
     /// many.
     declined: Option<(Option<String>, usize)>,
@@ -1275,6 +1297,7 @@ impl Call {
             execution_started: None,
             loaded: Vec::new(),
             after: Vec::new(),
+            summary: None,
             declined: None,
             change: None,
             hunks: Vec::new(),

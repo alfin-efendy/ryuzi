@@ -312,6 +312,7 @@ macro_rules! strings {
     ($entry:expr, $each:ident, $again:ident) => {
         match $entry {
             Entry::Summary(text)
+            | Entry::Summarized(text)
             | Entry::Refusal(text)
             | Entry::Pasted(text)
             | Entry::Notice(text)

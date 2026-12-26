@@ -56,6 +56,7 @@ mod argument_rows;
 mod authorization;
 mod background_footer;
 mod combo_carry;
+mod compact_detail;
 #[path = "tests/connect.rs"]
 mod connect_tests;
 mod default_footer;
@@ -1938,7 +1939,9 @@ fn a_rewind_summary_keeps_its_rows_in_the_detailed_transcript() {
     let (mut shell, _) = from_project(&mut boot, None);
     let title = "● Summarized conversation";
     shell.transcript.push(Entry::Rows(vec![title.into()]));
-    shell.transcript.push(Entry::Summary("Prior work.".into()));
+    shell
+        .transcript
+        .push(Entry::Summarized("Prior work.".into()));
     shell.key(Key::CtrlO);
     let (_, frame) = shell.frame(None, WIDTH, 40);
     for rows in [view::classic_frame(WIDTH, 40, &frame), shell.screen()] {
@@ -15907,6 +15910,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
     };
     let entries = [
         view::Entry::Summary(p()),
+        view::Entry::Summarized(p()),
         view::Entry::Compacted {
             path: Some(p()),
             command: Some(0),

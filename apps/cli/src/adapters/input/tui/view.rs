@@ -763,8 +763,10 @@ pub(super) const NOTICE: &str = "∷ ";
 /// An entry of the transcript above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
-    /// The manually compacted context is visible in the detailed transcript only.
+    /// The summary of a compaction, visible in the detailed transcript only.
     Summary(String),
+    /// The summary of a /rewind, under the label its own entry holds, visible likewise.
+    Summarized(String),
     /// Where the classic renderer's screen starts after a compaction, in place of the Turns that
     /// are no longer sent (fixtures/context/compact-classic-120x40.json): the banner and, for a
     /// Session with a journal, the line that names its file.
@@ -1038,12 +1040,15 @@ impl Entry {
             Entry::Refusal(line) | Entry::Pasted(line) | Entry::CallError { shown: line, .. } => {
                 result_rows(std::slice::from_ref(line), width)
             }
-            // The label and the summary as its result, its markdown as it stands
-            // (compact-detail-120x40.json).
             Entry::Summary(summary) => {
                 let lines: Vec<String> = summary.lines().map(str::to_owned).collect();
-                let mut laid = Laid::from(vec!["● Compact summary".to_owned()]);
-                laid.append(result_rows(&lines, width));
+                compact_summary(&lines, width)
+            }
+            Entry::Summarized(summary) => {
+                let mut laid = Laid::default();
+                for line in summary.lines() {
+                    laid.append(Laid::wrapped(line, width, "", ""));
+                }
                 laid
             }
             Entry::Notice(text) => {
@@ -1587,13 +1592,26 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
     roles
 }
 
-/// The rows of a /rewind summary, which stands under the label of its own entry.
-fn rewind_summary_rows(summary: &str, width: usize) -> Laid {
-    let mut laid = Laid::default();
-    for line in summary.lines() {
-        laid.append(Laid::wrapped(line, width, "", ""));
-    }
+pub(super) const COMPACT_LABEL: &str = "● Compact summary";
+
+/// The label of a compaction's summary and its `lines` as the label's result, their markdown as it
+/// stands (compact-detail-120x40.json).
+pub(super) fn compact_summary(lines: &[String], width: usize) -> Laid {
+    let mut laid = Laid::from(vec![COMPACT_LABEL.to_owned()]);
+    laid.append(result_rows(lines, width));
     laid
+}
+
+/// Gives the rows of the summary in a group, of `rows` drawn as `roles`, the role they have alone.
+fn mark_summary(rows: &[String], roles: &mut [Role]) {
+    let mut summary = false;
+    for (row, role) in rows.iter().zip(roles) {
+        summary = row == COMPACT_LABEL
+            || summary && (row.is_empty() || row.starts_with("  ⎿") || row.starts_with("     "));
+        if summary {
+            *role = Role::Summary;
+        }
+    }
 }
 
 /// The errors of missing tools that joined `entry`, a file change.
@@ -1617,7 +1635,9 @@ pub fn export(
     rows.push(String::new());
     for entry in transcript {
         let entry = match entry {
-            Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
+            Entry::Summary(_) | Entry::Summarized(_) | Entry::ToolError(_) | Entry::Folded(_) => {
+                continue
+            }
             // An export names no file and calls the earlier Turns history
             // (compact-classic-120x40.json, the exports).
             Entry::Compacted { .. } => Entry::Rows(vec![
@@ -2893,7 +2913,7 @@ impl Frame<'_> {
             roles.resize(above.len(), Role::Plain);
             if matches!(
                 entry,
-                Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_)
+                Entry::Summary(_) | Entry::Summarized(_) | Entry::ToolError(_) | Entry::Folded(_)
             ) && !self.detailed
             {
                 continue;
@@ -3035,13 +3055,6 @@ impl Frame<'_> {
                             (false, true) => Alone::Every,
                             (false, false) => Alone::No,
                         };
-                        if let Entry::Summary(summary) = entry {
-                            if index > 0 && rewind::is_summarized(&self.transcript[index - 1]) {
-                                let laid = rewind_summary_rows(summary, width);
-                                let roles = vec![Role::Plain; laid.rows.len()];
-                                return (laid, roles);
-                            }
-                        }
                         let mut laid = entry.laid_held(width, verbose, named, alone);
                         // A file result opened under a summary keeps its rows together
                         // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
@@ -3060,6 +3073,9 @@ impl Frame<'_> {
                             }
                             Entry::PeerMessage { summary: None, .. } => {
                                 entry_roles.fill(Role::Received);
+                            }
+                            Entry::Group(_) if self.detailed => {
+                                mark_summary(&laid.rows, &mut entry_roles);
                             }
                             _ => {}
                         }
@@ -3564,9 +3580,17 @@ impl Frame<'_> {
             if !joins(&entries[at]) {
                 return None;
             }
-            let before = entries[..at].iter().rev().take_while(|e| joins(e));
-            let after = entries[at + 1..].iter().take_while(|e| joins(e));
-            Some((at - before.count(), at + after.count()))
+            // The summary of a compaction between two calls draws nothing here.
+            let reach = |others: &mut dyn Iterator<Item = &Entry>| {
+                others
+                    .take_while(|e| joins(e) || matches!(e, Entry::Summary(_)))
+                    .enumerate()
+                    .filter(|(_, e)| joins(e))
+                    .last()
+                    .map_or(0, |(i, _)| i + 1)
+            };
+            let before = reach(&mut entries[..at].iter().rev());
+            Some((at - before, at + reach(&mut entries[at + 1..].iter())))
         };
         let (first, last) = run(|entry| sum(entry, &mut Default::default()).is_some())?;
         let mut counts = grouped::Counts::default();

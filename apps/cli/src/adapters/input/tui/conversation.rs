@@ -324,9 +324,9 @@ pub struct Conversation {
     classic: bool,
     /// Whether rows the classic renderer has printed were replaced, so it prints them again.
     reprint: bool,
-    /// Where a compaction put its summary among the entries of the fullscreen transcript, until
-    /// the shell has moved what it holds of them.
-    inserted: Option<usize>,
+    /// Where compactions put their summaries among the entries of the fullscreen transcript, in
+    /// order, until the shell has moved what it holds of them.
+    inserted: Vec<usize>,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     /// What this Session's inbox for local peers brought, when it has one.
@@ -453,17 +453,6 @@ fn last_compaction(records: &[Record]) -> Option<usize> {
     records.iter().rposition(summary)
 }
 
-/// Whether `records` end with the results of a round of calls, whose Turn goes on: a compaction
-/// there draws nothing in the fullscreen renderer, and the group its reads are in goes on
-/// (fixtures/context/compact-reopen-edges-120x40.json, fullscreen-rounds).
-fn ends_a_round(records: &[Record]) -> bool {
-    let Some(Record::Message(Message::UserBlocks(blocks))) = records.last() else {
-        return false;
-    };
-    blocks.iter().any(|b| matches!(b, Content::ToolResult(_)))
-        && !(blocks.iter()).any(|b| matches!(b, Content::Text(text) if text == USER_INTERRUPT))
-}
-
 /// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
 /// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
 /// denied or refused call; a call the user interrupted, or whose result the journal never got,
@@ -536,15 +525,15 @@ fn transcript(
                 }
             } else if agent.is_some() {
                 entries.push(Entry::Summary(summary.clone()));
-            } else if !ends_a_round(&records[..at]) {
+            } else {
                 let history = journal::history(&records[..at]);
                 let reply = journal::shown_reply(&history);
                 let end = entries.len();
                 let summary = summary.clone();
                 let place =
                     super::rewind::insert_summary(&mut entries, points, summary, reply, end);
-                if let Some((from, _)) = turn.as_mut().filter(|(from, _)| *from >= place) {
-                    *from += 1;
+                if let (Some(place), Some((from, _))) = (place, &mut turn) {
+                    *from += usize::from(*from >= place);
                 }
             }
         }
@@ -1688,9 +1677,9 @@ impl Conversation {
         std::mem::take(&mut self.reprint)
     }
 
-    /// The entry that a compaction put above others since the last call.
-    pub(super) fn take_inserted(&mut self) -> Option<usize> {
-        self.inserted.take()
+    /// The entries that compactions put above others since the last call, in order.
+    pub(super) fn take_inserted(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.inserted)
     }
 
     /// Local command checkpoints remain outside Conversation History (ADR 0013,
@@ -1852,8 +1841,8 @@ impl Conversation {
                                 reply.as_ref(),
                                 waits,
                             );
-                            row = waits + 1;
-                            self.inserted = Some(place);
+                            row = waits + usize::from(place.is_some());
+                            self.inserted.extend(place);
                         }
                         if let Waiting::Job(scheduled) = &mut pending {
                             self.move_tick(waits, row);
@@ -1983,7 +1972,7 @@ impl Conversation {
                         reply.as_ref(),
                         end,
                     );
-                    self.inserted = Some(place);
+                    self.inserted.extend(place);
                 }
                 if self.journal.is_some() {
                     self.command_point(op.line.clone(), transcript.len());
@@ -2227,7 +2216,7 @@ impl Conversation {
             summary_notice: None,
             classic: false,
             reprint: false,
-            inserted: None,
+            inserted: Vec::new(),
             offer_answer: None,
             peers: None,
             previous: None,
@@ -3738,8 +3727,9 @@ mod tests {
                 if !matches!(round, Entry::Submitted { .. })),
             "{rows:#?}"
         );
-        // Fullscreen draws every Turn and nothing for the compaction, as the live screen did. A
-        // sub-agent's transcript keeps its summary.
+        // Fullscreen draws every Turn, and the summary among the reads of its last one, above that
+        // of the last round (compact-detail-edges-120x40.json). A sub-agent's transcript shows it
+        // for its own.
         let summaries = |rows: Vec<Entry>| {
             assert!(matches!(&rows[0], Entry::Submitted { .. }), "{rows:#?}");
             let summary = |entry: &&Entry| matches!(entry, Entry::Summary(_));
@@ -3750,7 +3740,15 @@ mod tests {
             changes: &Default::default(),
             pending: None,
         };
-        assert_eq!(summaries(shown(false, None)), 0);
+        let rows = shown(false, None);
+        let group = rows.iter().find_map(|entry| match entry {
+            Entry::Group(members) => Some(members),
+            _ => None,
+        });
+        let kinds: Vec<_> = group.unwrap().iter().map(|call| call.kind).collect();
+        use grouped::Kind::{Compacted, Read};
+        assert_eq!(kinds, [Read, Compacted, Read]);
+        assert_eq!(summaries(rows), 0);
         assert_eq!(summaries(shown(false, Some(agent))), 1);
     }
 

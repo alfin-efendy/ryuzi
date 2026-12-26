@@ -2212,8 +2212,14 @@ impl Shell<'_> {
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
-        if let Some(at) = self.conversation.take_inserted() {
-            self.expanded.insert(at);
+        for at in self.conversation.take_inserted() {
+            // While a sub-agent is viewed, what clicks opened and the scroll position are its own.
+            if viewed.is_none() {
+                self.expanded.insert(at);
+                if let Some(anchor) = &mut self.anchor {
+                    anchor.entries += usize::from(at < anchor.entries);
+                }
+            }
         }
         // What the viewed sub-agent did since the last frame, or that its view closed.
         let took = self.follow_agent_view(viewed.as_deref()) || took;
@@ -3767,7 +3773,10 @@ impl Shell<'_> {
                     }
                 }
                 let shown = entries.iter().filter(|entry| match entry {
-                    Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => false,
+                    Entry::Summary(_)
+                    | Entry::Summarized(_)
+                    | Entry::ToolError(_)
+                    | Entry::Folded(_) => false,
                     Entry::Group(members) => !grouped::silent(members),
                     _ => true,
                 });
