@@ -29,7 +29,7 @@ use super::retry::{Interrupt, Retrying};
 use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
-    self, plan, question, structured_output, team, Actions, Answer, Background, Cancel, Effects,
+    self, plan, question, structured_output, Actions, Answer, Background, Cancel, Effects,
     Notification, Question, Report, RunningShell, SharedJudgement, Step, TurnRequest,
     WaitingPrompt,
 };
@@ -99,7 +99,6 @@ pub enum Event {
     Answered {
         id: String,
         report: Report,
-        content: String,
         failed: bool,
         hook: bool,
         called: Box<Called>,
@@ -1767,21 +1766,6 @@ fn run<E: Effects>(
                             id: result.tool_use_id.clone(),
                             hook: matches!(meta, Meta::Blocked),
                             report: report.clone(),
-                            // MCP results are visible until the next reply.
-                            content: match report {
-                                // A teammate's launch too: it draws its call alone.
-                                _ if call.name == "Agent"
-                                    && (result.outcome == Outcome::Ran(Some(true))
-                                        || result.content.starts_with(team::SPAWNED)) =>
-                                {
-                                    result.content.clone()
-                                }
-                                Report::Mcp { .. }
-                                | Report::Refused
-                                | Report::Denied
-                                | Report::RedirectionDenied(_) => result.content.clone(),
-                                _ => String::new(),
-                            },
                             failed: result.outcome == Outcome::Ran(Some(true)),
                             called: Box::new(Called {
                                 call: call.clone(),

@@ -148,7 +148,6 @@ pub(super) fn ran(call: &ToolUse, failed: bool, content: String) -> Event {
     let is_error = failed.then_some(true);
     Event::Answered {
         id: call.id.clone(),
-        content: content.clone(),
         failed,
         hook: false,
         report: Report::Ran {
