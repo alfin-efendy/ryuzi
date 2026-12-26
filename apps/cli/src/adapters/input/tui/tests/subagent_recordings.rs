@@ -3,6 +3,7 @@
 use super::*;
 use crate::application::tools::agent::{Pace, Summaries};
 use crate::application::tools::{self, search};
+use crate::domain::worktree;
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
@@ -16,6 +17,8 @@ struct Offline {
     /// Holds each command until the test releases it, which then prints what its last `echo`
     /// prints.
     gate: Option<Arc<Mutex<std::sync::mpsc::Receiver<()>>>>,
+    /// Runs as an isolated agent's worktree is made, which these Effects refuse without it.
+    making: Option<Box<dyn Fn() + Send>>,
 }
 
 impl Effects for Offline {
@@ -87,6 +90,26 @@ impl Effects for Offline {
     ) -> Result<search::SearchResult<search::FileHits>, String> {
         unreachable!()
     }
+
+    fn make_agent_worktree(
+        &mut self,
+        working: &Path,
+        name: &str,
+    ) -> Result<tools::agent::Checkout, worktree::Unmade> {
+        let making = self.making.as_ref();
+        making.ok_or(worktree::Unmade::NotARepository)?();
+        Ok(tools::agent::Checkout {
+            session: worktree::Session {
+                original: working.to_path_buf(),
+                path: working.join(r".ryuzi\worktrees").join(name),
+                branch: None,
+                repository: working.to_path_buf(),
+                lock: None,
+                made_from: None,
+            },
+            verify: Box::new(|_| false),
+        })
+    }
 }
 
 fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'_>, ToolRecord) {
@@ -106,6 +129,7 @@ fn agent_shell_with(
         ran: Arc::clone(&ran),
         files: files.clone(),
         gate: None,
+        making: None,
     });
     let mut actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
@@ -191,6 +215,7 @@ fn background_shell_with(
             ran: ran.clone(),
             files: files.clone(),
             gate: None,
+            making: None,
         })
     });
     (shell, record)
@@ -1887,6 +1912,7 @@ fn viewing_with<'a>(
             ran: ran.clone(),
             files: files.clone(),
             gate: Some(gate.clone()),
+            making: None,
         })
     });
     if let Some(folder) = journal {

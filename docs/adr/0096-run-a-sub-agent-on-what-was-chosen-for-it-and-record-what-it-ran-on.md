@@ -31,7 +31,7 @@ The shell read the agent files once, at its launch. Print mode kept nothing of a
 
 **The effort on the wire.** A chosen level goes out on every Provider that sends levels, where the Model has it; otherwise the level in force does. Each adapter tells which level a request carries (`Provider::effort_sent`, ADR 0097) by the rule it sends by, and one function, `Outgoing::agent_route`, decides a sub-agent's Model and level both for its requests and for whoever tells of it, so what is told and what is sent cannot differ.
 
-**A sub-agent keeps what it started on.** The Model and the level of its first request, or that it carried none, stay its own for the rest of its run and for the runs a message resumes, whatever the Session changes to. On another Provider, whose Models are others, it takes the Model of the Turn that resumes it. A workflow's agent keeps both from its start on, when its metadata is written (ADR 0097).
+**A sub-agent keeps what it started on.** The Model and the level it starts on, or that it has none, stay its own for its whole run and for the runs a message resumes, whatever the Session changes to. They are settled when it is first told of, at its launch, so its row and its metadata say what its first request carries, although the Session can change while its worktree is made. On another Provider, whose Models are others, it takes the Model of the Turn that resumes it. A workflow's agent keeps both from its start on, when its metadata is written (ADR 0097).
 
 **The metadata.** `agent-<id>.meta.json` holds:
 
@@ -68,5 +68,5 @@ A row recorded for `/tasks` differs from Ryuzi's by the effort where a request c
 
 - Recordings: `tests/fixtures/background/subagent-model-print.json`, `tests/fixtures/background/subagent-scope-print.json`, `tests/fixtures/background/subagent-error-print.json`, `tests/fixtures/background/subagent-worktree-print.json`, `tests/fixtures/background/subagent-tasks-120x40.json`.
 - Requests and metadata: `apps/cli/tests/terminal_agent_choices.rs`, `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`, `print_mode_keeps_what_a_sub_agent_ran_on` in `apps/cli/tests/tool_loop/agent_model.rs`, and, for each adapter, `a_sub_agents_request_carries_the_level_it_asks_for` (ADR 0097).
-- What a sub-agent keeps: `a_sub_agent_keeps_the_model_and_effort_it_started_on` and `a_sub_agents_requests_carry_the_level_told_as_it_starts` in `crates/ryuzi-engine/src/application/chat/tests.rs`.
+- What a sub-agent keeps: `a_sub_agent_keeps_the_model_and_effort_it_started_on` and `a_sub_agents_requests_carry_the_level_told_as_it_starts` in `crates/ryuzi-engine/src/application/chat/tests.rs`, and `an_agent_runs_at_the_effort_told_when_it_started` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`.
 - Not recorded: isolation in the reference's shell, and an agent file's `model`, `effort` and `isolation` there.

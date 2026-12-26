@@ -676,8 +676,8 @@ impl Inventory {
 /// fork-unset, request 2).
 /// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
 /// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
-/// What its first request went out on stays its own while the Provider is the same, whatever the
-/// Session changes to meanwhile, a run a message resumes included.
+/// What it started on ([`Outgoing::start_agent`]) stays its own while the Provider is the same,
+/// whatever the Session changes to meanwhile, a run a message resumes included.
 /// A progress summary shares the turn even when it starts before the first response.
 #[derive(Clone)]
 pub struct AgentTurn {
@@ -753,7 +753,7 @@ impl AgentTurn {
         self.model.as_deref()
     }
 
-    /// What its first request went out on, once it did.
+    /// What its requests go out on, once it started ([`Outgoing::start_agent`]).
     pub fn ran(&self) -> Option<&AgentRoute> {
         self.ran.get()
     }
@@ -1107,7 +1107,7 @@ impl Outgoing {
 
     /// What the requests of `agent` go out on from now on ([`Outgoing::agent_route`]): what is told
     /// of it is then what its first request carries, whatever the Session changes to before that.
-    pub(crate) fn start_agent(&self, agent: &AgentTurn) -> AgentRoute {
+    pub fn start_agent(&self, agent: &AgentTurn) -> AgentRoute {
         let route = self.agent_route(agent);
         let _ = agent.ran.set(route.clone());
         route

@@ -38,7 +38,7 @@ impl Records {
     pub fn keep(self) -> Keep {
         Arc::new(move |task: &Background, outgoing: &Outgoing| {
             let launched = task.launched.as_ref()?;
-            let route = outgoing.agent_route(&launched.turn);
+            let route = outgoing.start_agent(&launched.turn);
             let id = task.task.id.clone();
             let kept = Kept {
                 path: self.folder.join(format!("agent-{id}.jsonl")),
@@ -222,7 +222,7 @@ impl Transcript for Kept {
         let Some((mut file, mut meta)) = self.metadata.take() else {
             return;
         };
-        // The settings can have changed between its launch and its first request.
+        // Settled at its launch: what its requests went out on has the last word all the same.
         if let Some(ran) = self.turn.ran() {
             tell_route(&mut meta, self.named.as_deref(), ran);
         }

@@ -120,6 +120,7 @@ fn offline() -> Box<dyn Effects + Send> {
         ran: Arc::default(),
         files: Files::default(),
         gate: None,
+        making: None,
     })
 }
 
@@ -205,6 +206,56 @@ fn an_agents_model_and_effort_are_on_its_request() {
         assert_eq!(meta.get("worktreePath"), None, "{meta}");
     }
     shell.key(Key::Esc);
+    drop(open);
+    shell.wait(|s| !s.conversation.agents_running() && !s.conversation.busy());
+}
+
+/// What the shell tells of an agent when it starts is what its requests carry, although the
+/// Session takes another effort before the first one goes out: while the agent's worktree is made.
+#[test]
+fn an_agent_runs_at_the_effort_told_when_it_started() {
+    let (open, held) = mpsc::channel();
+    let call = json!({"description": "Apart", "prompt": "Work apart.", "isolation": "worktree"});
+    let (base, bodies) = messages_api(vec![call], held);
+    let adapter = Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()));
+    let effort = adapter.effort.clone();
+    let store = Memory::default().with("anthropic", Credential::api_key(ANTHROPIC_KEY));
+    let mut chat = Chat::new(vec![Arc::new(adapter)], Box::new(store));
+    chat.login("anthropic").unwrap();
+    chat.choose_headless(&format!("anthropic::{MODEL}"))
+        .unwrap();
+    let files = Files::default();
+    put_file(&files, Path::new(r"D:\p\ws\.git"), b"");
+    let repository = move |making| -> Box<dyn Effects + Send> {
+        Box::new(Offline {
+            ran: Arc::default(),
+            files: files.clone(),
+            gate: None,
+            making,
+        })
+    };
+    let mut actions = Actions::new(Policy::default(), read_places(), repository(None))
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    actions.enable_agents(&Default::default(), Vec::new(), None);
+    let conversation = (talk(chat).0).with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.conversation.background_agents(move || {
+        let effort = effort.clone();
+        repository(Some(Box::new(move || {
+            effort.select("anthropic", MODEL, "high").unwrap();
+        })))
+    });
+    shell.enter(MAIN);
+    shell.wait(|s| !s.conversation.busy() && bodies.lock().unwrap().len() == 3);
+
+    let sent = {
+        let bodies = bodies.lock().unwrap();
+        let mut agents = bodies.iter().filter(|b| !b.to_string().contains(MAIN));
+        agents.next().expect("the agent's request")["output_config"]["effort"].clone()
+    };
+    let told = shell.conversation.agent_tasks()[0].effort.clone();
+    assert_eq!((told.as_deref(), sent), (Some("medium"), json!("medium")));
     drop(open);
     shell.wait(|s| !s.conversation.agents_running() && !s.conversation.busy());
 }

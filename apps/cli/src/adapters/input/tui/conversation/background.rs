@@ -1158,7 +1158,7 @@ impl Conversation {
         let journal = keep.as_ref().and_then(|keep| keep(&task, outgoing));
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
-        let route = launched.map(|agent| outgoing.agent_route(&agent.turn));
+        let route = launched.map(|agent| outgoing.start_agent(&agent.turn));
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
         } else {
