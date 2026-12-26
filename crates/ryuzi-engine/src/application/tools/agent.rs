@@ -414,6 +414,20 @@ enum BuiltIn {
 impl BuiltIn {
     const ALL: [BuiltIn; 4] = [Self::Explore, Self::General, Self::Plan, Self::StatusLine];
 
+    /// The types that `switches` leave a conversation, of the shell or not.
+    fn offered(switches: Switches, shell: bool) -> Vec<BuiltIn> {
+        let offered = match switches.coordinator {
+            true => vec![BuiltIn::Worker],
+            false => BuiltIn::ALL.to_vec(),
+        };
+        (offered.into_iter())
+            .filter(|_| shell || !switches.no_built_in)
+            .filter(|kind| {
+                !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
+            })
+            .collect()
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Explore => "Explore",
@@ -1403,17 +1417,7 @@ impl<E: Effects> Actions<E> {
             INSTRUCTIONS.clone_into(&mut main.text);
         }
         let shell = self.judged().entrypoint == Entrypoint::Shell;
-        let offered = match switches.coordinator {
-            true => vec![BuiltIn::Worker],
-            false => BuiltIn::ALL.to_vec(),
-        };
-        let built_ins: Vec<BuiltIn> = offered
-            .into_iter()
-            .filter(|_| shell || !switches.no_built_in)
-            .filter(|kind| {
-                !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
-            })
-            .collect();
+        let built_ins = BuiltIn::offered(switches, shell);
         let fork = match switches.fork {
             _ if switches.coordinator => Fork::Off,
             Fork::Offered if shell => Fork::Apart,
@@ -1554,6 +1558,15 @@ fn types<'a>(agents: &'a [Agent], built_ins: &[BuiltIn]) -> Vec<(&'a str, Kind<'
         }
     }
     types
+}
+
+/// Whether a shell can run its main conversation as `name` ([`Actions::run_as`]): a type of
+/// `agents`, those of files and plugins, or a built-in one that `switches` leave.
+pub fn is_type(name: &str, agents: &[Agent], switches: Switches) -> bool {
+    let built_ins = BuiltIn::offered(switches, true);
+    types(agents, &built_ins)
+        .iter()
+        .any(|(type_name, _)| *type_name == name)
 }
 
 /// The list of agent types the environment message carries while the Agent tool is offered: a

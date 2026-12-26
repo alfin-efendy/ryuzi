@@ -2091,10 +2091,9 @@ fn dimensions(request: &Value) -> Option<(u16, u16)> {
 
 fn requested_launch(request: &Value) -> Result<Launch, String> {
     let launch = Launch::from_json(request)?;
-    // A shell that hands its Session over sends its own launch options, and the agent view its
-    // own, marked as the view's.
-    let views = launch.source == background::Source::View && launch.dispatched();
-    if !launch.source.hands_over() && !views {
+    // A shell that hands its Session over sends its own launch options; the agent view and `--bg`
+    // mark theirs.
+    if !launch.source.hands_over() && !launch.marked() {
         background::session_options(&launch.options)?;
     }
     trusted(&launch)?;
@@ -2435,6 +2434,19 @@ mod tests {
         launch.source = background::Source::Shell;
         let result = requested_launch(&launch.to_json());
         assert!(result.is_err_and(|reason| reason.contains("options")));
+        // `--bg` has its own, after the worktree it asks for.
+        for worktree in [&["-w", "tree"][..], &["-w"], &[]] {
+            launch.options = [worktree, &["--launched", "--model", "m"]]
+                .concat()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            let result = requested_launch(&launch.to_json());
+            assert!(result.is_err_and(|reason| reason == background::UNTRUSTED));
+        }
+        launch.options = [background::DISPATCHED, "--model", "m"]
+            .map(str::to_owned)
+            .into();
         launch.source = background::Source::View;
         launch.options.remove(0);
         let result = requested_launch(&launch.to_json());

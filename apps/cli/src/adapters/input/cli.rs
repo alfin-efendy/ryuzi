@@ -125,7 +125,7 @@ pub enum Invocation {
     /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
     /// `--session-id` was given and is ignored (ADR 0089), and the Session options it starts
     /// with, as given; or with `--resume <value>`, the conversation it takes, which `fork`
-    /// (`--fork-session`) asks to copy.
+    /// (`--fork-session`) asks to copy. `lacks` names what it asks for and Ryuzi does not take.
     Background {
         /// `--bg` or `--background`, as the launch wrote it.
         spelled: &'static str,
@@ -136,6 +136,7 @@ pub enum Invocation {
         options: Vec<String>,
         resume: Option<String>,
         fork: bool,
+        lacks: Option<String>,
     },
     /// `daemon run`: the profile's background service (ADR 0089).
     Service {
@@ -166,6 +167,8 @@ pub enum Invocation {
         /// Whether the Session answers the Turn that shell left unanswered.
         reply: bool,
     },
+    /// `agents --help`.
+    AgentsHelp,
     /// `agents`: with `json` the profile's Sessions as a JSON array, the stopped ones too with
     /// `all`, only those under `cwd` when given. `options` are those of the view and the Sessions
     /// it dispatches, each value as the word after its option.
@@ -2076,6 +2079,11 @@ pub fn version(verbose: bool) -> String {
 /// Root help, laid out for the terminal stdout is attached to, or 80 columns wide otherwise.
 pub fn help() -> String {
     help::render(terminal::stdout_columns().unwrap_or(help::PIPED_WIDTH))
+}
+
+/// The help of `agents`, laid out as the root's.
+pub fn agents_help() -> String {
+    help::agents(terminal::stdout_columns().unwrap_or(help::PIPED_WIDTH))
 }
 
 /// Writes a query's answer to stdout. When the reader has gone (a broken pipe, which is how the

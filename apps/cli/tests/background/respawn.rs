@@ -13,6 +13,8 @@ use super::*;
 const RESPAWN: &str = include_str!("../../../../tests/fixtures/background/respawn-piped.json");
 const SECOND: &str =
     include_str!("../../../../tests/fixtures/background/worker-second-crash-piped.json");
+const OPTIONS: &str =
+    include_str!("../../../../tests/fixtures/background/bg-launch-options-piped.json");
 /// The recording's Sessions.
 const A: &str = "a1900000-1111-4222-8333-000000000001";
 const B: &str = "b2000000-1111-4222-8333-000000000002";
@@ -960,5 +962,66 @@ fn a_stop_during_a_respawn_of_its_session_ends_the_new_worker() {
     assert!(waited, "the stop did not wait for the respawn");
     assert_eq!(probe.job(&short)["state"], "stopped");
     service_gone(&probe, service);
+    owned.end();
+}
+
+/// Ticket f12-background-and-delegated-work/92, AC3, against bg-launch-options-piped.json
+/// `combined`, `respawned`: a Session that `--bg` gave options runs with them again after a
+/// respawn, after a wake and after a crash, and the next request of each shows them.
+#[test]
+fn a_launchs_options_count_again_after_a_respawn_a_wake_and_a_restart() {
+    let recording = recorded(OPTIONS);
+    let launches = recording["expected"]["launches"].as_array().unwrap();
+    let expected = (launches.iter())
+        .find(|launch| launch["case"] == "combined" && launch["label"] == "after")
+        .unwrap();
+    let probe = options::placed();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let launch = probe.bg(&words(&expected["argv"]), &mock);
+    owned.record();
+    assert_eq!(launch.status.code(), Some(0), "{}", launch.stderr);
+    let short = short_of(&launch.stdout);
+    let shown = |prompt: &str| {
+        let request = options::turn(&mock, prompt, 1);
+        let first = &expected["firstRequest"];
+        assert_eq!(request["model"], first["model"], "{prompt}");
+        assert_eq!(request["output_config"]["effort"], first["effort"]);
+        let system = request["system"].to_string();
+        assert!(system.contains("BLO_AGENT_INSTRUCTION"), "{prompt}");
+    };
+    shown("BLO_PROMPT");
+    let mut last = number(&idle_session(&probe, &short, &[])["pid"]);
+    let kept = probe.job(&short)["respawnFlags"].clone();
+    for (how, prompt) in [
+        ("respawn", "After the respawn."),
+        ("wake", "After the wake."),
+        ("restart", "After the restart."),
+    ] {
+        match how {
+            "respawn" => {
+                let restarted = format!("restarted {short}\n");
+                probe.answers(&["respawn", &short], &mock, &restarted);
+            }
+            "wake" => {
+                probe.answers(&["stop", &short], &mock, &format!("stopped {short}\n"));
+                let answer =
+                    probe.control(json!({"op": "wake", "short": short, "cols": 120, "rows": 40}));
+                assert_eq!(answer["ok"], true, "{answer}");
+            }
+            _ => {
+                let worker = worker_of(&probe, &short);
+                assert!(processes::end(worker.0, worker.1));
+            }
+        }
+        last = number(&idle_session(&probe, &short, &[last])["pid"]);
+        owned.record();
+        assert_eq!(probe.job(&short)["respawnFlags"], kept, "{how}");
+        let mode = expected["respawned"]["footerMode"].as_str().unwrap();
+        let mut pipe = resume::attached(&probe, &short, mode);
+        resume::type_keys(&mut pipe, format!("{prompt}\r").as_bytes());
+        shown(prompt);
+        idle_session(&probe, &short, &[]);
+    }
     owned.end();
 }
