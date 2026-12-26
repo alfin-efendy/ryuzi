@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::messaging::{Inbox, Listed, Status};
 use super::structured_output;
@@ -366,7 +366,7 @@ pub struct Switches {
     /// `RYUZI_EXPERIMENTAL_AGENT_TEAMS`: the Agent tool takes a name, and in the shell a named
     /// call starts a teammate ([`team`]).
     pub teams: bool,
-    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: print mode runs the observers agent types declare.
+    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: the observers agent types declare run.
     pub observers: bool,
     /// Coordinator mode, which no variable of these switches: worker is the one built-in type
     /// and there is no fork (fixtures/background/coordinator-print.json, coord-general and
@@ -578,6 +578,9 @@ pub struct Runner {
     pub(super) resumed: VecDeque<Queued>,
     /// The resumed run a SendMessage call runs within itself, with background tasks off.
     pub(super) within: Option<Queued>,
+    /// What the sub-agent that completed within the running Agent call came to, for the call's
+    /// record ([`Final::totals`]).
+    pub(super) totals: Option<Value>,
     pub(super) active: Vec<Active>,
     /// The sub-agents of the main conversation, from their launches on and after their ends, for
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
@@ -863,6 +866,7 @@ impl<E: Effects> Actions<E> {
         worker.find_skills = self.find_skills;
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
+        worker.board = self.board.of(cancel);
         worker.agents.ancestors.clone_from(&self.agents.ancestors);
         worker
             .agents
@@ -1181,6 +1185,15 @@ pub struct Final {
     pub duration_ms: u64,
 }
 
+impl Final {
+    /// What the journal keeps of it beside the call's result: the members of the comparator's
+    /// object that say what the sub-agent came to (bg-switch-disable-print.json, tool_use_result).
+    fn totals(&self) -> Value {
+        json!({"status": "completed", "totalDurationMs": self.duration_ms,
+            "totalTokens": self.tokens, "totalToolUseCount": self.tool_uses})
+    }
+}
+
 /// A sub-agent's tool use as print mode's task_progress record tells it
 /// (fixtures/background/task-records-print.json): the sub-agent's task and the Agent call that
 /// started it, its type, the tokens of the reply that asked for the call, the sub-agent's tool
@@ -1398,7 +1411,7 @@ impl<E: Effects> Actions<E> {
         };
         let foreground = switches.no_background;
         // An observer is a background sub-agent: none where nothing runs in the background.
-        let observers_on = switches.observers && !shell && !switches.no_background;
+        let observers_on = switches.observers && !switches.no_background;
         {
             let mut judged = self.judged();
             judged.teams = switches.teams;
@@ -1957,10 +1970,48 @@ pub(crate) fn tokens(usage: &Usage) -> u64 {
         + usage.output_tokens
 }
 
+/// What the frame of a final message starts with ([`handed_back`]).
+const HANDED_BACK: &str = "[Subagent hand-back]";
+
 /// The frame of a sub-agent's final message `text` handed back within a call.
 fn handed_back(text: &str) -> String {
     let indented = text.replace('\n', "\n  ");
-    format!("[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}")
+    format!("{HANDED_BACK} The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}")
+}
+
+/// The final message in the result `content` of a call whose sub-agent ended ([`handed_back`]);
+/// none in that of a launch.
+pub fn final_message(content: &str) -> Option<String> {
+    let mut lines = (content.strip_prefix(HANDED_BACK)?).split('\n').skip(1);
+    let first = lines.next()?.strip_prefix("  ")?;
+    let rest = lines.map_while(|line| line.strip_prefix("  "));
+    Some(
+        [first]
+            .into_iter()
+            .chain(rest)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+/// The tokens, the tool uses and the milliseconds of the sub-agent whose call has the result
+/// `content`: as the journal keeps them in `used` ([`Final::totals`]), or, in a Session of an
+/// earlier version, as the hand-back ends with them, which that of a one-shot type does not.
+pub fn totals(used: Option<&Value>, content: &str) -> Option<(u64, usize, u64)> {
+    let number = |name: &str| used.and_then(|used| used[name].as_u64());
+    if let Some(tokens) = number("totalTokens") {
+        let uses = number("totalToolUseCount")? as usize;
+        return Some((tokens, uses, number("totalDurationMs")?));
+    }
+    let (_, usage) = content.rsplit_once("\n<usage>subagent_tokens: ")?;
+    let (tokens, usage) = usage.split_once("\ntool_uses: ")?;
+    let (uses, elapsed) = usage.split_once("\nduration_ms: ")?;
+    let elapsed = elapsed.strip_suffix("</usage>")?;
+    Some((
+        tokens.parse().ok()?,
+        uses.parse().ok()?,
+        elapsed.parse().ok()?,
+    ))
 }
 
 /// The result of a foreground Agent call whose sub-agent `child` ended with `text`: the text
@@ -3055,6 +3106,7 @@ fn drive<E: Effects>(
     // The conversation as last sent: what a run without a last reply is kept as, and the history
     // a teammate's failed Turn leaves.
     let mut sent = Vec::new();
+    let watching = actions.agents.watching.is_some();
     // A workflow agent whose call gave a schema ends once a call of StructuredOutput is accepted
     // or its retries ran out, before the next request.
     let structured = actions.structured_agent_turn();
@@ -3080,7 +3132,7 @@ fn drive<E: Effects>(
                         if answered() {
                             return Err(TurnError::Invalid("structured output".into()));
                         }
-                        if child.resumable || child.mate.is_some() {
+                        if child.resumable || child.mate.is_some() || watching {
                             sent = wire.to_vec();
                         }
                         if limit == Some(rounds) {
@@ -3249,7 +3301,8 @@ fn drive<E: Effects>(
     let mut watched = std::mem::replace(&mut actions.tap, parent_tap);
     if let Some(tap) = &mut watched {
         let reason = match &result {
-            Ok(turn) if turn.stopped || cancel.is_cancelled() => "aborted_streaming",
+            Ok(turn) if turn.stopped => "aborted_tools",
+            _ if cancel.is_cancelled() => "aborted_streaming",
             Ok(_) => "completed",
             Err(TurnError::Failed(why) | TurnError::Invalid(why))
                 if why.starts_with("Error: Reached max turns") =>
@@ -3260,8 +3313,15 @@ fn drive<E: Effects>(
         };
         tap.finish(&child.turn.id, reason);
     }
-    if let (Ok(turn), Some(observer)) = (&result, &actions.agents.watching) {
-        observer.keep(&messages, &turn.messages);
+    if let Some(observer) = &actions.agents.watching {
+        let interrupted = cancel.is_cancelled();
+        match &result {
+            Ok(turn) => observer.keep(&messages, &turn.messages, interrupted),
+            // A refused or interrupted delivery's digest stays for the next one
+            // (observer-120x40.json, fails and exit-stay).
+            Err(_) if sent.is_empty() => observer.keep(&messages, &[], interrupted),
+            Err(_) => observer.keep(&sent, &[], interrupted),
+        }
     }
     actions.agent_owner = parent_owner;
     if swap {
@@ -3609,6 +3669,9 @@ pub(super) fn run_with_questions<E: Effects>(
         })),
         Ended::Failed(reason) | Ended::Terminated(reason) => Some(Err(reason.clone())),
     };
+    if let Some(Ok(end)) = &end {
+        actions.agents.totals = Some(end.totals());
+    }
     if let (Some(mut task), Some(end)) = (delegated, end) {
         if let Some(launched) = &mut task.launched {
             launched.end = Some(end);
@@ -3845,6 +3908,37 @@ mod tests {
         let long = "x".repeat(51);
         assert_eq!(subtask_description(&long), format!("{}…", "x".repeat(49)));
         assert_eq!(subtask_description(&long[1..]), "x".repeat(50));
+    }
+
+    /// A Session's journal keeps of a sub-agent's end only the text the Model read.
+    #[test]
+    fn a_final_message_comes_back_out_of_its_frame() {
+        for text in ["Done.", "One\n\n  two\n three", ""] {
+            let framed = handed_back(text);
+            assert_eq!(final_message(&framed).as_deref(), Some(text));
+            let whole = format!("{framed}\nagentId: a0123456789abcdef");
+            assert_eq!(final_message(&whole).as_deref(), Some(text));
+        }
+        assert_eq!(final_message("Async agent launched.\n  Later."), None);
+        assert_eq!(final_message(HANDED_BACK), None);
+    }
+
+    /// What a sub-agent came to is read from the journal's object, and without one from the end
+    /// of the text the Model read, never from the report in it.
+    #[test]
+    fn the_totals_come_from_the_journal_or_the_end_of_a_hand_back() {
+        let usage = "<usage>subagent_tokens: 17\ntool_uses: 2\nduration_ms: 345</usage>";
+        let report = handed_back(usage);
+        assert_eq!(totals(None, &report), None);
+        let whole = format!("{report}\nagentId: a0123456789abcdef\n{usage}");
+        assert_eq!(totals(None, &whole), Some((17, 2, 345)));
+        let end = Final {
+            text: "Done.".into(),
+            tokens: 13,
+            tool_uses: 1,
+            duration_ms: 1_000,
+        };
+        assert_eq!(totals(Some(&end.totals()), &whole), Some((13, 1, 1_000)));
     }
 
     #[test]

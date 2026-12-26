@@ -1,0 +1,5178 @@
+{
+ "case": "exit-dialog-kinds-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost), 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/tip-t-f12-86/driver/f12_86_exit.py, f12_86_busy.py from agent-shell on, and f12_86_hook.py from hook-move on",
+  "fixtureFile": "stock/tip-t-f12-86/driver/f12_86_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f12-86 -File driver/f12_86_exit.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "date": "2026-12-25 and 2026-12-26"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider; proxy variables name a dead loopback port; telemetry and nonessential traffic off; no sign-in; one launch at a time. NO_COLOR is set, so no colour is recorded.",
+  "The first user message of a sub-agent or of a workflow's agent holds WF86-CHILD: its replies come from a queue of their own and are held, 900 s unless the case says otherwise (30 s in move-agent).",
+  "From agent-shell on, the reply to the prompt of a later Turn is held too: 15 s in busy-slash-stay and busy-queued-stay, 900 s in the others.",
+  "User settings: theme auto, disableAutoMode disable. The workspace allows Bash, Monitor, Agent, Workflow, CronCreate and ScheduleWakeup.",
+  "The two presses of an exit key are 150 ms apart without a snapshot between them; in agent-ctrlc, monitor, workflow, wakeup and oneshot, recorded first, a snapshot of up to a second lies between them.",
+  "After the exit of a move the capture stays open for 8 to 100 s: a capture that ends closes the job object its child runs in, and a command kept from the shell would end with it. The earlier recording exit-stop-control-120x40.json did not wait, so its command ended with the harness."
+ ],
+ "summary": "The question lists every running background command, Monitor, sub-agent, workflow and moved MCP call in the order they were registered, then each scheduled job and wake-up; Ctrl+C twice, Ctrl+D twice and /exit all ask it. It offers to move the Session unless the agent view is off. After the second choice a shell command, a sub-agent and a scheduled job go on in the background Session, a workflow is left at its checkpoint, and a Monitor and a stdio server's call stop, which the printed block says. When the service does not take the Session the shell exits with the reason. The question stands over a running Turn, call or compaction, which goes on, and names nothing that runs in front; a permission question lets no Ctrl+D through. One Ctrl+C stops what runs in front and does not count toward the exit. The second choice waits for nothing: what waited in the queue stays behind.",
+ "expected": {
+  "rows": "'  {kind} · {words}' with kind subagent, monitor, workflow, shell, MCP task or scheduled task. The words are the first line of the description, or of the job's prompt after its schedule, cut to 50 cells with '…'.",
+  "schedule": "a recurring job as CronCreate's row names it with a small first letter, a one-shot job 'runs once in {largest unit}', a wake-up 'wakes in {largest unit}'.",
+  "tooMany": "the list shows the first items and then '  … +{n} items'. In 40 rows it shows 24 after /exit (40 less 3, less 13), 7 after Ctrl+C (half of 40, less 13) and 25 after /exit without the second choice (one row more).",
+  "choices": "'1. Exit and stop tasks', '2. Move to background and exit', '3. Stay'; without the agent view '1. Exit and stop tasks', '2. Stay'. Down and Up go round. A digit chooses at once. Esc is Stay.",
+  "rule": "a rule of '─' after Ctrl+C and Ctrl+D; a rule of '▔' after /exit, whose line stays in the transcript when the person stays, unless a Turn or a compaction ran as it was typed. The classic renderer has a rule of '─' and prints that line above the question; during a Turn it prints none and keeps the composer under the question.",
+  "moving": "'Moving to background…' in the last row, at column 0 after Ctrl+C or Ctrl+D; after /exit indented by two under a rule of '▔'.",
+  "moved": "the block of /background on the main screen, then for work that could not move '{summary} couldn't be moved and was stopped.' ('were' for more than one), and for a workflow '{n} running workflow subagent restarts from the beginning.'.",
+  "notTaken": "the resume hint, then the reason; exit code 0."
+ },
+ "coverage": "Recorded: one run of each case, the newest where a case was run again. Not recorded: work of a teammate; a refusal before the move (a credential the background Session cannot use, a message of another Session not yet run), for which the source asks the question again with the reason and without the second choice; the question in a background Session; how long a kept command may go on; the cell styles.",
+ "normalizations": [
+  "{root} stands for the run's folder, {short} for the background Session's short id, {jobId} for a scheduled job, {taskId} for a background task, {runId} for a workflow's run, {clock} for the time of a completion row, {when} for a next run.",
+  "Rows are [row number, text] from the first prompt row down, without trailing blanks and empty rows. The word of the completion row and the timed '← for agents' hint are observations only.",
+  "Prose the reference sends the Model is told as facts, never as text (ADR 0025 as amended by ADR 0079). Replies beyond the ones the case waits for are 'SPARE-{n}-DONE'."
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "cases": [
+  {
+   "name": "agent-ctrlc",
+   "about": "A background sub-agent, Ctrl+C twice: the first stops the agent, so nothing is left to list and the second leaves at once.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF86-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "run",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [32, "                                                                                                    ◐ medium · /effort"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage"],
+      [38, "  ● main"],
+      [39, "  ◯ general-purpose  Read the notes                                                                                 2s"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked-first",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [15, "∷ Background agents stopped"],
+      [32, "                                                                                                    ◐ medium · /effort"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  Press Ctrl-C again to exit"],
+      [38, "  ● main"],
+      [39, "  ◯ general-purpose  Read the notes                                                                       stopped · 2s"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "main",
+     "rows": [
+      [1, "Resume this session with:"],
+      [2, "claude --model claude-opus-5-5 --permission-mode default --resume aaaaaaaa-0000-4000-8000-0000000000aa"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent-slash",
+   "about": "A background sub-agent, /exit, Esc, then Ctrl+D twice.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF86-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  subagent · Read the notes"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [15, "❯ /exit"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  ⏸ manual mode on · ? for shortcuts · ↓ to manage"],
+      [38, "  ● main"],
+      [39, "  ◯ general-purpose  Read the notes                                                                                 6s"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "d-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [15, "❯ /exit"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  subagent · Read the notes"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "d-esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [15, "❯ /exit"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  ⏸ manual mode on · ? for shortcuts · ↓ to manage"],
+      [38, "  ● main"],
+      [39, "  ◯ general-purpose  Read the notes                                                                                 9s"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "monitor",
+   "about": "A Monitor.",
+   "argv": [
+    "--session-id",
+    "cccccccc-0000-4000-8000-0000000000cc",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:Monitor"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_mon",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the log",
+        "persistent": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Cooked for 3s · done {clock} · 1 monitor still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  monitor · Watch the log"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Cooked for 3s · done {clock} · 1 monitor still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 monitor · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "workflow",
+   "about": "A workflow whose agent is held.",
+   "argv": [
+    "--session-id",
+    "dddddddd-0000-4000-8000-0000000000dd",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_wf",
+       "name": "Workflow",
+       "input": {
+        "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nconst a = await agent('WF86-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Workflow(One held agent)"],
+      [9, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 dynamic workflow to finish"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  workflow · One held agent"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Workflow(One held agent)"],
+      [9, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 dynamic workflow to finish"],
+      [34, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [35, "❯"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "  ⏸ manual mode on · ? for shortcuts"],
+      [39, "  ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 7s"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "two-kinds",
+   "about": "A scheduled job made first, then a Monitor, a shell command and a workflow.",
+   "argv": [
+    "--session-id",
+    "eeeeeeee-0000-4000-8000-0000000000ee",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate,Monitor"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_job",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/7 * * * *",
+        "prompt": "Say the tick word."
+       }
+      },
+      {
+       "id": "toolu_f86_mon",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the log",
+        "persistent": true
+       }
+      },
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      },
+      {
+       "id": "toolu_f86_wf",
+       "name": "Workflow",
+       "input": {
+        "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nconst a = await agent('WF86-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "After 'Exit and stop tasks' the journal ends with a session_cron_carry attachment (tasks [], ended [the job's id]) and a system record 'Stopped scheduled task: Say the tick word.'."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● CronCreate(*/7 * * * *: Say the tick word.)"],
+      [9, "  ⎿  Scheduled {jobId} (Every 7 minutes, next run {when})"],
+      [11, "● Monitor(Watch the log)"],
+      [12, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [14, "  Ran 1 shell command"],
+      [16, "● Workflow(One held agent)"],
+      [17, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [19, "● STARTED-DONE"],
+      [21, "✻ Waiting for 1 dynamic workflow to finish"],
+      [26, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [27, "  Background work is running"],
+      [28, "  The following will stop when you exit:"],
+      [30, "  monitor · Watch the log"],
+      [31, "  shell · Held shell"],
+      [32, "  workflow · One held agent"],
+      [33, "  scheduled task · every 7 minutes · Say the tick word."],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "left",
+     "buffer": "main",
+     "rows": [
+      [1, "Resume this session with:"],
+      [2, "claude --model claude-opus-5-5 --permission-mode default --resume eeeeeeee-0000-4000-8000-0000000000ee"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wakeup",
+   "about": "A pending wake-up, Ctrl+C twice: the first cancels the wake-up, the second arms the exit again; no question.",
+   "argv": [
+    "--session-id",
+    "ffffffff-0000-4000-8000-0000000000ff",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_wake",
+       "name": "ScheduleWakeup",
+       "input": {
+        "delaySeconds": 1500,
+        "reason": "Watching the build.",
+        "prompt": "check the build"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "run",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Sautéed for 0s · done {clock}"],
+      [35, "                                                                                                    ◐ medium · /effort"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked-first",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Sautéed for 0s · done {clock}"],
+      [35, "                                                                                              Pending wakeup cancelled"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Sautéed for 0s · done {clock}"],
+      [35, "                                                                                              Pending wakeup cancelled"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wakeup-slash",
+   "about": "A pending wake-up, /exit, Esc, Ctrl+D twice, Esc, and an Esc that cancels the wake-up.",
+   "argv": [
+    "--session-id",
+    "ffffffff-0000-4000-8000-0000000000ff",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_wake",
+       "name": "ScheduleWakeup",
+       "input": {
+        "delaySeconds": 1500,
+        "reason": "Watching the build.",
+        "prompt": "check the build"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Churned for 0s · done {clock}"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  scheduled task · wakes in 25m · check the build"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "d-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Churned for 0s · done {clock}"],
+      [12, "❯ /exit"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  scheduled task · wakes in 25m · check the build"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "d-esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Churned for 0s · done {clock}"],
+      [12, "❯ /exit"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc2",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Churned for 0s · done {clock}"],
+      [12, "❯ /exit"],
+      [35, "                                                                                              Pending wakeup cancelled"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "oneshot",
+   "about": "A one-shot job 66 days ahead.",
+   "argv": [
+    "--session-id",
+    "11111111-0000-4000-8000-000000000011",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_once",
+       "name": "CronCreate",
+       "input": {
+        "cron": "23 14 2 3 *",
+        "prompt": "Remind me once.",
+        "recurring": false
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "After 'Exit and stop tasks' the journal ends with a session_cron_carry attachment (tasks [], ended [the job's id]) and a system record 'Stopped scheduled task: Remind me once.'."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● CronCreate(23 14 2 3 *: Remind me once.)"],
+      [9, "  ⎿  Scheduled {jobId} (23 14 2 3 *, next run {when})"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Baked for 0s · done {clock}"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  scheduled task · runs once in 66d · Remind me once."],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● CronCreate(23 14 2 3 *: Remind me once.)"],
+      [9, "  ⎿  Scheduled {jobId} (23 14 2 3 *, next run {when})"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Baked for 0s · done {clock}"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "long-words",
+   "about": "Descriptions and prompts of two lines or more than 50 cells, and four schedules.",
+   "argv": [
+    "--session-id",
+    "22222222-0000-4000-8000-000000000022",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "First line of words\nand a second line",
+        "run_in_background": true
+       }
+      },
+      {
+       "id": "toolu_f86_bg2",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "A description that is far longer than the fifty cells a row leaves for it",
+        "run_in_background": true
+       }
+      },
+      {
+       "id": "toolu_f86_j1",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/5 * * * *",
+        "prompt": "First prompt line.\nSecond prompt line."
+       }
+      },
+      {
+       "id": "toolu_f86_j2",
+       "name": "CronCreate",
+       "input": {
+        "cron": "13 9 * * 1-5",
+        "prompt": "A prompt that is far longer than the fifty cells a row leaves for it"
+       }
+      },
+      {
+       "id": "toolu_f86_j3",
+       "name": "CronCreate",
+       "input": {
+        "cron": "7 * * * *",
+        "prompt": "Hourly."
+       }
+      },
+      {
+       "id": "toolu_f86_j4",
+       "name": "CronCreate",
+       "input": {
+        "cron": "0 9 1 * *",
+        "prompt": "Monthly."
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [4, "❯ Run it."],
+      [6, "  Ran 2 shell commands"],
+      [8, "● CronCreate(*/5 * * * *: First prompt line.…)"],
+      [9, "  ⎿  Scheduled {jobId} (Every 5 minutes, next run {when})"],
+      [11, "● CronCreate(13 9 * * 1-5: A prompt that is far longer than the fifty cells a row leav…)"],
+      [12, "  ⎿  Scheduled {jobId} (Weekdays at 9:13 AM, next run {when})"],
+      [14, "● CronCreate(7 * * * *: Hourly.)"],
+      [15, "  ⎿  Scheduled {jobId} (Every hour at :07, next run {when})"],
+      [17, "● CronCreate(0 9 1 * *: Monthly.)"],
+      [18, "  ⎿  Scheduled {jobId} (0 9 1 * *, next run {when})"],
+      [20, "● STARTED-DONE"],
+      [22, "✻ Cogitated for 2s · done {clock} · 2 shells still running"],
+      [24, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [25, "  Background work is running"],
+      [26, "  The following will stop when you exit:"],
+      [28, "  shell · First line of words…"],
+      [29, "  shell · A description that is far longer than the fifty c…"],
+      [30, "  scheduled task · every 5 minutes · First prompt line.…"],
+      [31, "  scheduled task · weekdays at 9:13 AM · A prompt that is far longer than the fifty cells …"],
+      [32, "  scheduled task · every hour at :07 · Hourly."],
+      [33, "  scheduled task · 0 9 1 * * · Monthly."],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "too-many",
+   "about": "40 scheduled jobs in 40 rows, /exit.",
+   "argv": [
+    "--session-id",
+    "33333333-0000-4000-8000-000000000033",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_n01",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/7 * * * *",
+        "prompt": "Job 1."
+       }
+      },
+      {
+       "id": "toolu_f86_n02",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/7 * * * *",
+        "prompt": "Job 2."
+       }
+      },
+      {
+       "andMore": 38,
+       "as": "the same with the next number"
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [2, "● STARTED-DONE"],
+      [4, "✻ Brewed for 3s · done {clock}"],
+      [5, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [6, "  Background work is running"],
+      [7, "  The following will stop when you exit:"],
+      [9, "  scheduled task · every 7 minutes · Job 1."],
+      [10, "  scheduled task · every 7 minutes · Job 2."],
+      [11, "  scheduled task · every 7 minutes · Job 3."],
+      [12, "  scheduled task · every 7 minutes · Job 4."],
+      [13, "  scheduled task · every 7 minutes · Job 5."],
+      [14, "  scheduled task · every 7 minutes · Job 6."],
+      [15, "  scheduled task · every 7 minutes · Job 7."],
+      [16, "  scheduled task · every 7 minutes · Job 8."],
+      [17, "  scheduled task · every 7 minutes · Job 9."],
+      [18, "  scheduled task · every 7 minutes · Job 10."],
+      [19, "  scheduled task · every 7 minutes · Job 11."],
+      [20, "  scheduled task · every 7 minutes · Job 12."],
+      [21, "  scheduled task · every 7 minutes · Job 13."],
+      [22, "  scheduled task · every 7 minutes · Job 14."],
+      [23, "  scheduled task · every 7 minutes · Job 15."],
+      [24, "  scheduled task · every 7 minutes · Job 16."],
+      [25, "  scheduled task · every 7 minutes · Job 17."],
+      [26, "  scheduled task · every 7 minutes · Job 18."],
+      [27, "  scheduled task · every 7 minutes · Job 19."],
+      [28, "  scheduled task · every 7 minutes · Job 20."],
+      [29, "  scheduled task · every 7 minutes · Job 21."],
+      [30, "  scheduled task · every 7 minutes · Job 22."],
+      [31, "  scheduled task · every 7 minutes · Job 23."],
+      [32, "  scheduled task · every 7 minutes · Job 24."],
+      [33, "  … +16 items"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [34, "❯ /exit"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "too-many-ctrlc",
+   "about": "The same after Ctrl+C twice.",
+   "argv": [
+    "--session-id",
+    "33333333-0000-4000-8000-000000000033",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_n01",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/7 * * * *",
+        "prompt": "Job 1."
+       }
+      },
+      {
+       "id": "toolu_f86_n02",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/7 * * * *",
+        "prompt": "Job 2."
+       }
+      },
+      {
+       "andMore": 38,
+       "as": "the same with the next number"
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [1, "  ⎿  Scheduled {jobId} (Every 7 minutes, next run {when})"],
+      [3, "● CronCreate(*/7 * * * *: Job 36.)"],
+      [4, "  ⎿  Scheduled {jobId} (Every 7 minutes, next run {when})"],
+      [6, "● CronCreate(*/7 * * * *: Job 37.)"],
+      [7, "  ⎿  Scheduled {jobId} (Every 7 minutes, next run {when})"],
+      [9, "● CronCreate(*/7 * * * *: Job 38.)"],
+      [10, "  ⎿  Scheduled {jobId} (Every 7 minutes, next run {when})"],
+      [12, "● CronCreate(*/7 * * * *: Job 39.)"],
+      [13, "  ⎿  Scheduled {jobId} (Every 7 minutes, next run {when})"],
+      [15, "● CronCreate(*/7 * * * *: Job 40.)"],
+      [16, "  ⎿  Scheduled {jobId} (Every 7 minutes, next run {when})"],
+      [18, "● STARTED-DONE"],
+      [20, "✻ Crunched for 1s · done {clock}"],
+      [22, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [23, "  Background work is running"],
+      [24, "  The following will stop when you exit:"],
+      [26, "  scheduled task · every 7 minutes · Job 1."],
+      [27, "  scheduled task · every 7 minutes · Job 2."],
+      [28, "  scheduled task · every 7 minutes · Job 3."],
+      [29, "  scheduled task · every 7 minutes · Job 4."],
+      [30, "  scheduled task · every 7 minutes · Job 5."],
+      [31, "  scheduled task · every 7 minutes · Job 6."],
+      [32, "  scheduled task · every 7 minutes · Job 7."],
+      [33, "  … +33 items"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "too-many-view-off",
+   "about": "The same after /exit with CLAUDE_CODE_DISABLE_AGENT_VIEW=1.",
+   "argv": [
+    "--session-id",
+    "33333333-0000-4000-8000-000000000033",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_DISABLE_AGENT_VIEW": "1"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_n01",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/7 * * * *",
+        "prompt": "Job 1."
+       }
+      },
+      {
+       "id": "toolu_f86_n02",
+       "name": "CronCreate",
+       "input": {
+        "cron": "*/7 * * * *",
+        "prompt": "Job 2."
+       }
+      },
+      {
+       "andMore": 38,
+       "as": "the same with the next number"
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [2, "● STARTED-DONE"],
+      [4, "✻ Cogitated for 1s · done {clock}"],
+      [5, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [6, "  Background work is running"],
+      [7, "  The following will stop when you exit:"],
+      [9, "  scheduled task · every 7 minutes · Job 1."],
+      [10, "  scheduled task · every 7 minutes · Job 2."],
+      [11, "  scheduled task · every 7 minutes · Job 3."],
+      [12, "  scheduled task · every 7 minutes · Job 4."],
+      [13, "  scheduled task · every 7 minutes · Job 5."],
+      [14, "  scheduled task · every 7 minutes · Job 6."],
+      [15, "  scheduled task · every 7 minutes · Job 7."],
+      [16, "  scheduled task · every 7 minutes · Job 8."],
+      [17, "  scheduled task · every 7 minutes · Job 9."],
+      [18, "  scheduled task · every 7 minutes · Job 10."],
+      [19, "  scheduled task · every 7 minutes · Job 11."],
+      [20, "  scheduled task · every 7 minutes · Job 12."],
+      [21, "  scheduled task · every 7 minutes · Job 13."],
+      [22, "  scheduled task · every 7 minutes · Job 14."],
+      [23, "  scheduled task · every 7 minutes · Job 15."],
+      [24, "  scheduled task · every 7 minutes · Job 16."],
+      [25, "  scheduled task · every 7 minutes · Job 17."],
+      [26, "  scheduled task · every 7 minutes · Job 18."],
+      [27, "  scheduled task · every 7 minutes · Job 19."],
+      [28, "  scheduled task · every 7 minutes · Job 20."],
+      [29, "  scheduled task · every 7 minutes · Job 21."],
+      [30, "  scheduled task · every 7 minutes · Job 22."],
+      [31, "  scheduled task · every 7 minutes · Job 23."],
+      [32, "  scheduled task · every 7 minutes · Job 24."],
+      [33, "  scheduled task · every 7 minutes · Job 25."],
+      [34, "  … +15 items"],
+      [36, "  ❯ 1. Exit and stop tasks"],
+      [37, "    2. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "keys",
+   "about": "A shell command: Down three times, Up, then 3.",
+   "argv": [
+    "--session-id",
+    "44444444-0000-4000-8000-000000000044",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 0s · done {clock} · 1 shell still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "down1",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 0s · done {clock} · 1 shell still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "    1. Exit and stop tasks"],
+      [36, "  ❯ 2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "down2",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 0s · done {clock} · 1 shell still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "    1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "  ❯ 3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "down3",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 0s · done {clock} · 1 shell still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "up",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 0s · done {clock} · 1 shell still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "    1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "  ❯ 3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "three",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 0s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "shell-slash",
+   "about": "A shell command, /exit, then 3; the same again with Esc.",
+   "argv": [
+    "--session-id",
+    "44444444-0000-4000-8000-000000000044",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 2s · done {clock} · 1 shell still running"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "three",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 2s · done {clock}"],
+      [14, "❯ /exit"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 2s · done {clock}"],
+      [14, "❯ /exit"],
+      [16, "❯ /exit"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "view-off",
+   "about": "A shell command with CLAUDE_CODE_DISABLE_AGENT_VIEW=1, then 2.",
+   "argv": [
+    "--session-id",
+    "55555555-0000-4000-8000-000000000055",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_DISABLE_AGENT_VIEW": "1"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Baked for 1s · done {clock} · 1 shell still running"],
+      [30, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [31, "  Background work is running"],
+      [32, "  The following will stop when you exit:"],
+      [34, "  shell · Held shell"],
+      [36, "  ❯ 1. Exit and stop tasks"],
+      [37, "    2. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "two",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Baked for 1s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "view-off-setting",
+   "about": "A shell command with the setting disableAgentView, then 2.",
+   "argv": [
+    "--session-id",
+    "66666666-0000-4000-8000-000000000066",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "disableAgentView": true
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cooked for 0s · done {clock} · 1 shell still running"],
+      [30, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [31, "  Background work is running"],
+      [32, "  The following will stop when you exit:"],
+      [34, "  shell · Held shell"],
+      [36, "  ❯ 1. Exit and stop tasks"],
+      [37, "    2. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "two",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cooked for 0s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "no-prompt",
+   "about": "A command of shell mode moved to the background before any prompt.",
+   "argv": [
+    "--session-id",
+    "77777777-0000-4000-8000-000000000077",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [7, "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:"],
+      [8, "     {root}\\temp\\claude\\fe5a05f11529e049\\77777777-0000-4"],
+      [9, "     000-8000-000000000077\\tasks\\{taskId}.output."],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · ping -n 300 127.0.0.1 > /dev/null"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-shell",
+   "about": "The second choice with a shell command of about 45 s.",
+   "argv": [
+    "--session-id",
+    "88888888-0000-4000-8000-000000000088",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "for i in $(seq 1 40); do echo TICK-$i >> ticks.txt; sleep 1; done; echo SHELL-OUT",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The command wrote its 40th and last line after the shell had exited: it kept running.",
+    "The background Session's Model got its notification within a second of the command's end, status completed, summary 'Background command \"Held shell\" completed (exit code -1)', with an output file in the background Session's own tasks folder.",
+    "The shell's journal ends with session_cron_carry (tasks []) and continued-in."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "move-focus",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 4s · done {clock} · 1 shell still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "    1. Exit and stop tasks"],
+      [36, "  ❯ 2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-moving",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 4s · done {clock} · 1 shell still running"],
+      [39, "Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "["],
+      [1, "  {"],
+      [2, "    \"pid\": {pid},"],
+      [3, "    \"id\": \"{short}\","],
+      [4, "    \"cwd\": \"{root}\\\\ws\","],
+      [5, "    \"kind\": \"background\","],
+      [6, "    \"startedAt\": {startedAt},"],
+      [7, "    \"sessionId\": \"{background Session}\","],
+      [8, "    \"name\": \"ok\","],
+      [9, "    \"status\": \"idle\","],
+      [10, "    \"state\": \"working\""],
+      [11, "  }"],
+      [12, "]"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Worked for 4s · done {clock}"],
+      [14, "● Background command \"Held shell\" completed (exit code -1)"],
+      [16, "● SPARE-1-DONE"],
+      [18, "✻ Churned for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-cron",
+   "about": "The second choice with a job of every minute; the listing is 100 s later.",
+   "argv": [
+    "--session-id",
+    "99999999-0000-4000-8000-000000000099",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_job",
+       "name": "CronCreate",
+       "input": {
+        "cron": "* * * * *",
+        "prompt": "Say the tick word."
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The job fired in the background Session at its next two matches as the plain user text 'Say the tick word.'.",
+    "The shell's journal ends with session_cron_carry whose tasks hold the job (id, cron, prompt, createdAt, recurring, maxAgeMs), then continued-in."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "move-focus",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● CronCreate(* * * * *: Say the tick word.)"],
+      [9, "  ⎿  Scheduled {jobId} (Every minute, next run {when})"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Worked for 0s · done {clock}"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  scheduled task · every minute · Say the tick word."],
+      [35, "    1. Exit and stop tasks"],
+      [36, "  ❯ 2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "["],
+      [1, "  {"],
+      [2, "    \"pid\": {pid},"],
+      [3, "    \"id\": \"{short}\","],
+      [4, "    \"cwd\": \"{root}\\\\ws\","],
+      [5, "    \"kind\": \"background\","],
+      [6, "    \"startedAt\": {startedAt},"],
+      [7, "    \"sessionId\": \"{background Session}\","],
+      [8, "    \"name\": \"ok\","],
+      [9, "    \"status\": \"idle\","],
+      [10, "    \"state\": \"working\""],
+      [11, "  }"],
+      [12, "]"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● CronCreate(* * * * *: Say the tick word.)"],
+      [9, "  ⎿  Scheduled {jobId} (Every minute, next run {when})"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Worked for 0s · done {clock}"],
+      [15, "∷ Running scheduled task ({fireTime})"],
+      [17, "● SPARE-1-DONE"],
+      [19, "✻ Cooked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-mcp",
+   "about": "The second choice with a moved MCP call of a stdio server.",
+   "argv": [
+    "--session-id",
+    "00000000-0000-4000-8000-000000000000",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_slow",
+       "name": "mcp__peer__slow",
+       "input": {
+        "text": "one"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "No request reached the Provider after the exit: the background Session's Model is not told of the stopped call."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "move-focus",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run the slow tool."],
+      [8, "  Called peer"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cooked for 3s · done {clock} · 1 MCP task still running"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  MCP task · peer/slow"],
+      [35, "    1. Exit and stop tasks"],
+      [36, "  ❯ 2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"],
+      [5, "1 MCP task couldn't be moved and was stopped."]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run the slow tool."],
+      [8, "  Called peer"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cooked for 3s · done {clock}"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-mix",
+   "about": "The second choice with a Monitor, a shell command and a one-shot job.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:CronCreate,Monitor"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_mon",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the log",
+        "persistent": true
+       }
+      },
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "for i in $(seq 1 40); do echo TICK-$i >> ticks.txt; sleep 1; done; echo SHELL-OUT",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      },
+      {
+       "id": "toolu_f86_once",
+       "name": "CronCreate",
+       "input": {
+        "cron": "23 14 2 3 *",
+        "prompt": "Remind me once.",
+        "recurring": false
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell command wrote on after the exit until the run ended its processes; the Monitor did not go on, and the background Session's Model is told that it did not finish."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "move-focus",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "  Ran 1 shell command"],
+      [13, "● CronCreate(23 14 2 3 *: Remind me once.)"],
+      [14, "  ⎿  Scheduled {jobId} (23 14 2 3 *, next run {when})"],
+      [16, "● STARTED-DONE"],
+      [18, "✻ Brewed for 2s · done {clock} · 1 shell, 1 monitor still running"],
+      [27, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [28, "  Background work is running"],
+      [29, "  The following will stop when you exit:"],
+      [31, "  monitor · Watch the log"],
+      [32, "  shell · Held shell"],
+      [33, "  scheduled task · runs once in 66d · Remind me once."],
+      [35, "    1. Exit and stop tasks"],
+      [36, "  ❯ 2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"],
+      [5, "1 monitor couldn't be moved and was stopped."]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "  Ran 1 shell command"],
+      [13, "● CronCreate(23 14 2 3 *: Remind me once.)"],
+      [14, "  ⎿  Scheduled {jobId} (23 14 2 3 *, next run {when})"],
+      [16, "● STARTED-DONE"],
+      [18, "✻ Brewed for 2s · done {clock}"],
+      [20, "● Background shell command didn't finish before the previous session ended"],
+      [22, "● Background command \"Held shell\" completed (exit code -1)"],
+      [24, "● SPARE-1-DONE"],
+      [26, "✻ Crunched for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-agent",
+   "about": "The second choice after /exit with a background sub-agent.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF86-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The sub-agent asked the Provider again from the background Session about a second after the exit and was still running, busy, in the listing 40 s later."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "focus",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  subagent · Read the notes"],
+      [35, "    1. Exit and stop tasks"],
+      [36, "  ❯ 2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "moving",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [38, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [39, "  Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "["],
+      [1, "  {"],
+      [2, "    \"pid\": {pid},"],
+      [3, "    \"id\": \"{short}\","],
+      [4, "    \"cwd\": \"{root}\\\\ws\","],
+      [5, "    \"kind\": \"background\","],
+      [6, "    \"startedAt\": {startedAt},"],
+      [7, "    \"sessionId\": \"{background Session}\","],
+      [8, "    \"name\": \"Run it.\","],
+      [9, "    \"status\": \"busy\","],
+      [10, "    \"state\": \"working\""],
+      [11, "  }"],
+      [12, "]"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Cogitated for 1s · done {clock}"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  ⏸ manual mode on · ← for agents · ↓ to manage"],
+      [38, "  ● main"],
+      [39, "  ◯ general-purpose  Read the notes                                                                                58s"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-stops",
+   "about": "The second choice with two Monitors, a workflow and a moved MCP call.",
+   "argv": [
+    "--session-id",
+    "eeeeeeee-0000-4000-8000-0000000000ee",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--mcp-config",
+    "mcp.json",
+    "--allowedTools",
+    "mcp__peer__slow"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "3000"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:Monitor"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_mon",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the log",
+        "persistent": true
+       }
+      },
+      {
+       "id": "toolu_f86_mon2",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the other log",
+        "persistent": true
+       }
+      },
+      {
+       "id": "toolu_f86_wf",
+       "name": "Workflow",
+       "input": {
+        "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nconst a = await agent('WF86-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+       }
+      },
+      {
+       "id": "toolu_f86_slow",
+       "name": "mcp__peer__slow",
+       "input": {
+        "text": "one"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session's Model is told of both Monitors in one notification (status stopped) and of the workflow in another (status failed, with how to run it again); not of the MCP call."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "move-focus",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Monitor(Watch the other log)"],
+      [12, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [14, "● Workflow(One held agent)"],
+      [15, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [17, "  Called peer"],
+      [19, "● STARTED-DONE"],
+      [21, "✻ Waiting for 1 dynamic workflow to finish"],
+      [26, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [27, "  Background work is running"],
+      [28, "  The following will stop when you exit:"],
+      [30, "  monitor · Watch the other log"],
+      [31, "  monitor · Watch the log"],
+      [32, "  workflow · One held agent"],
+      [33, "  MCP task · peer/slow"],
+      [35, "    1. Exit and stop tasks"],
+      [36, "  ❯ 2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"],
+      [5, "3 background tasks couldn't be moved and were stopped."],
+      [6, "1 running workflow subagent restarts from the beginning."]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Monitor(Watch the other log)"],
+      [12, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [14, "● Workflow(One held agent)"],
+      [15, "  ⎿  /workflows to view dynamic workflow runs"],
+      [17, "  Called peer"],
+      [19, "● STARTED-DONE"],
+      [21, "✻ Baked for 3s · done {clock}"],
+      [23, "● 2 background shell command tasks didn't finish before the previous session ended. Task ids: {taskId}, {taskId}."],
+      [25, "● Background workflow \"One held agent\" was checkpointed for the background fork but could not be resumed (a carried"],
+      [26, "  workflow runs again only through the Workflow tool). To resume manually: Workflow({scriptPath:"],
+      [27, "  \"{root}\\\\profile\\\\projects\\\\D--ryuzi-probes-or"],
+      [28, "  chestrator-stock-tip-t-f12-86-f12-86-move-stops-run-1-ws\\\\eeeeeeee-0000-4000-8000-0000000000ee\\\\workflows\\\\scripts\\\\he"],
+      [29, "  ld-one-{runId}.js\", resumeFromRunId: \"{runId}\"})."],
+      [31, "● SPARE-1-DONE"],
+      [33, "✻ Brewed for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fail-daemon",
+   "about": "The second choice when the service cannot start: a file stands where the profile's daemon folder belongs.",
+   "argv": [
+    "--session-id",
+    "cccccccc-0000-4000-8000-0000000000cc",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell waited 45 s for the service, then exited with code 0 and printed the resume hint and the reason. The shell command ended with it. No Session is listed."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "move-moving",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 3s · done {clock} · 1 shell still running"],
+      [39, "Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [1, "Resume this session with:"],
+      [2, "claude --model claude-opus-5-5 --permission-mode default --resume cccccccc-0000-4000-8000-0000000000cc"],
+      [3, "Couldn't reach the background service (background service did not become reachable within 45s) — run 'claude daemon stat"],
+      [4, "us'"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "[]"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fail-jobs",
+   "about": "The second choice when the job cannot be written: a file stands where the profile's jobs folder belongs.",
+   "argv": [
+    "--session-id",
+    "dddddddd-0000-4000-8000-0000000000dd",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell exited with code 0 at once and printed the resume hint and the reason. No Session is listed."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [1, "Resume this session with:"],
+      [2, "claude --model claude-opus-5-5 --permission-mode default --resume dddddddd-0000-4000-8000-0000000000dd"],
+      [3, "Couldn't start the session — ENOTDIR: not a directory, mkdir 'D:\\ryuzi-probes\\orchestrator\\stock\\tip-t-f12-86\\f12-86\\fai"],
+      [4, "l-jobs\\run-1\\profile\\jobs\\f74bfb01\\tmp'"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "[]"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent-shell",
+   "about": "A background sub-agent that started a shell command of its own, /exit.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF86-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [28, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [29, "  Background work is running"],
+      [30, "  The following will stop when you exit:"],
+      [32, "  subagent · Read the notes"],
+      [33, "  shell · Own shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent-front",
+   "about": "CLAUDE_CODE_FORK_SUBAGENT=0: a call that waits for its sub-agent, Ctrl+D twice.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_FORK_SUBAGENT": "0"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_front",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF86-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": false
+       }
+      }
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": "ended by the harness",
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cogitated for 0s · done {clock}"],
+      [14, "❯ AGENT_PROMPT"],
+      [16, "  Agent(Read the notes)"],
+      [17, "  ⎿  Initializing…"],
+      [18, "     (ctrl+b to run in background)"],
+      [30, "✻ Infusing… (7s · ↓ 5 tokens)"],
+      [31, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"],
+      [38, "  ● main"],
+      [39, "  ◯ general-purpose  Read the notes                                                                                 7s"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cogitated for 0s · done {clock}"],
+      [14, "❯ AGENT_PROMPT"],
+      [16, "  Agent(Read the notes)"],
+      [17, "  ⎿  Initializing…"],
+      [18, "     (ctrl+b to run in background)"],
+      [26, "✽ Infusing… (11s · ↓ 5 tokens)"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "busy-own",
+   "about": "The Turn that started the command still runs: Ctrl+D twice, then Esc.",
+   "argv": [
+    "--session-id",
+    "00000000-0000-4000-8000-000000000000",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": "ended by the harness",
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Held shell"],
+      [9, "  ⎿  $ ping -n 300 127.0.0.1 > /dev/null"],
+      [27, "✢ Marinating… (14s · ↓ 5 tokens)"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Held shell"],
+      [9, "  ⎿  $ ping -n 300 127.0.0.1 > /dev/null"],
+      [34, "✽ Marinating… (19s · ↓ 5 tokens)"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "busy-keys",
+   "about": "During a later Turn: Ctrl+D twice, Esc, /exit, 3, then Ctrl+C twice.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "d-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Baked for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [26, "✽ Ebbing…"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Baked for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [27, "· Ebbing…"],
+      [28, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "three",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Baked for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [33, "✽ Ebbing… (19s)"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "c-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Baked for 0s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "busy-slash-stay",
+   "about": "During a later Turn: /exit, then Esc, and the screen once the Turn ended.",
+   "argv": [
+    "--session-id",
+    "cccccccc-0000-4000-8000-0000000000cc",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The journal holds no record of the command: idle, /exit leaves its line and its result there (shell-slash)."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [27, "✢ Beaming…"],
+      [28, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [33, "✽ Beaming…"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "later",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "● BUSY-DONE"],
+      [18, "✻ Baked for 15s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "busy-queued-stay",
+   "about": "During a later Turn with a prompt queued: Ctrl+D twice, then Esc.",
+   "argv": [
+    "--session-id",
+    "eeeeeeee-0000-4000-8000-0000000000ee",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The queued prompt was sent once the Turn had ended."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "❯ QUEUED_PROMPT"],
+      [26, "· Symbioting…"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "later",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "● BUSY-DONE"],
+      [18, "✻ Sautéed for 15s · done {clock}"],
+      [20, "❯ QUEUED_PROMPT"],
+      [22, "● SPARE-1-DONE"],
+      [24, "✻ Cogitated for 0s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "asking",
+   "about": "While a Write call asks for permission: Ctrl+D twice, then Esc and Ctrl+C twice.",
+   "argv": [
+    "--session-id",
+    "33333333-0000-4000-8000-000000000033",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_write",
+       "name": "Write",
+       "input": {
+        "file_path": "asked.txt",
+        "content": "x"
+       }
+      }
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "d-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 0s · done {clock}"],
+      [14, "❯ ASK_PROMPT"],
+      [16, "● Write(asked.txt)"],
+      [26, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [27, " Create file"],
+      [28, " asked.txt"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [31, "  1 x"],
+      [32, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [34, " Do you want to create asked.txt?"],
+      [35, " ❯ 1. Yes"],
+      [36, "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)"],
+      [37, "   3. No"],
+      [39, " Esc to cancel · Tab to amend"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 0s · done {clock}"],
+      [14, "❯ ASK_PROMPT"],
+      [16, "● Write(asked.txt)"],
+      [17, "  ⎿  Rejected write to asked.txt"],
+      [18, "      1 x"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "c-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 0s · done {clock}"],
+      [14, "❯ ASK_PROMPT"],
+      [16, "● Write(asked.txt)"],
+      [17, "  ⎿  Rejected write to asked.txt"],
+      [18, "      1 x"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "call-keys",
+   "about": "While a call runs in front: Ctrl+D twice, then Esc and Ctrl+C twice.",
+   "argv": [
+    "--session-id",
+    "11111111-0000-4000-8000-000000000011",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_front",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 45 127.0.0.1 > /dev/null; echo CALL-OUT",
+        "description": "Front call"
+       }
+      }
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Crunched for 0s · done {clock}"],
+      [14, "❯ CALL_PROMPT"],
+      [16, "  Front call · 13s"],
+      [17, "  ⎿  $ ping -n 45 127.0.0.1 > /dev/null; echo CALL-OUT (13s)"],
+      [18, "     (ctrl+b to run in background)"],
+      [26, "✶ Harmonizing… (13s · ↓ 5 tokens)"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "c-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Crunched for 0s · done {clock}"],
+      [14, "❯ CALL_PROMPT"],
+      [16, "  No result recorded for 1 call"],
+      [17, "  ⎿  $ ping -n 45 127.0.0.1 > /dev/null; echo CALL-OUT"],
+      [18, "  ⎿  Interrupted · What should Claude do instead?"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "shell-mode",
+   "about": "While a command of shell mode runs: Ctrl+D twice, then Esc.",
+   "argv": [
+    "--session-id",
+    "66666666-0000-4000-8000-000000000066",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": "ended by the harness",
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [14, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [15, "  ⎿  Running… (5s)"],
+      [16, "     (ctrl+b to run in background)"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [14, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [15, "  ⎿  Running… (6s)"],
+      [16, "     (ctrl+b to run in background)"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "shell-mode-ctrlc",
+   "about": "While a command of shell mode runs: Ctrl+C twice.",
+   "argv": [
+    "--session-id",
+    "eeeeeeee-0000-4000-8000-0000000000ee",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "running",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [14, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [15, "  ⎿  Running… (3s)"],
+      [16, "     (ctrl+b to run in background)"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "press-c-asked-1",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "press-c-asked-2",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "!"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  Press Ctrl-C again to exit"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compacting",
+   "about": "While /compact runs: Ctrl+D twice, Esc, /exit, Esc, then Ctrl+C twice.",
+   "argv": [
+    "--session-id",
+    "44444444-0000-4000-8000-000000000044",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock}"],
+      [14, "❯ /compact"],
+      [26, "✽ Compacting conversation… (5s)"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "slash",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock}"],
+      [14, "❯ /compact"],
+      [27, "✽ Compacting conversation… (11s)"],
+      [28, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "slash-esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock}"],
+      [14, "❯ /compact"],
+      [33, "✽ Compacting conversation… (13s)"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "c-asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "busy-move",
+   "about": "The second choice after /exit during a later Turn.",
+   "argv": [
+    "--session-id",
+    "cccccccc-0000-4000-8000-0000000000cc",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the Turn. The background Session sent the Turn's prompt to the Provider again."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cogitated for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [27, "✢ Proofing…"],
+      [28, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cogitated for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "● SPARE-1-DONE"],
+      [18, "✻ Baked for 0s · done {clock}"],
+      [20, "● Background command \"Held shell\" completed (exit code -1)"],
+      [22, "● SPARE-2-DONE"],
+      [24, "✻ Cogitated for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "busy-queued",
+   "about": "The second choice after Ctrl+D twice during a later Turn with a prompt queued.",
+   "argv": [
+    "--session-id",
+    "dddddddd-0000-4000-8000-0000000000dd",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the Turn. The queued prompt reached neither the Provider nor the background Session's journal, and the shell did not say so."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 1s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "❯ QUEUED_PROMPT"],
+      [26, "· Herding…"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 1s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "● SPARE-1-DONE"],
+      [18, "✻ Worked for 0s · done {clock}"],
+      [20, "● Background command \"Held shell\" completed (exit code -1)"],
+      [22, "● SPARE-2-DONE"],
+      [24, "✻ Worked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "busy-command",
+   "about": "The same with /compact queued.",
+   "argv": [
+    "--session-id",
+    "ffffffff-0000-4000-8000-0000000000ff",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the Turn. The background Session did not compact."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cogitated for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "❯ /compact"],
+      [26, "✽ Precipitating…"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cogitated for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "● SPARE-1-DONE"],
+      [18, "✻ Sautéed for 0s · done {clock}"],
+      [20, "● Background command \"Held shell\" completed (exit code -1)"],
+      [22, "● SPARE-2-DONE"],
+      [24, "✻ Churned for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "call-move",
+   "about": "The second choice while a call runs in front.",
+   "argv": [
+    "--session-id",
+    "22222222-0000-4000-8000-000000000022",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_front",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 45 127.0.0.1 > /dev/null; echo CALL-OUT",
+        "description": "Front call"
+       }
+      }
+     ]
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the call. The background Session sent the Turn's prompt to the Provider again, without the call."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 0s · done {clock}"],
+      [14, "❯ CALL_PROMPT"],
+      [16, "  Front call · 13s"],
+      [17, "  ⎿  $ ping -n 45 127.0.0.1 > /dev/null; echo CALL-OUT (13s)"],
+      [18, "     (ctrl+b to run in background)"],
+      [26, "* Boondoggling… (13s · ↓ 5 tokens)"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 0s · done {clock}"],
+      [14, "❯ CALL_PROMPT"],
+      [16, "● SPARE-1-DONE"],
+      [18, "✻ Baked for 0s · done {clock}"],
+      [20, "● Background command \"Held shell\" completed (exit code -1)"],
+      [22, "● SPARE-2-DONE"],
+      [24, "✻ Cogitated for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compacting-move",
+   "about": "The second choice while /compact runs.",
+   "argv": [
+    "--session-id",
+    "55555555-0000-4000-8000-000000000055",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session has the conversation as it was before /compact and did not compact."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cooked for 0s · done {clock}"],
+      [14, "❯ /compact"],
+      [26, "· Compacting conversation… (12s)"],
+      [27, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [29, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "● Background command \"Held shell\" completed (exit code -1)"],
+      [14, "● SPARE-1-DONE"],
+      [16, "✻ Sautéed for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-twice",
+   "about": "The key 2 three times at once.",
+   "argv": [
+    "--session-id",
+    "77777777-0000-4000-8000-000000000077",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "twice",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 0s · done {clock} · 1 shell still running"],
+      [39, "Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "["],
+      [1, "  {"],
+      [2, "    \"pid\": {pid},"],
+      [3, "    \"id\": \"{short}\","],
+      [4, "    \"cwd\": \"{root}\\\\ws\","],
+      [5, "    \"kind\": \"background\","],
+      [6, "    \"startedAt\": {startedAt},"],
+      [7, "    \"sessionId\": \"{background Session}\","],
+      [8, "    \"name\": \"ok\","],
+      [9, "    \"status\": \"idle\","],
+      [10, "    \"state\": \"working\""],
+      [11, "  }"],
+      [12, "]"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-enters",
+   "about": "Down, then Enter six times at once.",
+   "argv": [
+    "--session-id",
+    "88888888-0000-4000-8000-000000000088",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "enters",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Cogitated for 0s · done {clock} · 1 shell still running"],
+      [39, "Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "["],
+      [1, "  {"],
+      [2, "    \"pid\": {pid},"],
+      [3, "    \"id\": \"{short}\","],
+      [4, "    \"cwd\": \"{root}\\\\ws\","],
+      [5, "    \"kind\": \"background\","],
+      [6, "    \"startedAt\": {startedAt},"],
+      [7, "    \"sessionId\": \"{background Session}\","],
+      [8, "    \"name\": \"ok\","],
+      [9, "    \"status\": \"idle\","],
+      [10, "    \"state\": \"working\""],
+      [11, "  }"],
+      [12, "]"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "move-ctrlc",
+   "about": "The second choice when the service cannot start, then Esc and Ctrl+C twice.",
+   "argv": [
+    "--session-id",
+    "99999999-0000-4000-8000-000000000099",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "No key ended the wait: the shell left once 45 s had passed, as in fail-daemon."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "moving",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [39, "Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "moving-esc",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [39, "Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "moving-c",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Sautéed for 0s · done {clock} · 1 shell still running"],
+      [39, "Moving to background…"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [1, "Resume this session with:"],
+      [2, "claude --model claude-opus-5-5 --permission-mode default --resume 99999999-0000-4000-8000-000000000099"],
+      [3, "Couldn't reach the background service (background service did not become reachable within 45s) — run 'claude daemon stat"],
+      [4, "us'"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "out",
+     "buffer": "main",
+     "rows": [
+      [0, "[]"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "classic-busy",
+   "about": "The classic renderer (tui default), during a later Turn: /exit, then Esc.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "tui": "default"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "BUSY-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": "ended by the harness",
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The journal holds no record of the command."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "main",
+     "rows": [
+      [5, "❯ Run it."],
+      [7, "● Bash(ping -n 300 127.0.0.1 > /dev/null)"],
+      [8, "  ⎿  Running in the background (↓ to manage)"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "✽ Contemplating…"],
+      [17, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [19, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [20, "  Background work is running"],
+      [21, "  The following will stop when you exit:"],
+      [23, "  shell · Held shell"],
+      [25, "  ❯ 1. Exit and stop tasks"],
+      [26, "    2. Move to background and exit"],
+      [27, "    3. Stay"],
+      [29, "  Enter to confirm · Esc to cancel"],
+      [31, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [32, "❯"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "  ⏸ manual mode on · 1 shell"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "main",
+     "rows": [
+      [5, "❯ Run it."],
+      [7, "● Bash(ping -n 300 127.0.0.1 > /dev/null)"],
+      [8, "  ⎿  Running in the background (↓ to manage)"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 0s · done {clock}"],
+      [14, "❯ BUSY_PROMPT"],
+      [16, "✽ Contemplating…"],
+      [17, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [19, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [20, "❯"],
+      [21, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [22, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "classic-idle",
+   "about": "The classic renderer: /exit, then Esc.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "tui": "default"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The journal keeps the command and its result, as in shell-slash."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "main",
+     "rows": [
+      [5, "❯ Run it."],
+      [7, "● Bash(ping -n 300 127.0.0.1 > /dev/null)"],
+      [8, "  ⎿  Running in the background (↓ to manage)"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Crunched for 0s · done {clock} · 1 shell still running"],
+      [14, "❯ /exit"],
+      [16, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [17, "  Background work is running"],
+      [18, "  The following will stop when you exit:"],
+      [20, "  shell · Held shell"],
+      [22, "  ❯ 1. Exit and stop tasks"],
+      [23, "    2. Move to background and exit"],
+      [24, "    3. Stay"],
+      [26, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "esc",
+     "buffer": "main",
+     "rows": [
+      [5, "❯ Run it."],
+      [7, "● Bash(ping -n 300 127.0.0.1 > /dev/null)"],
+      [8, "  ⎿  Running in the background (↓ to manage)"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Crunched for 0s · done {clock}"],
+      [14, "❯ /exit"],
+      [16, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [17, "❯"],
+      [18, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [19, "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hook-move",
+   "about": "The second choice after /exit while the hook still looks at a later prompt.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "hooks": {
+     "UserPromptSubmit": [
+      {
+       "hooks": [
+        {
+         "type": "command",
+         "command": "case $(cat) in *HELD*) echo held >> hook-runs.txt; sleep 20;; esac",
+         "timeout": 120
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f86_bg",
+       "name": "Bash",
+       "input": {
+        "command": "ping -n 300 127.0.0.1 > /dev/null",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the hook. The prompt is in neither journal and never reached the Provider; the job is named after the prompt before it.",
+    "The background Session waited for a prompt: its one request is for the notification of the command, whose processes the run ended 30 s after the exit."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 1s · done {clock}"],
+      [14, "❯ HELD_PROMPT"],
+      [33, "✽ Julienning… (running UserPromptSubmit hook · 3s)"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Brewed for 1s · done {clock} · 1 shell still running"],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · Held shell"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "● Background command \"Held shell\" completed (exit code -1)"],
+      [14, "● SPARE-1-DONE"],
+      [16, "✻ Brewed for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hook-first-move",
+   "about": "The same with the Session's first prompt, after a command of shell mode that was moved to the background.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "hooks": {
+     "UserPromptSubmit": [
+      {
+       "hooks": [
+        {
+         "type": "command",
+         "command": "case $(cat) in *HELD*) echo held >> hook-runs.txt; sleep 20;; esac",
+         "timeout": 120
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "queue": [],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the hook. The prompt is in neither journal and never reached the Provider; the job's intent is '(backgrounded)'.",
+    "The background Session asked the Provider about the conversation it was given, the command of shell mode, about a second after the exit."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [7, "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:"],
+      [8, "     {root}\\temp\\claude\\ada47007005e39e2\\bbbbbbbb-"],
+      [9, "     0000-4000-8000-0000000000bb\\tasks\\{taskId}.output."],
+      [11, "❯ HELD_PROMPT"],
+      [33, "✽ Beboppin'… (running UserPromptSubmit hook · 7s)"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · 1 shell · esc to interrupt · ↓ to manage"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [7, "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:"],
+      [8, "     {root}\\temp\\claude\\ada47007005e39e2\\bbbbbbbb-"],
+      [9, "     0000-4000-8000-0000000000bb\\tasks\\{taskId}.output."],
+      [29, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [30, "  Background work is running"],
+      [31, "  The following will stop when you exit:"],
+      [33, "  shell · ping -n 300 127.0.0.1 > /dev/null"],
+      [35, "  ❯ 1. Exit and stop tasks"],
+      [36, "    2. Move to background and exit"],
+      [37, "    3. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "move-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "! ping -n 300 127.0.0.1 > /dev/null"],
+      [7, "  ⎿  Command was manually backgrounded by user with ID: {taskId}. Output is being written to:"],
+      [8, "     {root}\\temp\\claude\\ada47007005e39e2\\bbbbbbbb-"],
+      [9, "     0000-4000-8000-0000000000bb\\tasks\\{taskId}.output."],
+      [11, "● SPARE-1-DONE"],
+      [13, "✻ Churned for 0s · done {clock}"],
+      [15, "● Background command \"ping -n 300 127.0.0.1 > /dev/null\" completed (exit code -1)"],
+      [17, "● SPARE-2-DONE"],
+      [19, "✻ Crunched for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  }
+ ]
+}

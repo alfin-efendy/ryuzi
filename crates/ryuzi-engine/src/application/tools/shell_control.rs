@@ -76,6 +76,7 @@ pub(super) struct Started {
     pub(super) shell: RunningShell,
     pub(super) owner: Option<agent::Owner>,
     pub(super) watch: Option<monitor::Shared>,
+    pub(super) _posted: Arc<board::Posted>,
 }
 
 /// How a command came to run in the background: a Bash call asked for it, the user moved a
@@ -153,6 +154,10 @@ impl<E: Effects> Actions<E> {
     pub fn leave_session(&mut self) {
         self.judged().cron.leave_session();
         self.discard_agents();
+        self.tap = None;
+        if let Some(observing) = &self.agents.observing {
+            observing.leave();
+        }
         self.agents.listed.clear();
         self.agents.names = Default::default();
         self.agents.reached.clear();
@@ -209,6 +214,12 @@ impl<E: Effects> Actions<E> {
     /// each with when it was set up and its description.
     pub fn stop_observers(&self) -> Vec<(Instant, String)> {
         (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
+    }
+
+    /// Lists the background commands and the moved calls to tool servers that run, the
+    /// sub-agents' too, also while a Turn holds these Actions.
+    pub fn board(&self) -> board::Board {
+        self.board.clone()
     }
 
     /// Where the watch of each workflow run goes as it launches, for a Client that shows it.
@@ -604,6 +615,9 @@ impl<E: Effects> Actions<E> {
                 }
                 batch.push(next);
             }
+        } else if batch[0].told == Told::Report {
+            // Reports that wait together are told together (observer-review-120x40.json, two).
+            batch.extend(std::iter::from_fn(|| self.report_notification()));
         }
         batch
     }
@@ -652,8 +666,11 @@ impl<E: Effects> Actions<E> {
                     (summary, shown, body)
                 }
                 None => {
+                    // Written with entities too (fixtures/terminal/
+                    // reopened-call-kinds-120x100.json, told).
                     let summary = bash::summary(&self.tasks[at].shell.description, code);
-                    (summary.clone(), summary, None)
+                    let shown = monitor::escape(&summary);
+                    (summary, shown, None)
                 }
             };
             let started = self.tasks.remove(at);

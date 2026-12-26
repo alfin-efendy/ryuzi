@@ -20,8 +20,8 @@ use std::process::Command;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, forward, keys, observe_text, row, sleep, text, tree, wait_exit, wait_for,
-    wait_for_within, wait_gone, Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, forward, keys, keys_apart, observe_text, row, sleep, text, tree,
+    wait_exit, wait_for, wait_for_within, wait_gone, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use ryuzi_engine::domain::cron;
@@ -354,7 +354,7 @@ fn a_one_shot_job_runs_its_prompt_at_its_minute() {
 
 /// cron-fire-120x40.json, fire-recurring: a job of every minute runs its prompt at two matches,
 /// each shown with its time, and the list still shows it, recurring and session-only, with its
-/// next run.
+/// next run. Leaving the shell asks about it.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_recurring_job_runs_at_each_match_and_stays_listed() {
@@ -364,8 +364,25 @@ fn a_recurring_job_runs_at_each_match_and_stays_listed() {
     steps.extend(replied("tick1", "TICK-ONE-REPLY", 100_000));
     steps.extend(replied("tick2", "TICK-TWO-REPLY", 100_000));
     steps.extend(list("LISTED-AFTER-TICKS"));
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend([
+        keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for("exit-2", "3. Stay"),
+        keys("choose", &["1"]),
+        wait_exit("gone"),
+    ]);
     let capture = shell.run(&steps);
+    assert_eq!(capture.exit_code(), 0);
+    let recorded = case["observed"]["steps"].array();
+    let asked = (recorded.iter())
+        .find(|step| step["label"].str() == "exit-2")
+        .unwrap();
+    for at in 28..SIZE.1 {
+        let want = asked["rows"].get(&at.to_string());
+        let want = want.map_or(String::new(), |text| {
+            text.str().replace("{rule120}", &"─".repeat(SIZE.0))
+        });
+        assert_eq!(row(capture.screen("exit-2"), at), want, "row {at}");
+    }
     let id = job_id(capture.screen("schedule"));
     let screen = capture.screen("list");
     let (fires, clocks) = times(screen);

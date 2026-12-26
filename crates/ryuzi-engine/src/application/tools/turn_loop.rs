@@ -1,5 +1,6 @@
 //! Drive the tool rounds of a Turn, including hooks and result recording.
 
+use super::super::session::ToolRecord;
 use super::*;
 use crate::domain::observer::Item;
 use crate::domain::worktree::resuming::Stay;
@@ -30,6 +31,8 @@ pub enum Step<'a> {
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
     Loaded(&'a str, &'a [String]),
+    /// The conversation's next request carries this report of an observer.
+    Reported(&'a agent::observers::Report),
     /// A foreground sub-agent's conversation starts with this prompt; its calls' Answered
     /// follow as [`Step::AgentAnswered`], and the Agent call's own Answered ends it.
     AgentStarted(&'a agent::Subagent),
@@ -182,6 +185,28 @@ pub fn run_turn<E: Effects>(
     )
 }
 
+/// What the journal keeps of `report` beside the text of the call's result, where a transcript made
+/// from the records needs it. A rejection of a call the Turn was not `stopped` at is the user's No.
+fn reported(call: &ToolUse, report: &Report, stopped: bool) -> Option<ToolRecord<'static>> {
+    use super::super::session::Refused;
+    use serde_json::json;
+    Some(match report {
+        Report::Rejected if !stopped => ToolRecord::Rejected,
+        Report::RedirectionDenied(source) => ToolRecord::Refused(Refused::Redirection(*source)),
+        Report::Searched { requests, .. } => ToolRecord::Used(json!({
+            "query": call.text("query"),
+            "searchCount": requests,
+        })),
+        Report::Fetched { receipt, .. } => ToolRecord::Used(json!({
+            "url": call.text("url"),
+            "bytes": receipt.bytes,
+            "status": receipt.status,
+        })),
+        Report::Worktree { record, .. } => ToolRecord::Used(record.clone()),
+        _ => return None,
+    })
+}
+
 pub(super) type Capture<'a> = Option<&'a mut Option<Completion<'static>>>;
 /// The hooks of a call, given its mode and whether a sub-agent made it.
 pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks::ToolHooks> + 'a;
@@ -218,7 +243,7 @@ pub fn run_with_hooks<E: Effects>(
     record: &mut RecordMessage<'_>,
     before: &mut BeforeTool<'_>,
 ) -> Result<Turn, TurnError> {
-    use super::super::session::{MessageDetail, Refused, SkillDecision, ToolRecord};
+    use super::super::session::{MessageDetail, Refused, SkillDecision};
     use crate::domain::journal::PlanDecision;
     let capabilities = actions.judged().capabilities;
     let ask = &mut |call: &ToolUse, inquiry: Inquiry<'_>| {
@@ -422,7 +447,7 @@ pub fn run_with_hooks<E: Effects>(
                 let write = rejected_write && call.name == "Write";
                 let reason = if write { REJECTED } else { CANCELLED };
                 let cancelled = ToolResult::not_run(&call.id, reason);
-                let detail = write.then_some(RecordDetail::Tool(ToolRecord::RejectedWrite));
+                let detail = write.then_some(RecordDetail::Tool(ToolRecord::Rejected));
                 record(&result(&cancelled), detail)?;
                 if write {
                     observe(
@@ -569,11 +594,13 @@ pub fn run_with_hooks<E: Effects>(
                         // (fixtures/terminal/question-attachments-120x40.json, keep2).
                         let answer = match ask(call, Inquiry::Collect(&item)) {
                             Answer::Pasted(answer, images) => {
-                                said.extend(images.into_iter().map(Content::Image));
+                                let images = images.into_iter().map(Content::Image);
+                                said.push((call.id.clone(), images.collect()));
                                 *answer
                             }
                             answer => answer,
                         };
+                        tool_record = question::answers(&item, &answer).map(ToolRecord::Used);
                         break question::result(&call.id, &item, answer);
                     }
                     Check::ApprovePlan(approval) => {
@@ -591,7 +618,7 @@ pub fn run_with_hooks<E: Effects>(
                             }
                             Answer::PlanApproved { mode, feedback } => {
                                 if let Some(words) = feedback {
-                                    said.push(Content::Text(words));
+                                    said.push((call.id.clone(), vec![Content::Text(words)]));
                                 }
                                 exited_plan = Some((approval.path.clone(), mode));
                                 let result = plan::approved_result(&call.id, &approval);
@@ -685,7 +712,7 @@ pub fn run_with_hooks<E: Effects>(
                         }
                         Answer::Yes => actions.agreed_to(&question.ask),
                         Answer::YesWith(words) => {
-                            said.push(Content::Text(words));
+                            said.push((call.id.clone(), vec![Content::Text(words)]));
                             actions.agreed_to(&question.ask)
                         }
                         Answer::Granted(grant, added) => {
@@ -708,13 +735,17 @@ pub fn run_with_hooks<E: Effects>(
                             break (ToolResult::not_run(&call.id, text), Report::Denied);
                         }
                         // A teammate goes on after a refusal (team-in-process-120x40.json,
-                        // t-perms: the next request carries it).
-                        Answer::No if actions.judged().teammate.is_some() => {
+                        // t-perms: the next request carries it), and so does an observer
+                        // (observer-120x40.json, asks).
+                        Answer::No
+                            if actions.judged().teammate.is_some()
+                                || actions.agents.watching.is_some() =>
+                        {
                             break (ToolResult::not_run(&call.id, team::DENIED), Report::Denied);
                         }
                         Answer::No if call.name == "Write" => {
                             rejected_write = true;
-                            tool_record = Some(ToolRecord::RejectedWrite);
+                            tool_record = Some(ToolRecord::Rejected);
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                         }
                         Answer::No
@@ -851,7 +882,7 @@ pub fn run_with_hooks<E: Effects>(
                     (result, report)
                 } else if messaging::is_tool(&call.name) {
                     let (result, report, sent) = actions.run_messaging(call, grant);
-                    tool_record = sent.map(ToolRecord::Sent);
+                    tool_record = sent.map(ToolRecord::Used);
                     match actions.agents.within.take() {
                         Some(resumed) => {
                             let (result, report, sent) = agent::run_within(
@@ -866,7 +897,7 @@ pub fn run_with_hooks<E: Effects>(
                                 ask,
                                 observe,
                             )?;
-                            tool_record = sent.map(ToolRecord::Sent);
+                            tool_record = sent.map(ToolRecord::Used);
                             (result, report)
                         }
                         None => (result, report),
@@ -881,12 +912,12 @@ pub fn run_with_hooks<E: Effects>(
                     // is no script has none.
                     if let Report::Workflow { record, .. } = &report {
                         if record.is_object() {
-                            tool_record = Some(ToolRecord::Background(record.clone()));
+                            tool_record = Some(ToolRecord::Used(record.clone()));
                         }
                     }
                     (result, report)
                 } else if call.name == agent::SPEC.name {
-                    agent::run_with_questions(
+                    let outcome = agent::run_with_questions(
                         actions,
                         call,
                         grant,
@@ -898,7 +929,9 @@ pub fn run_with_hooks<E: Effects>(
                         observe,
                         &wire,
                         &model,
-                    )?
+                    )?;
+                    tool_record = actions.agents.totals.take().map(ToolRecord::Used);
+                    outcome
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(
                         call,
@@ -1008,7 +1041,7 @@ pub fn run_with_hooks<E: Effects>(
                 if let Some(began) = began.as_ref().filter(command) {
                     let entrypoint = actions.judged().entrypoint;
                     let record = start_record(call, began, &model, entrypoint);
-                    tool_record = Some(ToolRecord::Background(record));
+                    tool_record = Some(ToolRecord::Used(record));
                 }
                 let changed_task = match &tool_record {
                     Some(ToolRecord::Task { task, .. }) => Some(task.clone()),
@@ -1020,6 +1053,8 @@ pub fn run_with_hooks<E: Effects>(
                     review.echo(wire.last_mut().unwrap(), &call.id);
                     review.echo(added.last_mut().unwrap(), &call.id);
                     Some(RecordDetail::Review(review))
+                } else if let Some(kept) = reported(call, &report, cancel.is_cancelled()) {
+                    Some(RecordDetail::Tool(kept))
                 } else {
                     change
                 };
@@ -1148,9 +1183,10 @@ pub fn run_with_hooks<E: Effects>(
         // Words added to a Yes come after every result of the reply, since a request's text must
         // follow all its tool_result blocks (the Messages API's tool-use rules; more than one call
         // is not measured).
-        if !said.is_empty() {
-            record(&Message::UserBlocks(said.clone()), None)?;
-            results.extend(said);
+        for (id, words) in said {
+            let detail = RecordDetail::Tool(ToolRecord::Words(&id));
+            record(&Message::UserBlocks(words.clone()), Some(detail))?;
+            results.extend(words);
         }
         if !stopped && !cancel.stopped() && actions.judged().entrypoint == Entrypoint::Shell {
             // The shell journals the batch while handing it to this request.
@@ -1216,7 +1252,8 @@ pub fn run_with_hooks<E: Effects>(
             }
             // The reports of this conversation's observers.
             for report in actions.take_reports() {
-                let report = Message::System(report);
+                observe(Step::Reported(&report), Meta::Ordinary);
+                let report = Message::System(report.text);
                 record(&report, None)?;
                 messages.push(report);
             }

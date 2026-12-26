@@ -3253,15 +3253,12 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
     assert_eq!(row(capture.screen("draft"), 37), "❯\u{a0}still here");
     for label in ["dialog", "again-dialog"] {
         let screen = capture.screen(label);
-        // One fewer option than bash-process-control-120x40.json. This second
-        // command was moved with Ctrl+B and has its own description.
+        // This second command was moved with Ctrl+B and has its own description.
         for (index, template) in fixture_rows(&steps[9]["rows"], SIZE.0, "") {
             match index {
-                27 | 36 => continue,
-                33 => assert_eq!(row(screen, 34), "  shell · Wait for exit"),
-                37 => assert_eq!(row(screen, 37), template.replace("3.", "2.")),
-                39 => assert_eq!(row(screen, 39), template),
-                _ => assert_eq!(row(screen, index + 1), template),
+                27 => continue,
+                33 => assert_eq!(row(screen, 33), "  shell · Wait for exit"),
+                _ => assert_eq!(row(screen, index), template),
             }
         }
     }

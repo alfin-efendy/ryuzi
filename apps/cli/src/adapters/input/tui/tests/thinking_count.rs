@@ -2,48 +2,86 @@
 //! text, with text, or for a moment only (fixtures/terminal/spinner-token-count-120x40.json).
 
 use super::*;
+use crate::application::driver;
 use crate::domain::turn::{Block, Event, Part, Usage};
 
 /// A Turn whose reply streams `script`, each part taken at the time a test gives it.
-struct Paced<'a> {
-    shell: Shell<'a>,
-    release: Sender<()>,
+pub(super) struct Paced<'a> {
+    pub(super) shell: Shell<'a>,
+    script: std::vec::IntoIter<Piece>,
+    events: Sender<driver::Event>,
+    ended: driver::Event,
     start: Instant,
+    /// When the block before ended, and what the open thinking block says.
+    before: u64,
+    says: Option<bool>,
 }
 
 impl<'a> Paced<'a> {
-    fn new(boot: &'a mut Boot, script: Vec<Piece>) -> Self {
-        let (anthropic, release) = anthropic().streaming(script, None);
-        let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
+    pub(super) fn new(boot: &'a mut Boot, script: Vec<Piece>) -> Self {
+        let mut shell = shell(boot, talk(chat(&[anthropic().shared()])).0);
         shell.login_recording("anthropic");
         shell.transcript.clear();
         let start = Instant::now();
         shell.enter("Look at the note.");
+        let (events, ended) = shell.conversation.feed_to_end();
+        events.send(driver::Event::Requesting).unwrap();
         Self {
             shell,
-            release,
+            script: script.into_iter(),
+            events,
+            ended,
             start,
+            before: 0,
+            says: None,
         }
     }
 
-    fn at(&self, ms: u64) -> Instant {
+    pub(super) fn at(&self, ms: u64) -> Instant {
         self.start + Duration::from_millis(ms)
     }
 
-    /// Takes the next `parts` of the reply `ms` after the Turn's start.
-    fn take(&mut self, ms: u64, parts: usize) {
+    /// Takes the next `parts` of the reply `ms` after the Turn's start. The engine tells how long
+    /// the Model came to a thinking block that says something before its end.
+    pub(super) fn take(&mut self, ms: u64, parts: usize) {
         for _ in 0..parts {
-            self.release.send(()).unwrap();
-            let until = Instant::now() + Duration::from_secs(10);
-            while !self.shell.tick(self.at(ms)) {
-                assert!(Instant::now() < until, "no part was taken at {ms} ms");
-                thread::sleep(Duration::from_millis(2));
-            }
+            let event = match self.script.next().expect("a part") {
+                Piece::Event(event) => driver::Event::Part(event),
+                Piece::Delta(delta) => {
+                    match &delta {
+                        Delta::BlockStart { thinking: true } => self.says = Some(false),
+                        Delta::Thinking(text) => {
+                            self.says = self.says.map(|says| says || !text.is_empty());
+                        }
+                        Delta::BlockEnd => {
+                            let took = ms - std::mem::replace(&mut self.before, ms);
+                            if self.says.take() == Some(true) {
+                                let took = Delta::Thought(Duration::from_millis(took));
+                                self.events.send(driver::Event::Delta(took)).unwrap();
+                            }
+                        }
+                        _ => {}
+                    }
+                    driver::Event::Delta(delta)
+                }
+            };
+            self.events.send(event).unwrap();
+            self.shell.tick(self.at(ms));
         }
     }
 
+    /// Ends the Turn `ms` after its start.
+    pub(super) fn end(self, ms: u64) -> Shell<'a> {
+        let now = self.at(ms);
+        let mut shell = self.shell;
+        self.events.send(self.ended).unwrap();
+        shell.tick(now);
+        assert!(!shell.conversation.busy());
+        shell
+    }
+
     /// The spinner row's bracket `ms` after the Turn's start, without its time.
-    fn note(&self, ms: u64) -> String {
+    pub(super) fn note(&self, ms: u64) -> String {
         let row = self.shell.conversation.spinner(self.at(ms)).unwrap();
         let open = row.find('(').unwrap_or_else(|| panic!("no bracket: {row}"));
         let note = row[open + 1..].trim_end_matches(')');
@@ -51,8 +89,11 @@ impl<'a> Paced<'a> {
     }
 
     /// The rows of the running Turn's group `ms` after the Turn's start.
-    fn group(&self, ms: u64) -> Vec<String> {
-        let group = self.shell.conversation.group(self.at(ms), WIDTH);
+    pub(super) fn group(&self, ms: u64) -> Vec<String> {
+        let group = self
+            .shell
+            .conversation
+            .group(self.at(ms), WIDTH, self.shell.transcript.last());
         group.map_or_else(Vec::new, |group| group.rows)
     }
 }

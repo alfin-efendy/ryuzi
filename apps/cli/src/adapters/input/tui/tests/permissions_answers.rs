@@ -17,7 +17,7 @@ const EXTRA_B: &str = r"D:\p\extraB";
 
 /// A question of the panel, as the recording names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Question {
+pub(super) enum Question {
     Trust,
     Delete,
     Remove,
@@ -91,7 +91,10 @@ fn asking<'a>(
 }
 
 /// [`asking`] with its frame published, and the time of the frame.
-fn asked(boot: &mut Boot, question: Question) -> (Shell<'_>, Arc<Mutex<Vec<String>>>, Instant) {
+pub(super) fn asked(
+    boot: &mut Boot,
+    question: Question,
+) -> (Shell<'_>, Arc<Mutex<Vec<String>>>, Instant) {
     let (mut shell, log) = asking(boot, question, RULE);
     let shown = Instant::now();
     publish(&mut shell, shown);
@@ -111,7 +114,7 @@ fn state(shell: &Shell, log: &Mutex<Vec<String>>) -> State {
 
 /// Sends the mouse and focus `reports` at `at`. A selection they make is not copied: that would
 /// write this machine's clipboard.
-fn send(shell: &mut Shell, parser: &mut keys::Parser, reports: &str, at: Instant) {
+pub(super) fn send(shell: &mut Shell, parser: &mut keys::Parser, reports: &str, at: Instant) {
     for input in parser.push_at(reports, at) {
         // A press reads the setting anew.
         shell.selection.copy_on_select = Some(false);

@@ -126,6 +126,13 @@ pub fn nested_reminder(path: &Path, text: &str) -> String {
     reminder(&format!("Contents of {}:\n\n{text}", path.display()))
 }
 
+/// The path of the file the reminder `text` attaches after a tool read ([`nested_reminder`]).
+pub fn nested_path(text: &str) -> Option<&Path> {
+    let named = text.strip_prefix("<system-reminder>\nContents of ")?;
+    let (path, _) = named.split_once(":\n\n")?;
+    (!path.contains('\n')).then_some(Path::new(path))
+}
+
 /// The attribution reminder, which follows the other reminders before the prompt.
 pub fn attribution_reminder() -> String {
     reminder(ATTRIBUTION)
@@ -936,6 +943,15 @@ mod tests {
             nested_reminder(Path::new(r"D:\w\c\AGENTS.md"), "child\n"),
             "<system-reminder>\nContents of D:\\w\\c\\AGENTS.md:\n\nchild\n\n</system-reminder>"
         );
+        let path = Path::new(r"D:\w\c\AGENTS.md");
+        let attached = nested_reminder(path, "Contents of x:\n\nchild\n");
+        assert_eq!(nested_path(&attached), Some(path));
+        let others = [
+            "Contents of x:\n\ntyped",
+            "<system-reminder>\nContents of two\nlines:\n\nx\n</system-reminder>",
+            "<system-reminder>\nThe date is new.\n</system-reminder>",
+        ];
+        assert_eq!(others.map(nested_path), [None; 3]);
     }
 
     #[test]

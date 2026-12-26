@@ -1,6 +1,8 @@
+use super::super::background_exit::{self, Choice, Kind, Work};
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, worktree_exit, Input};
+use super::observers::Observers;
 use super::subagent_view::{row_count, Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped, STOPPED_ROW};
 use super::workflows::KEPT;
@@ -64,8 +66,54 @@ impl Conversation {
         }
     }
 
-    pub(in super::super) fn ask_background_exit(&mut self) -> bool {
-        if self.turn_running() || self.modal() {
+    /// The work that ends with the shell, as the question at exit lists it
+    /// (exit-dialog-kinds-120x40.json): what runs in the background, not what a call of the
+    /// running Turn waits for (agent-front, call-keys).
+    pub(super) fn ending_work(&self) -> Vec<Work> {
+        let posted = self.board.tasks();
+        let posted = posted.iter().map(|task| {
+            let kind = match task.kind {
+                tools::board::Kind::Command => Kind::Shell,
+                tools::board::Kind::Monitor => Kind::Monitor,
+                tools::board::Kind::Call => Kind::Call,
+            };
+            (task.started, Work::task(kind, &task.description))
+        });
+        let agents = (self.agents.active.iter())
+            .filter(|agent| !self.agents.awaited.contains(&agent.task.id))
+            .map(|agent| &agent.shell)
+            .map(|agent| (agent.started, Work::task(Kind::Agent, &agent.description)));
+        // An observer at work is one more (observer-review-120x40.json, exit-move).
+        let observers = (self.agents.observers.rows.iter())
+            .filter(|row| row.runs())
+            .map(|row| &row.task.shell)
+            .map(|row| (row.started, Work::task(Kind::Agent, &row.description)));
+        // A teammate that waits for mail does no work.
+        let mates = self.agents.mates.team.members();
+        let mates = (mates.iter().filter(|mate| !mate.idle))
+            .map(|mate| (mate.started, Work::task(Kind::Teammate, &mate.description)));
+        let runs = self.workflows.running();
+        let runs = runs.map(|(started, about)| (started, Work::task(Kind::Workflow, about)));
+        let tasks = posted
+            .chain(agents)
+            .chain(observers)
+            .chain(mates)
+            .chain(runs);
+        let zone = &crate::adapters::output::process::local_offset_ms;
+        let now = crate::adapters::output::process::now_ms() as i64;
+        let jobs = tools::judged(&self.judgement).ending_jobs(now, zone);
+        let jobs = jobs.iter().map(|job| Work::job(&job.schedule, &job.prompt));
+        background_exit::listed(tasks.collect(), jobs.collect())
+    }
+
+    /// Asks what becomes of the work that ends with the shell: `asked` how, `typed` being the line
+    /// of the command that did. Whether there is any.
+    pub(in super::super) fn ask_background_exit(
+        &mut self,
+        asked: background_exit::Asked,
+        typed: Option<String>,
+    ) -> bool {
+        if self.modal() {
             return false;
         }
         // The worktree's question, if there is one, takes this one's place
@@ -73,19 +121,28 @@ impl Conversation {
         if self.worktree().is_some() && !self.hosted {
             return false;
         }
-        self.snapshot_shells();
-        if self.footer_shells.is_empty() && self.footer_mcp.is_empty() {
+        let work = self.ending_work();
+        if work.is_empty() {
             return false;
         }
-        self.panel = Some(Panel::BackgroundExit(
-            super::super::background_exit::Dialog::open(&self.footer_shells, &self.footer_mcp),
-        ));
+        let dialog = background_exit::Dialog::open(work, asked, typed, self.can_move());
+        self.panel = Some(Panel::BackgroundExit(dialog));
         true
+    }
+
+    /// Whether the Session can go to the background: there is an agent view to find it in, it is
+    /// not there already, and it holds something its journal keeps, or can (chunk-91ax2v50.js
+    /// `XCc`).
+    fn can_move(&self) -> bool {
+        let kept = self.session_kept() || self.journal.is_some() && self.only_local_commands();
+        !self.agents.view_off && !self.hosted && kept && self.begun()
     }
 
     /// Whether a background agent runs: what `chat:killAgents` stops.
     pub(in super::super) fn agents_running(&self) -> bool {
-        !self.agents.active.is_empty() || !self.agents.mates.is_empty()
+        !self.agents.active.is_empty()
+            || !self.agents.mates.is_empty()
+            || self.agents.observers.working()
     }
 
     /// Takes the roster's changes up: the rows, a stopped row whose time is up, and the
@@ -104,8 +161,20 @@ impl Conversation {
     }
 
     pub(in super::super) fn exit_confirmed(&self) -> bool {
-        matches!(&self.panel, Some(Panel::BackgroundExit(dialog)) if dialog.confirmed)
-            || self.worktree_answer().is_some()
+        self.exit_choice() == Some(Choice::Exit) || self.worktree_answer().is_some()
+    }
+
+    /// What the person chose at the question about the running work.
+    fn exit_choice(&self) -> Option<Choice> {
+        match &self.panel {
+            Some(Panel::BackgroundExit(dialog)) => dialog.chosen(),
+            _ => None,
+        }
+    }
+
+    /// Whether the person chose to move the Session to the background there.
+    pub(in super::super) fn move_chosen(&self) -> bool {
+        self.exit_choice() == Some(Choice::Move)
     }
 
     /// Asks what becomes of the Session's worktree.
@@ -127,11 +196,11 @@ impl Conversation {
 
     pub(in super::super) fn show_tasks(&mut self, now: Instant) {
         let (shells, calls) = self.work_or_last();
-        let agents = self
-            .agents
-            .active
-            .iter()
-            .chain(self.agents.finished.iter().rev());
+        let agents = &self.agents;
+        let observers = agents.observers.rows.iter().map(|row| &row.task);
+        let agents = (agents.active.iter())
+            .chain(observers.filter(|task| agents.observers.runs(&task.task.id)))
+            .chain(agents.finished.iter().rev());
         let panel = background_panel::Panel::open(shells)
             .with_agents(
                 agents.cloned().collect(),
@@ -273,13 +342,17 @@ impl Conversation {
         }
     }
 
-    pub(super) fn background_key(&mut self, key: Key, transcript: &mut [Entry]) {
+    pub(super) fn background_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
         let Some(Panel::Background(panel)) = &mut self.panel else {
             return;
         };
         match panel.key(key) {
             background_panel::Action::Stay => self.refresh_background(Instant::now()),
             background_panel::Action::Close => self.panel = None,
+            background_panel::Action::Stop(id) if self.agents.observers.runs(&id) => {
+                self.agents.end_observer(&id);
+                self.panel = None;
+            }
             background_panel::Action::Stop(id) => {
                 let left = self.actions.as_ref().and_then(|(actions, _)| {
                     let mut actions = actions.try_lock().ok()?;
@@ -301,7 +374,19 @@ impl Conversation {
                 }
             }
             background_panel::Action::StopCall(id) => self.stop_call(&id, transcript),
+            background_panel::Action::View(id) => self.view_from_tasks(id, transcript),
         }
+    }
+
+    /// Opens the view of the agent `id` from its details in /tasks, with no pointer on its row, and
+    /// keeps the command, which says so (observer-review-120x40.json, foreground).
+    fn view_from_tasks(&mut self, id: String, transcript: &mut Vec<Entry>) {
+        self.panel = None;
+        self.agents.focus = None;
+        self.agents.view = Some(id);
+        let (line, result) = ("/tasks".to_owned(), vec!["Viewing agent".to_owned()]);
+        self.command(&line, &result);
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// Stops the moved MCP call `id` for the person: the panel stays, and the next prompt tells
@@ -385,6 +470,51 @@ fn moved_tail(row: &str) -> Option<usize> {
         .then_some(at)
 }
 
+/// The row of what the notification `prompt` tells, when it comes and in a reopened Session
+/// (fixtures/terminal/reopened-call-kinds-120x100.json, told), or none for any other prompt: the
+/// summary of the end of a command, a monitor or a call, a workflow's failure with its lines
+/// joined (fixtures/background/workflow-shell-120x40.json, t-inline and t-throw), with how long an
+/// agent or a workflow took; a monitor's event, or the notice of its stop, as one row cut at the
+/// screen's edge, its lines joined by spaces (not measured), before the monitor's description
+/// (fixtures/background/bg-monitor-tty-120x40.json, MON_END: '● Monitor event: MON_1 · m';
+/// bg-monitor-persistent-120x40.json, PER_END: the expiry notice), and in the detailed transcript
+/// as its lines under the monitor's name; and an observer's report (observer-120x40.json,
+/// report-idle).
+pub(super) fn told_row(prompt: &str) -> Option<Entry> {
+    if let Some(report) = observers::replayed(prompt, false) {
+        return Some(report);
+    }
+    let summary = tools::monitor::unescape(bash::summary_of(prompt)?);
+    if let Some(event) = bash::event_of(prompt) {
+        let event = tools::monitor::unescape(event);
+        let named = summary.strip_prefix("Monitor event: \"");
+        let description = named.and_then(|named| named.strip_suffix('"'));
+        let shown = |text: &str| web_permission_text(text, false).into_owned();
+        let mut whole = format!("● {}", shown(&summary));
+        for line in event.lines() {
+            whole.push('\n');
+            whole += &shown(line);
+        }
+        let row = format!(
+            "● Monitor event: {} · {}",
+            shown(&event.replace('\n', " ")),
+            shown(description.unwrap_or(&summary))
+        );
+        return Some(Entry::Event { row, whole });
+    }
+    let notice = prompt.strip_prefix("<system-reminder>\n")?;
+    let row = match notice.starts_with(tools::workflow::NOTICE) {
+        true => super::workflows::end_row(&summary),
+        false => format!("● {}", web_permission_text(&summary, false)),
+    };
+    let took = (prompt.rsplit_once("<duration_ms>"))
+        .and_then(|(_, rest)| rest.split_once('<')?.0.parse().ok());
+    Some(Entry::Wrapped(match took {
+        Some(took) => format!("{row} · {}", duration(Duration::from_millis(took))),
+        None => row,
+    }))
+}
+
 /// The row of a call the person stopped, as the transcript shows it: its server named the tool,
 /// so a control character stays visible.
 fn stop_row(row: &str) -> Entry {
@@ -444,7 +574,7 @@ impl Agents {
     }
 
     /// The agent the footer's pointer is on, for [`Self::point`] once rows came or went.
-    fn pointed(&self) -> Option<String> {
+    pub(super) fn pointed(&self) -> Option<String> {
         self.selected().map(|task| task.task.id.clone())
     }
 
@@ -493,18 +623,28 @@ impl Agents {
 
     /// When the next row of a stopped sub-agent goes by itself.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        self.stopped.iter().map(|(_, stopped)| stopped.until).min()
+        let stopped = self.stopped.iter().map(|(_, stopped)| stopped.until);
+        stopped.chain(self.observers.deadline()).min()
     }
 
     /// As [`Self::point`], but on `main` once the row went by itself, and nowhere with no row left
     /// (subagent-row-ends-120x40.json, two-lasts-run-1 and stopped-lasts-run-1;
     /// teammate-view-tools-120x40.json, mate-work-other-x-run-1 and mate-idle-x-run-1).
-    fn point_or_main(&mut self, on: Option<String>) {
+    pub(super) fn point_or_main(&mut self, on: Option<String>) {
         if on.is_some() {
             self.point(on);
             self.focus = self.focus.or(Some(0));
         }
         self.focus = self.focus.filter(|_| self.listed() > 0);
+    }
+}
+
+/// What a listed agent said and did so far, as [`Agents::said_by`] gives it.
+pub(super) struct SaidBy(Arc<Mutex<Said>>);
+
+impl SaidBy {
+    pub(super) fn lock(&self) -> MutexGuard<'_, Said> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 
@@ -522,7 +662,7 @@ pub(super) struct Agents {
     /// The agent the pointer was on when it ended with a view open, until its row is back as a
     /// finished one or a key moves the pointer.
     returning: Option<String>,
-    view: Option<String>,
+    pub(super) view: Option<String>,
     /// The sub-agents stopped here, whose rows stay as stopped for [`KEPT`] or until `x` clears
     /// them.
     stopped: Vec<(tools::Background, Stopped)>,
@@ -546,6 +686,8 @@ pub(super) struct Agents {
     cancels: HashMap<String, tools::Cancel>,
     /// The Session's teammates, listed after the sub-agents.
     pub(super) mates: Mates,
+    /// The Session's observers, listed among the sub-agents.
+    pub(super) observers: Observers,
     /// Each teammate that started since the roster was last read, by agent ID, with what is kept
     /// of its conversation.
     started_mates: Option<Receiver<(String, Arc<Mutex<Said>>)>>,
@@ -601,6 +743,7 @@ impl Default for Agents {
             decorations: HashMap::new(),
             cancels: HashMap::new(),
             mates: Mates::default(),
+            observers: Observers::default(),
             started_mates: None,
             outgoing: None,
         }
@@ -728,14 +871,18 @@ impl Agents {
     }
 
     pub(super) fn reset_finished(&mut self) {
-        let gone = (self.view.as_ref())
-            .is_some_and(|id| self.mates.lists(id) || self.stopped_at(id).is_some());
+        let gone = (self.view.as_ref()).is_some_and(|id| {
+            self.mates.lists(id)
+                || self.stopped_at(id).is_some()
+                || self.observers.row(id).is_some()
+        });
         if gone || self.viewing_failed() {
             self.view = None;
         }
         if !self.failed_elapsed.is_empty()
             || !self.stopped.is_empty()
             || !self.mates.rows.is_empty()
+            || !self.observers.rows.is_empty()
         {
             self.focus = None;
         }
@@ -771,10 +918,11 @@ impl Agents {
             .retain(|id, _| kept.contains(&id) || self.known.iter().any(|task| task.id == *id));
     }
 
-    /// What the listed agent `id`, a sub-agent or a teammate, said and did so far.
-    pub(super) fn said_by(&self, id: &str) -> Option<MutexGuard<'_, Said>> {
-        let said = self.said.get(id).or_else(|| self.mates.said.get(id))?;
-        Some(said.lock().unwrap_or_else(|p| p.into_inner()))
+    /// What the listed agent `id`, a sub-agent, a teammate or an observer, said and did so far.
+    pub(super) fn said_by(&self, id: &str) -> Option<SaidBy> {
+        let said = self.said.get(id).or_else(|| self.mates.said.get(id));
+        let said = said.cloned().or_else(|| self.observers.said_by(id));
+        said.map(SaidBy)
     }
 
     /// Whether the listed agent `task` is at rest: a sub-agent that ended or was stopped, or a
@@ -784,15 +932,19 @@ impl Agents {
         if self.mates.lists(id) {
             return self.mates.member(id).is_none_or(|mate| mate.idle);
         }
+        if self.observers.row(id).is_some() {
+            return !self.observers.runs(id);
+        }
         let ended = |child: &tools::agent::Launched| child.end.is_some();
         task.launched.as_ref().is_none_or(ended) || self.stopped_at(id).is_some()
     }
 
-    /// The running sub-agent whose view is open.
+    /// The running sub-agent or observer whose view is open.
     fn viewed_running(&self) -> Option<String> {
         let id = self.view.as_ref()?;
         let mut running = self.active.iter();
-        running.any(|task| task.task.id == *id).then(|| id.clone())
+        let runs = running.any(|task| task.task.id == *id) || self.observers.runs(id);
+        runs.then(|| id.clone())
     }
 
     fn viewing_failed(&self) -> bool {
@@ -807,13 +959,14 @@ impl Agents {
 
     /// Whether the agents' rows take the keys.
     fn takes_keys(&self) -> bool {
-        self.takes_escape() || !self.stopped.is_empty()
+        self.takes_escape() || !self.stopped.is_empty() || !self.observers.rows.is_empty()
     }
 
     /// Whether they take Escape without a pointer or a view, too: the rows of stopped sub-agents
     /// alone leave it to the composer.
     fn takes_escape(&self) -> bool {
         !self.active.is_empty()
+            || self.observers.working()
             || !self.failed_elapsed.is_empty()
             || self.view.is_some()
             || !self.mates.is_empty()
@@ -825,7 +978,8 @@ impl Agents {
         let row = self.stopped.iter().find(|(row, _)| row.task.id == id);
         let stopped = row.map(|(_, stopped)| stopped);
         let stopped = stopped.or_else(|| self.mates.stopped.get(id));
-        stopped.map(|stopped| stopped.elapsed)
+        let stopped = stopped.map(|stopped| stopped.elapsed);
+        stopped.or_else(|| self.observers.stopped_at(id))
     }
 
     /// Stops the running sub-agent `agent` for the person, whose row stays as a stopped one: the
@@ -878,8 +1032,8 @@ impl Agents {
     }
 
     /// The agents with a row, the sub-agents in the order they were launched
-    /// (subagent-row-ends-120x40.json, two-rows-run-1 and stopped-launch-run-1), then the
-    /// teammates.
+    /// (subagent-row-ends-120x40.json, two-rows-run-1 and stopped-launch-run-1) with the
+    /// observers in the order their rows came (observer-120x40.json, sub-bg), then the teammates.
     fn visible(&self) -> impl Iterator<Item = &tools::Background> {
         let mut agents: Vec<&tools::Background> = (self.active.iter())
             .chain(self.finished.iter().filter(|task| {
@@ -887,6 +1041,7 @@ impl Agents {
                     || self.failed_elapsed.contains_key(&task.task.id)
             }))
             .chain(self.stopped.iter().map(|(task, _)| task))
+            .chain(self.observers.rows.iter().map(|row| &row.task))
             .collect();
         agents.sort_by_key(|task| task.shell.started);
         agents
@@ -908,7 +1063,11 @@ impl Agents {
         };
         let mate = self.mates.member(&task.task.id);
         // The tokens of its last reply, whether it runs or has ended.
-        let count = (self.said_by(&task.task.id)).and_then(|said| said.count());
+        let count = (self.said_by(&task.task.id)).and_then(|said| said.lock().count());
+        if let Some(watcher) = self.observers.row(&task.task.id) {
+            let (elapsed, word) = watcher.time();
+            return format!("{word}{}", timed(duration(elapsed), count));
+        }
         match &agent.end {
             // A teammate between Turns. The time of one at work is its Turn's
             // (team-in-process-120x40.json, t-life `again`).
@@ -930,8 +1089,9 @@ impl Agents {
                     let elapsed = duration(task.shell.started.elapsed());
                     let status = timed(elapsed, count);
                     // The messages that wait for its next tool round, after the count
-                    // (fixtures/background/send-message-delivery-120x40.json, t-send).
-                    match agent.inbox.waiting() {
+                    // (fixtures/background/send-message-delivery-120x40.json, t-send), its
+                    // observers' reports too (observer-120x40.json, sub-fg).
+                    match agent.inbox.waiting() + self.observers.queued(&task.task.id) {
                         0 => status,
                         queued => format!("{status} · {queued} queued"),
                     }
@@ -960,6 +1120,7 @@ impl Agents {
                 if self.selected().is_some_and(|task| {
                     self.failed_elapsed.contains_key(&task.task.id)
                         || self.stopped_at(&task.task.id).is_some()
+                        || self.observers.rests(&task.task.id)
                 }) =>
             {
                 "  enter to view · x to clear".into()
@@ -1093,6 +1254,40 @@ fn decoration(content: &str, room: usize) -> String {
     cut
 }
 
+/// Says how to manage the background agents a Turn launched, whose rows end `transcript`, each named
+/// by one of the `titles`: a run of more than one becomes one row that names them all.
+pub(super) fn launches(titles: Vec<String>, transcript: &mut Vec<Entry>) {
+    let mut remaining = titles.len();
+    let mut end = transcript.len();
+    while remaining > 0 && end > 0 {
+        let mut start = end;
+        while start > 0 && end - start < remaining {
+            match &mut transcript[start - 1] {
+                Entry::Agent {
+                    managed,
+                    result: None,
+                    ..
+                } if !*managed => *managed = true,
+                _ => break,
+            }
+            start -= 1;
+        }
+        let count = end - start;
+        if count > 1 {
+            let mut rows = vec![format!(
+                "● {count} background agents launched (↓ to manage)"
+            )];
+            for (index, title) in titles[remaining - count..remaining].iter().enumerate() {
+                let branch = if index + 1 == count { "└" } else { "├" };
+                rows.push(format!("   {branch} {title}"));
+            }
+            transcript.splice(start..end, [Entry::Rows(rows)]);
+        }
+        remaining -= count;
+        end = start.saturating_sub(1);
+    }
+}
+
 impl Conversation {
     /// The background agents `subagentStatusLine` reads, in launch order.
     pub(in super::super) fn agent_tasks(&self) -> &[AgentTask] {
@@ -1121,17 +1316,24 @@ impl Conversation {
         self.agents.visible().find(|a| &a.task.id == id)
     }
 
-    /// Ctrl+C's stop, with no Turn running or while a stopped one still winds down.
+    /// Ctrl+C's stop, with no Turn running or while a stopped one still winds down. An observer
+    /// goes on with the next digest (observer-120x40.json, exit-stay).
     pub(in super::super) fn stop_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
-        (!self.busy() || self.stopping()) && self.stop_agents_by_chord(transcript)
+        (!self.busy() || self.stopping()) && self.stop_all_agents(transcript, false)
     }
 
     /// The stop chord's stop, also while a Turn runs
     /// (fixtures/terminal/background-controls-120x40.json, busy-agent-*). That Turn holds Actions,
     /// so each agent is stopped through its own handle, and its worker leaves Actions, with no
-    /// notification, once the Turn lets go.
+    /// notification, once the Turn lets go. An observer at work is stopped for good
+    /// (observer-120x40.json, chord).
     pub(in super::super) fn stop_agents_by_chord(&mut self, transcript: &mut Vec<Entry>) -> bool {
-        if self.agents.active.is_empty() && self.agents.mates.is_empty() {
+        self.stop_all_agents(transcript, true)
+    }
+
+    fn stop_all_agents(&mut self, transcript: &mut Vec<Entry>, for_good: bool) -> bool {
+        let observers = self.agents.stop_observers(for_good);
+        if self.agents.active.is_empty() && self.agents.mates.is_empty() && !observers {
             return false;
         }
         let mates: Vec<String> = (self.agents.mates.rows.iter())
@@ -1158,6 +1360,10 @@ impl Conversation {
     /// (subagent-row-ends-120x40.json, stopped-run-2 and stopped-busy-run-2).
     fn stop_sub_agent(&mut self, id: &str) {
         let agents = &mut self.agents;
+        if agents.observers.runs(id) {
+            agents.end_observer(id);
+            return;
+        }
         let at = agents.active.iter().position(|task| task.task.id == id);
         let (Some(at), Some((shared, _))) = (at, &self.actions) else {
             return;
@@ -1256,6 +1462,11 @@ impl Conversation {
                     }
                     if agents.mates.clear(&id) {
                         // Nothing of it is left to stop.
+                    } else if agents.observers.rests(&id) {
+                        // The row goes, and nothing more is told to it (x-ended).
+                        let at = agents.focus;
+                        agents.end_observer(&id);
+                        agents.focus = at;
                     } else if agents.failed_elapsed.remove(&id).is_some() {
                         agents.finished.retain(|task| task.task.id != id);
                         agents.known.retain(|task| task.id != id);
@@ -1381,8 +1592,10 @@ impl Conversation {
         self.turns
             .hand_over_agents_at_launch(move || effects(), hand);
         self.agents.handed = Some(handed);
+        let effects = factory.clone();
         self.agents.factory = Some(factory);
         self.start_team();
+        self.start_observers(move || effects(), self.agents.send.clone());
     }
 
     /// What the shell keeps of each background agent a Turn on `outgoing` launched, its own
@@ -1578,36 +1791,7 @@ impl Conversation {
     /// one becomes one row that names them all.
     pub(super) fn draw_launches(&mut self, transcript: &mut Vec<Entry>) {
         self.agents.settle_awaited();
-        let titles = std::mem::take(&mut self.agents.launched);
-        let mut remaining = titles.len();
-        let mut end = transcript.len();
-        while remaining > 0 && end > 0 {
-            let mut start = end;
-            while start > 0 && end - start < remaining {
-                match &mut transcript[start - 1] {
-                    Entry::Agent {
-                        managed,
-                        result: None,
-                        ..
-                    } if !*managed => *managed = true,
-                    _ => break,
-                }
-                start -= 1;
-            }
-            let count = end - start;
-            if count > 1 {
-                let mut rows = vec![format!(
-                    "● {count} background agents launched (↓ to manage)"
-                )];
-                for (index, title) in titles[remaining - count..remaining].iter().enumerate() {
-                    let branch = if index + 1 == count { "└" } else { "├" };
-                    rows.push(format!("   {branch} {title}"));
-                }
-                transcript.splice(start..end, [Entry::Rows(rows)]);
-            }
-            remaining -= count;
-            end = start.saturating_sub(1);
-        }
+        launches(std::mem::take(&mut self.agents.launched), transcript);
     }
 
     /// Closes the question of a worker that is gone.
@@ -1668,6 +1852,7 @@ impl Conversation {
         // The pointer stays on a teammate, whichever other row comes or goes.
         let mates = self.poll_mates(now, transcript);
         let went = self.agents.drop_stopped(now) || mates;
+        let went = self.agents.refresh_observers(now) || went;
         let on = self.agents.pointed();
         let mut changed = self.agents.settle_awaited();
         if let Some((shared, _)) = self
@@ -1713,7 +1898,7 @@ impl Conversation {
         let gone =
             (self.agents.asking.as_ref()).is_some_and(|id| match self.agents.asking_workflow {
                 Some(_) => self.workflows.owner(id).is_none(),
-                None => self.agents.asking_name().is_none(),
+                None => self.agents.asking_name().is_none() && !self.agents.observers.runs(id),
             });
         if gone {
             self.withdraw_question();
@@ -1736,6 +1921,7 @@ impl Conversation {
             }
             let workflow = self.workflows.owner(&id).map(str::to_owned);
             let listed = self.agents.active.iter().any(|task| task.task.id == id);
+            let listed = listed || self.agents.observers.runs(&id);
             if workflow.is_none() && !listed && self.agents.mates.member(&id).is_none() {
                 continue;
             }
@@ -1900,6 +2086,62 @@ impl Transcript for AgentJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// fixtures/terminal/reopened-call-kinds-120x100.json, told: what a notification holds as
+    /// entities reads as it was written, and the detailed transcript has a monitor's event under
+    /// the monitor's name.
+    #[test]
+    fn a_notification_reads_as_the_row_of_what_it_tells() {
+        use tools::monitor::{escape, event_summary};
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/reopened-call-kinds-120x100.json"
+        ))
+        .unwrap();
+        let mut cases = fixture["cases"].as_array().unwrap().iter();
+        let told = cases.find(|case| case["case"] == "told").unwrap();
+        let recorded = |view: &str| -> Vec<&str> {
+            let rows = told[view].as_array().unwrap().iter();
+            rows.map(|row| row.as_str().unwrap())
+                .skip_while(|row| !row.starts_with("● Monitor event: "))
+                .take_while(|row| !row.is_empty())
+                .collect()
+        };
+        let event = |said: &str| {
+            let named = event_summary("watch <b> & c");
+            let event = bash::event_notice("m1", &named, &escape(said));
+            told_row(&bash::notification(&event)).unwrap()
+        };
+        let one = event("MON_1 & <x>");
+        assert_eq!(one.transcript_rows(120, false, false), recorded("ended"));
+        assert_eq!(one.transcript_rows(120, true, false), recorded("detail"));
+        let two = event("MON_1\nMON_2");
+        assert_eq!(
+            two.transcript_rows(120, false, false),
+            ["● Monitor event: MON_1 MON_2 · watch <b> & c"]
+        );
+        assert_eq!(
+            two.transcript_rows(120, true, false),
+            [recorded("detail")[0], "  MON_1", "  MON_2"]
+        );
+        let ended = |summary: &str, after: &str| {
+            let (file, after) = (Path::new("a1.output"), [after.to_owned()]);
+            let notice = bash::notice(bash::NOTICE, "a1", "", file, "completed", summary, &after);
+            told_row(&bash::notification(&notice))
+        };
+        let took = "<usage><duration_ms>65000</duration_ms></usage>";
+        let summary = "Agent \"Later &lt;task&gt; &amp; more\" finished";
+        assert_eq!(
+            ended(summary, took),
+            Some(Entry::Wrapped(
+                "● Agent \"Later <task> & more\" finished · 1m 5s".into()
+            ))
+        );
+        assert_eq!(
+            ended("Monitor \"m\" stream ended", "<event>last</event>"),
+            Some(Entry::Wrapped("● Monitor \"m\" stream ended".into()))
+        );
+        assert_eq!(told_row("Monitor event: typed"), None);
+    }
 
     #[test]
     fn a_decoration_holds_no_sequence_and_no_direction_mark() {

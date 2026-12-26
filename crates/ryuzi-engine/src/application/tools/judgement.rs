@@ -831,6 +831,7 @@ impl<E: Effects> Actions<E> {
             plan_profile: None,
             session: None,
             tasks: Vec::new(),
+            board: Default::default(),
             agent_owner: None,
             taken: Default::default(),
             untold: Vec::new(),
@@ -1096,6 +1097,12 @@ impl<E: Effects> Actions<E> {
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
+        // The observers at work go on with what they were sent, and the new conversation gets its
+        // own (observer-120x40.json, clear).
+        self.tap = None;
+        if let Some(observing) = &self.agents.observing {
+            observing.retire();
+        }
         self.agents.listed.clear();
         // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
         self.agents.team.stop_all();

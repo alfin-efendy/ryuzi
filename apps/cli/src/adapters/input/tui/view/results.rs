@@ -152,26 +152,37 @@ pub(super) fn error_rows(rows: &[String], path: &str, error: &str, width: usize)
     shown
 }
 
-pub(in super::super) fn shell_preview(entry: &Entry, width: usize) -> Option<Entry> {
+/// The command of shell mode `entry` as it shows once another came after it, where that differs:
+/// without the empty rows its output ends with (thinking-with-calls-120x40.json, shellMode), and
+/// with more than four rows cut to three. Whether it was cut.
+pub(in super::super) fn shell_preview(entry: &Entry, width: usize) -> Option<(Entry, bool)> {
     let Entry::Shell { line, result } = entry else {
         return None;
     };
+    let shown = result.iter().rposition(|row| !row.is_empty());
+    let shown = shown.map_or(result.len(), |last| last + 1);
+    let ended = shown < result.len();
+    let result = &result[..shown];
     let columns = width.saturating_sub(10).max(10);
     let mut pieces: Vec<_> = result
         .iter()
         .flat_map(|s| wrap::graphemes(s, columns))
         .collect();
     // chunk-z4hp8cxt.js E leaves the fourth row visible when it would stand alone.
-    if pieces.len() <= 4 {
+    let cut = pieces.len() > 4;
+    if !cut && !ended {
         return None;
     }
-    let extra = pieces.len() - 3;
-    pieces.truncate(3);
-    pieces.push(format!("… +{extra} lines"));
-    Some(Entry::Shell {
+    if cut {
+        let extra = pieces.len() - 3;
+        pieces.truncate(3);
+        pieces.push(format!("… +{extra} lines"));
+    }
+    let entry = Entry::Shell {
         line: line.clone(),
-        result: pieces,
-    })
+        result: if cut { pieces } else { result.to_vec() },
+    };
+    Some((entry, cut))
 }
 
 pub(super) fn mark_errors(

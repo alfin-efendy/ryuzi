@@ -16,6 +16,9 @@ pub enum Piece {
     Event(Event),
 }
 
+/// The reply a request offered a held tool gets, or what it fails with.
+pub type Queued = Result<Vec<Content>, TurnError>;
+
 pub struct Recording {
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -46,6 +49,10 @@ pub struct Recording {
     /// Each part, the block's end and the message's end wait for one release.
     gate: Mutex<Option<Receiver<()>>>,
     held: Mutex<std::collections::HashMap<String, Receiver<Vec<Content>>>>,
+    /// The tool whose requests wait for these replies ([`Recording::hold_tool`]).
+    offered: Option<(&'static str, Mutex<Receiver<Queued>>)>,
+    /// The numbers of the requests that wait for them, in the order they came.
+    waiting: Mutex<std::collections::VecDeque<usize>>,
     /// What the request with each prompt fails with ([`Recording::fail_prompt`]).
     failing: Mutex<std::collections::HashMap<String, TurnError>>,
     requests: Mutex<Vec<Request>>,
@@ -86,6 +93,8 @@ impl Recording {
             failure: Mutex::new(None),
             gate: Mutex::new(None),
             held: Mutex::default(),
+            offered: None,
+            waiting: Mutex::default(),
             failing: Mutex::default(),
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
@@ -149,6 +158,14 @@ impl Recording {
     pub fn hold_prompt(&mut self, prompt: &str) -> Sender<Vec<Content>> {
         let (send, replies) = mpsc::channel();
         self.held.get_mut().unwrap().insert(prompt.into(), replies);
+        send
+    }
+
+    /// Hold each request that is offered the tool `tool`, whatever its prompt, until the returned
+    /// sender gives its reply, one for each in the order they came: it takes no turn.
+    pub fn hold_tool(&mut self, tool: &'static str) -> Sender<Queued> {
+        let (send, replies) = mpsc::channel();
+        self.offered = Some((tool, Mutex::new(replies)));
         send
     }
 
@@ -243,13 +260,21 @@ impl Provider for Recording {
             .lock()
             .unwrap()
             .push(credential.secret().to_owned());
+        let offered = (self.offered.as_ref())
+            .filter(|(tool, _)| request.tools.iter().any(|offered| offered.name == *tool));
         let count = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(request.clone());
+            if offered.is_some() {
+                self.waiting.lock().unwrap().push_back(requests.len());
+            }
             requests.len()
         };
         let asked = match request.messages.last() {
-            Some(crate::domain::session::Message::User(prompt)) => Some(prompt),
+            Some(
+                crate::domain::session::Message::User(prompt)
+                | crate::domain::session::Message::System(prompt),
+            ) => Some(prompt),
             Some(crate::domain::session::Message::UserBlocks(blocks)) => match blocks.first() {
                 Some(Content::ToolResult(result)) => Some(&result.tool_use_id),
                 _ => None,
@@ -272,7 +297,8 @@ impl Provider for Recording {
             let asked = asked.and_then(|asked| held.remove(asked));
             asked.or_else(|| directive.and_then(|task| held.remove(task)))
         };
-        let slot = self.turns.as_ref().map(|turns| {
+        let turns = self.turns.as_ref().filter(|_| offered.is_none());
+        let slot = turns.map(|turns| {
             let mut taken = self.taken.lock().unwrap();
             let free = |slot: &usize| !taken.contains(slot);
             let placed = (held.is_some())
@@ -286,19 +312,21 @@ impl Provider for Recording {
             taken.push(slot);
             slot
         });
-        let held = if let Some(receiver) = held {
-            loop {
-                if interrupt.is_set() {
-                    return Err(TurnError::Interrupted);
+        let held = match (offered, held) {
+            (Some((_, replies)), _) => {
+                let first = || self.waiting.lock().unwrap().front() == Some(&count);
+                while !first() && !interrupt.is_set() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
                 }
-                match receiver.recv_timeout(std::time::Duration::from_millis(10)) {
-                    Ok(content) => break Some(content),
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break None,
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                }
+                let reply = match first() {
+                    true => released(&replies.lock().unwrap(), interrupt),
+                    false => Err(TurnError::Interrupted),
+                };
+                self.waiting.lock().unwrap().retain(|other| *other != count);
+                reply?.transpose()?
             }
-        } else {
-            None
+            (None, Some(receiver)) => released(&receiver, interrupt)?,
+            (None, None) => None,
         };
         if let Some(content) = held
             .as_ref()
@@ -317,6 +345,11 @@ impl Provider for Recording {
                         text.push_str(piece);
                         delta(Delta::BlockStart { thinking: false });
                         delta(Delta::Text(piece.clone()));
+                        delta(Delta::BlockEnd);
+                    }
+                    Content::Thinking { thinking, .. } => {
+                        delta(Delta::BlockStart { thinking: true });
+                        delta(Delta::Thinking(thinking.clone()));
                         delta(Delta::BlockEnd);
                     }
                     _ => {}
@@ -381,6 +414,20 @@ impl Provider for Recording {
         reply.usage.input_tokens = self.input_tokens;
         reply.usage.output_tokens = self.output_tokens;
         Ok(reply)
+    }
+}
+
+/// What `held` gives, once it does, unless its sender is gone or `interrupt` is set first.
+fn released<T>(held: &Receiver<T>, interrupt: &Interrupt) -> Result<Option<T>, TurnError> {
+    loop {
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        match held.recv_timeout(std::time::Duration::from_millis(10)) {
+            Ok(content) => return Ok(Some(content)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
     }
 }
 

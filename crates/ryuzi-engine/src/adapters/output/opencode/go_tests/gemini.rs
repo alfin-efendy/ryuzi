@@ -435,6 +435,7 @@ fn generate_content_replays_reasoning_without_another_routes_signature() {
             thinking: "prior".into(),
             signature: "test-encrypted-reasoning".into(),
             origin: Some([OpenCodeGo::ID.into(), String::new()]),
+            took: None,
         },
         Content::ToolUse(ToolUse {
             id: "call-1".into(),

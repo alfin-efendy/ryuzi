@@ -17,6 +17,22 @@ use crate::domain::retry::Retrying;
 use crate::domain::session::Message;
 use crate::domain::worktree::resuming::Stay;
 
+impl Writer {
+    /// The file at `path`, from the folder the Session worked in at checkpoint `index`.
+    fn resolved(&self, index: usize, path: &Path) -> PathBuf {
+        let root = self
+            .checkpoint_dirs
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| self.cwd.clone().into());
+        let places = crate::domain::permission::Places {
+            working: vec![root],
+            home: None,
+        };
+        places.resolve(path)
+    }
+}
+
 impl Journal for Writer {
     /// rewind-conversation-120x40.json: the old branch stays in the journal.
     fn rewind(&mut self, index: usize) -> Option<Reopened> {
@@ -26,7 +42,10 @@ impl Journal for Writer {
         let mut parent_mode = None;
         let mut context_anchor = crate::domain::session::ContextAnchor::default();
         let Decoded {
-            mut records, leaf, ..
+            mut records,
+            results,
+            leaf,
+            ..
         } = decode_through(
             &bytes,
             self.leaf.as_deref(),
@@ -70,7 +89,7 @@ impl Journal for Writer {
         self.prompt_parents.truncate(index);
         self.checkpoint_dirs.truncate(index);
         self.backups.rewind(index);
-        Some(if prefixes.is_empty() {
+        let mut reopened = if prefixes.is_empty() {
             let mut reopened = journal::reopen(records);
             reopened.context_anchor = context_anchor;
             reopened
@@ -78,7 +97,9 @@ impl Journal for Writer {
             // Restored prefixes are appended as summary records on the retained
             // chain. Reopening that chain clears the old reply's usage anchor.
             journal::restore_prefixes(records, prefixes)
-        })
+        };
+        reopened.results = results;
+        Some(reopened)
     }
 
     fn checkpoints(&self) -> &[usize] {
@@ -86,18 +107,15 @@ impl Journal for Writer {
     }
 
     fn file_before(&self, index: usize, path: &Path) -> Option<(PathBuf, Option<Vec<u8>>)> {
-        let root = self
-            .checkpoint_dirs
-            .get(index)
-            .cloned()
-            .unwrap_or_else(|| self.cwd.clone().into());
-        let places = crate::domain::permission::Places {
-            working: vec![root],
-            home: None,
-        };
-        let path = places.resolve(path);
+        let path = self.resolved(index, path);
         let before = self.backups.before(index, &path)?;
         Some((path, before))
+    }
+
+    fn file_now(&self, index: usize, path: &Path) -> Option<(PathBuf, Option<Vec<u8>>)> {
+        let path = self.resolved(index, path);
+        let now = std::fs::read(&path).ok();
+        Some((path, now))
     }
 
     fn restore_files(&mut self, index: usize) -> Result<Vec<Change>, usize> {

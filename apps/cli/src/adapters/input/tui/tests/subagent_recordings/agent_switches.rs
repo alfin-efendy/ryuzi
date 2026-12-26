@@ -45,6 +45,8 @@ fn started<'a>(boot: &'a mut Boot, case: &Value) -> (Shell<'a>, ToolRecord, Send
     turns.push(text("CHILD_REPORT"));
     turns.extend(vec![text("CALL_DONE"); 4]);
     let mut provider = anthropic().turns(turns);
+    // Each recorded reply's.
+    (provider.input_tokens, provider.output_tokens) = (12, 5);
     let release = provider.hold_prompt(called(case)["input"]["prompt"].as_str().unwrap());
     let setup = Setup {
         policy: allow_bash(),
@@ -140,7 +142,10 @@ fn every_sub_agent_of_the_shell_runs_within_its_call_with_the_disable_switch() {
         };
         assert_row(&shell, &case, "late", titled);
         assert_row(&shell, &case, "late", "● CALL_DONE");
-        let done = |rows: &[String]| rows.iter().any(|row| row.contains("Done (1 tool use · "));
+        let done = |rows: &[String]| {
+            rows.iter()
+                .any(|row| row.contains("Done (1 tool use · 17 tokens"))
+        };
         assert!(done(&rows(&case, "late")));
         assert!(done(&shell.screen()), "{name}: {:#?}", shell.screen());
         let finished = |rows: &[String]| rows.iter().any(|row| row.contains(" finished · "));
@@ -228,6 +233,8 @@ fn waiting<'a>(
     let mut turns = vec![text("HELLO_DONE"), queued(called(case)), vec![]];
     turns.extend(after);
     let mut provider = anthropic().turns(turns);
+    // Each recorded reply's.
+    (provider.input_tokens, provider.output_tokens) = (12, 5);
     let release = provider.hold_prompt(called(case)["input"]["prompt"].as_str().unwrap());
     let setup = Setup {
         policy: allow_bash(),
@@ -280,6 +287,13 @@ fn a_foreground_sub_agent_goes_on_in_the_background_after_two_minutes() {
     }
     assert_eq!(record.provider.requests().len(), 3);
     assert!(shell.conversation.busy());
+    // The question at exit lists what runs in the background, not what a call waits for
+    // (exit-dialog-kinds-120x40.json, agent-front).
+    let asks = |shell: &mut Shell| {
+        let asked = background_exit::Asked::ByKey;
+        shell.conversation.ask_background_exit(asked, None)
+    };
+    assert!(!asks(&mut shell));
     let titled = "● Agent(Side task)";
     let backgrounded = "  ⎿ \u{a0}Backgrounded agent (↓ to manage · ctrl+o to expand)";
     assert!(starting(&shell.screen(), "  ⎿ \u{a0}Backgrounded").is_empty());
@@ -301,6 +315,8 @@ fn a_foreground_sub_agent_goes_on_in_the_background_after_two_minutes() {
     }
     assert!(shell.screen()[39].starts_with(footer));
     assert_eq!(shell.conversation.agent_count(), 1);
+    assert!(asks(&mut shell));
+    shell.key(Key::Esc);
 
     release.send(text("CHILD_REPORT")).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
@@ -355,7 +371,7 @@ fn a_foreground_sub_agent_that_ends_in_time_stays_within_its_call() {
     for row in ["● Agent(Side task)", "● CALL_DONE"] {
         assert_row(&shell, &case, "ended", row);
     }
-    let done = "  ⎿ \u{a0}Done (1 tool use · ";
+    let done = "  ⎿ \u{a0}Done (1 tool use · 17 tokens";
     assert_eq!(starting(&rows(&case, "ended"), done).len(), 1);
     let screen = shell.screen();
     assert_eq!(starting(&screen, done).len(), 1, "{screen:#?}");
@@ -559,6 +575,8 @@ fn pressed<'a>(
     let mut turns = vec![text("HELLO_DONE"), queued(called(case)), vec![]];
     turns.extend([text("CALL_DONE"), text("MAIN_AFTER"), text("MORE")]);
     let mut provider = anthropic().turns(turns);
+    // Each recorded reply's.
+    (provider.input_tokens, provider.output_tokens) = (12, 5);
     let release = provider.hold_prompt(called(case)["input"]["prompt"].as_str().unwrap());
     let setup = Setup {
         switches: switches(case),
@@ -634,14 +652,10 @@ fn a_waiting_sub_agent_that_ended_leaves_no_view_and_no_pointer() {
         shell.tick(Instant::now());
         assert_rows_at(&shell, &case, "ended", &[12, 14, 16, 17, 18, 37, 39]);
         // A sub-agent that made no call shows none.
-        let done = "  ⎿ \u{a0}Done (";
-        let done = [&rows(&case, "ended"), &shell.screen()].map(|rows| {
-            let [row] = starting(rows, done)[..] else {
-                panic!("{name}: {rows:#?}");
-            };
-            row.contains("tool use")
-        });
-        assert_eq!(done, [false, false], "{name}");
+        let done = "  ⎿ \u{a0}Done (17 tokens";
+        for rows in [&rows(&case, "ended"), &shell.screen()] {
+            assert_eq!(starting(rows, done).len(), 1, "{name}: {rows:#?}");
+        }
         assert_eq!(shell.conversation.kept_agent_views(), 0, "{name}");
         // Neither a view nor a pointer takes the next key.
         shell.key(Key::Char('y'));
@@ -701,4 +715,70 @@ fn the_metadata_of_a_waiting_sub_agent_are_a_foreground_ones() {
         }
         assert_eq!(written, recorded, "{name}");
     }
+}
+
+/// A sub-agent that ran within its call reopens as it showed: with what it came to, also one of a
+/// type whose hand-back does not say it, and with what it said; one that failed with its error
+/// (fixtures/terminal/reopened-agents-and-writes-120x100.json, agents).
+#[test]
+fn a_sub_agent_within_its_call_reopens_as_it_showed() {
+    use super::super::one_transcript::{compared, recorded, store, ID};
+    use crate::application::session::Store as _;
+    let agent = |id: &str, kind: &str, prompt: &str| {
+        let input =
+            serde_json::json!({"description": kind, "prompt": prompt, "subagent_type": kind});
+        tool_call(id, "Agent", input)
+    };
+    let look = |id: &str| vec![bash_call(id, "echo CHILD_LOOK", "Look")];
+    let mut provider = anthropic().turns(vec![
+        vec![agent("a1", "general-purpose", "CHILD_ONE")],
+        look("b1"),
+        text("First report.\nIn two lines."),
+        vec![
+            agent("a2", "Explore", "CHILD_TWO"),
+            agent("a3", "general-purpose", "CHILD_THREE"),
+            agent("a4", "Plan", "CHILD_FOUR"),
+        ],
+        look("b2"),
+        text("Second report."),
+        text("Fourth report."),
+        text("Done."),
+    ]);
+    let failure = TurnError::Answered(Box::new(Answer {
+        status: 400,
+        message: "mock-provider: invalid request".into(),
+        ..Answer::default()
+    }));
+    provider.fail_prompt("CHILD_THREE", failure);
+    (provider.input_tokens, provider.output_tokens) = (12, 5);
+    let setup = || Setup {
+        policy: allow_bash(),
+        switches: switches(&case("disable-agent")),
+        ..Setup::default()
+    };
+    let scratch = Scratch::new("agents-within-reopened");
+    let store = store(&scratch);
+    let mut boot = Boot::default();
+    let (mut shell, _record) = background_shell_from(&mut boot, provider, setup());
+    let recorder = Recorder::new(store.create(ID));
+    (shell.conversation).open_journal(recorder, &Reopened::default());
+    shell.prompt("Delegate them.");
+    let live = compared(&shell.transcript);
+    let done = |entry: &Entry| match entry {
+        Entry::Agent { done, .. } => done.clone(),
+        _ => None,
+    };
+    let recorded: Vec<String> =
+        serde_json::from_value(recorded("agents")["detail"].clone()).unwrap();
+    let recorded = (recorded.iter()).filter_map(|row| Some(&row[row.find("Done (")?..]));
+    let expected: Vec<&str> = recorded.take(3).collect();
+    assert_eq!(live.iter().filter_map(done).collect::<Vec<_>>(), expected);
+    drop(shell);
+
+    let (journal, reopened) = store.open(&store.find(ID).unwrap()).unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, _record) = background_shell_from(&mut boot, anthropic().turns(vec![]), setup());
+    let recorder = Recorder::reopened(journal, &reopened);
+    let entries = shell.conversation.open_journal(recorder, &reopened);
+    assert_eq!(compared(&entries), live);
 }
