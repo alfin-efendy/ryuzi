@@ -1,0 +1,3673 @@
+{
+  "case": "bg-launch-options-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "f12-92/control/run-2; f12-92/model/run-1; f12-92/model-equals/run-1; f12-92/effort/run-1; f12-92/agent/run-1; f12-92/settings/run-1; f12-92/settings-relative/run-1; f12-92/managed-settings/run-1; f12-92/setting-sources/run-1; f12-92/add-dir/run-1; f12-92/add-dir-relative/run-1; f12-92/add-dir-untrusted/run-1; f12-92/restricted/run-1; f12-92/mcp/run-1; f12-92/mcp-relative/run-1; f12-92/mcp-strict/run-1; f12-92/plugin-dir/run-1; f12-92/plugin-dir-no-mcp/run-1; f12-92/mode-default/run-1; f12-92/mode-accept/run-1; f12-92/mode-plan/run-1; f12-92/mode-dont-ask/run-1; f12-92/inherit/run-1; f12-92/bypass/run-1; f12-92/bypass-mode/run-1; f12-92/bypass-inherit/run-1; f12-92/allow-bypass/run-1; f12-92/bypass-consented/run-1; f12-92/bypass-mode-consented/run-1; f12-92/allow-bypass-consented/run-1; f12-92/bypass-disabled/run-1; f12-92/name/run-1; f12-92/name-short/run-1; f12-92/append/run-1; f12-92/allowed/run-1; f12-92/print/run-1; f12-92/combined/run-1; f12-92/with-worktree-mode/run-1; f12-92/refusals/run-1; f12-92/help/run-1; f12-92/help-off/run-1",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "host": "Piped: stdin a pipe closed at once, stdout and stderr pipes, each launch in a hidden console and a kill-on-close job of its own (driver/f12_92_launch.py, written here by driver/f12_92_fixture.py). The background service is found by daemon.lock; `logs` of each Session is read once it waits.",
+  "conditions": [
+    "One run per case, each in a fresh home, profile, AppData and temporary directory under {run}, with the Workspace {run}\\ws, no git repository, trusted; {run}\\extra is trusted too and {run}\\other is not. The launches of a case share its profile and service, in the order listed.",
+    "A loopback mock is the provider and the proxy; a dummy API key approved in the profile. User settings name model claude-opus-5-5. The Workspace's local settings deny WebSearch.",
+    "The project agent blo-reviewer has the tools Read and Grep and the instruction BLO_AGENT_INSTRUCTION. The stdio server blouser is in the profile at the user scope; {run}\\mcp.json names the server blocfg; the plugin {run}\\plug holds the server bloplug and the skill blo-skill; {run}\\flag.json names model claude-sonnet-4-6 and denies WebFetch.",
+    "The cases bypass-consented, bypass-mode-consented, allow-bypass-consented and bypass-disabled have bypassPermissionsModeAccepted true in the profile's .claude.json; bypass-disabled also has permissions.disableBypassPermissionsMode 'disable' in the user settings. No other case has the consent. help-off has CLAUDE_CODE_DISABLE_AGENT_VIEW=1."
+  ],
+  "argv": [
+    "--bg",
+    "--model",
+    "claude-sonnet-4-6",
+    "BLO_PROMPT"
+  ],
+  "stdinUtf8": "",
+  "summary": "`--bg` hands its options to the Session, before it or after it: the Model, the effort, the agent, settings, added folders, servers, plugins, the permission mode, an appended system prompt, allowed tools and a name count in the Session's first request, and its job keeps them for a respawn. An option that takes several words also takes the prompt after it, and the Session then waits idle. Bypass without its recorded consent, --print and an added folder that is not trusted end the launch before the service starts. A usage error of an option (an unknown one, a missing or a wrong value), an agent or a file that does not exist does not: the launch is acknowledged and its Session ends at once, its job failed with the reason. `--help` and `-h` of the background commands print a usage, start no service and exit 0.",
+  "expected": {
+    "launches": [
+      {
+        "case": "control",
+        "label": "plain",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "model",
+        "label": "before",
+        "argv": [
+          "--model",
+          "claude-sonnet-4-6",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "claude-sonnet-4-6",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "model",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--model",
+          "claude-sonnet-4-6",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "claude-sonnet-4-6",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "model-equals",
+        "label": "before",
+        "argv": [
+          "--model=claude-sonnet-4-6",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model=claude-sonnet-4-6",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "model-equals",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--model=claude-sonnet-4-6",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model=claude-sonnet-4-6",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "effort",
+        "label": "before",
+        "argv": [
+          "--effort",
+          "low",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--effort",
+          "low",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--effort",
+          "low",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "low",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "effort",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--effort",
+          "low",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--effort",
+          "low",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--effort",
+          "low",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "low",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "agent",
+        "label": "before",
+        "argv": [
+          "--agent",
+          "blo-reviewer",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--agent",
+          "blo-reviewer",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--agent",
+          "blo-reviewer",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "blo-reviewer",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": true,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false,
+          "tools": [
+            "Read",
+            "DeferredToolPlaceholder",
+            "Grep"
+          ]
+        }
+      },
+      {
+        "case": "agent",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--agent",
+          "blo-reviewer",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--agent",
+          "blo-reviewer",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--agent",
+          "blo-reviewer",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "blo-reviewer",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": true,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false,
+          "tools": [
+            "Read",
+            "DeferredToolPlaceholder",
+            "Grep"
+          ]
+        }
+      },
+      {
+        "case": "settings",
+        "label": "before",
+        "argv": [
+          "--settings",
+          "{run}\\flag.json",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--settings",
+          "{run}\\flag.json",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--settings",
+          "{run}\\flag.json",
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "settings",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--settings",
+          "{run}\\flag.json",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--settings",
+          "{run}\\flag.json",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--settings",
+          "{run}\\flag.json",
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "settings-relative",
+        "label": "before",
+        "argv": [
+          "--settings",
+          "..\\flag.json",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--settings",
+          "{run}\\flag.json",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--settings",
+          "{run}\\flag.json",
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "settings-relative",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--settings",
+          "..\\flag.json",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--settings",
+          "{run}\\flag.json",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--settings",
+          "{run}\\flag.json",
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "managed-settings",
+        "label": "before",
+        "argv": [
+          "--managed-settings",
+          "{\"permissions\":{\"deny\":[\"WebFetch\"]}}",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--managed-settings",
+          "{\"permissions\":{\"deny\":[\"WebFetch\"]}}",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--managed-settings",
+          "{\"permissions\":{\"deny\":[\"WebFetch\"]}}",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "managed-settings",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--managed-settings",
+          "{\"permissions\":{\"deny\":[\"WebFetch\"]}}",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--managed-settings",
+          "{\"permissions\":{\"deny\":[\"WebFetch\"]}}",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--managed-settings",
+          "{\"permissions\":{\"deny\":[\"WebFetch\"]}}",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "setting-sources",
+        "label": "before",
+        "argv": [
+          "--setting-sources",
+          "user",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--setting-sources",
+          "user",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--setting-sources",
+          "user",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "setting-sources",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--setting-sources",
+          "user",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--setting-sources",
+          "user",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--setting-sources",
+          "user",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "add-dir",
+        "label": "before",
+        "argv": [
+          "--add-dir",
+          "{run}\\extra",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir={run}\\extra",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--add-dir={run}\\extra",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": true
+        }
+      },
+      {
+        "case": "add-dir",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\BLO_PROMPT",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "add-dir",
+        "label": "last",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT",
+          "--add-dir",
+          "{run}\\extra"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "BLO_PROMPT",
+          "--add-dir",
+          "{run}\\extra"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": true
+        }
+      },
+      {
+        "case": "add-dir-relative",
+        "label": "before",
+        "argv": [
+          "--add-dir",
+          "..\\extra",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir={run}\\extra",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--add-dir={run}\\extra",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": true
+        }
+      },
+      {
+        "case": "add-dir-untrusted",
+        "label": "before",
+        "argv": [
+          "--add-dir",
+          "{run}\\other",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\other. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "restricted",
+        "label": "before",
+        "argv": [
+          "--restricted",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--restricted",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--restricted"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Edit",
+            "EnterWorktree",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        }
+      },
+      {
+        "case": "restricted",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--restricted",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--restricted",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--restricted"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false,
+          "tools": [
+            "Agent",
+            "AskUserQuestion",
+            "Edit",
+            "EnterWorktree",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ]
+        }
+      },
+      {
+        "case": "mcp",
+        "label": "before",
+        "argv": [
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--mcp-config={run}\\mcp.json",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--mcp-config={run}\\mcp.json",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mcp",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "{run}\\ws\\BLO_PROMPT"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "failed",
+          "detail": "exit 1 before init — Error: Invalid MCP configuration: MCP config file not found: {run}\\ws\\BLO_PROMPT"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "mcp",
+        "label": "last",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT",
+          "--mcp-config",
+          "{run}\\mcp.json"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "BLO_PROMPT",
+          "--mcp-config",
+          "{run}\\mcp.json"
+        ],
+        "respawnFlags": [
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mcp-relative",
+        "label": "before",
+        "argv": [
+          "--mcp-config",
+          "..\\mcp.json",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--mcp-config={run}\\mcp.json",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--mcp-config={run}\\mcp.json",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mcp-strict",
+        "label": "before",
+        "argv": [
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--strict-mcp-config",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--strict-mcp-config",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--strict-mcp-config",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mcp-strict",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--strict-mcp-config",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--strict-mcp-config",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "--strict-mcp-config",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "plugin-dir",
+        "label": "before",
+        "argv": [
+          "--plugin-dir",
+          "{run}\\plug",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--plugin-dir",
+          "{run}\\plug",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--plugin-dir",
+          "{run}\\plug",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": true,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "plugin-dir",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--plugin-dir",
+          "{run}\\plug",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--plugin-dir",
+          "{run}\\plug",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--plugin-dir",
+          "{run}\\plug",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": true,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "plugin-dir-no-mcp",
+        "label": "before",
+        "argv": [
+          "--plugin-dir-no-mcp",
+          "{run}\\plug",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--plugin-dir-no-mcp",
+          "{run}\\plug",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--plugin-dir-no-mcp",
+          "{run}\\plug",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": true,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "plugin-dir-no-mcp",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--plugin-dir-no-mcp",
+          "{run}\\plug",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--plugin-dir-no-mcp",
+          "{run}\\plug",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--plugin-dir-no-mcp",
+          "{run}\\plug",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": true,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-default",
+        "label": "before",
+        "argv": [
+          "--permission-mode",
+          "default",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "default",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "default",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": null,
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-default",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "default",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "default",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "default",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": null,
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-accept",
+        "label": "before",
+        "argv": [
+          "--permission-mode",
+          "acceptEdits",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "acceptEdits",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "acceptEdits",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "accept edits on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-accept",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "acceptEdits",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "acceptEdits",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "acceptEdits",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "accept edits on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-plan",
+        "label": "before",
+        "argv": [
+          "--permission-mode",
+          "plan",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "plan",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "plan",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "plan mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": true,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-plan",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "plan",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "plan",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "plan",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "plan mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": true,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-dont-ask",
+        "label": "before",
+        "argv": [
+          "--permission-mode",
+          "dontAsk",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "dontAsk",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "dontAsk",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "don't ask on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "mode-dont-ask",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "dontAsk",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "dontAsk",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "dontAsk",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "don't ask on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "inherit",
+        "label": "before",
+        "argv": [
+          "--inherit-permission-mode",
+          "acceptEdits",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--inherit-permission-mode",
+          "acceptEdits",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "acceptEdits",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "accept edits on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "inherit",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--inherit-permission-mode",
+          "acceptEdits",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--inherit-permission-mode",
+          "acceptEdits",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "acceptEdits",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "accept edits on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "bypass",
+        "label": "before",
+        "argv": [
+          "--dangerously-skip-permissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bypass",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bypass-mode",
+        "label": "before",
+        "argv": [
+          "--permission-mode",
+          "bypassPermissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bypass-mode",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "bypassPermissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bypass-inherit",
+        "label": "before",
+        "argv": [
+          "--inherit-permission-mode",
+          "bypassPermissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bypass-inherit",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--inherit-permission-mode",
+          "bypassPermissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "allow-bypass",
+        "label": "before",
+        "argv": [
+          "--allow-dangerously-skip-permissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "allow-bypass",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--allow-dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bypass-consented",
+        "label": "before",
+        "argv": [
+          "--dangerously-skip-permissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--dangerously-skip-permissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "bypass permissions on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "bypass-consented",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--dangerously-skip-permissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "bypass permissions on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "bypass-mode-consented",
+        "label": "before",
+        "argv": [
+          "--permission-mode",
+          "bypassPermissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "bypassPermissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "bypassPermissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "bypass permissions on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "bypass-mode-consented",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "bypassPermissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "bypassPermissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "bypassPermissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "bypass permissions on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "allow-bypass-consented",
+        "label": "before",
+        "argv": [
+          "--allow-dangerously-skip-permissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allow-dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--allow-dangerously-skip-permissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "allow-bypass-consented",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--allow-dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allow-dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--allow-dangerously-skip-permissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "bypass-disabled",
+        "label": "before",
+        "argv": [
+          "--dangerously-skip-permissions",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--dangerously-skip-permissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "notice": "Bypass permissions mode was disabled by settings",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "bypass-disabled",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--dangerously-skip-permissions",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "notice": "Bypass permissions mode was disabled by settings",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "name",
+        "label": "before",
+        "argv": [
+          "--name",
+          "Blo Given Name",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} · Blo Given Name\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--name",
+          "Blo Given Name",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--name",
+          "Blo Given Name",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "Blo Given Name",
+          "nameSource": "user",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "name",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--name",
+          "Blo Given Name",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} · Blo Given Name\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--name",
+          "Blo Given Name",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--name",
+          "Blo Given Name",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "Blo Given Name",
+          "nameSource": "user",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "name-short",
+        "label": "before",
+        "argv": [
+          "-n",
+          "Blo Given Name",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} · Blo Given Name\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "-n",
+          "Blo Given Name",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "-n",
+          "Blo Given Name",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "Blo Given Name",
+          "nameSource": "user",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "name-short",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "-n",
+          "Blo Given Name",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} · Blo Given Name\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "-n",
+          "Blo Given Name",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "-n",
+          "Blo Given Name",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "Blo Given Name",
+          "nameSource": "user",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "append",
+        "label": "before",
+        "argv": [
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": true,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "append",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": true,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "allowed",
+        "label": "before",
+        "argv": [
+          "--allowedTools",
+          "Bash(echo:*)",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools=Bash(echo:*)",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--allowedTools=Bash(echo:*)",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "allowed",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Bash(echo:*)",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Bash(echo:*)",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Bash(echo:*)",
+          "BLO_PROMPT",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "allowed",
+        "label": "last",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT",
+          "--allowedTools",
+          "Bash(echo:*)"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "BLO_PROMPT",
+          "--allowedTools",
+          "Bash(echo:*)"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Bash(echo:*)",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "print",
+        "label": "before",
+        "argv": [
+          "--print",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg and --print conflict: --print never starts the interactive session that `claude agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `claude --bg '<task>'`.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "print",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--print",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg and --print conflict: --print never starts the interactive session that `claude agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `claude --bg '<task>'`.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "print",
+        "label": "short",
+        "argv": [
+          "-p",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg and --print conflict: --print never starts the interactive session that `claude agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `claude --bg '<task>'`.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "combined",
+        "label": "before",
+        "argv": [
+          "--model",
+          "claude-sonnet-4-6",
+          "--effort",
+          "low",
+          "--agent",
+          "blo-reviewer",
+          "--permission-mode",
+          "plan",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "claude-sonnet-4-6",
+          "--effort",
+          "low",
+          "--agent",
+          "blo-reviewer",
+          "--permission-mode",
+          "plan",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--effort",
+          "low",
+          "--agent",
+          "blo-reviewer",
+          "--permission-mode",
+          "plan",
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "blo-reviewer",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "plan mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "low",
+          "agentInstructionInSystem": true,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": true,
+          "extraFolderNamed": false,
+          "tools": [
+            "Read",
+            "Grep"
+          ]
+        },
+        "respawn": {
+          "argv": [
+            "respawn",
+            "{short}"
+          ],
+          "exitCode": 0,
+          "stdoutUtf8": "restarted {short}\n",
+          "stderrUtf8": ""
+        },
+        "respawned": {
+          "sessionArgs": [
+            "--effort",
+            "low",
+            "--agent",
+            "blo-reviewer",
+            "--permission-mode",
+            "plan",
+            "--model",
+            "claude-sonnet-4-6"
+          ],
+          "respawnFlags": [
+            "--effort",
+            "low",
+            "--agent",
+            "blo-reviewer",
+            "--permission-mode",
+            "plan",
+            "--model",
+            "claude-sonnet-4-6"
+          ],
+          "job": {
+            "template": "blo-reviewer",
+            "name": "ok",
+            "nameSource": "auto",
+            "intent": "BLO_PROMPT",
+            "state": "working",
+            "detail": "ok"
+          },
+          "footerMode": "plan mode on",
+          "firstRequest": null
+        }
+      },
+      {
+        "case": "combined",
+        "label": "after",
+        "argv": [
+          "--bg",
+          "--model",
+          "claude-sonnet-4-6",
+          "--effort",
+          "low",
+          "--agent",
+          "blo-reviewer",
+          "--permission-mode",
+          "plan",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "claude-sonnet-4-6",
+          "--effort",
+          "low",
+          "--agent",
+          "blo-reviewer",
+          "--permission-mode",
+          "plan",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--effort",
+          "low",
+          "--agent",
+          "blo-reviewer",
+          "--permission-mode",
+          "plan",
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "blo-reviewer",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "plan mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "low",
+          "agentInstructionInSystem": true,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": true,
+          "extraFolderNamed": false,
+          "tools": [
+            "Read",
+            "Grep"
+          ]
+        },
+        "respawn": {
+          "argv": [
+            "respawn",
+            "{short}"
+          ],
+          "exitCode": 0,
+          "stdoutUtf8": "restarted {short}\n",
+          "stderrUtf8": ""
+        },
+        "respawned": {
+          "sessionArgs": [
+            "--effort",
+            "low",
+            "--agent",
+            "blo-reviewer",
+            "--permission-mode",
+            "plan",
+            "--model",
+            "claude-sonnet-4-6"
+          ],
+          "respawnFlags": [
+            "--effort",
+            "low",
+            "--agent",
+            "blo-reviewer",
+            "--permission-mode",
+            "plan",
+            "--model",
+            "claude-sonnet-4-6"
+          ],
+          "job": {
+            "template": "blo-reviewer",
+            "name": null,
+            "nameSource": null,
+            "intent": "BLO_PROMPT",
+            "state": "working",
+            "detail": "ok"
+          },
+          "footerMode": "plan mode on",
+          "firstRequest": null
+        }
+      },
+      {
+        "case": "idle",
+        "label": "idle",
+        "argv": [
+          "--bg",
+          "--model",
+          "claude-sonnet-4-6",
+          "--name",
+          "Blo Idle"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} · Blo Idle (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "claude-sonnet-4-6",
+          "--name",
+          "Blo Idle"
+        ],
+        "respawnFlags": [
+          "--name",
+          "Blo Idle",
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "Blo Idle",
+          "nameSource": "user",
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null,
+        "respawn": {
+          "argv": [
+            "respawn",
+            "{short}"
+          ],
+          "exitCode": 0,
+          "stdoutUtf8": "restarted {short}\n",
+          "stderrUtf8": ""
+        },
+        "respawned": {
+          "sessionArgs": [
+            "--session-id",
+            "{S}",
+            "--name",
+            "Blo Idle",
+            "--model",
+            "claude-sonnet-4-6"
+          ],
+          "respawnFlags": [
+            "--name",
+            "Blo Idle",
+            "--model",
+            "claude-sonnet-4-6"
+          ],
+          "job": {
+            "template": "bg",
+            "name": "Blo Idle",
+            "nameSource": "user",
+            "intent": "",
+            "state": "working",
+            "detail": "(idle — send a prompt to start)"
+          },
+          "footerMode": "auto mode on",
+          "firstRequest": null
+        }
+      },
+      {
+        "case": "refusals",
+        "label": "unknown",
+        "argv": [
+          "--bg",
+          "--blo-unknown",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": null,
+        "respawnFlags": [],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — error: unknown option '--blo-unknown'"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "refusals",
+        "label": "unknown-before",
+        "argv": [
+          "--blo-unknown",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — error: unknown option '--blo-unknown'"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "refusals",
+        "label": "model-missing",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT",
+          "--model"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — error: option '--model <model>' argument missing"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "refusals",
+        "label": "effort-bogus",
+        "argv": [
+          "--bg",
+          "--effort",
+          "bogus",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--effort",
+          "bogus",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--effort",
+          "bogus",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      },
+      {
+        "case": "refusals",
+        "label": "mode-bogus",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "bogus",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [
+          "--permission-mode",
+          "bogus"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — error: option '--permission-mode <mode>' argument 'bogus' is invalid. Allowed choices are acceptEdits, auto, bypassPermissions, manual, dontAsk, plan."
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "refusals",
+        "label": "agent-missing",
+        "argv": [
+          "--bg",
+          "--agent",
+          "blo-missing",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "warning: no agent named 'blo-missing' — starting with the default template\n",
+        "sessionArgs": null,
+        "respawnFlags": [
+          "--agent",
+          "blo-missing"
+        ],
+        "job": {
+          "template": "blo-missing",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — --agent 'blo-missing' not found. Available agents: blo-reviewer, claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "refusals",
+        "label": "settings-missing",
+        "argv": [
+          "--bg",
+          "--settings",
+          "{run}\\none.json",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [
+          "--settings",
+          "{run}\\none.json"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — Error: Settings file not found: {run}\\none.json"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "refusals",
+        "label": "mcp-missing",
+        "argv": [
+          "--mcp-config",
+          "{run}\\none.json",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [
+          "--mcp-config={run}\\none.json"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — Error: Invalid MCP configuration: MCP config file not found: {run}\\none.json"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "refusals",
+        "label": "two-operands",
+        "argv": [
+          "--bg",
+          "--model",
+          "claude-sonnet-4-6",
+          "one",
+          "two"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "claude-sonnet-4-6",
+          "one",
+          "two"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-sonnet-4-6"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "two",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-sonnet-4-6",
+          "effort": "high",
+          "agentInstructionInSystem": false,
+          "appendedInSystem": false,
+          "pluginSkill": false,
+          "planMode": false,
+          "extraFolderNamed": false
+        }
+      }
+    ],
+    "serverStarts": {
+      "control": {
+        "blouser": 1
+      },
+      "model": {
+        "blouser": 2
+      },
+      "model-equals": {
+        "blouser": 2
+      },
+      "effort": {
+        "blouser": 2
+      },
+      "agent": {
+        "blouser": 2
+      },
+      "settings": {
+        "blouser": 2
+      },
+      "settings-relative": {
+        "blouser": 2
+      },
+      "managed-settings": {
+        "blouser": 2
+      },
+      "setting-sources": {
+        "blouser": 2
+      },
+      "add-dir": {
+        "blouser": 3
+      },
+      "add-dir-relative": {
+        "blouser": 1
+      },
+      "mcp": {
+        "blouser": 2,
+        "blocfg": 2
+      },
+      "mcp-relative": {
+        "blouser": 1,
+        "blocfg": 1
+      },
+      "mcp-strict": {
+        "blocfg": 2
+      },
+      "plugin-dir": {
+        "blouser": 2,
+        "bloplug": 2
+      },
+      "plugin-dir-no-mcp": {
+        "blouser": 2
+      },
+      "mode-default": {
+        "blouser": 2
+      },
+      "mode-accept": {
+        "blouser": 2
+      },
+      "mode-plan": {
+        "blouser": 2
+      },
+      "mode-dont-ask": {
+        "blouser": 2
+      },
+      "inherit": {
+        "blouser": 2
+      },
+      "bypass-consented": {
+        "blouser": 2
+      },
+      "bypass-mode-consented": {
+        "blouser": 2
+      },
+      "allow-bypass-consented": {
+        "blouser": 2
+      },
+      "bypass-disabled": {
+        "blouser": 2
+      },
+      "name": {
+        "blouser": 2
+      },
+      "name-short": {
+        "blouser": 2
+      },
+      "append": {
+        "blouser": 2
+      },
+      "allowed": {
+        "blouser": 3
+      },
+      "combined": {
+        "blouser": 4
+      },
+      "idle": {
+        "blouser": 2
+      },
+      "refusals": {
+        "blouser": 2
+      }
+    },
+    "help": [
+      {
+        "argv": [
+          "agents",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude agents [options]\n\nManage background agents\n\nOptions:\n  --add-dir <directory>                 Another directory Claude can access in\n                                        dispatched sessions (repeatable)\n  --agent <agent>                       Default agent for sessions dispatched\n                                        from agent view. Overrides the 'agent'\n                                        setting.\n  --all                                 With --json: also include completed\n                                        background sessions\n  --allow-dangerously-skip-permissions  Make bypass-permissions mode available\n                                        to dispatched sessions without\n                                        defaulting to it\n  --cwd <path>                          Show only background sessions started\n                                        under <path>\n  --dangerously-skip-permissions        Alias for --permission-mode\n                                        bypassPermissions\n  --effort <level>                      Default effort level for sessions\n                                        dispatched from agent view\n  -h, --help                            Display help for command\n  --json                                Print active sessions (interactive and\n                                        background) as a JSON array and exit\n                                        (for scripts; works without a terminal)\n  --mcp-config <config>                 MCP server configuration to apply to\n                                        dispatched sessions (repeatable)\n  --model <model>                       Default model for sessions dispatched\n                                        from agent view\n  --permission-mode <mode>              Default permission mode for sessions\n                                        dispatched from agent view\n  --plugin-dir <path>                   Load plugins from this directory for the\n                                        agent view and dispatched sessions; a\n                                        folder of plugins loads each child\n                                        (repeatable)\n  --restricted                          Start dispatched sessions in restricted\n                                        mode\n  --setting-sources <sources>           Comma-separated list of setting sources\n                                        to load (user, project, local).\n  --settings <file-or-json>             Settings file or JSON string to apply to\n                                        the agent view and dispatched sessions\n  --strict-mcp-config                   Only use MCP servers from --mcp-config\n                                        in dispatched sessions\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "agents",
+          "-h"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude agents [options]\n\nManage background agents\n\nOptions:\n  --add-dir <directory>                 Another directory Claude can access in\n                                        dispatched sessions (repeatable)\n  --agent <agent>                       Default agent for sessions dispatched\n                                        from agent view. Overrides the 'agent'\n                                        setting.\n  --all                                 With --json: also include completed\n                                        background sessions\n  --allow-dangerously-skip-permissions  Make bypass-permissions mode available\n                                        to dispatched sessions without\n                                        defaulting to it\n  --cwd <path>                          Show only background sessions started\n                                        under <path>\n  --dangerously-skip-permissions        Alias for --permission-mode\n                                        bypassPermissions\n  --effort <level>                      Default effort level for sessions\n                                        dispatched from agent view\n  -h, --help                            Display help for command\n  --json                                Print active sessions (interactive and\n                                        background) as a JSON array and exit\n                                        (for scripts; works without a terminal)\n  --mcp-config <config>                 MCP server configuration to apply to\n                                        dispatched sessions (repeatable)\n  --model <model>                       Default model for sessions dispatched\n                                        from agent view\n  --permission-mode <mode>              Default permission mode for sessions\n                                        dispatched from agent view\n  --plugin-dir <path>                   Load plugins from this directory for the\n                                        agent view and dispatched sessions; a\n                                        folder of plugins loads each child\n                                        (repeatable)\n  --restricted                          Start dispatched sessions in restricted\n                                        mode\n  --setting-sources <sources>           Comma-separated list of setting sources\n                                        to load (user, project, local).\n  --settings <file-or-json>             Settings file or JSON string to apply to\n                                        the agent view and dispatched sessions\n  --strict-mcp-config                   Only use MCP servers from --mcp-config\n                                        in dispatched sessions\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "attach",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude attach <id|name>\n\n  Open the background session in this terminal. ← returns to agent view, Ctrl+Z drops back to your shell. The session keeps running either way. Part of the session name works in place of the id. Put a name with spaces in quotes.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "attach",
+          "-h"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude attach <id|name>\n\n  Open the background session in this terminal. ← returns to agent view, Ctrl+Z drops back to your shell. The session keeps running either way. Part of the session name works in place of the id. Put a name with spaces in quotes.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "logs",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude logs <id|name>\n\n  Print the background session's recent terminal output. Part of the session name works in place of the id. Put a name with spaces in quotes.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "logs",
+          "-h"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude logs <id|name>\n\n  Print the background session's recent terminal output. Part of the session name works in place of the id. Put a name with spaces in quotes.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "logs",
+          "0c12c12c",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "warning: extra arguments ignored: --help\nNo session matching '0c12c12c'. Run 'claude agents' to list running sessions.\n"
+      },
+      {
+        "argv": [
+          "stop",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude stop <id>\n\n  Stop a background session. Its conversation is kept; resume it later with `claude attach <id>`.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "stop",
+          "-h"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude stop <id>\n\n  Stop a background session. Its conversation is kept; resume it later with `claude attach <id>`.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "kill",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude stop <id>\n\n  Stop a background session. Its conversation is kept; resume it later with `claude attach <id>`.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "respawn",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude respawn <id>|--all\n\n  Restart a background session (or all of them) so it picks up the current Claude binary.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "respawn",
+          "-h"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude respawn <id>|--all\n\n  Restart a background session (or all of them) so it picks up the current Claude binary.\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "rm",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]\n\n  If it's safe, remove a background session from the list and delete its worktree. Its conversation is kept: `claude --resume` lists it. Unlike `stop`, works on already-exited sessions.\n  --discard-unpushed <commit>@<worktree-id>  also discard the worktree's unpushed commits (and any uncommitted changes) while it is still the same worktree at that commit — pass the value a previous 'claude rm <id>' reported\n  --force-remove-worktree <worktree-id>      delete the worktree directory even though the WorktreeRemove hook or git couldn't remove it (its repository must list it as a worktree, or have dropped it in a removal that couldn't delete it; no uncommitted changes to tracked files, submodules included; the branch is kept) — pass the value a previous 'claude rm <id>' reported\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "rm",
+          "-h"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]\n\n  If it's safe, remove a background session from the list and delete its worktree. Its conversation is kept: `claude --resume` lists it. Unlike `stop`, works on already-exited sessions.\n  --discard-unpushed <commit>@<worktree-id>  also discard the worktree's unpushed commits (and any uncommitted changes) while it is still the same worktree at that commit — pass the value a previous 'claude rm <id>' reported\n  --force-remove-worktree <worktree-id>      delete the worktree directory even though the WorktreeRemove hook or git couldn't remove it (its repository must list it as a worktree, or have dropped it in a removal that couldn't delete it; no uncommitted changes to tracked files, submodules included; the branch is kept) — pass the value a previous 'claude rm <id>' reported\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "rm",
+          "0c12c12c",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]\n\n  If it's safe, remove a background session from the list and delete its worktree. Its conversation is kept: `claude --resume` lists it. Unlike `stop`, works on already-exited sessions.\n  --discard-unpushed <commit>@<worktree-id>  also discard the worktree's unpushed commits (and any uncommitted changes) while it is still the same worktree at that commit — pass the value a previous 'claude rm <id>' reported\n  --force-remove-worktree <worktree-id>      delete the worktree directory even though the WorktreeRemove hook or git couldn't remove it (its repository must list it as a worktree, or have dropped it in a removal that couldn't delete it; no uncommitted changes to tracked files, submodules included; the branch is kept) — pass the value a previous 'claude rm <id>' reported\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "agents",
+          "--json",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude agents [options]\n\nManage background agents\n\nOptions:\n  --add-dir <directory>                 Another directory Claude can access in\n                                        dispatched sessions (repeatable)\n  --agent <agent>                       Default agent for sessions dispatched\n                                        from agent view. Overrides the 'agent'\n                                        setting.\n  --all                                 With --json: also include completed\n                                        background sessions\n  --allow-dangerously-skip-permissions  Make bypass-permissions mode available\n                                        to dispatched sessions without\n                                        defaulting to it\n  --cwd <path>                          Show only background sessions started\n                                        under <path>\n  --dangerously-skip-permissions        Alias for --permission-mode\n                                        bypassPermissions\n  --effort <level>                      Default effort level for sessions\n                                        dispatched from agent view\n  -h, --help                            Display help for command\n  --json                                Print active sessions (interactive and\n                                        background) as a JSON array and exit\n                                        (for scripts; works without a terminal)\n  --mcp-config <config>                 MCP server configuration to apply to\n                                        dispatched sessions (repeatable)\n  --model <model>                       Default model for sessions dispatched\n                                        from agent view\n  --permission-mode <mode>              Default permission mode for sessions\n                                        dispatched from agent view\n  --plugin-dir <path>                   Load plugins from this directory for the\n                                        agent view and dispatched sessions; a\n                                        folder of plugins loads each child\n                                        (repeatable)\n  --restricted                          Start dispatched sessions in restricted\n                                        mode\n  --setting-sources <sources>           Comma-separated list of setting sources\n                                        to load (user, project, local).\n  --settings <file-or-json>             Settings file or JSON string to apply to\n                                        the agent view and dispatched sessions\n  --strict-mcp-config                   Only use MCP servers from --mcp-config\n                                        in dispatched sessions\n",
+        "stderrUtf8": ""
+      }
+    ],
+    "helpOff": [
+      {
+        "argv": [
+          "agents",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude agents [options]\n\nManage background agents\n\nOptions:\n  --add-dir <directory>                 Another directory Claude can access in\n                                        dispatched sessions (repeatable)\n  --agent <agent>                       Default agent for sessions dispatched\n                                        from agent view. Overrides the 'agent'\n                                        setting.\n  --all                                 With --json: also include completed\n                                        background sessions\n  --allow-dangerously-skip-permissions  Make bypass-permissions mode available\n                                        to dispatched sessions without\n                                        defaulting to it\n  --cwd <path>                          Show only background sessions started\n                                        under <path>\n  --dangerously-skip-permissions        Alias for --permission-mode\n                                        bypassPermissions\n  --effort <level>                      Default effort level for sessions\n                                        dispatched from agent view\n  -h, --help                            Display help for command\n  --json                                Print active sessions (interactive and\n                                        background) as a JSON array and exit\n                                        (for scripts; works without a terminal)\n  --mcp-config <config>                 MCP server configuration to apply to\n                                        dispatched sessions (repeatable)\n  --model <model>                       Default model for sessions dispatched\n                                        from agent view\n  --permission-mode <mode>              Default permission mode for sessions\n                                        dispatched from agent view\n  --plugin-dir <path>                   Load plugins from this directory for the\n                                        agent view and dispatched sessions; a\n                                        folder of plugins loads each child\n                                        (repeatable)\n  --restricted                          Start dispatched sessions in restricted\n                                        mode\n  --setting-sources <sources>           Comma-separated list of setting sources\n                                        to load (user, project, local).\n  --settings <file-or-json>             Settings file or JSON string to apply to\n                                        the agent view and dispatched sessions\n  --strict-mcp-config                   Only use MCP servers from --mcp-config\n                                        in dispatched sessions\n",
+        "stderrUtf8": ""
+      },
+      {
+        "argv": [
+          "attach",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "'attach' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+      },
+      {
+        "argv": [
+          "logs",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "'logs' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+      },
+      {
+        "argv": [
+          "stop",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "'stop' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+      },
+      {
+        "argv": [
+          "respawn",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "'respawn' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+      },
+      {
+        "argv": [
+          "rm",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "'rm' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n"
+      }
+    ]
+  },
+  "negativePaths": [],
+  "static": "The checks before a launch are in chunk-06334fgv.js: `--print` beside --bg, --agents from a file and bypass without its consent end it first, then a tool list that took the prompt, a Workspace and an added folder that are not trusted. A folder in a repository is named with it: `<path> (part of the repository at <root>)`.",
+  "normalizations": [
+    "{run} is the run's folder, {short} a launch's short id and {S} its Session id.",
+    "sessionArgs are the words of the Session's process, for a respawned one those after its conversation, respawnFlags the options its job keeps once it waits, footerMode the permission mode its footer names. firstRequest is the first request of the Session that offers tools; its tools are listed only where they differ from the control's. serverStarts counts the starts of each stdio server in a whole case."
+  ],
+  "remeasure": null,
+  "coverage": "One run per case; the launches with an option before --bg and after it agree wherever the option takes one word. Not covered: the options with --resume, --agents, --disallowedTools and the system prompt files with --bg, an added folder inside a repository, --bg together with -w and these options (remove-dirty-sibling-120x40.json holds two such launches), a wake through attach, a restart after a crash, and --help on a terminal."
+}
