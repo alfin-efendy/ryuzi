@@ -161,6 +161,16 @@ impl Observing {
         self.hub().at_turn_end
     }
 
+    /// How many observers work: one whose delivery just ended, with nothing behind it, does not.
+    fn at_work(&self) -> usize {
+        let observers = self.hub().observers.clone();
+        let works = |observer: &&Arc<Pairing>| {
+            let state = lock(&observer.state);
+            state.delivering && !(state.answered && state.waiting.is_empty())
+        };
+        observers.iter().filter(works).count()
+    }
+
     /// How many reports wait for the sub-agent `id`.
     pub fn queued(&self, id: &str) -> usize {
         let hub = self.hub();
@@ -268,6 +278,7 @@ impl Observing {
                 return;
             }
             state.delivering = true;
+            state.answered = false;
             hub.delivering += 1;
         }
         (self.deliver)(self.clone(), observer.clone());
@@ -413,6 +424,8 @@ pub struct Pairing {
 struct State {
     waiting: Vec<Segment>,
     delivering: bool,
+    /// The delivery under way ended, and what waits is not looked at again yet.
+    answered: bool,
     /// How many digests it was sent.
     sent: usize,
     /// Nothing more is sent to it ([`State::end`] and [`Observing::retire`]).
@@ -559,6 +572,7 @@ impl Pairing {
         }
         drop(hub);
         state.sent += 1;
+        state.answered = false;
         state.held_since = None;
         let segments = std::mem::take(&mut state.waiting);
         let nonce = nonce();
@@ -677,6 +691,7 @@ impl Pairing {
     pub fn ran(&self, observing: &Observing, usage: Usage, failed: bool) {
         let mut state = lock(&self.state);
         state.cancel = None;
+        state.answered = true;
         if state.shown == Some(Shown::Running) {
             let now = Instant::now();
             state.shown = Some(match failed {
@@ -1216,8 +1231,9 @@ impl<E: Effects> Actions<E> {
     /// The main conversation's Turn ended for `reason`.
     pub(in crate::application) fn observed_turn_ends(&mut self, reason: &'static str) {
         if let Some(observing) = &self.agents.observing {
+            let at_work = observing.at_work();
             let mut hub = observing.hub();
-            hub.at_turn_end = hub.delivering;
+            hub.at_turn_end = at_work;
             hub.ending = !observing.shell;
         }
         if let Some(tap) = &mut self.tap {
@@ -1666,6 +1682,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The end of a Turn counts the observers at work, not one that has just answered.
+    #[test]
+    fn a_turns_end_counts_no_observer_that_answered() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        let turn = |actions: &mut Actions<&mut Memory>| {
+            actions.observed_turn_begins(&Message::User("Task".into()), true);
+            actions.observed_turn_ends("completed");
+        };
+        turn(&mut actions);
+        assert_eq!(observing.at_turn_end(), 0);
+        let watching: Vec<_> = deliveries.try_iter().collect();
+        actions.observed_turn_begins(&Message::User("Task".into()), true);
+        for observer in &watching {
+            digest(observer, &observing).unwrap();
+        }
+        watching[0].ran(&observing, Usage::default(), false);
+        actions.observed_turn_ends("completed");
+        assert_eq!(observing.at_turn_end(), 1);
+        // The digest of that end waits for the first one too, which works on.
+        turn(&mut actions);
+        assert_eq!(observing.at_turn_end(), 2);
     }
 
     /// However often the Provider refuses an observer, no request to it holds more than the
