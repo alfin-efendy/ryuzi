@@ -92,9 +92,9 @@ pub(super) fn offered(request: &Request) -> (String, Value) {
     )
 }
 
-/// What a request's last message answers the call `id` with, and whether as an error.
+/// What a message of the requests answers the call `id` with, and whether as an error.
 pub(super) fn answer(requests: &[Request], id: &str) -> (String, bool) {
-    let results = requests.iter().filter_map(|r| r.messages.last());
+    let results = requests.iter().flat_map(|r| &r.messages);
     let results = results.filter_map(|message| match message {
         Message::UserBlocks(blocks) => Some(blocks),
         _ => None,

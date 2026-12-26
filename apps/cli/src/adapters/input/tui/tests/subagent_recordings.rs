@@ -3,9 +3,11 @@
 use super::*;
 use crate::application::tools::agent::{Defaults, Fork, Pace, Summaries, Switches};
 use crate::application::tools::{self, search};
+use crate::domain::command::{Catalog, Command, SkillPrompt};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
+mod agent_modes;
 mod agent_switches;
 mod shell_offer;
 mod teammates;
@@ -106,6 +108,10 @@ impl Effects for Offline {
 #[derive(Default)]
 struct Setup {
     policy: Policy,
+    /// The types of agent files and `--agents` definitions.
+    agents: Vec<crate::domain::agent::Agent>,
+    /// The skills the Model can load.
+    skills: Vec<Command>,
     switches: Switches,
     defaults: Defaults,
     /// The time by which a call waits for its sub-agent under the automatic switch.
@@ -162,7 +168,17 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
     });
     let mut actions = Actions::new(setup.policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    actions.enable_agents_with(&Default::default(), Vec::new(), None, setup.switches);
+    actions.enable_agents_with(&Default::default(), setup.agents, None, setup.switches);
+    if !setup.skills.is_empty() {
+        let expand = |skill: &Command, _: &str| {
+            Ok(SkillPrompt {
+                body: format!("BODY of {}", skill.name),
+                declares_tools: false,
+            })
+        };
+        let catalog = Catalog::new(setup.skills, Vec::new(), false);
+        actions = actions.with_skills(catalog, expand, |_, _| Vec::new());
+    }
     if let Some(pace) = setup.pace {
         actions.pace_agent_moves(pace);
     }

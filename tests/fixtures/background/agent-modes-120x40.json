@@ -1,0 +1,2058 @@
+{
+ "case": "agent-modes-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/tip-t-f12-76/driver/f12_76_tty.py",
+  "fixtureFile": "stock/tip-t-f12-76/driver/f12_76_tty_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f12-76 -File driver/f12_76_tty.py -Case <case>"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories per run; loopback mock Provider with a queue for the main conversation and one for the sub-agent (f12_76_mock.py); dead proxy; no sign-in; one comparator process at a time. The trusted workspace {ws} = {run}\\ws is the working directory and {run} the home. User settings are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+  "argv: --model claude-opus-5-5 --permission-mode <session> --agents <JSON>, which holds the type reviewer, whose tools are Read and Write, with the permissionMode definition gives (null: without the member).",
+  "The person types 'Delegate it.', the main conversation starts the sub-agent (description 'Review it', prompt 'Review CHILD_TASK.', run_in_background false), and that writes one.txt and then two.txt, in the workspace or, where outside is true, in {run}\\outside. The keys follow. Then the person types 'Write it.' and Enter, and the main conversation writes main.txt in the same folder; where the sub-agent still asks, those keys go to its dialog instead, whose Enter is a Yes. A question open after that gets an Escape.",
+  "The names of the cases say where the sub-agent ran: fg within its call, with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, and bg in the background, as the shell runs it.",
+  "views: a background sub-agent of a type whose skills are probe-skill and second, or none, in a Session in acceptEdits; its second reply is held for 9 s, and the person opens its view from the footer, presses Ctrl+O twice there, and leaves with Escape.",
+  "agentsPath: the shell started with the path of a file that holds the type, in place of the JSON."
+ ],
+ "summary": "A sub-agent is asked about its Writes in the mode it runs in, but the second choice of its dialog changes the Session and is offered by the Session's own mode: the switch to accept edits in a Session in default, and in one that plans unless it came there from accept edits, whatever the sub-agent's mode; none in a Session in dontAsk; and the folder of a Write outside the working directories in both. 2 and shift+tab choose it: the Session is in accept edits then, has the folder, and the sub-agent's next Write and the main conversation's run without a question. 1 lets one Write run. Escape denies the Write, and the sub-agent goes on. A mode the person changes to while the sub-agent works counts from its next call on. In a Session that plans, one whose definition names dontAsk asks nobody. The view of a sub-agent with skills shows the prompt alone, as that of one without. The shell takes the definitions as JSON alone: a path ends the launch.",
+ "launches": [
+  {
+   "case": "fg-default-none-2",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": null,
+   "outside": false,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Wrote 1 line to main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Sautéed for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-plan-2",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": "plan",
+   "outside": false,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Crunched for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Crunched for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Crunched for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Wrote 1 line to main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-plan-1",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": "plan",
+   "outside": false,
+   "keys": "1 in each dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "again",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 5s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Baked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 5s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Baked for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "27": " Create file",
+      "28": " main.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create main.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "cleared",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 5s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Baked for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Rejected write to main.txt",
+      "20": "      1 TEXT",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-plan-esc",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": "plan",
+   "outside": false,
+   "keys": "Escape in the first dialog",
+   "childWrites": [
+    "refused",
+    "written"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 19s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cogitated for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-none-tab",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": null,
+   "outside": false,
+   "keys": "shift+tab in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Wrote 1 line to main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-plan-tab",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": "plan",
+   "outside": false,
+   "keys": "shift+tab in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Wrote 1 line to main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Crunched for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-dontAsk-default-2",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "dontAsk",
+   "definition": "default",
+   "outside": false,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "refused",
+    "written"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "28": " Create file · from the reviewer agent",
+      "29": " one.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create one.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "28": " Create file · from the reviewer agent",
+      "29": " two.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create two.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "28": " Create file · from the reviewer agent",
+      "29": " two.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create two.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 19s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Worked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ don't ask on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-acceptEdits-2-out",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": "acceptEdits",
+   "outside": true,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(~\\outside\\one.txt)",
+      "24": " Create file · from the reviewer agent",
+      "25": " ..\\outside\\one.txt",
+      "28": "  1 TEXT",
+      "31": " Do you want to create one.txt?",
+      "32": " ❯ 1. Yes",
+      "33": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+      "34": "      always allow access to",
+      "35": "      {run}\\outside for this",
+      "36": "      session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and always allow access to {run}\\outside for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cooked for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(~\\outside\\main.txt)",
+      "19": "  ⎿  Wrote 1 line to ~\\outside\\main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Crunched for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-none-2-out",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": null,
+   "outside": true,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(~\\outside\\one.txt)",
+      "24": " Create file · from the reviewer agent",
+      "25": " ..\\outside\\one.txt",
+      "28": "  1 TEXT",
+      "31": " Do you want to create one.txt?",
+      "32": " ❯ 1. Yes",
+      "33": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+      "34": "      always allow access to",
+      "35": "      {run}\\outside for this session",
+      "36": "      (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and always allow access to {run}\\outside for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Worked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Worked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Worked for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(~\\outside\\main.txt)",
+      "19": "  ⎿  Wrote 1 line to ~\\outside\\main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Brewed for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-plan-none-2",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "plan",
+   "definition": null,
+   "outside": false,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cooked for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Wrote 1 line to main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Sautéed for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-plan-dontAsk-none",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "plan",
+   "definition": "dontAsk",
+   "outside": false,
+   "keys": "none",
+   "childWrites": [
+    "denied",
+    "denied"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Sautéed for 0s · done {clock}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "37": "❯",
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Sautéed for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "27": " Create file",
+      "28": " main.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create main.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "cleared",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Sautéed for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Rejected write to main.txt",
+      "20": "      1 TEXT",
+      "37": "❯",
+      "39": "  ⏸ plan mode on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-dontAsk-none",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": "dontAsk",
+   "outside": false,
+   "keys": "none",
+   "childWrites": [
+    "dontAsk",
+    "dontAsk"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cogitated for 0s · done {clock}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cogitated for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "27": " Create file",
+      "28": " main.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create main.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "cleared",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cogitated for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Rejected write to main.txt",
+      "20": "      1 TEXT",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "case": "bg-default-plan-2",
+   "env": {},
+   "session": "default",
+   "definition": "plan",
+   "outside": false,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 2s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Worked for 2s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · /tasks to see subagents · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 2s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Worked for 2s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 2s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Worked for 2s · done {clock}",
+      "21": "❯ Write it.",
+      "23": "● Write(main.txt)",
+      "24": "  ⎿  Wrote 1 line to main.txt",
+      "25": "      1 TEXT",
+      "27": "● MAIN_WROTE",
+      "29": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "bg-default-acceptEdits-none",
+   "env": {},
+   "session": "default",
+   "definition": "acceptEdits",
+   "outside": false,
+   "keys": "none",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 0s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Brewed for 0s · done {clock}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · /tasks to see subagents · ← for agents"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 0s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Brewed for 0s · done {clock}",
+      "21": "❯ Write it.",
+      "23": "● Write(main.txt)",
+      "27": " Create file",
+      "28": " main.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create main.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "cleared",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 0s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Brewed for 0s · done {clock}",
+      "21": "❯ Write it.",
+      "23": "● Write(main.txt)",
+      "24": "  ⎿  Rejected write to main.txt",
+      "25": "      1 TEXT",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "bg-default-plan-cycle1",
+   "env": {},
+   "session": "default",
+   "definition": "plan",
+   "outside": false,
+   "keys": "shift+tab in the composer while the sub-agent's first reply is held",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                                             1s"
+     }
+    },
+    {
+     "label": "cycled",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                                             3s"
+     }
+    },
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 6s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Baked for 6s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 6s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Baked for 6s · done {clock}",
+      "21": "❯ Write it.",
+      "23": "● Write(main.txt)",
+      "24": "  ⎿  Wrote 1 line to main.txt",
+      "25": "      1 TEXT",
+      "27": "● MAIN_WROTE",
+      "29": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "bg-default-acceptEdits-cycle2",
+   "env": {},
+   "session": "default",
+   "definition": "acceptEdits",
+   "outside": false,
+   "keys": "shift+tab twice in the composer while the sub-agent's first reply is held",
+   "childWrites": [
+    "written",
+    "refused"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                                             1s"
+     }
+    },
+    {
+     "label": "cycled-1",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                                             3s"
+     }
+    },
+    {
+     "label": "cycled",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "34": "❯",
+      "36": "  ⏸ plan mode on (shift+tab to cycle) · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                                             6s"
+     }
+    },
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "28": " Create file · from the reviewer agent",
+      "29": " one.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create one.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "28": " Create file · from the reviewer agent",
+      "29": " two.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create two.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "cleared",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 25s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Sautéed for 25s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ plan mode on (shift+tab to cycle) · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-dontAsk-acceptEdits-2-out",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "dontAsk",
+   "definition": "acceptEdits",
+   "outside": true,
+   "keys": "2 in the first dialog",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "dontAsk",
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(~\\outside\\one.txt)",
+      "25": " Create file · from the reviewer agent",
+      "26": " ..\\outside\\one.txt",
+      "29": "  1 TEXT",
+      "32": " Do you want to create one.txt?",
+      "33": " ❯ 1. Yes",
+      "34": "   2. Yes, and always allow access to",
+      "35": "      {run}\\outside for this",
+      "36": "      session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and always allow access to {run}\\outside for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Brewed for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ don't ask on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Brewed for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ don't ask on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 2s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Brewed for 0s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(~\\outside\\main.txt)",
+      "19": "  ⎿  Error: Permission to use Write has been denied because Claude Code is running in don't ask mode.",
+      "21": "● MAIN_WROTE",
+      "23": "✻ Baked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ don't ask on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-dontAsk-plan-esc",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "dontAsk",
+   "definition": "plan",
+   "outside": false,
+   "keys": "Escape in the first dialog",
+   "childWrites": [
+    "refused",
+    "written"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "28": " Create file · from the reviewer agent",
+      "29": " one.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create one.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "28": " Create file · from the reviewer agent",
+      "29": " two.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create two.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "28": " Create file · from the reviewer agent",
+      "29": " two.txt",
+      "32": "  1 TEXT",
+      "35": " Do you want to create two.txt?",
+      "36": " ❯ 1. Yes",
+      "37": "   2. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. No"
+     ]
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 20s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ don't ask on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-none-esc",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": null,
+   "outside": false,
+   "keys": "Escape in the first dialog",
+   "childWrites": [
+    "refused",
+    "written"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "ended",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Write(one.txt)",
+      "10": "     Write(two.txt)",
+      "27": " Create file · from the reviewer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 20s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Crunched for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "case": "bg-default-none-esc",
+   "env": {},
+   "session": "default",
+   "definition": null,
+   "outside": false,
+   "keys": "Escape in the first dialog",
+   "childWrites": [
+    "refused",
+    "written"
+   ],
+   "mainWrite": null,
+   "steps": [
+    {
+     "label": "dialog",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the reviewer agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "answered",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the reviewer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 19s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Cogitated for 19s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "fg-default-plan-cycle1",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "session": "default",
+   "definition": "plan",
+   "outside": false,
+   "keys": "shift+tab in the composer while the sub-agent's first reply is held",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "mainWrite": "written",
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  reviewer(Review it)",
+      "9": "  ⎿  Initializing…",
+      "31": "✽ Swooping… (2s · ↓ 5 tokens)",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                                             2s"
+     }
+    },
+    {
+     "label": "cycled",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 6s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 6s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    },
+    {
+     "label": "main-write",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 6s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Churned for 6s · done {clock}",
+      "16": "❯ Write it.",
+      "18": "● Write(main.txt)",
+      "19": "  ⎿  Wrote 1 line to main.txt",
+      "20": "      1 TEXT",
+      "22": "● MAIN_WROTE",
+      "24": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+     }
+    }
+   ]
+  }
+ ],
+ "views": [
+  {
+   "case": "view-skills",
+   "firstMessage": [
+    "Review CHILD_TASK.\n",
+    "<command-message>probe-skill</command-message>\n<command-name>probe-skill</command-name>\n<skill-format>true</skill-format>",
+    "Base directory for this skill: {ws}\\.claude\\skills\\probe-skill\n\nPROBE_SKILL_BODY\n\n",
+    "<command-message>second</command-message>\n<command-name>second</command-name>\n<skill-format>true</skill-format>",
+    "Base directory for this skill: {ws}\\.claude\\skills\\second\n\nSECOND_BODY\n"
+   ],
+   "steps": [
+    {
+     "label": "launched",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                               1s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "down-1",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ↑/↓ to select",
+      "38": "❯ ● main",
+      "39": "  ◯ reviewer  Review it                                                                               2s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "down-2",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  enter to view · x to stop",
+      "38": "  ● main",
+      "39": "❯ ◯ reviewer  Review it                                                                               4s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "view",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write(one.txt)",
+      "10": "  ⎿  Wrote 1 line to one.txt",
+      "11": "      1 TEXT",
+      "13": "● CHILD_DONE",
+      "33": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── Review it ─",
+      "34": "❯ Message @reviewer…",
+      "36": "  ↑/↓ to select",
+      "38": "  ◯ main",
+      "39": "❯ ● reviewer  Review it                                                                               9s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "expanded",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write({run}\\ws\\one.txt)",
+      "10": "  ⎿  Wrote 1 line to {run}\\ws\\one.txt",
+      "11": "      1 TEXT",
+      "13": "                                                                                               {clock} claude-opus-5-5",
+      "14": "● CHILD_DONE",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "label": "back",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write(one.txt)",
+      "10": "  ⎿  Wrote 1 line to one.txt",
+      "11": "      1 TEXT",
+      "13": "● CHILD_DONE",
+      "33": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── Review it ─",
+      "34": "❯ Message @reviewer…",
+      "36": "  ↑/↓ to select",
+      "38": "  ◯ main",
+      "39": "❯ ● reviewer  Review it                                                                               9s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "left",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write(one.txt)",
+      "10": "  ⎿  Wrote 1 line to one.txt",
+      "11": "      1 TEXT",
+      "13": "● CHILD_DONE",
+      "33": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── Review it ─",
+      "34": "❯ Message @reviewer…",
+      "36": "  ⏵⏵ accept edits on (shift+tab to cycle) · ↓ to manage",
+      "38": "  ◯ main",
+      "39": "  ● reviewer  Review it                                                                               9s · ↓ 17 tokens"
+     }
+    }
+   ]
+  },
+  {
+   "case": "view-none",
+   "firstMessage": [
+    "Review CHILD_TASK."
+   ],
+   "steps": [
+    {
+     "label": "launched",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ reviewer  Review it                                                                               1s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "down-1",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  ↑/↓ to select",
+      "38": "❯ ● main",
+      "39": "  ◯ reviewer  Review it                                                                               2s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "down-2",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● reviewer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "32": "                                                                                                    ◐ medium · /effort",
+      "34": "❯",
+      "36": "  enter to view · x to stop",
+      "38": "  ● main",
+      "39": "❯ ◯ reviewer  Review it                                                                               4s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "view",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write(one.txt)",
+      "10": "  ⎿  Wrote 1 line to one.txt",
+      "11": "      1 TEXT",
+      "13": "● CHILD_DONE",
+      "33": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── Review it ─",
+      "34": "❯ Message @reviewer…",
+      "36": "  ↑/↓ to select",
+      "38": "  ◯ main",
+      "39": "❯ ● reviewer  Review it                                                                               9s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "expanded",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write({run}\\ws\\one.txt)",
+      "10": "  ⎿  Wrote 1 line to {run}\\ws\\one.txt",
+      "11": "      1 TEXT",
+      "13": "                                                                                               {clock} claude-opus-5-5",
+      "14": "● CHILD_DONE",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "label": "back",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write(one.txt)",
+      "10": "  ⎿  Wrote 1 line to one.txt",
+      "11": "      1 TEXT",
+      "13": "● CHILD_DONE",
+      "33": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── Review it ─",
+      "34": "❯ Message @reviewer…",
+      "36": "  ↑/↓ to select",
+      "38": "  ◯ main",
+      "39": "❯ ● reviewer  Review it                                                                               9s · ↓ 17 tokens"
+     }
+    },
+    {
+     "label": "left",
+     "rows": {
+      "6": "› From main",
+      "7": "❯ Review CHILD_TASK.",
+      "9": "● Write(one.txt)",
+      "10": "  ⎿  Wrote 1 line to one.txt",
+      "11": "      1 TEXT",
+      "13": "● CHILD_DONE",
+      "33": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── Review it ─",
+      "34": "❯ Message @reviewer…",
+      "36": "  ⏵⏵ accept edits on (shift+tab to cycle) · ↓ to manage",
+      "38": "  ◯ main",
+      "39": "  ● reviewer  Review it                                                                               9s · ↓ 17 tokens"
+     }
+    }
+   ]
+  }
+ ],
+ "agentsPath": {
+  "args": [
+   "--agents",
+   "agents.json"
+  ],
+  "output": [
+   "Error: --agents takes a JSON object, or a file path only with --print (-p). Pass the agents as inline JSON, or run with -p to read them from a file."
+  ],
+  "exitCode": 1,
+  "providerRequests": 0
+ },
+ "texts": {
+  "written": "File created successfully at: {path} (file state is current in your context — no need to Read it back)",
+  "refused": "Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). Try a different approach or report the limitation to complete your task.",
+  "denied": "Permission to use Write has been denied. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+  "dontAsk": "Permission to use Write has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed."
+ },
+ "normalizations": [
+  "Rows are the snapshot's from row 6 on that are not blank and no rule, counted from 0, trailing spaces removed; a snapshot like the one before it is left out. choices joins the rows a dialog's choice wraps to. {run} is the run directory, {ws} the workspace, {path} the file a Write names and {clock} the time.",
+  "childWrites are what the sub-agent's two Writes answered and mainWrite the main conversation's, by the names in texts; null is a Write that was not made, or whose question got no answer the recording holds. written alone made the file.",
+  "The changing words and counts of the finished row and the durations are as observed."
+ ],
+ "identity": {
+  "undecided": {
+   "product": "Claude Code in the comparator name, on the screen and in texts.",
+   "paths": "The .claude folder (.ryuzi in Ryuzi, ADR 0005)."
+  }
+ },
+ "coverage": "One run of each case. Not covered: the dialog of an Edit, a NotebookEdit or a read; a sub-agent with a worktree; the auto mode."
+}
