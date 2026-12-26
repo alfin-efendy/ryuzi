@@ -3,6 +3,8 @@
 //! print mode and tests drive the same use cases; only the Provider adapters and the credential
 //! store differ.
 
+pub mod elsewhere;
+use elsewhere::{Elsewhere, Offers, Route};
 mod inspection;
 pub use inspection::Counts;
 mod mask;
@@ -21,6 +23,7 @@ use crate::domain::action::{Content, ResultBlock, ToolUse};
 use crate::domain::context::{self, Context, Mentioned, SystemBlock};
 use crate::domain::image;
 use crate::domain::model::{self, ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
+use crate::domain::release::Destination;
 use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
 
@@ -679,6 +682,9 @@ impl Inventory {
 /// What it started on ([`Outgoing::start_agent`]) stays its own while the Provider is the same,
 /// whatever the Session changes to meanwhile, a run a message resumes included.
 /// A progress summary shares the turn even when it starts before the first response.
+/// One whose Model is another Provider's goes there alone, on the route a person's yes opened, and
+/// sends nothing without it (ADR 0100). What it has said so far goes back to the Provider it ran
+/// on, also in a run a message resumes.
 #[derive(Clone)]
 pub struct AgentTurn {
     pub id: String,
@@ -686,7 +692,14 @@ pub struct AgentTurn {
     fork: bool,
     model: Option<String>,
     effort: Option<String>,
-    ran: Arc<OnceLock<AgentRoute>>,
+    ran: Arc<OnceLock<(AgentRoute, Route)>>,
+    /// The other Provider's Model chosen for it.
+    to: Option<Arc<Destination>>,
+    /// The route opened for it to a Provider besides the conversation's.
+    route: Arc<OnceLock<Route>>,
+    /// It stands for its short requests that are no part of its conversation
+    /// ([`AgentTurn::helper`]).
+    helper: bool,
 }
 
 /// What a sub-agent's requests go out on: their Model, and the effort level they carry, if any.
@@ -728,6 +741,9 @@ impl AgentTurn {
             model: None,
             effort: None,
             ran: Arc::default(),
+            to: None,
+            route: Arc::default(),
+            helper: false,
         }
     }
 
@@ -748,18 +764,67 @@ impl AgentTurn {
         }
     }
 
-    /// The Model ID chosen for its requests, if any ([`AgentTurn::chosen`]).
-    pub fn model(&self) -> Option<&str> {
-        self.model.as_deref()
+    /// The Model chosen for its requests, if any ([`AgentTurn::chosen`]): its ID, with its
+    /// Provider when that is another one than the conversation's.
+    pub fn model(&self) -> Option<String> {
+        match &self.to {
+            Some(to) => Some(to.model.qualified()),
+            None => self.model.clone(),
+        }
     }
 
     /// What its requests go out on, once it started ([`Outgoing::start_agent`]).
     pub fn ran(&self) -> Option<&AgentRoute> {
-        self.ran.get()
+        self.ran.get().map(|(ran, _)| ran)
+    }
+
+    /// The sub-agent on its chosen Model of another Provider, `to`: it sends nothing until its
+    /// route is opened ([`AgentTurn::go`]).
+    pub(super) fn toward(self, to: Option<Arc<Destination>>) -> Self {
+        Self { to, ..self }
+    }
+
+    /// The Model of another Provider it is to go to.
+    pub(super) fn to(&self) -> Option<&Arc<Destination>> {
+        self.to.as_ref()
+    }
+
+    /// Lets it go on `route`, which a person's yes opened.
+    pub(super) fn go(&self, route: Route) {
+        let _ = self.route.set(route);
+    }
+
+    /// The same sub-agent on `route`, in the place of the one it had.
+    pub(super) fn again_on(&self, route: Route) -> Self {
+        Self {
+            route: Arc::new(OnceLock::from(route)),
+            ..self.clone()
+        }
+    }
+
+    /// The Model whose Provider its own sub-agents' Models are judged on: what it ran on, or the
+    /// Model of another Provider it goes to.
+    pub(super) fn home(&self) -> Option<&ModelRef> {
+        let to = self.to.as_ref().map(|to| &to.model);
+        self.ran().map(|ran| &ran.model).or(to)
+    }
+
+    /// What a request that is no part of its conversation, a WebFetch's, goes out as when its own
+    /// go to another Provider than the Turn's: it stays with them.
+    pub(super) fn helper(&self) -> Option<Self> {
+        self.route.get().map(|_| Self {
+            helper: true,
+            ..self.clone()
+        })
+    }
+
+    /// Whether these are its conversation's requests.
+    pub(super) fn converses(&self) -> bool {
+        !self.helper
     }
 
     /// The same sub-agent for a run a message resumes: its next request is its first again, on
-    /// the Provider and account of the Turn that resumes it.
+    /// the Provider it ran on.
     pub(super) fn fresh(&self) -> Self {
         Self {
             turn: Arc::default(),
@@ -1078,26 +1143,52 @@ impl Outgoing {
         }
     }
 
+    /// The Provider, account and Model that serve `agent` from here: the route a person opened
+    /// for it; else what it ran on before, when that is another Provider than the one that
+    /// answers the Turn, for its conversation goes to no other (a Combo's targets are the
+    /// user's own choice for all of it, ADR 0062); else what answers the Turn. None before a
+    /// Combo's first answer, and while its route to another Provider is not open.
+    fn serving(&self, agent: &AgentTurn) -> Option<(Arc<dyn Provider>, Credential, String)> {
+        let on = |route: &Route, model: &ModelRef| {
+            let (provider, credential) = (route.provider.clone(), route.credential.clone());
+            (provider, credential, model.id.clone())
+        };
+        if let Some(route) = agent.route.get() {
+            return Some(on(route, agent.home()?));
+        }
+        if agent.to.is_some() {
+            return None;
+        }
+        let turn = self.responding()?;
+        match agent.ran.get() {
+            Some((ran, route)) if ran.model.provider != turn.0.id() && !turn.1.combo => {
+                Some(on(route, &ran.model))
+            }
+            _ => Some(turn),
+        }
+    }
+
     /// What the requests of `agent` go out on here: what its first one did, on the same Provider,
     /// else the Model chosen for it or the one that answers the Turn, at the level such a request
     /// carries ([`Provider::effort_sent`]).
     pub fn agent_route(&self, agent: &AgentTurn) -> AgentRoute {
-        let Some((provider, credential, responding)) = self.responder() else {
-            // A Combo that did not answer yet, on which no sub-agent starts.
+        let Some((provider, credential, serving)) = self.serving(agent) else {
+            // A Combo that did not answer yet, on which no sub-agent starts, or a Provider it may
+            // not go to.
             return AgentRoute {
-                model: self.model(),
+                model: agent.home().cloned().unwrap_or_else(|| self.model()),
                 effort: None,
             };
         };
-        let ran = agent.ran.get();
+        let ran = agent.ran();
         if let Some(ran) = ran.filter(|ran| ran.model.provider == provider.id()) {
             return ran.clone();
         }
         // A Model chosen on the Provider it ran on is no ID of another one's.
         let chosen = agent.model.as_deref().filter(|_| ran.is_none());
-        let model = chosen.unwrap_or(responding);
+        let model = chosen.unwrap_or(&serving);
         AgentRoute {
-            effort: level_sent(provider, credential, model, agent.effort.as_deref()),
+            effort: level_sent(&*provider, &credential, model, agent.effort.as_deref()),
             model: ModelRef {
                 provider: provider.id().to_owned(),
                 id: model.to_owned(),
@@ -1109,8 +1200,63 @@ impl Outgoing {
     /// of it is then what its first request carries, whatever the Session changes to before that.
     pub fn start_agent(&self, agent: &AgentTurn) -> AgentRoute {
         let route = self.agent_route(agent);
-        let _ = agent.ran.set(route.clone());
+        if let Some((provider, credential, _)) = self.serving(agent) {
+            let on = Route::new(provider, credential);
+            let _ = agent.ran.set((route.clone(), on));
+        }
         route
+    }
+
+    /// The name of the Model of `route`, a sub-agent's: its ID, with its Provider when that is
+    /// another one than the Turn's.
+    pub fn told(&self, route: &AgentRoute) -> String {
+        let own = route.model.provider == self.answering() || self.credential.combo;
+        match own {
+            true => route.model.id.clone(),
+            false => route.model.qualified(),
+        }
+    }
+
+    /// What `agent` and all it starts go out on: this, or beside it what serves the agent when
+    /// that is another Provider. Nothing of the conversation goes with it.
+    pub fn for_agent(self: &Arc<Self>, agent: &AgentTurn) -> Arc<Outgoing> {
+        match self.serving(agent) {
+            Some(serving) if serving.0.id() != self.answering() => {
+                let lines = self.request.context.system.iter().take(2).cloned();
+                let context = Context {
+                    system: lines.collect(),
+                    ..Context::default()
+                };
+                let mut own = self.beside(serving);
+                own.request.context = Arc::new(context);
+                Arc::new(own)
+            }
+            _ => self.clone(),
+        }
+    }
+
+    /// The Provider that answers the requests of `agent`, or the Turn's without one.
+    pub fn answering_for(&self, agent: Option<&AgentTurn>) -> String {
+        let serving = agent.and_then(|agent| self.serving(agent));
+        serving.map_or_else(
+            || self.answering().to_owned(),
+            |(provider, ..)| provider.id().to_owned(),
+        )
+    }
+
+    /// What serves a request of `agent` now, asked before each one goes (ADR 0075).
+    fn dispatched(
+        &self,
+        agent: &AgentTurn,
+    ) -> Result<(Arc<dyn Provider>, Credential, String), TurnError> {
+        if let Some(route) = agent.route.get() {
+            route.open()?;
+        }
+        let serving = self.serving(agent);
+        serving.ok_or_else(|| match &agent.to {
+            Some(to) => TurnError::Failed(to.unanswered.clone()),
+            None => TurnError::Cut,
+        })
     }
 
     /// The context window of the Model ID `model` on the Provider and account that answer the
@@ -1143,10 +1289,14 @@ impl Outgoing {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
-        let route = agent.map(|agent| self.start_agent(agent));
-        let own = route.as_ref().map(|route| route.model.id.as_str());
-        own.unwrap_or(model).clone_into(&mut request.model);
+        let (provider, credential, model) = match agent {
+            Some(agent) => self.dispatched(agent)?,
+            None => self.responding().ok_or(TurnError::Cut)?,
+        };
+        let (provider, credential) = (&*provider, &credential);
+        let own = agent.filter(|agent| agent.converses());
+        let route = own.map(|agent| self.start_agent(agent));
+        request.model = route.as_ref().map_or(model, |route| route.model.id.clone());
         if agent.is_some_and(|agent| agent.fork) {
             let summary = request.context.compacting;
             request.context = self.request.context.clone();
@@ -1154,7 +1304,7 @@ impl Outgoing {
                 Arc::make_mut(&mut request.context).compacting = true;
             }
         }
-        let turn = match agent {
+        let turn = match own {
             Some(agent) => {
                 let parent = self
                     .turn
@@ -1192,7 +1342,7 @@ impl Outgoing {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let (provider, credential, _) = self.responder().ok_or(TurnError::Cut)?;
+        let (provider, credential, _) = self.dispatched(agent)?;
         let own = self.agent_route(agent).model.id;
         model.unwrap_or(&own).clone_into(&mut request.model);
         let lines = self.request.context.system.iter().take(2);
@@ -1211,8 +1361,8 @@ impl Outgoing {
             .map_or("", |turn| turn.session_id.as_str());
         let turn = RequestTurn::child(parent, "agent-summary").bounded(bounds);
         dispatch(
-            provider,
-            credential,
+            &*provider,
+            &credential,
             &mut request,
             &self.removed_images,
             &mut |_| {},
@@ -1713,6 +1863,8 @@ pub struct Chat {
     context: Arc<Context>,
     /// The Session's; another Session starts with none.
     removed_images: RemovedImages,
+    /// The Session's sub-agents on other Providers; another Session starts with none.
+    elsewhere: Elsewhere,
 }
 
 impl Chat {
@@ -1734,6 +1886,7 @@ impl Chat {
             inventory: None,
             context: Arc::default(),
             removed_images: RemovedImages::default(),
+            elsewhere: Elsewhere::default(),
         }
     }
 
@@ -1748,6 +1901,9 @@ impl Chat {
     }
 
     pub fn set_session_id(&mut self, id: &str) {
+        if self.session_id.as_deref() != Some(id) {
+            self.end_elsewhere(None);
+        }
         self.session_id = Some(id.to_owned());
     }
 
@@ -2187,6 +2343,7 @@ impl Chat {
 
     /// Revocation keeps the account pinned for local logout. Do not pick a different default.
     pub fn lose_access(&mut self, provider: &str) {
+        self.end_elsewhere(Some(provider));
         self.subscriptions.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
@@ -2246,6 +2403,7 @@ impl Chat {
             }
         }
         if active || participating {
+            self.end_elsewhere(Some(provider));
             self.selected_accounts.retain(|(p, _, _)| p != provider);
             self.access.retain(|(p, _)| p != provider);
             self.session.lose(provider);
@@ -2305,6 +2463,8 @@ impl Chat {
         if result.is_err() {
             self.selected_accounts = prior;
         } else {
+            // A yes for the sub-agents was for the account in use then.
+            self.end_elsewhere(Some(provider));
             if changes_recipient {
                 self.session.protect_transfer();
             }
@@ -2413,23 +2573,8 @@ impl Chat {
     /// [`Chat::resolve`] as the chat stands now, for a caller that resolves later on another
     /// thread: a sub-agent's Model in print mode, whose run keeps its Providers.
     pub fn resolver(&self) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
-        let active = self.session.active().map(|model| model.provider.clone());
-        let offers: Vec<(String, Option<Vec<String>>, bool)> = (self.offers().iter())
-            .map(|offer| {
-                let models = offer.models.map(<[String]>::to_vec);
-                (offer.provider.to_owned(), models, offer.connected)
-            })
-            .collect();
-        move |selected| {
-            let offers: Vec<Offer> = (offers.iter())
-                .map(|(provider, models, connected)| Offer {
-                    provider,
-                    models: models.as_deref(),
-                    connected: *connected,
-                })
-                .collect();
-            SelectedModel::parse(selected).resolve(active.as_deref(), &offers)
-        }
+        let offers = Offers::of(self);
+        move |selected| offers.resolve(selected)
     }
 
     /// [`Chat::resolver`] for the sub-agents of a conversation on `main`, the Model of the Turn
@@ -2442,20 +2587,8 @@ impl Chat {
         &self,
         main: &ModelRef,
     ) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
-        let resolve = self.resolver();
-        let main = main.clone();
-        let offers = self.offers();
-        let offer = offers.iter().find(|offer| offer.provider == main.provider);
-        let listed = offer.map(|offer| offer.models.map(<[String]>::to_vec));
-        move |selected| {
-            let member = (listed.as_ref())
-                .and_then(|models| main.family_member(selected, models.as_deref()));
-            match member {
-                Some(member) => Ok(member),
-                None if model::is_family(selected) => Ok(main.clone()),
-                None => resolve(selected),
-            }
-        }
+        let (offers, main) = (Offers::of(self), main.clone());
+        move |selected| offers.for_sub_agent(&main, selected)
     }
 
     /// Who writes the progress summaries of the sub-agents launched on `outgoing` (ADR 0001,

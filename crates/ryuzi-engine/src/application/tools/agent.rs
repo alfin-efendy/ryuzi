@@ -21,18 +21,21 @@ use super::{
     Message, Meta, Notification, Reply, Report, RunningShell, SharedJudgement, Step, Task, Told,
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
+use crate::application::chat::elsewhere::{Denial, Elsewhere};
 use crate::application::chat::{AgentTurn, Request};
 use crate::application::driver::launcher::Transcript;
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::{parsed_entry, Mode, Policy};
+use crate::domain::release::Picked;
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Unfinished, Usage};
 use crate::domain::worktree;
 
 mod denied;
+mod elsewhere;
 mod narrowed;
 mod nesting;
 pub mod observers;
@@ -602,6 +605,10 @@ pub struct Runner {
     defaults: Defaults,
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
     models: Option<Models>,
+    /// Which other Providers its sub-agents may go to ([`Actions::release_subagents`]).
+    elsewhere: Option<Elsewhere>,
+    /// The handle that stops the call these Actions run, for a call that waits for an answer.
+    pub(super) calling: Option<Cancel>,
     /// The limits on sub-agents ([`Actions::set_subagent_limits`]) and the Session's sub-agents
     /// running, and whether the background sub-agent these Actions run waited for its own.
     limits: Limits,
@@ -832,6 +839,7 @@ impl<E: Effects> Actions<E> {
         let mut worker = Self::new(Default::default(), self.places(), effects);
         worker.judgement = child.judgement.clone();
         worker.agents = self.agents.for_worker();
+        worker.agents.judge_models_on(child.turn.home());
         let inbox = child.inbox.clone();
         worker.agents.mail = Some((child.turn.id.clone(), inbox));
         // A nested sub-agent's calls are judged against the Session's live policy too.
@@ -1258,7 +1266,7 @@ impl Child {
                 summaries: None,
                 denials: Vec::new(),
                 usage: Usage::default(),
-                model: self.turn.model().map(str::to_owned),
+                model: self.turn.model(),
                 turn: self.turn.clone(),
                 choices: self.choices.clone(),
                 depth: self.place.depth,
@@ -1516,8 +1524,9 @@ fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// Resolves the Model a sub-agent's call, type or environment names to the Model ID its requests
-/// name, or gives the refusal that `--model` gives for it (ADR 0036).
-pub type Models = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+/// name, with the other Provider they are to go to if they are (ADR 0100), or gives the refusal
+/// that `--model` gives for it (ADR 0036).
+pub type Models = Arc<dyn Fn(&str) -> Result<Picked, String> + Send + Sync>;
 
 /// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE,
 /// RYUZI_SUBAGENT_EFFORT and RYUZI_WORKFLOW_SUBAGENT_MODEL, the comparator's
@@ -1713,6 +1722,12 @@ impl<E: Effects> Actions<E> {
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
     pub fn resolve_subagent_models(&mut self, models: Models) {
         self.agents.models = Some(models);
+    }
+
+    /// Lets the sub-agents go to the other Providers `elsewhere` answers for, a workflow's too.
+    /// Without, none goes to another Provider.
+    pub fn release_subagents(&mut self, elsewhere: Elsewhere) {
+        self.agents.elsewhere = Some(elsewhere);
     }
 
     /// What the Model and effort of a workflow run's agents are chosen from, an ignored model
@@ -2232,13 +2247,13 @@ fn prepare<E: Effects>(
     );
     let model = match (model, actions.agents.models.clone()) {
         (Some(selected), Some(models)) => match models(&selected) {
-            Ok(id) => Some(id),
+            Ok(picked) => Some(picked),
             Err(text) => {
                 actions.agents.stats.failed += 1;
                 return Err(text);
             }
         },
-        (model, _) => model,
+        (model, _) => model.map(Picked::from),
     };
     let own = |_: &&str| !inherit && !actions.agents.defaults.force;
     let choices = Choices {
@@ -2246,7 +2261,7 @@ fn prepare<E: Effects>(
         named: call.text("model").filter(own).map(str::to_owned),
         ..Choices::default()
     };
-    let turn = AgentTurn::chosen(id, model, effort);
+    let turn = turn_on(id, model, effort);
     child.mcp_tools.clear();
     let frame = match teammate {
         true => team::INSTRUCTIONS,
@@ -2315,6 +2330,12 @@ fn prepare<E: Effects>(
         opening: Vec::new(),
         tap: watched,
     })
+}
+
+/// The requests of the sub-agent `id` on the Model `picked`, asking for `effort`.
+fn turn_on(id: String, picked: Option<Picked>, effort: Option<String>) -> AgentTurn {
+    let (model, to) = picked.map_or((None, None), |picked| (Some(picked.id), picked.to));
+    AgentTurn::chosen(id, model, effort).toward(to)
 }
 
 /// Gives the teammate `child` SendMessage outright whatever its type leaves it (chunk-azkw7jhh.js,
@@ -2500,7 +2521,7 @@ impl Template {
         worker.goes_on_after_no = true;
         let started = Instant::now();
         let mut child = Child {
-            turn: AgentTurn::chosen(task_id(started), ready.model, ready.effort),
+            turn: turn_on(task_id(started), ready.model, ready.effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
@@ -3098,6 +3119,7 @@ fn drive<E: Effects>(
                     return send(request);
                 }
                 let conversation = matches!(request, TurnRequest::Conversation(..));
+                let helper = child.turn.helper();
                 let (messages, tools, context, turn) = match request {
                     TurnRequest::Conversation(wire, ..) => {
                         if answered() {
@@ -3129,7 +3151,7 @@ fn drive<E: Effects>(
                         vec![Message::User(prompt.into())],
                         Vec::new(),
                         Arc::default(),
-                        None,
+                        helper.as_ref(),
                     ),
                     TurnRequest::Isolated(..) => unreachable!("sent above"),
                 };
@@ -3506,6 +3528,19 @@ pub(super) fn run_with_questions<E: Effects>(
              with background: true.",
             child.kind
         ));
+    }
+    match elsewhere::released(actions, &child, cancel) {
+        Ok(()) => {}
+        Err(Denial::Refused(text)) => {
+            actions.agents.stats.failed += 1;
+            return refused(text);
+        }
+        Err(Denial::Stopped) => {
+            return Ok((
+                ToolResult::not_run(&call.id, super::REJECTED),
+                Report::Rejected,
+            ))
+        }
     }
     if let Some(name) = teammate {
         // A failed call, which the shell shows under its Agent row (t-tmux, t-iterm2).

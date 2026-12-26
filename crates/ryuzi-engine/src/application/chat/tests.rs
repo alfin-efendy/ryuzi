@@ -3939,8 +3939,9 @@ impl Provider for Levelled {
 
 /// What a sub-agent's requests go out on is told as it is sent: the Model and the effort chosen
 /// for it, weighed against what the Model has, or the Turn's Model at the level in force. It keeps
-/// both when the Session's change, also in the run a message resumes; on another Provider it
-/// takes the Turn's Model.
+/// both when the Session's change, also in the run a message resumes, and goes back to the
+/// Provider it ran on when the Session is on another one (ADR 0100), but for another target of a
+/// Combo, on which it takes the Turn's Model.
 #[test]
 fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
     let sent = Routes::default();
@@ -3995,11 +3996,14 @@ fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
     assert_eq!(route(&outgoing, &plain.fresh()), ["first", "large", "high"]);
     assert_eq!(route(&outgoing, &small.fresh()), ["first", "small", "low"]);
 
-    let elsewhere = Outgoing {
+    // Another Provider answers the Session now.
+    let mut elsewhere = Outgoing {
         provider: provider("second"),
         ..outgoing
     };
     let small = small.fresh();
+    assert_eq!(route(&elsewhere, &small), ["first", "small", "low"]);
+    elsewhere.credential.combo = true;
     assert_eq!(route(&elsewhere, &small), ["second", "other", "high"]);
 }
 

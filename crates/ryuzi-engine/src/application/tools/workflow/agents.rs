@@ -62,6 +62,7 @@ use crate::application::workflow::journal::Entry;
 use crate::application::workflow::{Answer, Settlement};
 use crate::domain::action::ToolUse;
 use crate::domain::json_schema::{check_agent_schema, Fault, Patterns};
+use crate::domain::release::Picked;
 use crate::domain::turn::Usage;
 
 pub use narrowing::{Narrowing, BINDS_NOTHING};
@@ -164,7 +165,7 @@ impl Choice {
     /// ignores ([`Choice::ignored`]) is written to the debug log, whatever it holds
     /// (chunk-dy1shxyf.js, `Workflow agent model`). Refuses a `model` that is no name, and a
     /// name the resolver refuses.
-    fn model(&self, options: Option<&Value>) -> Result<Option<String>, String> {
+    fn model(&self, options: Option<&Value>) -> Result<Option<Picked>, String> {
         let defaults = &self.defaults;
         let called = options.and_then(|options| options.get("model"));
         if let (Some(called), Some(why), Some(log)) = (called, self.ignored(), self.ignored) {
@@ -192,7 +193,7 @@ impl Choice {
         let name = name.filter(|name| !name.eq_ignore_ascii_case("inherit"));
         match (name, &self.models) {
             (Some(name), Some(models)) => models(name).map(Some),
-            (name, _) => Ok(name.map(str::to_owned)),
+            (name, _) => Ok(name.map(|name| Picked::from(name.to_owned()))),
         }
     }
 
@@ -289,7 +290,7 @@ pub struct Attempt {
     pub folder: Option<PathBuf>,
     pub prompt: String,
     pub label: String,
-    pub model: Option<String>,
+    pub model: Option<Picked>,
     pub effort: Option<String>,
     /// Which of the two a named type does not replace.
     pub pinned: Pinned,
@@ -311,7 +312,7 @@ pub struct Attempt {
 pub struct Requested {
     pub narrowing: Arc<Narrowing>,
     /// The Model ID and the effort its requests name when the call or the variables chose them.
-    pub model: Option<String>,
+    pub model: Option<Picked>,
     pub effort: Option<String>,
     /// Which of the two a named type does not replace.
     pub pinned: Pinned,
@@ -401,7 +402,7 @@ pub struct Spawned {
 pub type Waiting = Box<dyn FnOnce() -> Spawned + Send>;
 
 /// The Model ID and the effort a call chose for its attempts' requests.
-type Chosen = (Option<String>, Option<String>);
+type Chosen = (Option<Picked>, Option<String>);
 
 /// Starts an attempt on the Session's shared child runner.
 pub type Start = Arc<dyn Fn(Attempt) -> Waiting + Send + Sync>;
@@ -1008,8 +1009,11 @@ impl Crew {
                 meta[name] = value;
             }
             // A Model the call named is told as it gave it; any other as the one the agent runs
-            // on, marked (workflow-journal-print.json, keys, the third call and the others).
-            meta["model"] = json!(named.as_deref().unwrap_or(agent.model));
+            // on, marked (workflow-journal-print.json, keys, the third call and the others). A
+            // bare name of another Provider's Model is told with that Provider (ADR 0100).
+            let bare = |name: &&str| agent.model.ends_with(&format!("::{name}"));
+            let given = named.as_deref().filter(|name| !bare(name));
+            meta["model"] = json!(given.unwrap_or(agent.model));
             if named.is_none() {
                 meta["modelNotNamed"] = true.into();
             }
@@ -1337,7 +1341,8 @@ impl Crew {
             let mut tally = lock(&self.tally);
             // An agent whose requests got no reply counts under no Model.
             if spawned.usage != Usage::default() {
-                let named = spawned.retyped.unwrap_or_else(|| chosen.0.clone());
+                let named =
+                    (spawned.retyped).unwrap_or_else(|| chosen.0.as_ref().map(Picked::name));
                 match tally.models.iter_mut().find(|(id, _)| *id == named) {
                     Some((_, used)) => *used = std::mem::take(used) + spawned.usage.clone(),
                     None => (tally.models).push((named, spawned.usage.clone())),
@@ -1568,7 +1573,7 @@ impl Callbacks for Agents {
                 prompt: records::preview(&call.prompt[head.as_ref().map_or(0, String::len)..]),
                 // Until its agent starts, the Model the call or a variable chose (`jo`).
                 model: (named.clone())
-                    .or_else(|| chosen.as_ref().ok().and_then(|(model, _)| model.clone()))
+                    .or_else(|| chosen.as_ref().ok()?.0.as_ref().map(Picked::name))
                     .or_else(|| crew.kept.get().and_then(|kept| kept.model.clone())),
                 queued,
                 changed: queued,

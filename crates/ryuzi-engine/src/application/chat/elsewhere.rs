@@ -1,0 +1,384 @@
+//! The Providers besides the conversation's that a person let this Session's sub-agents run on
+//! (ADR 0100). A sub-agent that is to go to another one waits here for the answer, on the thread
+//! its call runs on, and its client draws the question and answers it. The answers live in memory
+//! alone. A yes ends with the Session, and with a logout or another account of its Provider; what
+//! still runs on it then sends nothing more.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, MutexGuard, PoisonError, Weak};
+
+use super::*;
+use crate::application::tools::agent::Models;
+use crate::domain::permission::Mode;
+use crate::domain::release::{Destination, Leaving, Picked, Release, Standing, Verdict};
+
+/// How often a sub-agent that waits for the answer looks whether it was stopped.
+const STEP: Duration = Duration::from_millis(50);
+
+/// A Provider and the credential a sub-agent's requests go there with, until the yes that opened
+/// it ends.
+#[derive(Clone)]
+pub struct Route {
+    pub(super) provider: Arc<dyn Provider>,
+    pub(super) credential: Credential,
+    ended: Arc<AtomicBool>,
+}
+
+impl Route {
+    pub(super) fn new(provider: Arc<dyn Provider>, credential: Credential) -> Route {
+        Route {
+            provider,
+            credential,
+            ended: Arc::default(),
+        }
+    }
+
+    /// Refuses a request once the yes ended: it is asked before each one (ADR 0075).
+    pub(super) fn open(&self) -> Result<(), TurnError> {
+        match self.ended.load(Ordering::SeqCst) {
+            false => Ok(()),
+            true => Err(TurnError::Failed(format!(
+                "The user's consent to send sub-agents to {} has ended, by a logout, another \
+                 account or a new Session. This request was not sent.",
+                self.provider.name()
+            ))),
+        }
+    }
+
+    fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Why a sub-agent does not go: refused, with what its call is told, or stopped as it waited.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Denial {
+    Refused(String),
+    Stopped,
+}
+
+/// Says why a sub-agent's Model is refused, in the client's words.
+pub type Wording = fn(&Refused) -> String;
+
+/// The chat's Providers as a selection is resolved against them, for a caller on another thread:
+/// each one's ID, name and listed Model IDs, and whether the user has access to it.
+#[derive(Clone)]
+pub(super) struct Offers {
+    active: Option<String>,
+    providers: Arc<Vec<Offering>>,
+}
+
+struct Offering {
+    id: String,
+    name: String,
+    models: Option<Vec<String>>,
+    connected: bool,
+}
+
+impl Offers {
+    pub(super) fn of(chat: &Chat) -> Offers {
+        let providers = (chat.offers().iter())
+            .map(|offer| Offering {
+                id: offer.provider.to_owned(),
+                name: chat.name(offer.provider).unwrap_or_default().to_owned(),
+                models: offer.models.map(<[String]>::to_vec),
+                connected: offer.connected,
+            })
+            .collect();
+        Offers {
+            active: chat.session.active().map(|model| model.provider.clone()),
+            providers: Arc::new(providers),
+        }
+    }
+
+    /// [`Chat::resolve`] as the chat stood then.
+    pub(super) fn resolve(&self, selected: &str) -> Result<ModelRef, Unresolved> {
+        let offers: Vec<Offer> = (self.providers.iter())
+            .map(|offering| Offer {
+                provider: &offering.id,
+                models: offering.models.as_deref(),
+                connected: offering.connected,
+            })
+            .collect();
+        SelectedModel::parse(selected).resolve(self.active.as_deref(), &offers)
+    }
+
+    /// The Model `selected` names for a sub-agent of a conversation on `main`
+    /// ([`Chat::subagent_resolver`]).
+    pub(super) fn for_sub_agent(
+        &self,
+        main: &ModelRef,
+        selected: &str,
+    ) -> Result<ModelRef, Unresolved> {
+        let listed = self.providers.iter().find(|p| p.id == main.provider);
+        let member =
+            listed.and_then(|offering| main.family_member(selected, offering.models.as_deref()));
+        match member {
+            Some(member) => Ok(member),
+            None if model::is_family(selected) => Ok(main.clone()),
+            None => self.resolve(selected),
+        }
+    }
+
+    fn name(&self, provider: &str) -> String {
+        let named = self.providers.iter().find(|p| p.id == provider);
+        named.map(|p| p.name.clone()).unwrap_or_default()
+    }
+
+    fn destination(&self, model: ModelRef, wording: Wording) -> Arc<Destination> {
+        let name = self.name(&model.provider);
+        let refused = Refused::Consent {
+            model: model.clone(),
+            name: name.clone(),
+        };
+        Arc::new(Destination {
+            unanswered: wording(&refused),
+            model,
+            name,
+        })
+    }
+
+    /// What resolves the Models of the sub-agents of a conversation on `main`: a Model of another
+    /// Provider comes with where it is.
+    fn models(self, main: ModelRef, wording: Wording) -> Models {
+        Arc::new(move |selected| match self.for_sub_agent(&main, selected) {
+            Ok(model) if model.provider == main.provider => Ok(Picked::from(model.id)),
+            Ok(model) => Ok(Picked {
+                id: model.id.clone(),
+                to: Some(self.destination(model, wording)),
+            }),
+            Err(why) => Err(wording(&Refused::Unresolved(why))),
+        })
+    }
+}
+
+/// The Session's answers about the Providers its sub-agents may go to, and the questions that wait
+/// for one. The chat, the shell and every sub-agent share it.
+#[derive(Clone, Default)]
+pub struct Elsewhere(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    answered: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    /// What the last Turn's sub-agents are readied with.
+    turn: Option<Readied>,
+    /// The Providers a person allowed.
+    allowed: Vec<Route>,
+    /// The questions, each kept by the sub-agents that wait for its answer.
+    questions: Vec<Weak<Question>>,
+    asked: u64,
+}
+
+#[derive(Clone)]
+struct Readied {
+    /// The conversation's own Provider.
+    own: Route,
+    offers: Offers,
+    wording: Wording,
+    /// Whether a person sits at the client.
+    person: bool,
+}
+
+struct Question {
+    release: Release,
+    /// The route a yes opened, or none.
+    answer: OnceLock<Option<Route>>,
+}
+
+impl Question {
+    fn is_for(&self, provider: &str) -> bool {
+        self.answer.get().is_none() && self.release.to.model.provider == provider
+    }
+}
+
+impl State {
+    fn open(&mut self) -> impl Iterator<Item = Arc<Question>> + '_ {
+        self.questions.retain(|question| {
+            let waiting = question.upgrade();
+            waiting.is_some_and(|question| question.answer.get().is_none())
+        });
+        self.questions.iter().filter_map(Weak::upgrade)
+    }
+}
+
+impl Elsewhere {
+    fn state(&self) -> MutexGuard<'_, State> {
+        (self.0.state.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ready(&self, turn: Readied) {
+        self.state().turn = Some(turn);
+    }
+
+    /// What resolves the Models of the sub-agents that a sub-agent on `main` starts: its Model
+    /// families are its own Provider's.
+    pub(in crate::application) fn models_on(&self, main: &ModelRef) -> Option<Models> {
+        let turn = self.state().turn.clone()?;
+        let offers = Offers {
+            active: Some(main.provider.clone()),
+            ..turn.offers
+        };
+        Some(offers.models(main.clone(), turn.wording))
+    }
+
+    /// Where the sub-agent `agent`, which ended, has to be let go again before a message resumes
+    /// it: its conversation goes back to the Provider it ran on and to no other. None on the
+    /// conversation's own Provider, and in a Combo, whose targets the user chose for all of it.
+    pub(in crate::application) fn returning(&self, agent: &AgentTurn) -> Option<Arc<Destination>> {
+        let turn = self.state().turn.clone()?;
+        let ran = &agent.ran()?.model;
+        let own = ran.provider == turn.own.provider.id() || turn.own.credential.combo;
+        let apart = agent.route.get().is_some();
+        (apart || !own).then(|| turn.offers.destination(ran.clone(), turn.wording))
+    }
+
+    /// The route to `to` for the sub-agent `agent` in `mode`, once a person allowed that Provider:
+    /// asks when nobody did yet and waits for the answer until `stopped`. Sub-agents that wait
+    /// for the same Provider share one question.
+    pub(in crate::application) fn reach(
+        &self,
+        to: &Arc<Destination>,
+        agent: Leaving,
+        mode: Mode,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Route, Denial> {
+        let provider = to.model.provider.as_str();
+        let mut state = self.state();
+        let turn = state.turn.as_ref();
+        let own = turn.filter(|turn| turn.own.provider.id() == provider);
+        let allowed = (state.allowed.iter()).find(|route| route.provider.id() == provider);
+        let known = own.map(|turn| &turn.own).or(allowed).cloned();
+        let standing = Standing {
+            own: own.is_some(),
+            allowed: allowed.is_some(),
+            person: turn.is_some_and(|turn| turn.person),
+            mode,
+        };
+        match (standing.verdict(), known) {
+            (Verdict::Goes, Some(route)) => return Ok(route),
+            (Verdict::Asks, _) => {}
+            _ => return Err(Denial::Refused(to.unanswered.clone())),
+        }
+        let open = state.open().find(|question| question.is_for(provider));
+        let question = open.unwrap_or_else(|| {
+            state.asked += 1;
+            let question = Arc::new(Question {
+                release: Release {
+                    id: state.asked,
+                    to: to.clone(),
+                    agent,
+                },
+                answer: OnceLock::new(),
+            });
+            state.questions.push(Arc::downgrade(&question));
+            question
+        });
+        loop {
+            if let Some(answer) = question.answer.get() {
+                return (answer.clone()).ok_or_else(|| Denial::Refused(declined(to)));
+            }
+            if stopped() {
+                return Err(Denial::Stopped);
+            }
+            let waited = self.0.answered.wait_timeout(state, STEP);
+            state = waited.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+
+    /// The question to ask now, if a sub-agent waits for an answer.
+    pub fn question(&self) -> Option<Release> {
+        let question = self.state().open().next();
+        question.map(|question| question.release.clone())
+    }
+
+    /// Answers the question `id`. A yes, with the `route` it opens, holds for its Provider until
+    /// the Session ends; a no for the sub-agents that wait for this answer.
+    fn answer(&self, id: u64, route: Option<Route>) {
+        let mut state = self.state();
+        let Some(asked) = state.open().find(|question| question.release.id == id) else {
+            return;
+        };
+        let _ = asked.answer.set(route.clone());
+        state.allowed.extend(route);
+        self.0.answered.notify_all();
+    }
+
+    /// Ends the yes for `provider`, or for every one without: a question about it is closed as a
+    /// no.
+    fn end(&self, provider: Option<&str>) {
+        let mut state = self.state();
+        let of = |id: &str| provider.is_none_or(|provider| provider == id);
+        state.allowed.retain(|route| {
+            let ends = of(route.provider.id());
+            if ends {
+                route.end();
+            }
+            !ends
+        });
+        // A workflow goes on in the next Session, whose person is asked again.
+        (state.turn).take_if(|turn| provider == Some(turn.own.provider.id()));
+        for question in state.open() {
+            if of(&question.release.to.model.provider) {
+                let _ = question.answer.set(None);
+            }
+        }
+        self.0.answered.notify_all();
+    }
+}
+
+/// What a call is told after a person's no.
+fn declined(to: &Destination) -> String {
+    format!(
+        "The user chose not to send a sub-agent to {} ({}). Nothing was sent. Run the task on a \
+         Model of this conversation's Provider or do it yourself, and name {} again only when the \
+         user asks for it.",
+        to.name,
+        to.model.qualified(),
+        to.name
+    )
+}
+
+impl Chat {
+    /// The answers about the Providers this Session's sub-agents may go to.
+    pub fn elsewhere(&self) -> &Elsewhere {
+        &self.elsewhere
+    }
+
+    /// Readies the sub-agents of a Turn on `outgoing`, refused in the words of `wording`: what
+    /// resolves the Models chosen for them. One of another Provider waits for the answer of the
+    /// `person` at the client; without one it is refused.
+    pub fn agent_models(&self, outgoing: &Outgoing, wording: Wording, person: bool) -> Models {
+        let (provider, credential, _) = outgoing.destination();
+        let offers = Offers::of(self);
+        self.elsewhere.ready(Readied {
+            own: Route::new(provider, credential),
+            offers: offers.clone(),
+            wording,
+            person,
+        });
+        offers.models(outgoing.model(), wording)
+    }
+
+    /// The person's answer to the question `id`: a yes lets this Session's sub-agents go to its
+    /// Provider, on the account in use there now, until the Session ends. Without access to it
+    /// any longer nothing is allowed. The conversation itself is not (ADR 0010).
+    pub fn answer_elsewhere(&self, release: &Release, yes: bool) {
+        let provider = &release.to.model.provider;
+        let route = (yes.then(|| self.route(provider).ok()).flatten())
+            .map(|(provider, credential)| Route::new(provider, credential));
+        self.elsewhere.answer(release.id, route);
+    }
+
+    /// Ends what a person allowed for the sub-agents, on `provider` or on every Provider.
+    pub(super) fn end_elsewhere(&self, provider: Option<&str>) {
+        self.elsewhere.end(provider);
+    }
+}
+
+#[cfg(test)]
+mod tests;

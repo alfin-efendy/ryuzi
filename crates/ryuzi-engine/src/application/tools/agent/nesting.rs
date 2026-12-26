@@ -224,6 +224,7 @@ impl Runner {
             max_turns: self.max_turns,
             defaults: self.defaults.clone(),
             models: self.models.clone(),
+            elsewhere: self.elsewhere.clone(),
             limits: self.limits,
             running: self.running.clone(),
             team: self.team.clone(),
