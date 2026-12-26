@@ -22,8 +22,9 @@ pub(super) const ERROR_PIPE_BUSY: i32 = 231;
 const ERROR_PIPE_CONNECTED: i32 = 535;
 const ERROR_NO_DATA: i32 = 232;
 const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
-/// The longest line either end reads.
-const LONGEST: usize = 1 << 20;
+/// The longest line either end reads. The longest one sent holds the task list of a shell that
+/// hands its Session over.
+const LONGEST: usize = 8 << 20;
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -241,9 +242,14 @@ impl Connection {
         Ok(())
     }
 
-    /// Sends `message` as one line.
+    /// Sends `message` as one line. One the other end would not read is refused as `FileTooLarge`,
+    /// with nothing of it sent.
     pub fn send(&mut self, message: &Value) -> io::Result<()> {
-        self.0.write_all(format!("{message}\n").as_bytes())
+        let line = format!("{message}\n");
+        if line.len() > LONGEST + 1 {
+            return Err(ErrorKind::FileTooLarge.into());
+        }
+        self.0.write_all(line.as_bytes())
     }
 
     /// The next line, read before `deadline`.
@@ -362,6 +368,22 @@ mod tests {
                 started: started - 1
             })
             .is_err());
+    }
+
+    /// A line the other end would not read is not begun, so the connection still takes another.
+    #[test]
+    fn a_message_past_the_longest_line_is_not_sent() {
+        let name = name();
+        let mut listener = Listener::bind(&name).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut client = Connection::connect(&name, deadline).unwrap();
+        let mut server = listener.accept().unwrap();
+        // Its two quotes make it one byte too long.
+        let long = Value::from("a".repeat(LONGEST - 1));
+        let refused = client.send(&long).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
+        client.send(&Value::from("b")).unwrap();
+        assert_eq!(server.receive(deadline).unwrap(), "\"b\"");
     }
 
     /// A line of exactly the longest length is read; one byte more is refused, wherever its end

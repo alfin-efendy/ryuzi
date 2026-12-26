@@ -2472,3 +2472,49 @@ fn a_rule_of_the_launch_deleted_in_the_shell_does_not_go_along() {
     assert!(made("kept") && !made("made"));
     owned.end();
 }
+
+/// A task list longer than a mebibyte goes along whole.
+#[test]
+fn left_takes_a_long_task_list_along() {
+    // Each of these characters takes six bytes of the state.
+    let about = "\u{1}".repeat(180_000);
+    let mut bench = playing(
+        |_| {
+            let task = json!({"subject": "The long task", "description": about});
+            let waits = json!({
+                "command": "until test -f release; do sleep 0.1; done",
+                "description": "Wait for it",
+            });
+            let begun = json!({"taskId": "1", "status": "in_progress"});
+            vec![
+                Reply::Calls(vec![("TaskCreate", task)]),
+                Reply::Calls(vec![("Bash", waits)]),
+                Reply::Calls(vec![("TaskUpdate", begun)]),
+                Reply::Words("LISTED-DONE"),
+            ]
+        },
+        &[],
+    );
+    bench.more = vec![("RYUZI_ENABLE_TODO_TOOLS", "true".into())];
+    let mut steps = vec![ready()];
+    steps.extend(slash("run", "Run it."));
+    steps.push(wait_for("running", "until test -f release"));
+    let more = vec![shell::quick(wait_for("waits", WAITS))];
+    let args = ["--allowedTools", "Bash"];
+    let mut kept = None;
+    let (_, owned) = left_for_the_view(&bench, &args, steps, more, || {
+        let session = idle_or_working(&bench)["sessionId"].clone();
+        let session = session.as_str().unwrap();
+        journal_with(&bench, session, "LISTED-DONE");
+        let file = bench.term.profile.join(format!("tasks/{session}/1.json"));
+        kept = Some(serde_json::from_str::<Value>(&fs::read_to_string(file).unwrap()).unwrap());
+    });
+    let requests = conversations(&bench);
+    assert_eq!(requests.len(), 4);
+    let updated = last_result(&requests[3]);
+    assert!(updated.starts_with("Updated task #1"), "{updated}");
+    let kept = kept.expect("the check ran");
+    assert_eq!(kept["status"], "in_progress");
+    assert!(kept["description"] == about.as_str(), "the description");
+    owned.end();
+}

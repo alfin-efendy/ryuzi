@@ -891,8 +891,8 @@ pub fn kept_wake_up(job: &str) -> Option<Pending> {
 /// with the conversation. Only the user has access to it, and it bears the profile's seal: what
 /// another program wrote there grants the Session nothing (ADR 0089).
 const CARRIED: &str = "carried.json";
-/// The most of it that is read. It came as one line of the control pipe, which is shorter.
-const CARRIED_LIMIT: u64 = 8 * 1024 * 1024;
+/// The most of it that is read: a line of the control pipe, as which it came, and its seal.
+const CARRIED_LIMIT: u64 = 9 << 20;
 
 /// What is sealed of `carried` for the job `job`.
 fn carried_seal(keys: &Keys, job: &str, carried: &Value) -> String {

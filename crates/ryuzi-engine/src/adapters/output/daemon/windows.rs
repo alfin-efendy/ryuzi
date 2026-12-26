@@ -37,6 +37,8 @@ const ERROR_SHARING_VIOLATION: i32 = 32;
 const LINE_WAIT: Duration = Duration::from_secs(5);
 /// A request for a Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";
+/// A launch that is longer than the service reads.
+const TOO_LARGE: &str = "what goes along with it is larger than the background service takes";
 /// A job whose record names another Session than its conversation or its worker (ADR 0089).
 const OTHER_SESSION: &str = "the job and its conversation name different Sessions";
 /// How long the service stays without a Session once it has had one (chunk-ff125bag.js `Gt`).
@@ -165,6 +167,9 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
         Ok(answered) => answered,
         Err(error) if error.kind() == io::ErrorKind::TimedOut => {
             return Err(Failure::NoAcknowledgement)
+        }
+        Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+            return Err(Failure::Refused(TOO_LARGE.into()))
         }
         Err(error) => return Err(Failure::Unreachable(error)),
     };
@@ -2437,6 +2442,28 @@ mod tests {
         launch.options.remove(0);
         let result = requested_launch(&launch.to_json());
         assert!(result.is_err_and(|reason| reason.contains("options")));
+    }
+
+    /// The service would close the connection on a launch it does not read to its end, and the
+    /// shell could only say that the pipe broke.
+    #[test]
+    fn a_launch_longer_than_the_service_reads_says_so() {
+        let scratch = Scratch::new("long-launch");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let _service = Listener::bind(&keys.pipe("control")).unwrap();
+        let pid = std::process::id();
+        let holder = json!({"pid": pid, "procStartFt": process::started(pid)});
+        write_json(&profile.lock(), &holder).unwrap();
+        let mut launch = launch();
+        launch.prompt = Some("a".repeat(8 << 20));
+        let refused = dispatch(&profile, &launch).err();
+        assert!(
+            matches!(&refused, Some(Failure::Refused(why)) if why == TOO_LARGE),
+            "{refused:?}"
+        );
     }
 
     #[test]
