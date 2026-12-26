@@ -696,6 +696,15 @@ fn config_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Makes a relative `RYUZI_CONFIG_DIR` the whole path it names from the launch's folder: the
+/// process can move to a git worktree later. Called before another thread starts.
+pub fn keep_config_dir() {
+    let named = config_dir().filter(|dir| dir.is_relative());
+    if let Some(Ok(dir)) = named.map(std::path::absolute) {
+        env::set_var("RYUZI_CONFIG_DIR", dir);
+    }
+}
+
 /// The user's home directory: `USERPROFILE` on Windows and `HOME` elsewhere.
 pub fn home_dir() -> Option<PathBuf> {
     #[cfg(any(test, feature = "testing"))]

@@ -203,22 +203,36 @@ fn holds(folder: &str, dir: &str) -> bool {
             .is_some_and(|(folder, dir)| background::within(&folder, &dir))
 }
 
-/// The live Session that works in the folder `path` or below it, as the refusal describes it.
-fn occupant(profile: &Profile, path: &str) -> Option<String> {
+/// The live Sessions that work in the folder `path` or below it.
+fn working_in(profile: &Profile, path: &str) -> Vec<Value> {
     (profile.live_registrations().into_iter())
         .filter(|record| matches!(record["kind"].as_str(), Some("interactive" | "bg")))
-        .find(|record| {
+        .filter(|record| {
             let cwd = record["cwd"].as_str();
             cwd.is_some_and(|cwd| holds(path, cwd))
         })
-        .map(|record| match record["jobId"].as_str() {
-            Some(job) if record["kind"] == "bg" => {
-                format!("background session {job}, pid {}", record["pid"])
-            }
-            _ => format!(
-                "pid {}, {}",
-                record["pid"],
-                record["kind"].as_str().unwrap_or_default()
-            ),
-        })
+        .collect()
+}
+
+/// Whether a live Session of another process works in the folder `path` or below it. One that
+/// entered a worktree with `path` has no lock there. Print mode registers no Session.
+pub(in crate::adapters::output) fn shared(path: &Path) -> bool {
+    let own = std::process::id();
+    let sessions = Profile::current().map(|profile| working_in(&profile, &path.to_string_lossy()));
+    let mut sessions = sessions.into_iter().flatten();
+    sessions.any(|record| record["pid"] != own)
+}
+
+/// The live Session that works in the folder `path` or below it, as the refusal describes it.
+fn occupant(profile: &Profile, path: &str) -> Option<String> {
+    (working_in(profile, path).into_iter().next()).map(|record| match record["jobId"].as_str() {
+        Some(job) if record["kind"] == "bg" => {
+            format!("background session {job}, pid {}", record["pid"])
+        }
+        _ => format!(
+            "pid {}, {}",
+            record["pid"],
+            record["kind"].as_str().unwrap_or_default()
+        ),
+    })
 }

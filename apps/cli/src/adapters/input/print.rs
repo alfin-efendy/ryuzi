@@ -28,6 +28,7 @@ use super::selection;
 use super::session::{self, Opened};
 use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::commands as output_commands;
+use crate::adapters::output::git::worktree::resuming as worktrees;
 use crate::adapters::output::hooks::Commands;
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{daemon, files, journal, process, profile, temporary};
@@ -57,6 +58,7 @@ use crate::domain::session::{Denied, Entrypoint, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
+use crate::domain::worktree::{self, resuming};
 use records::{Prompt, Records, StateEvents};
 
 pub(super) const NO_INPUT: &str =
@@ -221,11 +223,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
         if let Some(prepare) = self.prepare.take() {
             prepare();
         }
-        let (root, mode) = {
+        let (root, mode, judgement) = {
             let actions = self.actions();
             (
                 actions.places().root().map(Path::to_path_buf),
                 actions.mode(),
+                actions.judgement(),
             )
         };
         let mut notes = Vec::new();
@@ -236,7 +239,8 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                 let commands =
                     std::mem::replace(&mut self.session.hooks, Box::new(Commands::default()));
                 self.tool_context = Some(ToolContext {
-                    hooks: SessionHooks::new(commands, data, cwd.to_owned(), &session.id),
+                    hooks: SessionHooks::new(commands, data, cwd.to_owned(), &session.id)
+                        .following(judgement),
                     transcript,
                     prompt_id: String::new(),
                     effort: options.limits.effort.clone(),
@@ -806,9 +810,40 @@ impl Launch {
         temporary::create_directory();
         let message = session::refused(&session::Refusal::NoSuchId(id.clone()));
         if matches!(self.options.output, OutputFormat::StreamJson) {
-            records::missing_resume(id, &message);
+            records::failed_resume(id, &message, Some("resume_target_not_found"));
         }
         Err(message)
+    }
+
+    /// The worktree a resumed Session goes back to from `workspace`, if it ended in one. One that
+    /// is gone is reported and the run goes on without it; the run ends beside one the Session
+    /// does not enter (fixtures/background/worktree-resume-print.json, print-gone, print-plain
+    /// and print-link-out).
+    pub fn worktree(&mut self, workspace: &Path) -> Result<Option<worktree::Session>, ExitCode> {
+        let Some(Ok(session)) = &mut self.session else {
+            return Ok(None);
+        };
+        let Some(stay) = session.reopened.worktree.take() else {
+            return Ok(None);
+        };
+        let out = match worktrees::start(stay, workspace) {
+            resuming::Start::In(entered) => return Ok(Some(entered)),
+            resuming::Start::Out(out) => out,
+        };
+        if out.clears() {
+            let cleared = session.recorder.worktree(None);
+            cleared.map_err(|error| cli::refuse(&error, 1))?;
+        }
+        let message = out.in_print();
+        if !out.ends_print() {
+            cli::report(message);
+            return Ok(None);
+        }
+        temporary::create_directory();
+        if matches!(self.options.output, OutputFormat::StreamJson) {
+            records::failed_resume(&session.id, &message, None);
+        }
+        Err(cli::refuse(&message, 1))
     }
 
     /// The journal `-c` or `--resume` opened, for the Session's assembly to hold; a refusal

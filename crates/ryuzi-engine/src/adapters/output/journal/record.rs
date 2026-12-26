@@ -130,6 +130,7 @@ pub(super) fn record_from(record: &Map<String, Value>) -> Option<Record> {
                 elapsed_ms: record.get("durationMs")?.as_u64()?,
                 clock: record.get("clock")?.as_str()?.to_owned(),
             },
+            "informational" => Record::Notice(record.get("content")?.as_str()?.to_owned()),
             "pictures_removed" => Record::PicturesRemoved {
                 notice: record.get("content")?.as_str()?.to_owned(),
                 removal: crate::domain::image::Removal {

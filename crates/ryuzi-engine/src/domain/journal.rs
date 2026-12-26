@@ -218,6 +218,9 @@ pub enum Record {
         notice: String,
         removal: Removal,
     },
+    /// What the shell said to the person outside a Turn, as of a worktree that is gone. It enters
+    /// no Conversation History.
+    Notice(String),
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
     /// A sent request failed. Its diagnostic closes the Turn without adding a message.
@@ -258,6 +261,8 @@ pub struct Reopened {
     pub route: Option<String>,
     /// Tasks read back from the Session's task files, in ascending ID order.
     pub tasks: Vec<serde_json::Value>,
+    /// The worktree the Session was in when it ended. A fork begins without it.
+    pub worktree: Option<super::worktree::resuming::Stay>,
 }
 
 /// A restore inside the kept suffix keeps surviving prefix summaries. Each
@@ -296,6 +301,7 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
                 | Record::TurnEnded { .. }
                 | Record::PermissionMode { .. }
                 | Record::PicturesRemoved { .. }
+                | Record::Notice(_)
         ) && !matches!(r, Record::RewindSummary(b) if b.before && b.cut.is_some())
     });
     let repairs = if matches!(
@@ -330,6 +336,7 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
         repairs,
         route,
         tasks: Vec::new(),
+        worktree: None,
     }
 }
 
@@ -482,7 +489,8 @@ fn project(
             }
             Record::PermissionMode { .. }
             | Record::TurnError { .. }
-            | Record::PicturesRemoved { .. } => continue,
+            | Record::PicturesRemoved { .. }
+            | Record::Notice(_) => continue,
             Record::PlanWrite(message, _)
             | Record::PlanInterruption(message)
             | Record::PlanExit { message, .. }

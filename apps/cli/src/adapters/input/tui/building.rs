@@ -488,11 +488,6 @@ pub(super) fn session<P: Profile>(
         .as_ref()
         .map(|skills| skills.catalog.clone())
         .unwrap_or_default();
-    let shown = if hides_path(&std::env::var("RYUZI_HIDE_CWD").unwrap_or_default()) {
-        String::new()
-    } else {
-        view::shown_workspace(&workspace, home.as_deref())
-    };
     let save: Save = Box::new(move |edit| {
         let file = settings::user_settings_file().ok_or("No user settings folder.")?;
         edit.save(&file)
@@ -651,6 +646,7 @@ pub(super) fn session<P: Profile>(
         conversation.found_job(&opened.id, record);
     }
     let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
+    let launched_into = launch.worktree.clone();
     if let Some(worktree) = launch.worktree {
         startup_actions
             .lock()
@@ -703,12 +699,8 @@ pub(super) fn session<P: Profile>(
         hold,
     );
     if let Some(data) = profile::data_dir() {
-        conversation.hooks = Some(ToolHooks::new(
-            assembled.hooks,
-            data,
-            workspace.clone(),
-            &opened.id,
-        ));
+        let hooks = ToolHooks::new(assembled.hooks, data, workspace.clone(), &opened.id);
+        conversation.hooks = Some(hooks.following(judgement.clone()));
     }
     conversation.memory = memory::Memory::new(&workspace, assembled.instructions);
     if let Some(provider) = conversation.transfer_target(&opened.reopened) {
@@ -725,8 +717,19 @@ pub(super) fn session<P: Profile>(
             }
         }
     }
+    // -w names the worktree before the one the Session was in.
+    let notice = match launched_into {
+        Some(_) => None,
+        None => conversation.back_to_worktree(&mut opened, &workspace),
+    };
+    let shown = shown_folder(
+        &conversation
+            .moved_folder()
+            .unwrap_or_else(|| workspace.clone()),
+    );
     conversation.set_classic(renderer == Renderer::Classic);
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
+    transcript.extend(notice);
     conversation.take_over_wake_up(&opened.reopened.history, &mut transcript);
     transcript.extend(mcp_notices.into_iter().map(Entry::Notice));
     if handed {
@@ -821,6 +824,8 @@ pub(super) fn session<P: Profile>(
         housekeeping: Some(housekeeping(&workspace)),
         queue: Default::default(),
         workspace,
+        trusted: true,
+        launched_into,
         session: opened.id,
         permissions,
         approved: added,
@@ -1074,6 +1079,14 @@ pub(super) fn approved_with(
         let _ = profile::record_key_response(&print, approved);
     }
     Ok(Ok(approved))
+}
+
+/// The folder the header shows.
+pub(super) fn shown_folder(folder: &Path) -> String {
+    if hides_path(&std::env::var("RYUZI_HIDE_CWD").unwrap_or_default()) {
+        return String::new();
+    }
+    view::shown_workspace(folder, profile::home_dir().as_deref())
 }
 
 /// Whether `RYUZI_HIDE_CWD` hides the header's path. The reference reads CLAUDE_CODE_HIDE_CWD as
