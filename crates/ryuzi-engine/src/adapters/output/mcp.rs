@@ -1532,7 +1532,7 @@ enum Transport {
         protocol: Box<StdioProtocol>,
         process: Owner,
     },
-    Http(Arc<Mutex<Protocol<http::Session>>>),
+    Http(Arc<Mutex<Option<Protocol<http::Session>>>>),
 }
 
 /// The Peer's hold on its server's process. A call that runs apart holds the process too: the

@@ -209,12 +209,13 @@ pub(super) struct Session {
     cancel: Cancel,
     /// A call runs here apart, so that its stop says it was aborted.
     apart: bool,
-    /// A call's hold: the session it was taken from ([`call`]).
-    home: Option<Home>,
+    /// A call's hold: its server's session ([`take_part`]).
+    home: Home,
 }
 
 /// The session of a server, which its calls share but do not keep: it ends with its [`Peer`].
-type Home = Weak<Mutex<Protocol<Session>>>;
+/// None while the next one opens ([`renew`]).
+type Home = Weak<Mutex<Option<Protocol<Session>>>>;
 
 /// The independent GET stream: held unread, read for list changes, or read for the legacy
 /// transport's answers. Each only keeps the stream open until it is dropped.
@@ -294,7 +295,7 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
         answer: None,
         cancel: Cancel::default(),
         apart: false,
-        home: None,
+        home: Home::new(),
     })
 }
 
@@ -433,7 +434,7 @@ pub(super) fn connect(
         Peer {
             launch: None,
             info,
-            transport: Transport::Http(Arc::new(Mutex::new(protocol))),
+            transport: Transport::Http(Arc::new(Mutex::new(Some(protocol)))),
             relisted: None,
             apart: Default::default(),
         },
@@ -512,26 +513,61 @@ pub(super) fn call(
     cancel: Option<&Cancel>,
     apart: bool,
 ) -> (Result<CallResult, Error>, Option<Vec<Tool>>) {
-    let given_up = || (Err(Error::Failed(CANCELLED.into())), None);
-    if apart && cancel.is_some_and(Cancel::is_cancelled) {
-        return given_up();
-    }
-    let Some(session) = home.upgrade() else {
-        return given_up();
+    let cancel = cancel.cloned().unwrap_or_default();
+    let Some(mut held) = take_part(home, &cancel, None) else {
+        return (Err(Error::Failed(CANCELLED.into())), None);
     };
-    let mut held = lock(&session).hold(home);
-    drop(session);
-    held.io.cancel = cancel.cloned().unwrap_or_default();
     held.io.apart = apart;
     let result = held.call_http(name, arguments, tool_use_id);
     let result = result.map_err(|error| held.io.mask(error));
     let result = result.map(|result| cleaned(result, |text| held.io.clean(text)));
     // A session that failed (401 or 403, or no reconnect) gives none.
     let relisted = held.io.relisted.after_call(held.io.live());
-    if let Some(session) = home.upgrade() {
-        lock(&session).io.settle(held.io);
+    if let Some(server) = home.upgrade() {
+        if let Some(session) = &mut *lock(&server) {
+            session.io.settle(held.io);
+        }
     }
     (result, relisted)
+}
+
+/// A hold on the server's session for a call that follows `cancel`. It waits while the next
+/// session opens, and while the one that `ended` for the call still stands. None once `cancel` is
+/// set or the server is gone.
+fn take_part(
+    home: &Home,
+    cancel: &Cancel,
+    ended: Option<&Arc<AtomicU64>>,
+) -> Option<Protocol<Session>> {
+    while !cancel.is_cancelled() {
+        let server = home.upgrade()?;
+        let mut session = lock(&server);
+        let stands = |session: &&mut Protocol<Session>| {
+            ended.is_none_or(|ended| !Arc::ptr_eq(&session.io.ids, ended))
+        };
+        if let Some(session) = session.as_mut().filter(stands) {
+            let mut held = session.hold(home);
+            held.io.cancel = cancel.clone();
+            return Some(held);
+        }
+        drop(session);
+        drop(server);
+        thread::sleep(PIPE_POLL);
+    }
+    None
+}
+
+/// Opens a session in the place of the one whose requests took their IDs from `ended`, unless
+/// another call had that done.
+fn renew(home: &Home, ended: &Arc<AtomicU64>) {
+    let Some(server) = home.upgrade() else {
+        return;
+    };
+    let over = lock(&server).take_if(|session| Arc::ptr_eq(&session.io.ids, ended));
+    if let Some(mut session) = over {
+        session.reconnect();
+        *lock(&server) = Some(session);
+    }
 }
 
 impl Session {
@@ -561,7 +597,7 @@ impl Session {
             answer: None,
             cancel: Cancel::default(),
             apart: false,
-            home: None,
+            home: Home::new(),
         }
     }
 
@@ -1411,7 +1447,7 @@ impl Protocol<Session> {
         let mut io = self.io.fork();
         io.post = self.io.post.take();
         io.relist = std::mem::take(&mut self.io.relist);
-        io.home = Some(home.clone());
+        io.home = home.clone();
         Self {
             io,
             next_id: self.next_id,
@@ -1419,24 +1455,21 @@ impl Protocol<Session> {
         }
     }
 
-    /// Starts a session in the place of the one that ended. A call's hold starts its server's,
-    /// unless another call did, and takes part in that.
+    /// Takes part in the session after the call's own, which ended. That one opens on a thread of
+    /// its own: a server that does not answer holds up no other call, and each call that waits for
+    /// the session is given up at its own cancel.
+    fn rejoin(&mut self) -> Result<(), Error> {
+        let (home, ended) = (self.io.home.clone(), self.io.ids.clone());
+        thread::Builder::new().spawn(move || renew(&home, &ended))?;
+        let next = take_part(&self.io.home, &self.io.cancel, Some(&self.io.ids));
+        let mut next = next.ok_or_else(|| Error::Failed(CANCELLED.into()))?;
+        next.io.apart = self.io.apart;
+        *self = next;
+        Ok(())
+    }
+
+    /// Starts a session in the place of the one that ended.
     fn reconnect(&mut self) {
-        if let Some(home) = self.io.home.clone() {
-            let Some(session) = home.upgrade() else {
-                self.io.failed = true;
-                return;
-            };
-            let mut session = lock(&session);
-            if Arc::ptr_eq(&session.io.ids, &self.io.ids) {
-                session.reconnect();
-            }
-            let mut held = session.hold(&home);
-            held.io.cancel = self.io.cancel.clone();
-            held.io.apart = self.io.apart;
-            *self = held;
-            return;
-        }
         self.io.close();
         self.next_id = 0;
         self.io.first_request = true;
@@ -1480,7 +1513,7 @@ impl Protocol<Session> {
         let relist = std::mem::take(&mut self.io.relist);
         let expired = matches!(result, Err(Error::Http(Fault::SessionExpired)));
         if expired {
-            self.reconnect();
+            self.rejoin()?;
             if !self.io.failed && self.io.id.is_some() {
                 // The server refused the request for lack of a session before running
                 // the tool, so it is safe to repeat this call once.
@@ -1532,7 +1565,7 @@ impl Protocol<Session> {
             // The stream stays, for the calls beside this one.
             Err(error) if self.io.config.legacy => return Err(error),
             Err(_) => {
-                self.reconnect();
+                self.rejoin()?;
                 self.io.relist = true;
                 format!("The connection to MCP server {server:?} was closed because a message from the server was too large or could not be parsed, so the result of tool {name:?} was not read. The tool may have run: check whether it did before running it again. If its result may have been too large, ask for less data when you run it again.")
             }
@@ -1585,7 +1618,7 @@ mod tests {
             answer: None,
             cancel: Cancel::default(),
             apart: false,
-            home: None,
+            home: Home::new(),
         }
     }
 
@@ -2600,15 +2633,16 @@ mod tests {
         }
     }
 
-    fn protocol(peer: &Peer) -> std::sync::MutexGuard<'_, Protocol<Session>> {
-        let Transport::Http(protocol) = &peer.transport else {
+    /// What `read` gives of the server's session.
+    fn session_of<R>(peer: &Peer, read: impl FnOnce(&Session) -> R) -> R {
+        let Transport::Http(session) = &peer.transport else {
             unreachable!()
         };
-        lock(protocol)
+        read(&lock(session).as_ref().unwrap().io)
     }
 
     fn relisted_names(peer: &Peer) -> Option<Vec<String>> {
-        protocol(peer).io.relisted.names()
+        session_of(peer, |session| session.relisted.names())
     }
 
     /// A notification right after the initialize answer, on the GET stream as soon as it opens,
@@ -2684,9 +2718,11 @@ mod tests {
         for stream in lock(&server.streams).iter() {
             stream.shutdown(std::net::Shutdown::Write).unwrap();
         }
-        wait(|| match &protocol(&peer).io.stream {
-            Some(Stream::Read(watch)) => watch.reader.as_ref().unwrap().is_finished(),
-            _ => panic!("no stream is read"),
+        wait(|| {
+            session_of(&peer, |session| match &session.stream {
+                Some(Stream::Read(watch)) => watch.reader.as_ref().unwrap().is_finished(),
+                _ => panic!("no stream is read"),
+            })
         });
         release.store(true, Ordering::SeqCst);
         wait(|| relisted_names(&peer).is_some_and(|names| names.len() == 3));
@@ -2859,7 +2895,7 @@ mod tests {
             assert!(peer.relisted.is_none(), "{late}");
             // The held listing is answered at the 401; give its list time to arrive.
             thread::sleep(Duration::from_millis(300));
-            protocol(&peer).io.relisted.store(Vec::new());
+            session_of(&peer, |session| session.relisted.store(Vec::new()));
             assert!(relisted_names(&peer).is_none(), "{late}");
             assert!(peer.call_tool("echo", json!({}), "t2").is_err(), "{late}");
             assert!(peer.relisted.is_none(), "{late}");
@@ -3060,6 +3096,85 @@ mod tests {
         assert_eq!(sent(&server, "tools/call").len(), 5);
     }
 
+    /// While a server leaves the opening of its next session unanswered, no other call is held up:
+    /// one that waits in the session that ended is answered, and one that waits for the next
+    /// session, or found that the last one ended, is stopped alone, without a word to the server.
+    /// The next session serves the calls after them.
+    #[test]
+    fn no_call_is_held_up_while_the_next_session_opens() {
+        let flag = || Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (answer, open) = (flag(), flag());
+        let (answered, opened) = (answer.clone(), open.clone());
+        let sessions = AtomicU64::new(0);
+        let server = Streams::start(
+            false,
+            Box::new(move |message, session| match message["method"].as_str() {
+                Some("initialize") => {
+                    let n = sessions.fetch_add(1, Ordering::SeqCst) + 1;
+                    if n == 2 {
+                        until(&opened);
+                    }
+                    standard(message, &format!("s{n}"), &[]).unwrap()
+                }
+                Some("tools/call") => {
+                    let (text, answer) = echoed(message);
+                    if session == Some("s1") && text == "expired" {
+                        return Reply::NotFound;
+                    }
+                    if session == Some("s1") {
+                        until(&answered);
+                    }
+                    Reply::Json(answer, None)
+                }
+                _ => standard(message, "", &["echo"]).unwrap(),
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        let (own, other) = (Cancel::default(), Cancel::default());
+        let beside = start(&mut peer, ("t1", "beside"), &other);
+        wait(|| sent(&server, "tools/call").len() == 1);
+        let expired = start(&mut peer, ("t2", "expired"), &own);
+        wait(|| sent(&server, "initialize").len() == 2);
+        let waiting = start(&mut peer, ("t3", "waiting"), &own);
+        answer.store(true, Ordering::SeqCst);
+        assert_eq!(text(&beside), Ok(json!("ECHO:beside")));
+        own.stop();
+        for stopped in [&expired, &waiting] {
+            assert_eq!(text(stopped), Err("MCP call cancelled".to_owned()));
+        }
+        let later = start(&mut peer, ("t4", "later"), &other);
+        open.store(true, Ordering::SeqCst);
+        assert_eq!(text(&later), Ok(json!("ECHO:later")));
+        assert_eq!(sent(&server, "initialize").len(), 2);
+        assert_eq!(sent(&server, "tools/call").len(), 3);
+        assert!(sent(&server, "notifications/cancelled").is_empty());
+    }
+
+    /// A server that opens no session after one that expired has failed: the call that found it so
+    /// says why, and no later call is sent.
+    #[test]
+    fn a_server_that_opens_no_next_session_has_failed() {
+        let sessions = AtomicU64::new(0);
+        let server = Streams::start(
+            false,
+            Box::new(move |message, _| match message["method"].as_str() {
+                Some("initialize") if sessions.fetch_add(1, Ordering::SeqCst) > 0 => {
+                    Reply::Status(500)
+                }
+                Some("tools/call") => Reply::NotFound,
+                _ => standard(message, "s1", &["echo"]).unwrap(),
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        let cancel = Cancel::default();
+        for why in ["session expired (HTTP 404)", "failed"] {
+            let started = start(&mut peer, ("t1", "one"), &cancel);
+            assert_eq!(text(&started), Err(format!("MCP server \"peer\" {why}")));
+        }
+        assert_eq!(sent(&server, "initialize").len(), 2);
+        assert_eq!(sent(&server, "tools/call").len(), 1);
+    }
+
     /// mcp-move-servers-120x40.json, http-default and http-events-default: a call without a
     /// `timeout` of its server waits only so long for the head of its response, and then for its
     /// answer without a limit. Nothing is sent to the server about a call that found none.
@@ -3153,7 +3268,7 @@ data: /mcp
             assert!(last.0.try_recv().is_err(), "the last call goes on");
             let beside = start_sent(&server, &mut peer, "t5", &other);
             if reset {
-                protocol(&peer).io.answers.end(Fault::Dropped);
+                session_of(&peer, |session| session.answers.end(Fault::Dropped));
             } else {
                 let stream = lock(&server.streams).pop().unwrap();
                 stream.shutdown(std::net::Shutdown::Both).unwrap();
