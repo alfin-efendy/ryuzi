@@ -1361,7 +1361,9 @@ impl<E: Effects> Actions<E> {
                     .into(),
             );
         };
-        if lock(&pairing.state).stopped {
+        // Held until the report waits: one that /clear retires meanwhile leaves none behind.
+        let state = lock(&pairing.state);
+        if state.stopped {
             return refused(
                 "Your observer pairing is not armed (stopped, retired, or never installed). The \
                  report was not delivered."
@@ -1612,6 +1614,73 @@ mod tests {
         assert!(anew
             .iter()
             .all(|new| watching.iter().all(|old| old.id != new.id)));
+    }
+
+    /// Leaving the Session stops its observers: a delivery that runs is cut, what waits for them
+    /// and their reports are dropped, and a report made since then is refused.
+    #[test]
+    fn leaving_the_session_stops_its_observers() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        let turn = |actions: &mut Actions<&mut Memory>| {
+            actions.observed_turn_begins(&Message::User("Task".into()), true);
+            actions.observed_turn_ends("completed");
+        };
+        turn(&mut actions);
+        let watching: Vec<_> = deliveries.try_iter().collect();
+        let mut memories = [Memory::default(), Memory::default()];
+        let cancels: Vec<Cancel> = (watching.iter().zip(&mut memories))
+            .map(|(observer, memory)| observer.next(&observing, memory).unwrap().2)
+            .collect();
+        turn(&mut actions);
+        let mut other = Memory::default();
+        let mut reporter = Actions::new(Default::default(), places(), &mut other);
+        reporter.agents.observing = Some(observing.clone());
+        reporter.agents.watching = Some(watching[0].clone());
+        let advise = call("r", "ObserverReport", r#"{"report":"LOOK"}"#);
+        assert!(!reporter
+            .observer_report(&advise)
+            .content
+            .contains("not armed"));
+
+        actions.leave_session();
+        assert!(cancels.iter().all(Cancel::is_cancelled));
+        assert!(reporter
+            .observer_report(&advise)
+            .content
+            .contains("not armed"));
+        assert!(actions.notification_batch().is_empty() && !observing.has_main_report());
+        assert!(observing.rows().is_empty());
+        for observer in &watching {
+            assert_eq!(digest(observer, &observing), None);
+        }
+        assert!(!observing.busy() && deliveries.try_recv().is_err());
+    }
+
+    /// An interrupted Turn's digest ends with the line the conversation keeps of it, and why it
+    /// ended (observer-review-print.json, print-interrupt and print-interrupt-tool).
+    #[test]
+    fn an_interrupted_turns_digest_says_so() {
+        for (reason, line) in [
+            ("aborted_streaming", "[Request interrupted by user]"),
+            (
+                "aborted_tools",
+                "[Request interrupted by user for tool use]",
+            ),
+        ] {
+            let mut memory = Memory::default();
+            let (mut actions, observing, deliveries) = lead(&mut memory);
+            actions.observed_turn_begins(&Message::User("Task".into()), true);
+            actions.observed_turn_ends(reason);
+            let observer = deliveries.try_recv().unwrap();
+            let digest = digest(&observer, &observing).unwrap();
+            let nonce = digest.split('"').nth(1).unwrap();
+            let end = format!(
+                "\n\n<user-message nonce=\"{nonce}\">\n{line}\n</user-message>\n\n\
+                 <turn-ended nonce=\"{nonce}\" reason=\"{reason}\" />\n</lead-activity>\n\n"
+            );
+            assert!(digest.contains(&end), "{digest}");
+        }
     }
 
     /// What a report is told as names the observer again, with what is shown of it, and other
