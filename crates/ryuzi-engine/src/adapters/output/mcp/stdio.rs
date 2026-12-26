@@ -609,6 +609,10 @@ mod tests {
             thread::sleep(Duration::from_secs(5));
             return;
         }
+        if mode == "late-stall" {
+            // As a server that a loaded computer starts late.
+            thread::sleep(Duration::from_secs(1));
+        }
         fs::write("started", std::process::id().to_string()).unwrap();
         if matches!(mode.as_str(), "cut" | "final-cut") {
             let offset: usize = env::var("OFFSET").unwrap().parse().unwrap();
@@ -763,7 +767,7 @@ mod tests {
                     }
                     json!({"tools":[], "nextCursor":"next"})
                 }
-                "tools/list" if mode == "stall" => {
+                "tools/list" if matches!(mode.as_str(), "stall" | "late-stall") => {
                     io::stdout().write_all(&vec![b' '; 500_000]).unwrap();
                     io::stdout().flush().unwrap();
                     eprintln!("waiting for newline");
@@ -1983,21 +1987,31 @@ mod tests {
     fn mcp_deadline_without_poll() {
         use crate::adapters::output::mcp::Startup;
         let scratch = Scratch::new("mcp-deadline");
-        let deadline = Instant::now() + Duration::from_secs(2);
+        // The stalled server ends by itself 10 s after it wrote its pid, so at least 11 s from
+        // now. The deadline and the wait after it are over before that.
+        let deadline = Instant::now() + Duration::from_secs(7);
         let (mut startup, _shutdown) = Startup::begin_until(
             vec![
-                ("slow".into(), server("stall")),
+                ("slow".into(), server("late-stall")),
                 ("fast".into(), server("ready")),
             ],
             &scratch.0,
             deadline,
             thread::Builder::new(),
         );
-        thread::sleep(
-            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(400),
-        );
-        assert!(process::gone(pid(&scratch, "stalled")));
-        assert!(!process::gone(pid(&scratch, "ready")));
+        let written = |file: &str| loop {
+            let text = fs::read_to_string(scratch.0.join(file)).unwrap_or_default();
+            if let Ok(pid) = text.parse::<u32>() {
+                break pid;
+            }
+            assert!(Instant::now() < deadline, "no pid in {file}");
+            thread::sleep(Duration::from_millis(10));
+        };
+        let (stalled, ready) = (written("stalled"), written("ready"));
+        assert!(!process::gone(stalled));
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        wait_for_peer(|| process::gone(stalled));
+        assert!(!process::gone(ready));
         let (client, notices) = startup.poll().unwrap();
         assert_eq!(notices.len(), 1);
         assert!(
