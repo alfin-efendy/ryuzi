@@ -815,6 +815,96 @@ fn a_foreground_sub_agent_hears_of_the_end_of_the_run_it_resumed() {
     talk.check_tasks();
 }
 
+/// The wait ceiling ends a run that waits for a sub-agent alone and for what its message started:
+/// a resumed run that goes on, or one whose end waits for the sender (not recorded).
+#[test]
+fn the_wait_ceiling_stops_a_sender_and_the_run_it_started() {
+    for goes_on in [true, false] {
+        let dirs = FreshDirs::new();
+        let agent = |name: &str| {
+            let input = json!({"name": name, "description": format!("Work of {name}"),
+                "prompt": format!("CHILD_{}: do your part.", name.to_uppercase()),
+                "run_in_background": true});
+            json!({"id": format!("call_{name}"), "name": "Agent", "input": input})
+        };
+        let search = json!({"id": "find", "name": "ToolSearch",
+            "input": {"query": "select:SendMessage"}});
+        let send = json!({"id": "send", "name": "SendMessage",
+            "input": {"to": "beta", "message": "MARKER."}});
+        let text = |words: &str| json!({ "text": words });
+        let launch = super::concurrency::calls("msg_launch", &[agent("alpha"), agent("beta")]);
+        let mut queue = vec![format!("@unless {CHILD}\n\n{launch}")];
+        for (of, entry, held) in [
+            (MAIN, text("LAUNCHED"), Some("launched")),
+            (MAIN, text("NOTED"), Some("noted")),
+            ("CHILD_ALPHA", json!({ "toolUse": search }), Some("alpha")),
+            ("CHILD_ALPHA", json!({ "toolUse": send }), None),
+            ("CHILD_ALPHA", text("never sent"), Some("never")),
+            ("CHILD_BETA", text("BETA-DONE"), Some("beta")),
+            ("CHILD_BETA", text("AGAIN"), goes_on.then_some("never")),
+        ] {
+            let mut rules = match of {
+                MAIN => vec![format!("@unless {CHILD}")],
+                of => vec![
+                    format!("@match {CHILD}"),
+                    format!(r#"@match "text":"{of}: do your part"#),
+                ],
+            };
+            rules.extend(held.map(|gate| format!("@hold {}", Case::gate(&dirs, gate).display())));
+            queue.push(scripted(&entry, format!("msg_{}", queue.len()), &rules));
+        }
+        let case = Case::new(dirs, &queue);
+        let mut argv = vec!["-p", PROMPT, "--output-format", "stream-json", "--verbose"];
+        argv.extend(["--model", MODEL]);
+        let running = case.run_with(&argv, "", true, None, |command| {
+            command.env("RYUZI_PRINT_BG_WAIT_CEILING_MS", "500");
+        });
+        let came = |case: &Case, of: &str, n: usize| {
+            let log = case.log();
+            let bodies = log.iter().filter(|r| r["type"] == "request");
+            let own = bodies.filter(|r| conversation(r["bodyUtf8"].as_str().unwrap()) == of);
+            own.count() >= n
+        };
+        // No Turn ends, and so no wait starts, before what it is to find has happened.
+        case.until("the launches answered", |case| came(case, MAIN, 2));
+        case.open("beta");
+        case.until("beta's end", |case| case.has_logged(ENDED, 1));
+        case.open("launched");
+        case.until("the Turn of beta's end", |case| came(case, MAIN, 3));
+        case.open("alpha");
+        case.until("the send and what it started", |case| {
+            let started = came(case, "CHILD_ALPHA", 3) && came(case, "CHILD_BETA", 2);
+            started && (goes_on || case.has_logged(ENDED, 2))
+        });
+        case.open("noted");
+        let ran = running.finish();
+        assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+        let (listed, last) = match goes_on {
+            true => (
+                r#"(subagent "Work of alpha", subagent "Work of beta"); stopping them."#,
+                json!([["call_alpha", "stopped"], ["send", "stopped"]]),
+            ),
+            false => (
+                r#"(subagent "Work of alpha"); stopping them."#,
+                json!([["send", "completed"], ["call_alpha", "stopped"]]),
+            ),
+        };
+        assert!(ran.stderr.contains(listed), "{}", ran.stderr);
+        let of = |key: &str, value: &str| -> Vec<&Value> {
+            let records = ran.records.iter();
+            records.filter(|record| record[key] == value).collect()
+        };
+        let ends: Vec<Value> = (of("subtype", "task_notification").iter())
+            .map(|end| json!([end["tool_use_id"], end["status"]]))
+            .collect();
+        assert_eq!(ends[0], json!(["call_beta", "completed"]));
+        assert_eq!(json!(ends[1..]), last);
+        let results = of("type", "result");
+        let results: Vec<&Value> = results.iter().map(|record| &record["result"]).collect();
+        assert_eq!(results, ["LAUNCHED", "NOTED"]);
+    }
+}
+
 /// A sub-agent's messages to the one it started, running or ended, to the one that started it, to
 /// itself and to a name nobody has. The end of a sub-agent's own background sub-agent goes to the
 /// main conversation at once, where the comparator holds it for the parent (R6), so that the main
