@@ -340,6 +340,17 @@ impl Provider for OpenAi {
         self.effort.codex_limits(model, key)
     }
 
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = self.effort.openai_level(model, key, asked).ok()?;
+        match key.is_plan() {
+            true => {
+                let lite = identity::is_responses_lite_model(model);
+                Some(responses::codex_effort(model, lite, level.as_deref()).to_owned())
+            }
+            false => level,
+        }
+    }
+
     fn stream(
         &self,
         request: &Request,
@@ -348,11 +359,9 @@ impl Provider for OpenAi {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        // Only a bounded helper request asks for a level of its own here.
-        let asked = interrupt.bounds().map(|bounds| bounds.effort);
         let effort = self
             .effort
-            .openai_level(&request.model, credential, asked)
+            .openai_level(&request.model, credential, interrupt.effort())
             .map_err(TurnError::Invalid)?;
         let store = super::credentials::Protected::open();
         if credential.is_plan() {

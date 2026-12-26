@@ -3407,6 +3407,40 @@ fn a_completed_empty_reply_gets_one_streaming_follow_up() {
     );
 }
 
+/// The body of a Codex request names the level [`codex_effort`] tells, for each effort and on
+/// both kinds of Model.
+#[test]
+fn a_codex_body_names_the_level_that_is_told() {
+    let done = final_text("OK");
+    let key = Credential::api_key(TOKEN);
+    for (model, lite, effort, level) in [
+        ("fixture-model", false, None, "low"),
+        ("fixture-model", false, Some("none"), "none"),
+        ("fixture-model", false, Some("high"), "high"),
+        ("gpt-6-sol", true, None, "medium"),
+        ("gpt-6-sol", true, Some("none"), "low"),
+        ("gpt-6-sol", true, Some("xhigh"), "xhigh"),
+    ] {
+        let (endpoint, worker) = mock(vec![sse(std::slice::from_ref(&done))]);
+        let mut request = request();
+        request.model = model.into();
+        send_to(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, effort),
+            },
+            &request,
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap();
+        let sent = &worker.join().unwrap()[0].json;
+        assert_eq!(sent["reasoning"]["effort"], level, "{model}, {effort:?}");
+        assert_eq!(codex_effort(model, lite, effort), level, "{model}");
+    }
+}
+
 /// A short helper request on Codex, whose backend takes no output limit: nothing follows its
 /// reply up.
 #[test]

@@ -60,14 +60,13 @@ impl OpenCodeGo {
         let mut model = model.ok_or_else(|| {
             TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into())
         })?;
-        // A bounded helper request asks for a level and an output limit of its own.
-        let bounds = interrupt.bounds();
-        if let Some(bounds) = bounds {
+        // A bounded helper request has an output limit of its own.
+        if let Some(bounds) = interrupt.bounds() {
             model.limits.max_output_tokens = Some(bounds.max_output);
         }
         let effort = self
             .effort
-            .level_asked(Self::ID, &model.id, bounds.map(|bounds| bounds.effort))
+            .level_asked(Self::ID, &model.id, interrupt.effort())
             .map_err(TurnError::Invalid)?;
         let effort = effort.as_deref();
         let limited;

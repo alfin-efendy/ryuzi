@@ -320,6 +320,12 @@ pub trait Provider: Send + Sync {
     }
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
+    /// The effort [`Provider::stream`] sends with `key` for a request to `model` that asks for
+    /// `asked`: that level where the Model takes it, else the one in force. None where the request
+    /// names no level, as on a Provider without effort.
+    fn effort_sent(&self, _model: &str, _key: &Credential, _asked: Option<&str>) -> Option<String> {
+        None
+    }
     /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
     /// list them: by default any Model ID, as a Provider that takes any ID it is given does.
     fn unread(&self) -> Option<&[String]> {

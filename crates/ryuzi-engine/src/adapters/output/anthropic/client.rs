@@ -24,7 +24,7 @@ use super::subscription::{
     order_body, plan_account_uuid, plan_device_id, plan_session_id, subscription_body,
 };
 use super::thinking::{plan_thinking_for, remember_thinking, thinking_for, Thinking};
-use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::chat::{Catalog, Credential, Delta, Provider, Request, NO_EFFORT};
 use crate::application::retry::{self, Interrupt, Streaming};
 use crate::application::tools::{web_search::Search, ToolSpec};
 use crate::domain::context::Context;
@@ -292,10 +292,9 @@ impl Anthropic {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let asked = interrupt.turn().and_then(|turn| turn.effort.as_deref());
         let effort = self
             .effort
-            .level_asked(Self::PROVIDER, request.model, asked)
+            .level_asked(Self::PROVIDER, request.model, interrupt.effort())
             .map_err(TurnError::Invalid)?;
         let bad_request_before_content = Cell::new(false);
         let mut exchange = Exchange {
@@ -491,14 +490,10 @@ impl Anthropic {
             }
             // `Effort::level` decides, the Model's default included, on a subscription as with
             // a key; a Model without effort gets no member.
-            if let Some(effort) = effort {
+            let unset = self.subscription && json.get("output_config").is_none();
+            let resort = || last_resort(thinking, interrupt.effort()).filter(|_| unset);
+            if let Some(effort) = effort.or_else(resort) {
                 json["output_config"] = json!({"effort":effort});
-            } else if self.subscription
-                && thinking == Thinking::Adaptive
-                && json.get("output_config").is_none()
-            {
-                // No default is known for this Model: the comparator's last resort.
-                json["output_config"] = json!({"effort": "high"});
             }
             if let Some(max) = max_tokens {
                 json["max_tokens"] = json!(max);
@@ -771,6 +766,12 @@ fn redact_subscription(mut error: TurnError, token: &str) -> TurnError {
     error
 }
 
+/// The comparator's last resort on a subscription, for a Model with adaptive `thinking` of which
+/// no default is known (ADR 0034): not for a request that asks for no level.
+fn last_resort(thinking: Thinking, asked: Option<&str>) -> Option<&'static str> {
+    (thinking == Thinking::Adaptive && asked != Some(NO_EFFORT)).then_some("high")
+}
+
 /// One request of a Turn: its content, the follow-up's text, if any, the key it is sent with,
 /// whether it is streamed, and whether an attempt before it got no response head within its
 /// first-byte window.
@@ -806,6 +807,12 @@ impl Provider for Anthropic {
 
     fn connect(&self, _credential: &Credential) -> Result<Catalog, String> {
         Ok(Catalog::default())
+    }
+
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = self.effort.level_asked(Self::PROVIDER, model, asked).ok()?;
+        let thinking = key.is_plan().then(|| plan_thinking_for(model));
+        level.or_else(|| last_resort(thinking?, asked).map(str::to_owned))
     }
 
     fn compaction_limits(
@@ -2439,6 +2446,55 @@ mod tests {
             let sent = capture_bounded(client, &request, &interrupt).body;
             assert_eq!(sent["max_tokens"], 2108);
             assert_eq!(sent["output_config"]["effort"], "low");
+        }
+
+        /// What a sub-agent asks for goes out with a key and on a subscription alike, over the
+        /// level in force and over the last resort of adaptive thinking, which is sent only where
+        /// no level is known and none was asked for (F12 R12, R66; ADR 0034;
+        /// workflow-model-print.json, base, probes 0, 2, 11 and 17).
+        #[test]
+        fn a_sub_agents_request_carries_the_level_it_asks_for() {
+            use crate::adapters::output::catalog::Effort;
+            use crate::application::{chat::NO_EFFORT, retry::RequestTurn};
+            let messages = [Message::User("task".into())];
+            let model = "claude-opus-5-5";
+            let request = outbound(model, &messages);
+            let sent = |client: Anthropic, asked: Option<&str>| {
+                let turn = RequestTurn::child("s", "agent:a1").asking(asked.map(str::to_owned));
+                let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+                let body = capture_bounded(client, &request, &interrupt).body;
+                body["output_config"]["effort"].as_str().map(str::to_owned)
+            };
+            // The Model's own default is in force, or no level at all.
+            let listed = json!({"modelSettings":{"anthropic::claude-opus-5-5":{
+                "effortLevels":["low","medium"]}}});
+            for (settings, key, plan) in [
+                (json!({}), Some("medium"), Some("medium")),
+                (listed, None, Some("high")),
+            ] {
+                for (asked, key, plan) in [
+                    (None, key, plan),
+                    (Some("low"), Some("low"), Some("low")),
+                    (Some("bogus"), key, plan),
+                    (Some(NO_EFFORT), None, None),
+                ] {
+                    let client = || {
+                        let mut client = Anthropic::new(|_| None);
+                        client.effort = Effort::from_settings(&settings);
+                        client
+                    };
+                    let carried = (sent(client(), asked), sent(client().subscription(), asked));
+                    let expected = (key.map(str::to_owned), plan.map(str::to_owned));
+                    assert_eq!(carried, expected, "{settings}, {asked:?}");
+                    let grant = json!({"plan_provider":"anthropic","access_token":"synthetic"});
+                    let told = [
+                        Credential::api_key("synthetic"),
+                        Credential::oauth(grant, None).unwrap(),
+                    ]
+                    .map(|key| client().effort_sent(model, &key, asked));
+                    assert_eq!(told, [expected.0, expected.1], "{settings}, {asked:?}");
+                }
+            }
         }
 
         /// The resend with the thinking type a Model requires counts among the sends a short
