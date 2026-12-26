@@ -70,6 +70,9 @@ pub(super) struct Running {
     pub(super) keep_prompt: bool,
     /// Whether a Cron job's prompt or a wake-up started the Turn, which the user did not type.
     pub(super) scheduled: bool,
+    /// Whether the Turn tells of work that ended with the shell this Session comes from, and the
+    /// journal does not hold its prompt yet.
+    pub(super) untold: bool,
     /// The prompt of the wake-up that started the Turn, which the keepalive gives again.
     pub(super) wake: Option<String>,
     /// The Turn's route, for a background Session to ask about it once it ends.

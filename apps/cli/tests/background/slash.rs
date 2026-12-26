@@ -15,6 +15,11 @@ use common::shell::{
     self, checkpoint, keys, row, sleep, text, wait_exit, wait_for, wait_gone, Capture, Step,
     PRODUCT,
 };
+use ryuzi_engine::adapters::output::daemon::{self, Profile};
+use ryuzi_engine::domain::background::Notices;
+
+#[path = "../common/mcp_peer.rs"]
+mod mcp_peer;
 
 const OPEN: &str =
     include_str!("../../../../tests/fixtures/background/agent-view-open-120x40.json");
@@ -2584,4 +2589,93 @@ fn a_reply_that_ended_before_the_shell_was_left_is_not_told_of_as_lost() {
     assert_eq!(messages.matches("FIRST-WORDS").count(), 1, "{messages}");
     assert!(!messages.contains("partial-reply"), "{messages}");
     owned.end();
+}
+
+/// slash-background-state-120x40.json, `work-stops`: the prompt given with the command comes
+/// before the notices of ended work, also where it waits for the Session's tool servers.
+#[test]
+fn the_prompt_given_with_the_command_comes_before_the_notices() {
+    let bench = playing(
+        |_| {
+            let command = json!({"command": "sleep 300", "description": "Held shell",
+                "run_in_background": true});
+            vec![
+                Reply::Calls(vec![("Bash", command)]),
+                Reply::Words("STARTED-DONE"),
+                Reply::Words("AGAIN-DONE"),
+                Reply::Words("TOLD-DONE"),
+            ]
+        },
+        &[],
+    );
+    let servers = json!({"mcpServers": {"slow": {
+        "command": mcp_peer::peer(), "args": ["--delay-list"],
+    }}});
+    fs::write(bench.workspace.join("servers.json"), servers.to_string()).unwrap();
+    let mut steps = vec![ready()];
+    steps.extend(turn("run", "Run it.", "STARTED-DONE"));
+    steps.extend(slash("bg", "/background Run it again."));
+    let args = ["--mcp-config", "servers.json", "--allowedTools", "Bash"];
+    let (capture, owned) = handed_over(&bench, &args, steps, || {
+        let session = idle_or_working(&bench)["sessionId"].clone();
+        journal_with(&bench, session.as_str().unwrap(), "TOLD-DONE");
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let requests = conversations(&bench);
+    assert_eq!(requests.len(), 4);
+    let notices: Vec<usize> = requests.iter().map(|request| told(request).len()).collect();
+    assert_eq!(notices, [0, 0, 0, 1]);
+    assert!(requests[2].to_string().contains("Run it again."));
+    owned.end();
+}
+
+/// The Session's process died once its journal held a notice of ended work, before the job's folder
+/// said so: the next one does not tell it again.
+#[test]
+fn a_notice_told_before_a_crash_is_not_told_again() {
+    let mut bench = playing(
+        |_| {
+            let command = json!({"command": "sleep 300", "description": "Held shell",
+                "run_in_background": true});
+            vec![
+                Reply::Words("SEED-DONE"),
+                Reply::Calls(vec![("Bash", command)]),
+                Reply::Words("STARTED-DONE"),
+                Reply::Words("TOLD-DONE"),
+                Reply::Words("NEXT-DONE"),
+            ]
+        },
+        &[],
+    );
+    // The service starts outside the captures.
+    let seed = bench.bg("SEED");
+    bench.status(&seed, "idle");
+    let mut steps = vec![ready()];
+    steps.extend(turn("run", "Run it.", "STARTED-DONE"));
+    steps.extend(slash("bg", "/background"));
+    steps.push(wait_exit("gone"));
+    let capture = bench.launch(&["--allowedTools", "Bash"], &steps);
+    let short = short_on(capture.screen("gone"));
+    let session = bench.status(&short, "idle")["sessionId"].clone();
+    journal_with(&bench, session.as_str().unwrap(), "TOLD-DONE");
+    let profile = Profile::at(&bench.term.profile);
+    let limit = Duration::from_secs(60);
+    let mut left = wait_for_value(limit, "the notice to be used up", || {
+        daemon::carried(&profile, &short).filter(|left| left.ended.is_empty())
+    });
+    let texts = told(&conversations(&bench)[3]);
+    assert_eq!(texts.len(), 1);
+    left.ended = vec![Notices { texts, asks: true }];
+    daemon::keep_carried(&profile, &short, &left).unwrap();
+    crash_and_restart(&mut bench, &short);
+    let mut steps = vec![wait_for("attached", "TOLD-DONE")];
+    steps.extend(turn("next", "Go on.", "NEXT-DONE"));
+    steps.push(keys("detach", &["Ctrl+Z"]));
+    steps.push(wait_exit("detached"));
+    bench.launch(&["attach", &short], &steps);
+    let requests = conversations(&bench);
+    assert_eq!(requests.len(), 5);
+    let messages = requests[4]["messages"].to_string();
+    assert_eq!(messages.matches(STOPPED).count(), 1, "{messages}");
+    bench.owned.end();
 }

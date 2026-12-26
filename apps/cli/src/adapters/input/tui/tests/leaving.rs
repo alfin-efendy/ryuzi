@@ -12,7 +12,7 @@ use super::*;
 use crate::adapters::input::tui::draft::PastedImage;
 use crate::application::driver::Event;
 use crate::domain::action::Image;
-use crate::domain::background::{Carried, Launch, REPLY_ON_RESUME};
+use crate::domain::background::{Carried, Launch, Notices, REPLY_ON_RESUME};
 
 /// Stands in for the background service: it refuses the Session and says which it was asked for.
 pub(super) fn refused(_: &Path, launch: &Launch) -> Result<Held, String> {
@@ -324,6 +324,81 @@ fn what_stands_as_the_shell_is_left_goes_along() {
         assert_eq!((carried.rules.len(), carried.ended.len()), (came, came));
         assert_eq!(record.provider.requests().len(), 1);
     }
+}
+
+/// What a shell sent along that tells of ended work with `notice`.
+fn telling(notice: &str) -> Carried {
+    let notices = Notices {
+        texts: vec![notice.to_owned()],
+        asks: true,
+    };
+    Carried {
+        ended: vec![notices],
+        ..Default::default()
+    }
+}
+
+/// slash-background-state-120x40.json, `work-stops`: the background Session tells of ended work
+/// once the person's prompts were sent.
+#[test]
+fn a_waiting_prompt_comes_before_the_notices_of_ended_work() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = released(&mut boot);
+    shell.enter("BUSY_PROMPT");
+    shell.enter("QUEUED_PROMPT");
+    shell.conversation.take_along(telling("ENDED"), &[]);
+    (0..9).for_each(|_| release.send(()).unwrap());
+    shell.wait(|shell| provider.requests().len() == 3 && !shell.conversation.busy());
+    let requests = provider.requests();
+    let last = |at: usize| requests[at].messages.last();
+    assert_eq!(last(1), Some(&user("QUEUED_PROMPT")));
+    assert_eq!(last(2), Some(&user("ENDED")));
+}
+
+/// Wherever the Session's process dies, ended work is told of once: the job's folder keeps a notice
+/// until the conversation holds it, and the process that follows does not tell what that holds.
+#[cfg(windows)]
+#[test]
+fn a_notice_of_ended_work_is_kept_until_the_conversation_holds_it() {
+    use crate::adapters::output::{daemon, profile::data_dir};
+    let scratch = Scratch::new("left-notices");
+    let journal = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let turns = vec![text("First."), text("Told.")];
+    let (mut shell, record) = journal_shell(&mut boot, turns, Policy::default(), None, &journal);
+    let (profile, job) = (daemon::Profile::current().unwrap(), "0e87e87e");
+    std::fs::create_dir_all(data_dir().unwrap().join("jobs").join(job)).unwrap();
+    shell.conversation.job = Some(job.to_owned());
+    let held = || daemon::carried(&profile, job);
+    let sent = telling("ENDED");
+
+    // Before the conversation is on disk another process would start as this one did.
+    shell.conversation.take_along(sent.clone(), &[]);
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held(), None);
+    shell.conversation.carried = None;
+    shell.prompt("FIRST_PROMPT");
+    shell.conversation.take_along(sent.clone(), &[]);
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held().as_ref(), Some(&sent));
+
+    shell.tick(Instant::now());
+    assert!(shell.conversation.turn_running());
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held().as_ref(), Some(&sent), "its Turn has begun");
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held(), Some(Carried::default()));
+    let requests = record.provider.requests();
+    assert_eq!(requests[1].messages.last(), Some(&user("ENDED")));
+
+    // The process died before its job's folder said so.
+    drop(shell);
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(&mut boot, vec![], Policy::default(), None, &journal);
+    let history = shell.conversation.history().to_vec();
+    shell.conversation.take_along(sent, &history);
+    assert_eq!(shell.conversation.carried, Some(Carried::default()));
 }
 
 /// `shell-tool` of the first fixture: a running call is waited for, and the shell sends no

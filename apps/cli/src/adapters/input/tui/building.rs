@@ -711,7 +711,12 @@ pub(super) fn session<P: Profile>(
         if let (Some((_, context)), Some(words)) = (&mut unanswered, words) {
             context.push(Message::System(left_behind::go_on(&words)));
         }
-        conversation.carried = Some(carried);
+        // A first start copies the shell's conversation, which holds none of these notices.
+        let history: &[Message] = match &launch.reopen {
+            cli::Reopen::Fork { .. } => &[],
+            _ => &opened.reopened.history,
+        };
+        conversation.take_along(carried, history);
     }
     conversation.preferences = settings::transcript::load(&workspace);
     conversation

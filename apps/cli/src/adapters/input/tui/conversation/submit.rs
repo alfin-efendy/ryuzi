@@ -316,7 +316,7 @@ impl Conversation {
         let batch = actions.notification_batch();
         drop(actions);
         if batch.is_empty() {
-            return self.tell_ended(now, transcript) || self.notify_team(now, transcript);
+            return self.notify_team(now, transcript);
         }
         // A run that went on by itself starts before the Turn of the end before it.
         self.launch_resumed(transcript);
@@ -351,7 +351,11 @@ impl Conversation {
     /// told together: a row for each notice, and the notices in a Turn of their own or with the
     /// next request (fixtures/background/slash-background-state-120x40.json, `work-stops`).
     /// Reports whether there was any.
-    fn tell_ended(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(in super::super) fn tell_ended(
+        &mut self,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
         let ended = self.carried.as_mut().map(|carried| &mut carried.ended);
         let Some(ended) = ended.filter(|ended| !ended.is_empty()) else {
             return false;
@@ -366,6 +370,9 @@ impl Conversation {
         if told.asks {
             let hooks = self.turn_hooks();
             self.send_unprompted(told.texts, at, hooks, now);
+            if let Some(running) = &mut self.running {
+                running.untold = true;
+            }
         } else {
             let told = told.texts.into_iter().map(Content::Text).collect();
             let told = Message::UserBlocks(told);
@@ -1300,6 +1307,7 @@ pub(super) fn start(
         took: Duration::ZERO,
         keep_prompt: false,
         scheduled: false,
+        untold: false,
         wake: None,
         report,
     }

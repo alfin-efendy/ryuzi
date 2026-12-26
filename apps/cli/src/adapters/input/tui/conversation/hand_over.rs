@@ -464,6 +464,25 @@ impl Conversation {
         })
     }
 
+    /// Takes `carried` along, what is left of what the shell that handed this Session over sent.
+    /// The notices in `history` were told before the Session's process ended, and are not told
+    /// again.
+    pub(in super::super) fn take_along(&mut self, mut carried: Carried, history: &[Message]) {
+        let told = |notice: &str| {
+            history.iter().any(|message| match message {
+                Message::User(text) => text == notice,
+                Message::UserBlocks(blocks) => (blocks.iter())
+                    .any(|block| matches!(block, Content::Text(text) if text == notice)),
+                _ => false,
+            })
+        };
+        for notices in &mut carried.ended {
+            notices.texts.retain(|text| !told(text));
+        }
+        carried.ended.retain(|notices| !notices.texts.is_empty());
+        self.carried = Some(carried);
+    }
+
     /// Of the rules and folders its shell sent along, this Session keeps those that still hold: what
     /// the person takes back here does not come again with a restart, which is narrower than the
     /// recorded wake (slash-background-state-120x40.json, `removed`).

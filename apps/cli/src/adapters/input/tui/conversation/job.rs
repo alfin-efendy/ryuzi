@@ -214,10 +214,12 @@ impl Conversation {
 
     /// Keeps in the job's folder, for the process that takes the Session over, what is left of what
     /// its shell sent along ([`Conversation::carried`]). Until the Session has its conversation on
-    /// disk that process starts as this one did, and needs all of it.
+    /// disk that process starts as this one did, and needs all of it; until the conversation holds
+    /// what a Turn tells of ended work, that process is to tell it.
     pub(in super::super) fn note_carried(&mut self, now: Instant) {
         self.drop_what_was_taken_back();
-        let kept = self.session_kept();
+        let untold = (self.running.as_ref()).is_some_and(|running| running.untold);
+        let kept = self.session_kept() && !untold;
         let (Some(job), Some(carried)) = (&self.job, &self.carried) else {
             return;
         };

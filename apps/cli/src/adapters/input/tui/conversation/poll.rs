@@ -132,6 +132,7 @@ impl Conversation {
                     }
                     // The prompt's hooks let it through and the journal has it.
                     if matches!(received, Ok(driver::Event::Requesting)) {
+                        running.untold = false;
                         running.earlier = running.reply.len();
                         self.job_reports.turn_sent(self.job.as_deref(), running);
                         if let Some((route, prompt)) = running.unasked_title.take() {
