@@ -71,6 +71,7 @@ mod help;
 mod help_recordings;
 mod highlighting;
 mod hooks;
+mod leaving;
 mod lifecycle_hooks;
 mod mcp_move;
 mod mcp_recordings;
@@ -92,6 +93,7 @@ mod powerup;
 mod project_mcp;
 mod question_recordings;
 mod replayed_results;
+mod replies;
 mod reply_links;
 mod scheduled;
 mod session_recordings;
@@ -491,6 +493,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),
         workspace: PathBuf::from("workspace"),
+        trusted: true,
+        launched_into: None,
         shown: "~\\workspace".into(),
         session: "session".into(),
         permissions: permission::Launch::default(),
@@ -10041,6 +10045,16 @@ fn journal_shell<'a>(
     journal: &Path,
 ) -> (Shell<'a>, ToolRecord) {
     let (mut shell, record) = tool_shell(boot, turns, policy, held);
+    open_in(&mut shell, journal, Renderer::Fullscreen);
+    (shell, record)
+}
+
+/// Opens or reopens `journal` in `shell`, which `renderer` draws, as a launch does.
+fn open_in(shell: &mut Shell, journal: &Path, renderer: Renderer) {
+    shell.composer.set_renderer(renderer);
+    shell
+        .conversation
+        .set_classic(renderer == Renderer::Classic);
     let workspace = Path::new(r"D:\p\ws");
     let (recorder, reopened) = match journal.exists() {
         false => {
@@ -10055,7 +10069,6 @@ fn journal_shell<'a>(
         }
     };
     shell.transcript = shell.conversation.open_journal(recorder, &reopened);
-    (shell, record)
 }
 
 #[test]
@@ -10187,7 +10200,7 @@ fn reopened_launch_accepts_the_exit_hint_and_either_order_of_model_and_session_o
     let id = "3b9c2f4e-5619-4000-8000-123456789abc";
     let model = "anthropic::some-model";
     let flags = cli::resume_flags(&["--model".into(), model.into()]);
-    let hint = resume_hint(id, &flags, WIDTH).remove(1);
+    let hint = resume_hint(id, &flags, None, WIDTH).remove(1);
     let resume = || Reopen::Resume(id.into());
     for (args, expected) in [
         (
@@ -10214,7 +10227,7 @@ fn reopened_launch_accepts_the_exit_hint_and_either_order_of_model_and_session_o
 /// command for its own).
 #[test]
 fn the_resume_command_repeats_the_launch_options() {
-    let command = |flags: &str, columns| resume_hint("session", flags, columns).remove(1);
+    let command = |flags: &str, columns| resume_hint("session", flags, None, columns).remove(1);
     assert_eq!(command("", 120), "ryuzi --resume session");
     assert_eq!(
         command("--permission-mode acceptEdits", 120),
@@ -10231,6 +10244,20 @@ fn the_resume_command_repeats_the_launch_options() {
         "ryuzi --resume session"
     );
     assert_eq!(command("--model a.b", 20), "ryuzi --resume session");
+}
+
+/// The worktree that was the Session's own is named (fixtures/background/
+/// worktree-resume-120x40.json, kept), with the short options or not at all when the command is
+/// wider than the screen (chunk-w5hzhzjk.js, static reading).
+#[test]
+fn the_resume_command_names_the_worktree_while_it_fits() {
+    let command = |columns| resume_hint("session", "--model m", Some("a b"), columns).remove(1);
+    let long = r#"ryuzi --model m --worktree "a b" --resume session"#;
+    let short = r#"ryuzi --model m -w "a b" -r session"#;
+    assert_eq!(command(long.len()), long);
+    assert_eq!(command(long.len() - 1), short);
+    assert_eq!(command(short.len()), short);
+    assert_eq!(command(short.len() - 1), "ryuzi --model m --resume session");
 }
 
 /// fixtures/sessions/killed-action-continue-120x40.json: the shell records the reply that asks

@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::domain::isolation::{self, Isolation};
+use crate::domain::worktree::resuming::Stay;
 use crate::domain::worktree::{self, Enter};
 use serde_json::json;
 
@@ -133,12 +134,31 @@ pub fn shown_rows(record: &Value) -> Vec<String> {
 impl<E: Effects> Actions<E> {
     /// The launch entered this worktree with `-w`, before the Workspace opened.
     pub fn started_in_worktree(&mut self, session: worktree::Session) {
-        self.judged().worktree = Some(session);
+        let mut judged = self.judged();
+        if session.owned() {
+            judged.own_worktree = Some(session.path.clone());
+        }
+        judged.worktree = Some(session);
+    }
+
+    /// A resumed Session goes on in the worktree it was in, and a background one's writes are
+    /// held to it. Its job goes on naming the worktree the Session made.
+    pub fn resume_in_worktree(&mut self, session: worktree::Session) {
+        self.set_root(&session.path);
+        if let Some(background) = &mut self.judged().background {
+            background.fence = Some((session.path.clone(), session.repository.clone()));
+        }
+        self.started_in_worktree(session);
     }
 
     /// The worktree the Session is in, if it is in one.
     fn worktree(&self) -> Option<worktree::Session> {
         self.judged().worktree.clone()
+    }
+
+    /// What the journal keeps of that worktree.
+    pub fn stay(&self) -> Option<Stay> {
+        self.judged().worktree.as_ref().map(Stay::from)
     }
 
     /// This process runs the Session of the background job `job`, its short id and the id of its
@@ -380,7 +400,7 @@ impl<E: Effects> Actions<E> {
                             "message": text,
                         });
                         self.move_to(&made.path, &root, true);
-                        self.judged().worktree = Some(made.entered(root));
+                        self.started_in_worktree(made.entered(root));
                         (ToolResult::ran(&call.id, text, None), report(record))
                     }
                     Err(worktree::Unmade::NotARepository) => {
@@ -502,7 +522,6 @@ impl<E: Effects> Actions<E> {
             repository: found.repository,
             lock: None,
             made_from: None,
-            launched_from: None,
         });
         (
             ToolResult::ran(&call.id, text, None),
@@ -563,7 +582,6 @@ mod tests {
             branch: Some("worktree-test".into()),
             lock: Some("lock".into()),
             made_from: Some("base".into()),
-            launched_from: None,
         });
         actions.run_in_background(("0c12c12c".into(), "launched".into()), true, None);
         let keep = call("exit", "ExitWorktree", r#"{"action":"keep"}"#);
@@ -574,6 +592,36 @@ mod tests {
                 && result.content.contains("Access is denied. launched"),
             "{result:?}"
         );
+    }
+
+    /// A background Session that goes back to a worktree writes there and not in the shared
+    /// checkout, also when its job names no worktree, and one that leaves it for another
+    /// conversation is no longer held to it.
+    #[test]
+    fn a_resumed_background_session_is_held_to_the_worktree_it_goes_back_to() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let launch = actions.cwd();
+        actions.run_in_background(("0c12c12c".into(), "launched".into()), false, None);
+        let closed = |actions: &Actions<&mut Memory>, file: &Path| {
+            let judged = actions.judged();
+            actions.closed_to_write(&judged, file).is_some()
+        };
+        let trees = ["first", "second"].map(|name| launch.join(".ryuzi/worktrees").join(name));
+        for path in &trees {
+            actions.resume_in_worktree(worktree::Session {
+                repository: launch.clone(),
+                original: launch.clone(),
+                path: path.clone(),
+                branch: None,
+                lock: None,
+                made_from: None,
+            });
+            assert!(closed(&actions, &launch.join("a.txt")));
+            assert!(!closed(&actions, &path.join("a.txt")));
+        }
+        actions.restore_permissions(Policy::default(), places(), Default::default());
+        assert!(!closed(&actions, &launch.join("a.txt")));
     }
 
     /// Memory cannot inspect a Git worktree. An unknown status is not a clean checkout.
@@ -591,7 +639,6 @@ mod tests {
             branch: Some("worktree-test".into()),
             lock: Some("lock".into()),
             made_from: Some("base".into()),
-            launched_from: None,
         });
         let remove = call("exit", "ExitWorktree", r#"{"action":"remove"}"#);
         let check = actions.check(&remove);
@@ -620,7 +667,6 @@ mod tests {
             branch: Some("worktree-test".into()),
             lock: Some("lock".into()),
             made_from: Some("base".into()),
-            launched_from: None,
         };
         actions.started_in_worktree(entered.clone());
         entered
@@ -700,10 +746,9 @@ mod tests {
     }
 
     /// resume-away: a Session picked with /resume works in the folder of the launch. The worktree
-    /// the one before it entered is not its own, and no request of it names that move. With -w
-    /// the folder of the launch is the worktree, which stays the shell's.
+    /// the one before it entered is not its own, and no request of it names that move.
     #[test]
-    fn a_picked_session_keeps_the_worktree_of_the_launch_alone() {
+    fn a_picked_session_is_in_no_worktree() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         let entered = entered_worktree(&mut actions);
@@ -712,17 +757,6 @@ mod tests {
         assert_eq!(actions.cwd(), entered.original);
         assert_eq!(actions.worktree(), None);
         assert_eq!(actions.take_moved(), None);
-
-        let launched = worktree::Session {
-            made_from: None,
-            launched_from: entered.made_from.clone(),
-            ..entered
-        };
-        actions.started_in_worktree(launched.clone());
-        let mut there = places();
-        there.working[0] = launched.path.clone();
-        actions.restore_permissions(Policy::default(), there, Default::default());
-        assert_eq!(actions.worktree(), Some(launched));
     }
 
     /// worktree-shell-120x40.json, deferredTools and tools: the shell offers both, as print mode

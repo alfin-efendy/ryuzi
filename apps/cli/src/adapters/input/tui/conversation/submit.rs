@@ -1,6 +1,7 @@
 use super::loops::Scheduled;
 use super::*;
 use crate::domain::looping;
+use crate::domain::worktree::resuming;
 
 impl Conversation {
     /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, or
@@ -706,6 +707,9 @@ impl Conversation {
         stop: Stop,
         transcript: &mut Vec<Entry>,
     ) -> Option<(Running, Vec<Message>)> {
+        if self.running.is_some() {
+            self.stop_departure();
+        }
         let running = self.running.as_mut()?;
         let saved = match self.turns.interrupt() {
             Interrupted::Stopping => {
@@ -813,9 +817,11 @@ impl Conversation {
             }
             if let Event::Compacted(summary, reply) = event {
                 let banner = self.classic.then(|| {
-                    super::compacted_entry(self.journal.as_ref(), self.places.as_ref(), None)
+                    let path = self.journal.as_ref().and_then(transcript_path);
+                    super::compacted_entry(path, self.places.as_ref(), None)
                 });
                 self.reprint |= banner.is_some();
+                self.prompts += 1;
                 running.compacted(banner, summary, reply, transcript, &mut self.points);
                 continue;
             }
@@ -1087,6 +1093,7 @@ impl Conversation {
     /// arrived, for a Turn a background command's end started, or with no Turn running.
     pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<(Draft, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
+            self.stop_departure();
             op.interrupt.set();
             self.track_interrupted(op.worker);
             match op.automatic {
@@ -1109,15 +1116,15 @@ impl Conversation {
             return None;
         }
         let (running, saved) = self.stop_turn(Stop::Withdraw, transcript)?;
-        // Plan instructions and exits travel with the prompt, before any reply. A Turn no one
-        // typed a prompt for, a notification's or a Cron job's, gives nothing back: it ends as an
-        // interrupted one.
+        // Plan instructions and exits, and a resumed Session's environment update, travel with the
+        // prompt, before any reply. A Turn no one typed a prompt for, a notification's or a Cron
+        // job's, gives nothing back: it ends as an interrupted one.
         if running.keep_prompt
             || running.prompt.is_none()
             || running.delivered
-            || saved
-                .iter()
-                .any(|m| !tools::plan::is_reminder(m) && !tools::plan::is_exit(m))
+            || saved.iter().any(|m| {
+                !tools::plan::is_reminder(m) && !tools::plan::is_exit(m) && !resuming::is_update(m)
+            })
             || running.progress.written
             || !running.block.is_empty()
             || !running.reply.is_empty()
@@ -1125,7 +1132,7 @@ impl Conversation {
             self.finish_interruption(running, saved, true, transcript);
             return None;
         }
-        self.chat.fail();
+        self.chat.take_back(saved);
         self.job_reports.untold(running.passed);
         // The prompt goes back to the composer, so it no longer waits for a title.
         self.titles.withdraw();

@@ -39,6 +39,8 @@ pub fn short_id(session_id: &str) -> &str {
 
 /// The detail of a job started without a prompt (chunk-fhsb242g.js).
 pub const IDLE_DETAIL: &str = "(idle — send a prompt to start)";
+/// What its job then waits for.
+const FIRST_PROMPT: &str = "send a prompt to start";
 /// The detail of a job whose Session is starting its first Turn.
 const STARTING_DETAIL: &str = "starting…";
 
@@ -55,6 +57,10 @@ pub enum Source {
     /// launch options, and ends before the Session's first request
     /// (fixtures/background/slash-background-120x40.json).
     Slash,
+    /// Left in a shell: it hands its conversation over as `/background` does, or starts a Session
+    /// where it has none yet, and becomes the agent view
+    /// (fixtures/background/agent-view-actions-120x40.json, `idle` and `empty`).
+    Left,
 }
 
 impl Source {
@@ -64,7 +70,13 @@ impl Source {
             Source::Shell => "shell",
             Source::View => "fleet",
             Source::Slash => "slash",
+            Source::Left => "left",
         }
+    }
+
+    /// Whether a shell hands its own Session over, with its launch options.
+    pub fn hands_over(self) -> bool {
+        matches!(self, Source::Slash | Source::Left)
     }
 }
 
@@ -93,8 +105,8 @@ pub struct Launch {
     pub handed: Option<Handed>,
 }
 
-/// What a shell says of the conversation it hands over with `/background`: the prompt its job is
-/// named after and the last reply, which is its job's detail while it waits.
+/// What a shell says of the conversation it hands over: the prompt its job is named after and the
+/// last reply, which is its job's detail while it waits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Handed {
     pub intent: String,
@@ -157,19 +169,20 @@ impl Launch {
 
     /// Whether its options are those of a shell's or the agent view's launch, which its job keeps.
     fn has_launch_options(&self) -> bool {
-        self.source == Source::Slash || self.dispatched()
+        self.source.hands_over() || self.dispatched()
     }
 
     /// Starts the Session anew under its id in its job `job`, for it has no conversation to go on
     /// with: with the agent view's options or the permission mode that the job keeps, and without
     /// a prompt of its own, with the one the job was started with and never sent
     /// (chunk-jf5bp8cv.js `Aqi`, `intent`). A shell's other launch options go with its
-    /// conversation only.
+    /// conversation, or with a Session it left before any prompt.
     pub fn start_anew(&mut self, job: &Value) {
         self.resumed = None;
         let kept = kept_options(job);
         let mode = matches!(kept.as_slice(), [option, _] if option == "--permission-mode");
-        if job["respawnFlags"][0] == DISPATCHED || mode {
+        let unsaid = job["interactiveLineage"] == true && job["intent"] == "";
+        if job["respawnFlags"][0] == DISPATCHED || mode || unsaid {
             self.options = kept;
         }
         if self.prompt.is_none() {
@@ -280,6 +293,7 @@ impl Launch {
         let source = match value["source"].as_str() {
             Some("fleet") => Source::View,
             Some("slash") => Source::Slash,
+            Some("left") => Source::Left,
             _ => Source::Shell,
         };
         let resumed = match &value["resume"] {
@@ -289,7 +303,7 @@ impl Launch {
                     .filter(|from| !from.is_empty() && !from.starts_with('-'));
                 match (from, resume["fork"].as_bool()) {
                     (Some(from), Some(copy))
-                        if (options.is_empty() || source == Source::Slash)
+                        if (options.is_empty() || source.hands_over())
                             && (copy || from == session_id) =>
                     {
                         Some(Resumed {
@@ -337,10 +351,10 @@ impl Launch {
             },
             _ => STARTING_DETAIL.to_owned(),
         };
-        let intent = self
-            .prompt
-            .as_deref()
-            .or(handed.map(|handed| handed.intent.as_str()));
+        // The prompts that waited as a shell was left go along, but do not name its job.
+        let intent = handed
+            .map(|handed| handed.intent.as_str())
+            .or(self.prompt.as_deref());
         let mut job = json!({
             "short": self.short(),
             "sessionId": self.session_id,
@@ -365,10 +379,10 @@ impl Launch {
         } else if !mode.is_empty() {
             job["respawnFlags"] = mode.into();
         }
-        if self.source == Source::Slash {
+        if self.source.hands_over() {
             job["interactiveLineage"] = true.into();
             if idle {
-                job["needs"] = "send a prompt to start".into();
+                job["needs"] = FIRST_PROMPT.into();
             }
         }
         job
@@ -864,6 +878,20 @@ fn ended(job: &Value, state: &str, detail: &str, now: u64) -> Value {
         record.insert("lastTerminalAt".into(), now.into());
     }
     job
+}
+
+/// Whether the Session of `job` waits for its first prompt with no name, prompt or worktree of its
+/// own. One a shell left so ends with the agent view it was left for
+/// (agent-view-actions-120x40.json, `shell-ends`; chunk-d49htyb6.js, the fate `ends`).
+pub fn unstarted(job: &Value) -> bool {
+    let given = |key: &str| job[key].as_str().is_some_and(|text| !text.is_empty());
+    let told = ["name", "displayIntent", "intent", "worktreePath"];
+    !told.into_iter().any(given) && awaits_prompt(job)
+}
+
+/// Whether the Session of `job` waits for a prompt since it was launched or handed over.
+pub fn awaits_prompt(job: &Value) -> bool {
+    job["state"] == "working" && job["tempo"] == "blocked" && job["needs"] == FIRST_PROMPT
 }
 
 /// The job `job` once a Client woke its stopped Session at `now`: working again and idle at its
@@ -1732,13 +1760,13 @@ mod tests {
         assert_eq!(job["tempo"], "blocked");
         assert_eq!(job["interactiveLineage"], true);
         assert_eq!(job["respawnFlags"], json!(options));
-        // With a prompt the job is busy with it.
+        // With a prompt the job is busy with it, and still named as the shell says.
         let prompted = Launch {
             prompt: Some("Go on.".into()),
             ..handed.clone()
         };
         assert_eq!(prompted.arguments()[arguments.len()..], ["--", "Go on."]);
-        assert_eq!(prompted.job(9)["intent"], "Go on.");
+        assert_eq!(prompted.job(9)["intent"], "Say hello.");
         assert_eq!(prompted.job(9)["tempo"], "active");
         // Asking again is busy too, and is not kept for a wake.
         let mut asking = handed.clone();
@@ -1746,6 +1774,9 @@ mod tests {
         let job = asking.job(9);
         assert_eq!(job["tempo"], "active");
         assert_eq!(job["respawnFlags"], json!(options));
+        asking.prompt = Some("Go on.".into());
+        let after = &asking.arguments()[arguments.len()..];
+        assert_eq!(after, [REPLY_ON_RESUME, "--", "Go on."]);
         let woken = vec!["--resume".to_owned(), ID.to_owned()];
         assert_eq!(
             with_kept_options(woken.clone(), &job)[2..],
@@ -1867,6 +1898,41 @@ mod tests {
         );
         shell.options.truncate(2);
         assert!(shell.job(9)["respawnFlags"].is_null());
+    }
+
+    /// agent-view-actions-120x40.json, `shell-empty`: a Session its shell left before any prompt
+    /// waits for its first one, and starts with that shell's options each time.
+    #[test]
+    fn a_session_left_before_any_prompt_keeps_its_shells_options() {
+        let options = ["--model", "m", "--permission-mode", "plan"].map(str::to_owned);
+        let left = Launch {
+            source: Source::Left,
+            options: options.to_vec(),
+            ..launch(None)
+        };
+        assert_eq!(left.arguments()[2..], options);
+        let job = left.job(9);
+        assert!(unstarted(&job), "{job}");
+        for (key, value) in [
+            ("intent", "Say hello."),
+            ("name", "mine"),
+            ("worktreePath", "C:/wt"),
+            ("state", "stopped"),
+            ("tempo", "idle"),
+        ] {
+            let mut told = job.clone();
+            told[key] = value.into();
+            assert!(!unstarted(&told), "{told}");
+        }
+        let mut anew = Launch {
+            resumed: Some(Resumed {
+                from: left.session_id.clone(),
+                copy: false,
+            }),
+            ..launch(None)
+        };
+        anew.start_anew(&job);
+        assert_eq!(anew.arguments()[2..], options);
     }
 
     /// respawn-piped.json `expected.respawn`, `stopped`, `crashed` and `heldTurn`: what `respawn`

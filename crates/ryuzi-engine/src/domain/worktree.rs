@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 pub mod leaving;
+pub mod resuming;
 
 /// The most characters a name may have (chunk-w5hzhzjk.js, by static reading).
 pub const NAME_MOST: usize = 64;
@@ -68,6 +69,11 @@ pub fn refusal(name: &str) -> Option<String> {
 /// The worktree's folder under `.ryuzi/worktrees`: the name with each `/` as `+`.
 pub fn folder(name: &str) -> String {
     name.replace('/', "+")
+}
+
+/// The name of the worktree in the folder at `path`.
+pub fn name(path: &Path) -> Option<String> {
+    Some(path.file_name()?.to_string_lossy().replace('+', "/"))
 }
 
 /// The branch the worktree is made on: `worktree-` and the folder.
@@ -196,33 +202,26 @@ pub fn exit_input(input: &Map<String, Value>) -> Option<Exit> {
 
 /// The worktree a Session is in after EnterWorktree or -w: the working directory it left first, the
 /// worktree's folder and branch, the main checkout of its repository, and, for a worktree the
-/// Session made itself, the commit it started at. Only a worktree with that commit is the
-/// Session's own: ExitWorktree removes no other.
+/// Session made or was launched into, the commit it started at. Only a worktree with that commit
+/// is the Session's own: ExitWorktree removes no other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub original: PathBuf,
     pub path: PathBuf,
     pub branch: Option<String>,
     pub repository: PathBuf,
-    /// A lock taken by this process, including at launch with -w.
+    /// A lock taken by this process, including at launch with -w, or left by an earlier process of
+    /// a resumed Session.
     pub lock: Option<String>,
-    /// Only EnterWorktree can give removal rights, and only for a fresh branch and directory.
+    /// EnterWorktree gives removal rights for a fresh branch and directory, and a launch with -w
+    /// for the worktree it names (fixtures/background/worktree-resume-print.json, print-w-exit).
     pub made_from: Option<String>,
-    /// The commit a worktree of a launch with -w started at. The person can have it removed at the
-    /// end of the Session ([`leaving`]); ExitWorktree cannot remove it.
-    pub launched_from: Option<String>,
 }
 
 impl Session {
-    /// Whether EnterWorktree made this worktree in this Session.
+    /// Whether the worktree is the Session's own.
     pub fn owned(&self) -> bool {
         self.made_from.is_some()
-    }
-
-    /// The commit the worktree started at, when this Session made it.
-    pub fn started_at(&self) -> Option<&str> {
-        let commit = self.made_from.as_ref().or(self.launched_from.as_ref());
-        commit.map(String::as_str)
     }
 }
 
@@ -237,25 +236,14 @@ pub struct Made {
 }
 
 impl Made {
-    /// A launch with -w can reuse a branch. Only EnterWorktree makes an owned worktree.
-    pub fn launched(self, original: PathBuf) -> Session {
+    pub(crate) fn entered(self, original: PathBuf) -> Session {
         Session {
             original,
             path: self.path,
             branch: Some(self.branch),
             repository: self.repository,
             lock: Some(self.lock),
-            made_from: None,
-            launched_from: Some(self.base),
-        }
-    }
-
-    pub(crate) fn entered(self, original: PathBuf) -> Session {
-        let base = self.base.clone();
-        Session {
-            made_from: Some(base),
-            launched_from: None,
-            ..self.launched(original)
+            made_from: Some(self.base),
         }
     }
 }
@@ -486,6 +474,29 @@ pub fn kept(path: &Path, branch: Option<&str>, original: &Path) -> String {
     )
 }
 
+/// The worktree, its branch and the folder the Session is back in, which a result above names when
+/// the Session entered a worktree or left one that is kept.
+pub fn named(result: &str) -> Option<(&str, Option<&str>, Option<&str>)> {
+    fn name(text: &str) -> Option<(&str, &str)> {
+        text.strip_prefix('\u{201c}')?.split_once('\u{201d}')
+    }
+    let starts = [
+        "Created worktree at ",
+        "Entered worktree at ",
+        "Exited worktree. Your work is preserved at ",
+    ];
+    let mut rests = starts.iter().filter_map(|start| result.strip_prefix(start));
+    let (path, rest) = name(rests.next()?)?;
+    let branch = rest.strip_prefix(" on branch ").and_then(name);
+    let back = rest.split_once("Session is now back in ");
+    let back = back.and_then(|(_, rest)| name(rest));
+    Some((
+        path,
+        branch.map(|(name, _)| name),
+        back.map(|(name, _)| name),
+    ))
+}
+
 /// ExitWorktree's result for `remove` (exit-remove, exit-remove-discard): what was discarded,
 /// the commits first (chunk-706v46py.js, by static reading).
 pub fn removed(path: &Path, discarded: Changes, original: &Path) -> String {
@@ -624,13 +635,10 @@ pub fn child_elsewhere(path: &Path, cwd: &Path) -> String {
 /// The environment update after ExitWorktree brought the session back to `to` from the worktree
 /// at `from` (exit-keep).
 pub fn moved_out(to: &Path, from: &Path) -> String {
-    format!(
-        "# Environment update\n - Primary working directory: {} (was {})\n - The working \
-         directory is not a git worktree now.",
-        to.display(),
-        from.display()
-    )
+    format!("{}{MOVED_OUT}", moved_in(to, from, false))
 }
+
+const MOVED_OUT: &str = "\n - The working directory is not a git worktree now.";
 
 /// The environment update of a sub-agent that a message resumes at `to`, once its own worktree at
 /// `from` was removed (fixtures/background/agent-shell-offer-120x40.json, resume-fork-clean).

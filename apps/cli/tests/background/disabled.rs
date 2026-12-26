@@ -117,6 +117,50 @@ fn a_disabled_view_refuses_agents_and_withdraws_background_from_the_shell() {
     }
 }
 
+/// Ticket 91's AC6: with the view off the footer offers no way to it, and Left on an empty
+/// composer leaves nothing: the shell takes the next prompt and no service was started.
+#[test]
+fn left_does_nothing_with_the_view_off() {
+    for case in ["variable", "setting"] {
+        let bench = Bench::new(&["--reply", "HELLO-DONE"]);
+        let _owned = Owned {
+            profile: bench.term.profile.clone(),
+            recorded: Vec::new(),
+            readers: Vec::new(),
+        };
+        let mut extra = bench.extra();
+        match case {
+            "variable" => extra.push((VARIABLE, "1".to_owned())),
+            _ => bench.term.write_settings(SETTING),
+        }
+        let mut steps = vec![
+            wait_for("composer", "? for shortcuts"),
+            keys("left-1", &["Left"]),
+            text("prompt-type", "Say hello."),
+            keys("prompt-enter", &["Enter"]),
+            wait_for("answered", "HELLO-DONE"),
+            keys("left-2", &["Left"]),
+            text("draft", "Still here."),
+            wait_for("drafted", "Still here."),
+            keys("clear", &["Esc", "Esc"]),
+        ];
+        steps.extend(shell::exit_by_ctrl_c_twice());
+        let capture = bench
+            .term
+            .launch_with(&[], &bench.workspace, SIZE, &steps, &extra);
+        assert_eq!(capture.exit_code(), 0, "{case}");
+        for screen in capture.screens() {
+            let rows = screen_rows(screen);
+            for offered in ["for agents", "enter to return", "to the background"] {
+                assert!(!rows.contains(offered), "{case}: {offered}\n{rows}");
+            }
+        }
+        assert!(!bench.term.profile.join("daemon.lock").exists(), "{case}");
+        assert!(!bench.term.profile.join("jobs").exists(), "{case}");
+        assert_eq!(main_requests(&bench.mock).len(), 1, "{case}");
+    }
+}
+
 fn disabled() -> Value {
     recorded(DISABLED)["expected"].take()
 }

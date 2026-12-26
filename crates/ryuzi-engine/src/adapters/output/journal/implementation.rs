@@ -15,6 +15,7 @@ use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::permission::Mode;
 use crate::domain::retry::Retrying;
 use crate::domain::session::Message;
+use crate::domain::worktree::resuming::Stay;
 
 impl Journal for Writer {
     /// rewind-conversation-120x40.json: the old branch stays in the journal.
@@ -125,6 +126,11 @@ impl Journal for Writer {
             }
         }
         Ok(())
+    }
+
+    fn worktree(&mut self, stay: Option<&Stay>) -> Result<(), String> {
+        self.write_stay(stay)
+            .map_err(|error| failure(&self.journal, error))
     }
 
     fn bind_recipient(&mut self, recipient: Option<&str>) {
