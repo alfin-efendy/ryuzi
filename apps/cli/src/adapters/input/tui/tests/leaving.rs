@@ -417,7 +417,9 @@ fn work_whose_end_was_not_told_is_told_of_as_unfinished() {
     shell.wait(|_| provider.requests().len() == 2);
     record.end_task(TASK, 0);
     for (name, state) in [("done", State::Completed), ("gone", State::Stopped)] {
-        shell.conversation.list_run(Watch::standing(name, name, state));
+        shell
+            .conversation
+            .list_run(Watch::standing(name, name, state));
     }
     let ended = told(&mut shell);
     assert_eq!(ended.len(), 2, "{ended:?}");
@@ -457,20 +459,19 @@ fn telling(notice: &str) -> Carried {
 }
 
 /// slash-background-state-120x40.json, `work-stops`: the background Session tells of ended work
-/// once the person's prompts were sent.
+/// once the person's prompts were sent, one that waited as the Session started among them.
 #[test]
 fn a_waiting_prompt_comes_before_the_notices_of_ended_work() {
     let mut boot = Boot::default();
-    let (mut shell, provider, release) = released(&mut boot);
-    shell.enter("BUSY_PROMPT");
-    shell.enter("QUEUED_PROMPT");
+    let turns = vec![text("Done."), text("Told.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    (shell.queue).push_back(Effect::Submit("QUEUED_PROMPT".into()));
     shell.conversation.take_along(telling("ENDED"), &[]);
-    (0..9).for_each(|_| release.send(()).unwrap());
-    shell.wait(|shell| provider.requests().len() == 3 && !shell.conversation.busy());
-    let requests = provider.requests();
+    shell.wait(|shell| record.provider.requests().len() == 2 && !shell.conversation.busy());
+    let requests = record.provider.requests();
     let last = |at: usize| requests[at].messages.last();
-    assert_eq!(last(1), Some(&user("QUEUED_PROMPT")));
-    assert_eq!(last(2), Some(&user("ENDED")));
+    assert_eq!(last(0), Some(&user("QUEUED_PROMPT")));
+    assert_eq!(last(1), Some(&user("ENDED")));
 }
 
 /// Wherever the Session's process dies, ended work is told of once: the job's folder keeps a notice
@@ -500,13 +501,17 @@ fn a_notice_of_ended_work_is_kept_until_the_conversation_holds_it() {
     shell.conversation.note_carried(Instant::now());
     assert_eq!(held().as_ref(), Some(&sent));
 
+    // Its Turn has begun, and nothing has said yet that the conversation holds the notice.
     shell.tick(Instant::now());
-    assert!(shell.conversation.turn_running());
+    let (events, end) = shell.conversation.feed_to_end();
     shell.conversation.note_carried(Instant::now());
-    assert_eq!(held().as_ref(), Some(&sent), "its Turn has begun");
-    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(held().as_ref(), Some(&sent));
+    events.send(Event::Requesting).unwrap();
+    shell.tick(Instant::now());
     shell.conversation.note_carried(Instant::now());
     assert_eq!(held(), Some(Carried::default()));
+    events.send(end).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
     let requests = record.provider.requests();
     assert_eq!(requests[1].messages.last(), Some(&user("ENDED")));
 
