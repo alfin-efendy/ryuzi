@@ -244,6 +244,8 @@ pub struct Kept {
     pub used: Option<serde_json::Value>,
     /// The user refused the call before it ran.
     pub rejected: bool,
+    /// The user stopped the call once it was allowed to run.
+    pub stopped: bool,
     /// A PreToolUse hook blocked the call.
     pub hook: bool,
     /// The source of the rule that denied a file its command redirects.

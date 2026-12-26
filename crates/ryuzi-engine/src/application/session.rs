@@ -46,6 +46,8 @@ pub enum ToolRecord<'a> {
     /// A call the user refused before it ran: at its question, or a Write of the batch whose
     /// first he refused.
     Rejected,
+    /// A call the user stopped once it was allowed to run.
+    Stopped,
     /// A refused removal of the working directory or one of its ancestors.
     DangerousRemoval,
     /// A call refused for a cause the journal records with the result.
@@ -68,6 +70,7 @@ impl ToolRecord<'_> {
         let mut kept = Kept::default();
         match self {
             ToolRecord::Rejected => kept.rejected = true,
+            ToolRecord::Stopped => kept.stopped = true,
             ToolRecord::Refused(Refused::HookBlocked) => kept.hook = true,
             ToolRecord::Refused(Refused::Redirection(source)) => kept.redirection = Some(*source),
             ToolRecord::Used(value) => kept.used = Some(value.clone()),

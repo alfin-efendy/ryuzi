@@ -1,5 +1,6 @@
 use super::loops::Scheduled;
 use super::*;
+use crate::application::session::ToolRecord;
 use crate::domain::looping;
 use crate::domain::worktree::resuming;
 
@@ -705,15 +706,10 @@ impl Conversation {
         &mut self,
         saved: &mut Vec<Message>,
         message: Message,
-        queued_refusal: bool,
+        record: fn(&mut Recorder, &Message) -> Result<(), String>,
         transcript: &mut Vec<Entry>,
     ) -> bool {
-        let recorded = if queued_refusal {
-            self.try_record(Recorder::queued_refusal)
-        } else {
-            self.try_record(|journal| journal.message(&message))
-        };
-        if let Err(why) = recorded {
+        if let Err(why) = self.try_record(|journal| record(journal, &message)) {
             journal::discard_unanswered(saved);
             self.queue_paused = true;
             transcript.push(Entry::Notice(format!(
@@ -732,12 +728,19 @@ impl Conversation {
         waiting: bool,
         transcript: &mut Vec<Entry>,
     ) -> bool {
-        // Without a waiting prompt each result has its own record, followed
-        // by any amendment and a separate marker.
+        // Without a waiting prompt each result has its own record, that of the stopped call
+        // first, followed by any amendment and a separate marker.
         if !waiting {
-            for blocks in tail.split_inclusive(|b| matches!(b, Content::ToolResult(_))) {
+            let results = tail.split_inclusive(|b| matches!(b, Content::ToolResult(_)));
+            for (i, blocks) in results.enumerate() {
                 let result = Message::UserBlocks(blocks.to_vec());
-                if !self.record_interruption(saved, result, false, transcript) {
+                let record = match i {
+                    0 => |journal: &mut Recorder, result: &Message| {
+                        journal.tool(result, ToolRecord::Stopped)
+                    },
+                    _ => Recorder::message,
+                };
+                if !self.record_interruption(saved, result, record, transcript) {
                     return false;
                 }
             }
@@ -753,7 +756,11 @@ impl Conversation {
                 if single_bash(reply) && matches!(results.first(), Some(Content::ToolResult(r))
                     if r.outcome == Outcome::NotRun && r.content == REJECTED));
         tail.push(Content::Text(INTERRUPTED.into()));
-        if !self.record_interruption(saved, Message::UserBlocks(tail), queued_refusal, transcript) {
+        let record = match queued_refusal {
+            true => |journal: &mut Recorder, _: &Message| journal.queued_refusal(),
+            false => Recorder::message,
+        };
+        if !self.record_interruption(saved, Message::UserBlocks(tail), record, transcript) {
             return false;
         }
         // Only the live marker gets the LF (fixtures/terminal/esc-during-tool-call-120x40.json).
@@ -914,7 +921,7 @@ impl Conversation {
             )]));
         }
         for message in additions {
-            if !self.record_interruption(&mut saved, message, false, transcript) {
+            if !self.record_interruption(&mut saved, message, Recorder::message, transcript) {
                 self.chat.finish_with(saved);
                 return false;
             }

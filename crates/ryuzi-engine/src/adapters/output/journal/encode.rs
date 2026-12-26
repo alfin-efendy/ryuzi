@@ -7,6 +7,9 @@ use crate::domain::action::Content;
 use crate::domain::journal::{PlanDecision, PlanReview};
 use crate::domain::permission::Source;
 
+/// The toolUseResult of a call the user refused or stopped.
+pub(super) const REJECTED_USE: &str = "User rejected tool use";
+
 /// The name of the settings a rule came from.
 fn rule_source(source: Source) -> &'static str {
     match source {
@@ -81,10 +84,13 @@ pub(super) fn encode_tool(
     }
     object.insert("sourceToolAssistantUUID".into(), json!(assistant));
     let value = match detail {
-        ToolRecord::Rejected => {
+        // fixtures/terminal/reopened-call-kinds-120x100.json, asked, journal.
+        ToolRecord::Rejected | ToolRecord::Stopped => {
             object.insert("toolDenialKind".into(), json!("user-rejected"));
-            object.insert("toolDenialBeforeRun".into(), json!(true));
-            json!("User rejected tool use")
+            if matches!(detail, ToolRecord::Rejected) {
+                object.insert("toolDenialBeforeRun".into(), json!(true));
+            }
+            json!(REJECTED_USE)
         }
         ToolRecord::Bash {
             source,
@@ -239,7 +245,7 @@ pub(super) fn encode_review(
                 object.insert("userFeedback".into(), json!(words));
                 object.insert("holdsPersonsWords".into(), json!(true));
             } else {
-                object.insert("toolUseResult".into(), json!("User rejected tool use"));
+                object.insert("toolUseResult".into(), json!(REJECTED_USE));
                 object.insert("toolDenialBeforeRun".into(), json!(true));
             }
         }
@@ -349,6 +355,7 @@ mod tests {
         let kinds = || {
             vec![
                 ToolRecord::Rejected,
+                ToolRecord::Stopped,
                 ToolRecord::Refused(Refused::HookBlocked),
                 ToolRecord::Refused(Refused::Redirection(Source::Project)),
                 ToolRecord::Used(json!({"query":"q","searchCount":2})),
@@ -383,7 +390,7 @@ mod tests {
                     expected.insert(id, kept);
                 }
             }
-            let id = format!("t{turn}3");
+            let id = format!("t{turn}4");
             let words = Record::Message(Message::UserBlocks(vec![said.clone()]));
             journal.append_tool(&words, ToolRecord::Words(&id)).unwrap();
             expected.get_mut(&id).unwrap().words = Some("and then tell me".into());
@@ -391,7 +398,7 @@ mod tests {
             journal.append(&Record::Message(done)).unwrap();
         }
         drop(journal);
-        assert_eq!(expected.len(), 10, "a safety check's denial keeps nothing");
+        assert_eq!(expected.len(), 12, "a safety check's denial keeps nothing");
         let saved = store.find("kept").unwrap();
         assert_eq!(store.read(&saved).results, expected);
         let fork = store.fork(&saved, "kept-fork", true).unwrap();

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::encode::rule_source_from;
+use super::encode::{rule_source_from, REJECTED_USE};
 use super::projects::same_folder;
 use super::record::{checked, is_api_error, record_from, recorded_mode};
 use crate::domain::action::Content;
@@ -217,14 +217,16 @@ fn keep_result(object: &Map<String, Value>, blocks: &[Content], results: &mut Ke
         return;
     };
     let refused = (object.get("permissionDecision")).filter(|d| d["decision"] == "reject");
-    let rejected = set("toolDenialBeforeRun");
+    let by_user = (object.get("toolUseResult")).is_some_and(|used| used == REJECTED_USE);
+    let before_run = set("toolDenialBeforeRun");
     let kept = Kept {
         // A command's object and a tool server's blocks say what the text says, and that of a
         // refused call that it was refused.
         used: (object.get("toolUseResult"))
-            .filter(|used| !rejected && !used.is_array() && used.get("stdout").is_none())
+            .filter(|used| !by_user && !used.is_array() && used.get("stdout").is_none())
             .cloned(),
-        rejected,
+        rejected: by_user && before_run,
+        stopped: by_user && !before_run,
         hook: refused.is_some_and(|decision| decision["source"] == "hook"),
         redirection: refused
             .filter(|decision| decision["reasonType"] == "subcommandResults")

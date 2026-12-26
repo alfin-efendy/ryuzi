@@ -622,7 +622,8 @@ impl Conversation {
                     let directories = deferred_directories.then(|| updates.pop()).flatten();
                     messages.extend(updates);
                     if let Some(update) = directories {
-                        self.record_interruption(&mut messages, update, false, transcript);
+                        let record = Recorder::message;
+                        self.record_interruption(&mut messages, update, record, transcript);
                     }
                 }
                 self.chat.finish_with(messages);

@@ -25,12 +25,15 @@ struct Script<'a> {
     keys: Vec<Vec<Key>>,
     /// Each folder below the workspace holds instructions, which its files' reads attach.
     nested: bool,
-    /// The Agent tool is there, and each prompt of a sub-agent gets this reply.
+    /// The Agent tool is there, and each prompt of a sub-agent gets this reply, or none if it is
+    /// empty.
     agents: &'a [(&'a str, &'a str)],
     /// The Session plans, and this file of the workspace is its plan.
     plan: Option<&'a str>,
-    /// Escape while this command runs.
+    /// Escape while this command runs, or while the screen shows this.
     interrupts: Option<&'static str>,
+    /// A prompt entered once the Turn is over.
+    then: Option<&'a str>,
 }
 
 /// The instructions of the folders below the first.
@@ -123,8 +126,13 @@ fn both(name: &str, script: Script<'_>) -> (Vec<Entry>, Vec<Entry>) {
     let mut turns = script.turns;
     turns.extend(script.agents.iter().map(|_| Vec::new()));
     let mut provider = anthropic().turns(turns);
+    let mut unanswered = Vec::new();
     for (prompt, reply) in script.agents {
-        provider.hold_prompt(prompt).send(text(reply)).unwrap();
+        let held = provider.hold_prompt(prompt);
+        match reply.is_empty() {
+            true => unanswered.push(held),
+            false => held.send(text(reply)).unwrap(),
+        }
     }
     let at = places.clone();
     let prepare = |actions: &mut Actions<Box<dyn Effects + Send>>| {
@@ -190,6 +198,9 @@ fn both(name: &str, script: Script<'_>) -> (Vec<Entry>, Vec<Entry>) {
         shell.key(Key::Esc);
     }
     shell.wait(|shell| !shell.conversation.busy());
+    if let Some(prompt) = script.then {
+        shell.prompt(prompt);
+    }
     let live = compared(&shell.transcript);
     drop(shell);
 
@@ -875,6 +886,44 @@ fn a_call_that_asked_reopens_as_it_showed() {
                 allow: &["Bash"],
                 turns: vec![bash("ping -n 40 127.0.0.1")],
                 interrupts: Some("ping -n 40 127.0.0.1"),
+                ..Default::default()
+            },
+        ),
+        (
+            "the first of two commands stopped as it ran, then a prompt",
+            Script {
+                allow: &["Bash"],
+                turns: vec![
+                    vec![
+                        bash_call("b1", "ping -n 40 127.0.0.1", "One"),
+                        bash_call("b2", "echo two", "Two"),
+                    ],
+                    text("Done."),
+                ],
+                interrupts: Some("ping -n 40 127.0.0.1"),
+                then: Some("Go on."),
+                ..Default::default()
+            },
+        ),
+        (
+            "a sub-agent stopped as it ran, then a prompt",
+            Script {
+                turns: vec![
+                    vec![agent("a", "Side task", "CHILD: say so.", false)],
+                    text("Done."),
+                ],
+                agents: &[("CHILD: say so.", "")],
+                interrupts: Some("Initializing"),
+                then: Some("Go on."),
+                ..Default::default()
+            },
+        ),
+        (
+            "a command refused, then a prompt",
+            Script {
+                turns: vec![bash("mkdir refused"), text("Done.")],
+                keys: vec![vec![Key::Esc]],
+                then: Some("Go on."),
                 ..Default::default()
             },
         ),

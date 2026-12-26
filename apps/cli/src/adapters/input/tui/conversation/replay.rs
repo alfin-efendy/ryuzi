@@ -665,9 +665,11 @@ impl<'a> Replay<'a> {
         kept: &Kept,
         point: Option<usize>,
     ) -> Option<Report> {
-        let phase = match kept.rejected {
-            true => Phase::Asking,
-            false => tool_marker(self.source.records, at).or_else(|| {
+        let phase = match (kept.rejected, kept.stopped) {
+            (true, _) => Phase::Asking,
+            (_, true) => Phase::Running,
+            // An older journal kept neither.
+            _ => tool_marker(self.source.records, at).or_else(|| {
                 let silent = call.name == "ToolSearch" || call.name == tools::plan::ENTER.name;
                 silent.then_some(Phase::Running)
             })?,
