@@ -10,7 +10,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use super::super::messaging::Spelling;
+use super::super::messaging::{Inbox, Listed, Spelling};
 use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
 use crate::domain::action::{Content, ToolUse};
@@ -109,63 +109,52 @@ impl Drop for Slot {
     }
 }
 
-/// The agent ID and the name of each sub-agent and teammate the conversation started, at any
-/// depth: the main conversation's Actions, each sub-agent's and each teammate's share them, so
-/// that a message one sends to another's name goes to no other Session (chunk-xs97k5af.js `me`,
-/// `agentNameRegistry`).
+/// Each sub-agent and teammate the conversation started, at any depth and after its end too, in
+/// the order they were started: the main conversation's Actions, each sub-agent's and each
+/// teammate's share them, so that a message one sends reaches any other, and one to a name of
+/// theirs goes to no other Session (chunk-xs97k5af.js `me`, `agentNameRegistry`).
 #[derive(Debug, Default, Clone)]
-pub(in super::super) struct Names(Arc<Mutex<Vec<Named>>>);
+pub(in super::super) struct Known(Arc<Mutex<Vec<Listed>>>);
 
-#[derive(Debug)]
-struct Named {
-    id: String,
-    name: Option<String>,
-    teammate: bool,
-}
-
-impl Named {
-    fn called(&self, to: &str, is: Spelling) -> bool {
-        is(to, &self.id) || (self.name.as_deref()).is_some_and(|name| is(to, name))
-    }
-}
-
-impl Names {
-    fn all(&self) -> MutexGuard<'_, Vec<Named>> {
+impl Known {
+    fn all(&self) -> MutexGuard<'_, Vec<Listed>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn add(&self, id: &str, name: Option<&str>) {
-        self.all().push(Named {
-            id: id.to_owned(),
-            name: name.map(str::to_owned),
-            teammate: false,
-        });
-    }
-
-    pub(super) fn add_teammate(&self, id: &str, name: &str) {
-        self.all().push(Named {
-            id: id.to_owned(),
-            name: Some(name.to_owned()),
-            teammate: true,
-        });
+    pub(super) fn add(&self, agent: Listed) {
+        self.all().push(agent);
     }
 
     /// The sub-agent `id` was not started after all.
     pub(super) fn remove(&self, id: &str) {
-        self.all().retain(|named| named.id != id);
+        self.all().retain(|agent| agent.id != id);
     }
 
     /// Whether `to` is the agent ID or the name of one.
     pub(in super::super) fn hold(&self, to: &str) -> bool {
-        self.all().iter().any(|named| named.called(to, same_name))
+        self.all().iter().any(|agent| agent.called(to, same_name))
     }
 
     /// Whether `to` is the agent ID or the name of a sub-agent, the teammates apart, compared by
     /// `is`.
     pub(in super::super) fn hold_sub_agent(&self, to: &str, is: Spelling) -> bool {
         let all = self.all();
-        let mut sub_agents = all.iter().filter(|named| !named.teammate);
-        sub_agents.any(|named| named.called(to, is))
+        let mut sub_agents = all.iter().filter(|agent| !agent.teammate);
+        sub_agents.any(|agent| agent.called(to, is))
+    }
+
+    /// The sub-agents, the teammates apart, as each stands now.
+    pub(in super::super) fn sub_agents(&self) -> Vec<Listed> {
+        let all = self.all();
+        let sub_agents = all.iter().filter(|agent| !agent.teammate);
+        sub_agents.map(Listed::now).collect()
+    }
+
+    /// Where messages to the sub-agent `id` wait.
+    pub(super) fn inbox(&self, id: &str) -> Option<Inbox> {
+        let all = self.all();
+        let agent = all.iter().find(|agent| agent.id == id)?;
+        Some(agent.inbox().clone())
     }
 }
 
@@ -216,7 +205,8 @@ impl Runner {
     pub(super) fn for_worker(&self) -> Runner {
         Runner {
             peers: self.peers.clone(),
-            names: self.names.clone(),
+            known: self.known.clone(),
+            to_main: self.to_main.clone(),
             context: self.context.clone(),
             file_agents: self.file_agents.clone(),
             built_ins: self.built_ins.clone(),

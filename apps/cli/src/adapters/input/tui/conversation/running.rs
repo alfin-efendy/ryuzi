@@ -465,6 +465,11 @@ impl Running {
                     call.agent_calls = calls;
                 }
             }
+            // It comes once every call of its round is over, whose row goes before its own.
+            Event::Messaged(from, text) => {
+                self.collapse_call(transcript);
+                transcript.push(peers::agent_entry(&from, &text));
+            }
             Event::AgentDone(done) => {
                 if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
                     call.done = Some(done);

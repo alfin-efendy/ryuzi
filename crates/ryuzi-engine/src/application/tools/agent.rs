@@ -512,8 +512,8 @@ const NOTE: &str = "A message sent to it with SendMessage resumes it: the same t
 /// is being resumed with it and notifies again, and the sender waits for that before it sends
 /// again).
 const NOTE_GOES_ON: &str = "A message sent to it came too late for this result. It is being resumed with that message, and the same task ID notifies again when it ends: wait for that notification before you send the message again. The user has not seen what it wrote.";
-/// The same of a sub-agent no message resumes: one a sub-agent launched, a /subtask fork, or
-/// one of a conversation without SendMessage.
+/// The same of a sub-agent no message resumes: a /subtask fork, one a teammate launched, or one
+/// of a conversation without SendMessage.
 const NOTE_ENDED: &str = "The user has not seen what it wrote.";
 /// What the reason of a sub-agent that a failed request ended says before the Provider's error:
 /// the comparator's words, the whole text of the call's error result, of the task's error and of
@@ -579,9 +579,15 @@ pub struct Runner {
     /// The resumed run a SendMessage call runs within itself, with background tasks off.
     pub(super) within: Option<Queued>,
     pub(super) active: Vec<Active>,
-    /// The sub-agents of the main conversation, from their launches on and after their ends, for
-    /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
-    pub(super) listed: Vec<Listed>,
+    /// The sub-agents and teammates of the conversation, those that sub-agents started too, from
+    /// their launches on and after their ends, for ListAgents, /list-agents and SendMessage's
+    /// lookup ([`super::messaging`]).
+    pub(super) known: nesting::Known,
+    /// Where messages to the main conversation wait, which its Actions and each sub-agent's share.
+    pub(super) to_main: Inbox,
+    /// The inboxes that hold the ends of runs their sub-agents' messages started, for as long as
+    /// each may still take them ([`Actions::finish_agent`]).
+    lent: Vec<Inbox>,
     /// The Session's teammates, which the main conversation's Actions, each teammate's and the
     /// shell share.
     pub team: Team,
@@ -595,15 +601,12 @@ pub struct Runner {
     /// The teammates the running Turn started that have no thread yet
     /// ([`Actions::next_teammate`]).
     mates: VecDeque<Queued>,
-    /// The names of every sub-agent and teammate of the conversation, those that sub-agents
-    /// started too.
-    pub(super) names: nesting::Names,
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
     /// Whether the task list is that of `live`: a sub-agent of the shell whose call waits for it.
     pub(super) shares_tasks: bool,
-    /// A worker's sub-agent ID and the inbox it takes messages from.
+    /// The ID of the sub-agent whose Turn these Actions run and the inbox it takes messages from.
     pub(super) mail: Option<(String, Inbox)>,
     /// The sub-agent's commands that a message moved to the background and whose ends it still
     /// waits for.
@@ -641,12 +644,18 @@ pub(super) struct Active {
     pub task: Background,
     ancestors: Vec<(String, Cancel)>,
     cancel: Option<Cancel>,
+    /// Whether its end was taken up, or it was stopped by itself ([`Runner::finish`]).
+    over: bool,
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
         if let Some(cancel) = &self.cancel {
             cancel.stop();
+        }
+        // One that goes with the sub-agent that started its run.
+        if let Some(launched) = self.task.launched.as_ref().filter(|_| !self.over) {
+            launched.inbox.finish(Status::Killed);
         }
     }
 }
@@ -665,7 +674,7 @@ impl Runner {
     pub fn discard_launches(&mut self) {
         while let Some(queued) = self.queued.pop_front() {
             queued.child.inbox.close();
-            self.mark(&queued.child.turn.id, Status::Killed);
+            queued.child.inbox.finish(Status::Killed);
         }
     }
 
@@ -673,8 +682,15 @@ impl Runner {
     pub(super) fn discard_resumed(&mut self) {
         while let Some(queued) = self.resumed.pop_front() {
             queued.child.inbox.close();
-            self.mark(&queued.child.turn.id, Status::Killed);
+            queued.child.inbox.finish(Status::Killed);
         }
+    }
+
+    /// Forgets the agents of the Session that was left, and the messages that wait.
+    pub(super) fn forget_agents(&mut self) {
+        self.known = Default::default();
+        self.to_main = Default::default();
+        self.lent.clear();
     }
 
     pub fn has_launches(&self) -> bool {
@@ -718,15 +734,17 @@ impl Runner {
     /// Removes the active sub-agent `id`, giving its listing the state `status`.
     fn finish(&mut self, id: &str, status: Status) -> Option<Active> {
         let index = self.active.iter().position(|a| a.task.task.id == id)?;
-        self.mark(id, status);
-        Some(self.active.remove(index))
+        let mut active = self.active.remove(index);
+        active.over = true;
+        if let Some(launched) = &active.task.launched {
+            launched.inbox.finish(status);
+        }
+        Some(active)
     }
 
-    /// Gives the listed sub-agent `id` the state `status`.
-    fn mark(&mut self, id: &str, status: Status) {
-        if let Some(listed) = self.listed.iter_mut().find(|listed| listed.id == id) {
-            listed.finish(status);
-        }
+    /// Whether the end of a run waits for the sub-agent whose message started it.
+    pub(super) fn has_lent(&self) -> bool {
+        self.lent.iter().any(Inbox::holds_ends)
     }
 }
 
@@ -785,6 +803,43 @@ impl<E: Effects> Actions<E> {
         while let Ok(arrived) = self.arrivals.1.try_recv() {
             self.take_arrival(arrived);
         }
+        self.take_back();
+    }
+
+    /// Takes up the ends that the sub-agents whose messages started the runs left as they ended
+    /// themselves (sub-agent-messages-print.json, p-ended).
+    fn take_back(&mut self) {
+        let lent = std::mem::take(&mut self.agents.lent);
+        for inbox in lent {
+            match inbox.left_ends() {
+                Some(ends) => self.taken.extend(ends),
+                None => self.agents.lent.push(inbox),
+            }
+        }
+    }
+
+    /// Leaves the `end` of a run that a sub-agent's message started to that sub-agent, whose next
+    /// tool round takes it while it runs (sub-agent-messages-print.json, p-ended-round); its
+    /// records are told now. Whether it did. The shell's sub-agent holds that run itself, and
+    /// hears of the end once its Turn has ended (sub-agent-messages-120x40.json, t-ended).
+    fn lend(&mut self, end: &mut Notification) -> bool {
+        let launched = end.ended.launched.as_ref();
+        let Some(resumer) = launched.and_then(|launched| launched.resumer.as_deref()) else {
+            return false;
+        };
+        if (self.agent_owner.as_ref()).is_some_and(|own| own.id == resumer) {
+            return false;
+        }
+        let Some(inbox) = self.agents.known.inbox(resumer) else {
+            return false;
+        };
+        end.ended.running = self.running_tasks();
+        if !inbox.tell(end) {
+            return false;
+        }
+        self.agents.lent.push(inbox);
+        self.untold.push(end.clone());
+        true
     }
 
     /// The Session ended. Even if a Client still shares these Actions, a launch or a
@@ -798,9 +853,7 @@ impl<E: Effects> Actions<E> {
         self.agents.mates.clear();
         self.agents.team.stop_all();
         // Their ends are dropped below, so the listing learns of the stop here.
-        while let Some(active) = self.agents.active.pop() {
-            self.agents.mark(&active.task.task.id, Status::Killed);
-        }
+        self.agents.active.clear();
         while let Ok(arrived) = self.arrivals.1.try_recv() {
             (arrived.then)();
         }
@@ -817,7 +870,16 @@ impl<E: Effects> Actions<E> {
                 .iter()
                 .any(|(_, cancel)| cancel.is_cancelled())
             {
+                // The records tell of a run that a sub-agent's message started
+                // (sub-agent-messages-print.json, p-ended, taskRecords).
+                let launched = active.task.launched.as_ref();
+                let began = launched.is_some_and(|launched| launched.resumed.is_some());
+                let mut task = active.task.clone();
                 self.agents.active.push(active);
+                if began {
+                    task.running = self.running_tasks();
+                    self.untold.push(Notification::began(task));
+                }
             }
             return;
         }
@@ -855,6 +917,10 @@ impl<E: Effects> Actions<E> {
         }
         let inbox = child.inbox.clone();
         worker.agents.mail = Some((child.turn.id.clone(), inbox));
+        // A resumed one works where its first run did, not where the sender does.
+        if child.resumed.is_some() {
+            worker.agents.worktree_root = child.folder.clone().map(Arc::new);
+        }
         // A nested sub-agent's calls are judged against the Session's live policy too.
         worker.agents.live = Some(self.agents.live.clone().unwrap_or_else(|| self.judgement()));
         worker.session.clone_from(&self.session);
@@ -884,6 +950,7 @@ impl<E: Effects> Actions<E> {
             task,
             ancestors: self.agents.ancestors.clone(),
             cancel: Some(cancel.clone()),
+            over: false,
         });
         worker.agents.queued.push_back(queued);
         Some((worker, cancel))
@@ -915,8 +982,11 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// Takes up the end of the sub-agent `id`'s run, none when it was stopped: its notification
+    /// waits for the main conversation, or for the sub-agent whose message started that run.
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
-        let Some(end) = end else {
+        self.take_back();
+        let Some(mut end) = end else {
             self.agents.stop(id);
             return;
         };
@@ -942,18 +1012,18 @@ impl<E: Effects> Actions<E> {
                 stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
                 stats.absorb(&launched.stats);
             }
-            self.taken.push_back(end);
             if let Some(continued) = self.continue_agent(id) {
-                if let Some(end) = self.taken.back_mut() {
-                    // Of a completed run alone (chunk-60gqakxs.js, the note's `re`).
-                    if status == Status::Completed {
-                        end.notice = goes_on(&end.notice);
-                        end.prompt = bash::notification(&end.notice);
-                    }
-                    if let Some(launched) = &mut end.ended.launched {
-                        launched.continued = Some(Box::new(continued));
-                    }
+                // Of a completed run alone (chunk-60gqakxs.js, the note's `re`).
+                if status == Status::Completed {
+                    end.notice = goes_on(&end.notice);
+                    end.prompt = bash::notification(&end.notice);
                 }
+                if let Some(launched) = &mut end.ended.launched {
+                    launched.continued = Some(Box::new(continued));
+                }
+            }
+            if !self.lend(&mut end) {
+                self.taken.push_back(end);
             }
         }
     }
@@ -965,8 +1035,8 @@ impl<E: Effects> Actions<E> {
     /// may have carried already.
     pub fn tell_stop(&mut self, task: Background) {
         self.take_arrivals();
-        let listed = (self.agents.listed.iter()).find(|agent| agent.id == task.task.id);
-        if listed.is_some_and(|agent| matches!(agent.status, Status::Completed | Status::Failed)) {
+        let status = (task.launched.as_ref()).and_then(|launched| launched.inbox.status());
+        if matches!(status, Some(Status::Completed | Status::Failed)) {
             return;
         }
         self.agents.stop_by_person(&task.task.id);
@@ -1097,13 +1167,15 @@ struct Child {
     mate: Option<Cancel>,
     /// Where messages sent to it wait for its next tool round.
     inbox: Inbox,
-    /// Whether its run is kept for a message to resume it: a sub-agent of the main conversation
-    /// that the Agent tool launched.
+    /// Whether its run is kept for a message to resume it: a sub-agent that the Agent tool
+    /// launched, unless for a teammate or an observer.
     resumable: bool,
     /// Whether what the Model is told of it names SendMessage ([`continuable`]).
     continuable: bool,
     /// What this run goes on from, when a message resumed it.
     resumed: Option<Box<resume::Resumed>>,
+    /// The checkout of the sub-agent that launched it, when it works in that one.
+    folder: Option<PathBuf>,
     /// The wait of its call, when that waits for it on a thread of its own.
     awaited: Option<Awaited>,
     /// An observer's conversation so far with what it is sent now, in the place of the prompt.
@@ -1157,6 +1229,8 @@ pub struct Launched {
     pub handed_back: Option<Value>,
     /// For a run a message resumed, what it added to the conversation before its first request.
     pub resumed: Option<Vec<Message>>,
+    /// The sub-agent whose message that was, if one's.
+    pub resumer: Option<String>,
     /// Once it ended: the task of the run that goes on at once with a message still waiting.
     pub continued: Option<Box<Background>>,
     /// The wait of its call, when that waits for it on a thread of its own, from where it may go
@@ -1316,6 +1390,7 @@ impl Child {
                     .resumed
                     .as_ref()
                     .map(|resumed| resumed.appended.clone()),
+                resumer: (self.resumed.as_ref()).and_then(|resumed| resumed.resumer.clone()),
                 continued: None,
                 awaited: self.awaited.clone(),
             }),
@@ -2099,11 +2174,19 @@ fn goes_on(notice: &str) -> String {
     notice.replacen(&note(known), &note(NOTE_GOES_ON), 1)
 }
 
-/// Whether the conversation that launches a sub-agent now can send it a message: the main one,
-/// where it has SendMessage (chunk-qs6kn37k.js `LP`, read from source, unmeasured). Without it
-/// the sub-agent is kept all the same, since the person can give the tool back.
+/// Whether the conversation that launches a sub-agent now can send it a message: the main one or a
+/// sub-agent's (sub-agent-messages-print.json, p-child), where it has SendMessage
+/// (chunk-qs6kn37k.js `LP`, read from source, unmeasured). Without it the sub-agent is kept all
+/// the same, since the person can give the tool back.
 fn continuable<E: Effects>(actions: &Actions<E>) -> bool {
-    actions.agent_owner.is_none() && actions.available(super::messaging::SEND.name)
+    resumable(actions) && actions.available(super::messaging::SEND.name)
+}
+
+/// Whether a sub-agent launched now is kept for a message to resume it: not a teammate's, whose
+/// messages reach no sub-agent yet, and not an observer's, which sends none.
+fn resumable<E: Effects>(actions: &Actions<E>) -> bool {
+    let by_teammate = actions.agent_owner.is_some() && actions.judged().teammate.is_some();
+    !by_teammate && actions.agents.watching.is_none()
 }
 
 impl Runner {
@@ -2252,9 +2335,10 @@ fn prepare<E: Effects>(
             messages,
             model,
         );
-        child.resumable = actions.agent_owner.is_none();
+        child.resumable = resumable(actions);
         child.continuable = continuable(actions);
         child.isolated = isolated;
+        child.folder = shared_folder(actions, isolated);
         child.tap = watched;
         return Ok(child);
     }
@@ -2361,13 +2445,21 @@ fn prepare<E: Effects>(
         isolated,
         mate: None,
         inbox: Default::default(),
-        resumable: actions.agent_owner.is_none(),
+        resumable: resumable(actions),
         continuable: continuable(actions),
         resumed: None,
+        folder: shared_folder(actions, isolated),
         awaited: None,
         opening: Vec::new(),
         tap: watched,
     })
+}
+
+/// The checkout of the sub-agent whose call runs on `actions`, where the sub-agent it launches
+/// works too unless that one is `isolated`.
+fn shared_folder<E: Effects>(actions: &Actions<E>, isolated: bool) -> Option<PathBuf> {
+    let folder = actions.agents.worktree_root.as_deref();
+    folder.filter(|_| !isolated).cloned()
 }
 
 /// Gives the teammate `child` SendMessage outright whatever its type leaves it (chunk-azkw7jhh.js,
@@ -2573,6 +2665,7 @@ impl Template {
             resumable: false,
             continuable: false,
             resumed: None,
+            folder: None,
             awaited: None,
             opening: Vec::new(),
             tap: None,
@@ -2644,6 +2737,7 @@ fn fork_child<E: Effects>(
         resumable: false,
         continuable: false,
         resumed: None,
+        folder: None,
         awaited: None,
         opening: Vec::new(),
         tap: None,
@@ -2997,6 +3091,10 @@ fn drive<E: Effects>(
     if let Some(tap) = &mut actions.tap {
         tap.begin(Some(child.prompt.clone()));
     }
+    let parent_mail = actions.agents.mail.clone();
+    if !apart {
+        actions.agents.mail = Some((child.turn.id.clone(), child.inbox.clone()));
+    }
     let parent_owner = actions.agent_owner.replace(Owner {
         id: child.turn.id.clone(),
         foreground: !apart,
@@ -3264,6 +3362,7 @@ fn drive<E: Effects>(
         observer.keep(&messages, &turn.messages);
     }
     actions.agent_owner = parent_owner;
+    actions.agents.mail = parent_mail;
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     }
@@ -3341,7 +3440,7 @@ fn spawn<E: Effects>(
         call: call.id.clone(),
     };
     // Before it runs, since it may send a message at once.
-    actions.agents.names.add_teammate(&id, &name);
+    actions.agents.known.add(Listed::joined(&id, &name));
     actions.agents.team.join(joining, cancel);
     actions.agents.mates.push_back(Queued {
         child,
@@ -3505,25 +3604,25 @@ pub(super) fn run_with_questions<E: Effects>(
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
     announce(&mut child, !background);
-    let listed = Listed::launched(
+    let (id, inbox) = (child.turn.id.clone(), child.inbox.clone());
+    // Before it runs, since it may send a message or be sent one at once.
+    let known = actions.agents.known.clone();
+    let parent = actions.agent_owner.as_ref().map(|own| own.id.clone());
+    known.add(Listed::launched(
         call,
-        &child.turn.id,
+        &id,
         &child.kind,
+        parent,
         child.started,
-        child.inbox.clone(),
-    );
-    // Before it runs, since it may send a message at once.
-    let names = actions.agents.names.clone();
-    names.add(&listed.id, listed.name.as_deref());
+        inbox.clone(),
+    ));
     if background {
         let description = call.text("description").unwrap_or_default();
+        inbox.show();
         return match launch(actions, &call.id, description, child) {
-            Ok(text) => {
-                actions.agents.listed.push(listed);
-                Ok((ToolResult::ran(&call.id, text, None), ran))
-            }
+            Ok(text) => Ok((ToolResult::ran(&call.id, text, None), ran)),
             Err(text) => {
-                names.remove(&listed.id);
+                known.remove(&id);
                 refused(text)
             }
         };
@@ -3534,12 +3633,10 @@ pub(super) fn run_with_questions<E: Effects>(
     let moving = actions.agents.moving.clone();
     let beside = moving.is_some() || actions.judged().entrypoint == Entrypoint::Shell;
     if beside && !by_teammate && actions.agent_owner.is_none() && actions.starts_agents() {
-        let id = listed.id.clone();
         let answered = awaited::run(
             actions,
             call,
             child,
-            listed,
             moving.as_deref(),
             cancel,
             denials,
@@ -3552,7 +3649,7 @@ pub(super) fn run_with_questions<E: Effects>(
                 Report::Rejected,
             )),
             Err(TurnError::Invalid(text)) => {
-                names.remove(&id);
+                known.remove(&id);
                 refused(text)
             }
             Err(interrupted) => Err(interrupted),
@@ -3563,7 +3660,7 @@ pub(super) fn run_with_questions<E: Effects>(
     let made = match isolate(actions, &mut child, cancel) {
         Ok(made) => made,
         Err(reason) => {
-            names.remove(&listed.id);
+            known.remove(&id);
             actions.agents.stats.failed += 1;
             let text = format!("The sub-agent was not started: {reason}");
             return Ok((ToolResult::ran(&call.id, text, Some(true)), ran));
@@ -3594,11 +3691,17 @@ pub(super) fn run_with_questions<E: Effects>(
     let kept = settle(actions, &child.turn.id, made, &mut ended);
     // The conversation that waited goes on where it works.
     actions.agents.worktree_root = outer;
-    let ended = ended?;
     let status = match &ended {
-        Ended::Failed(_) | Ended::Terminated(_) => Status::Failed,
-        Ended::Completed(..) | Ended::Stopped => Status::Completed,
+        Ok(Ended::Completed(..)) => Status::Completed,
+        Ok(Ended::Failed(_) | Ended::Terminated(_)) => Status::Failed,
+        Ok(Ended::Stopped) | Err(_) => Status::Killed,
     };
+    // One that leaves nothing to go on from.
+    if run.is_none() || status == Status::Killed {
+        inbox.close();
+        inbox.finish(status);
+    }
+    let ended = ended?;
     let end = match &ended {
         Ended::Stopped => None,
         Ended::Completed(text, tokens, calls) => Some(Ok(Final {
@@ -3624,7 +3727,6 @@ pub(super) fn run_with_questions<E: Effects>(
     // Kept for a message to resume it, hidden from the listings until then
     // (agent-resume-print.json, p-fg).
     if let Some(run) = run {
-        actions.agents.listed.push(listed.ended_within(status));
         let left = resume::Left {
             ran: run,
             interrupted: false,
@@ -3633,6 +3735,7 @@ pub(super) fn run_with_questions<E: Effects>(
             worktree: kept,
         };
         resume::keep(child, left, apart);
+        inbox.finish(status);
     }
     Ok((result, ran))
 }

@@ -820,6 +820,13 @@ pub enum Entry {
         summary: Option<String>,
         body: String,
     },
+    /// A message that this conversation's sub-agent `name` sent it: the row says only that, and
+    /// the detailed transcript adds what it says
+    /// (fixtures/background/sub-agent-messages-120x40.json).
+    AgentMessage {
+        name: String,
+        body: String,
+    },
     /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
     /// and its prompt (fixtures/background/subagent-view-activity-120x40.json).
     AgentPrompt {
@@ -1095,15 +1102,18 @@ impl Entry {
                 name,
                 summary: Some(_),
                 ..
-            } if !verbose => wrapped_at_words(
-                &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
-                width,
-            ),
-            Entry::PeerMessage {
-                name,
-                summary,
-                body,
-            } if verbose => {
+            }
+            | Entry::AgentMessage { name, .. }
+                if !verbose =>
+            {
+                wrapped_at_words(
+                    &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
+                    width,
+                )
+            }
+            Entry::PeerMessage { name, body, .. } | Entry::AgentMessage { name, body }
+                if verbose =>
+            {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
@@ -1113,15 +1123,20 @@ impl Entry {
                 };
                 let (body, _, soft) =
                     markdown::layout(&body, column, prose, false, code, markdown::Tables::Fitted);
-                let summary = summary.as_deref().unwrap_or_default();
-                let mut laid = wrapped_at_words(format!("@ {name}❯ {summary}").trim_end(), width);
+                let sender = match self {
+                    Entry::PeerMessage { summary, .. } => {
+                        format!("@ {name}❯ {}", summary.as_deref().unwrap_or_default())
+                    }
+                    _ => format!("\u{203a} Message from {name}"),
+                };
+                let mut laid = wrapped_at_words(sender.trim_end(), width);
                 // The body's rows start after their two cells, as a reply's do.
                 laid.copying.append(soft, laid.rows.len(), 2);
                 laid.rows
                     .extend(body.into_iter().map(|row| format!("  {row}")));
                 laid
             }
-            Entry::PeerMessage { name, body, .. } => {
+            Entry::PeerMessage { name, body, .. } | Entry::AgentMessage { name, body } => {
                 let line = body.lines().find(|line| !line.trim().is_empty());
                 let line = line.unwrap_or_default().split_whitespace();
                 let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
@@ -1574,6 +1589,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::PeerMessage {
             summary: Some(_), ..
         }
+        | Entry::AgentMessage { .. }
         | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::Rows(_)
@@ -1648,6 +1664,10 @@ pub fn export(
             } => Entry::PeerMessage {
                 name: redact(name),
                 summary: summary.as_deref().map(redact),
+                body: redact(body),
+            },
+            Entry::AgentMessage { name, body } => Entry::AgentMessage {
+                name: redact(name),
                 body: redact(body),
             },
             Entry::Rows(rows)
@@ -3034,6 +3054,9 @@ impl Frame<'_> {
                             Entry::PeerMessage { .. } if verbose => {
                                 entry_roles.fill(Role::Plain);
                                 entry_roles[0] = Role::Sender;
+                            }
+                            Entry::AgentMessage { .. } if verbose => {
+                                entry_roles.fill(Role::Plain);
                             }
                             Entry::PeerMessage { summary: None, .. } => {
                                 entry_roles.fill(Role::Received);

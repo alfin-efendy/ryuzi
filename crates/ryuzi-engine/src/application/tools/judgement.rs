@@ -1096,10 +1096,9 @@ impl<E: Effects> Actions<E> {
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
-        self.agents.listed.clear();
         // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
         self.agents.team.stop_all();
-        self.agents.names = Default::default();
+        self.agents.forget_agents();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();

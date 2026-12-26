@@ -303,6 +303,7 @@ impl Teammate {
                 resumable: false,
                 handed_back: None,
                 resumed: None,
+                resumer: None,
                 continued: None,
                 awaited: None,
             }),

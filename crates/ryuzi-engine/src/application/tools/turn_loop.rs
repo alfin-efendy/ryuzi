@@ -40,6 +40,9 @@ pub enum Step<'a> {
     AgentPart(&'a crate::domain::turn::Event),
     /// Such a sub-agent replied: its text and its blocks.
     AgentReply(&'a str, &'a [Content]),
+    /// This agent's message joined the main conversation's Turn: the name it goes by, and what it
+    /// says.
+    Messaged(&'a str, &'a str),
     /// Such a sub-agent ended within its call, having used this in all.
     AgentSpent(&'a crate::domain::turn::Usage),
     /// The interactive Turn is ready to send its results. Take submitted
@@ -1202,17 +1205,21 @@ pub fn run_with_hooks<E: Effects>(
                 record(&notice, None)?;
                 messages.push(notice);
             }
-            // The messages sent to this sub-agent since its last request.
+            // The messages sent to this conversation since its last request.
             for sent in actions.take_messages() {
+                let framed = sent.framed();
                 if let Some(tap) = &mut actions.tap {
                     tap.add(Item::Told {
-                        source: "coordinator",
-                        text: sent.clone(),
+                        source: sent.source(),
+                        text: framed.clone(),
                     });
                 }
-                let sent = Message::System(sent);
-                record(&sent, None)?;
-                messages.push(sent);
+                let framed = Message::System(framed);
+                record(&framed, None)?;
+                messages.push(framed);
+                if let (Some(joined), None) = (sent.joined(), &actions.agent_owner) {
+                    observe(joined, Meta::Ordinary);
+                }
             }
             // The reports of this conversation's observers.
             for report in actions.take_reports() {

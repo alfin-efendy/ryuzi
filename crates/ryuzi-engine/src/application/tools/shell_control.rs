@@ -1,5 +1,6 @@
 //! Background shell commands and their Session notifications.
 
+use super::messaging::Inbox;
 use super::*;
 
 /// What the call that started the background command `began` gives besides its result text, in
@@ -62,9 +63,30 @@ pub enum Told {
     Event,
     /// An observer's report waited for the main conversation.
     Report,
+    /// Messages of a sub-agent waited for the main conversation.
+    Message,
+    /// A sub-agent's message started a run of another, for the records alone.
+    Began,
     /// Ryuzi stopped a monitor, at its timeout or for too much output: the notice of that is
     /// its last event.
     Expired,
+}
+
+impl Notification {
+    /// The start of the run `task`, for the records alone.
+    pub(super) fn began(task: Background) -> Self {
+        Notification {
+            told: Told::Began,
+            notice: String::new(),
+            prompt: String::new(),
+            summary: String::new(),
+            code: 0,
+            ended: task,
+            agent: false,
+            workflow: false,
+            event: None,
+        }
+    }
 }
 
 /// A background command the Actions started: its task, the call that started it and that call's
@@ -153,8 +175,7 @@ impl<E: Effects> Actions<E> {
     pub fn leave_session(&mut self) {
         self.judged().cron.leave_session();
         self.discard_agents();
-        self.agents.listed.clear();
-        self.agents.names = Default::default();
+        self.agents.forget_agents();
         self.agents.reached.clear();
         self.workflows.stop();
         self.mcp_tasks.stop_all();
@@ -178,6 +199,8 @@ impl<E: Effects> Actions<E> {
             || !self.agents.active.is_empty()
             || self.workflows.running()
             || !self.mcp_tasks.is_empty()
+            || self.agents.to_main.waiting() > 0
+            || self.agents.has_lent()
     }
 
     /// Whether an observer still has work, or a report of one waits for the main conversation.
@@ -292,11 +315,12 @@ impl<E: Effects> Actions<E> {
         running
     }
 
-    /// Whether a sub-agent launched in the background or a workflow ended and the Turn its
-    /// notification starts is still to run.
+    /// Whether a sub-agent launched in the background or a workflow ended, or a sub-agent sent a
+    /// message, and the Turn that starts is still to run.
     pub fn awaits_agent_turn(&self) -> bool {
         (self.taken.iter())
             .any(|notification| notification.ended.launched.is_some() || notification.workflow)
+            || self.agents.to_main.waiting() > 0
             || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
@@ -572,6 +596,11 @@ impl<E: Effects> Actions<E> {
     /// request 4: three events and the end); print mode gives each its own Turn
     /// (fixtures/background/bg-monitor-print.json).
     pub fn notification_batch(&mut self) -> Vec<Notification> {
+        // Before the end of the sub-agent that sent it (sub-agent-messages-print.json,
+        // p-main-idle).
+        if let Some(message) = self.message_notification() {
+            return vec![message];
+        }
         let Some(first) = self.notification().or_else(|| self.report_notification()) else {
             return Vec::new();
         };
@@ -611,7 +640,7 @@ impl<E: Effects> Actions<E> {
     /// How many notifications wait to be taken, those of the tasks that ended by now included.
     pub fn waiting_notifications(&mut self) -> usize {
         self.taken = std::iter::from_fn(|| self.notification()).collect();
-        self.taken.len()
+        self.taken.len() + self.agents.to_main.waiting()
     }
 
     /// Takes the next notification without blocking. Clients wait between
@@ -961,10 +990,11 @@ impl<E: Effects> Actions<E> {
     /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
     /// told later, however soon it ended: no recorded request carries both a launch's result and
     /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
-    /// (interactive.json, narrowed.interactiveNotificationTurn).
+    /// (interactive.json, narrowed.interactiveNotificationTurn). A sub-agent of print mode gets
+    /// the ends of the runs its messages started (sub-agent-messages-print.json, p-ended-round).
     pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
         if !self.takes_up_ends() {
-            return Vec::new();
+            return self.inbox().map(Inbox::take_ends).unwrap_or_default();
         }
         let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
             .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
@@ -982,6 +1012,14 @@ impl<E: Effects> Actions<E> {
             return Vec::new();
         }
         self.take_up_ends();
+        std::mem::take(&mut self.untold)
+    }
+
+    /// Between print mode's Turns, the starts and ends that no Turn of the main conversation is
+    /// to tell: those of the runs a sub-agent's messages started, which that sub-agent hears of
+    /// (sub-agent-messages-print.json, p-ended, taskRecords).
+    pub fn noted(&mut self) -> Vec<Notification> {
+        self.take_arrivals();
         std::mem::take(&mut self.untold)
     }
 

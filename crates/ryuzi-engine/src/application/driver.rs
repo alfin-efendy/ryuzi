@@ -76,6 +76,8 @@ pub enum Event {
     AccountRefused(String, Sender<()>),
     /// A sub-agent's reply of the Turn: its text and its blocks.
     AgentReply(String, Vec<Content>),
+    /// This agent's message joined the Turn: the name it goes by, and what it says.
+    AgentMessage(String, String),
     /// A foreground sub-agent's conversation starts with its prompt; what its stream reports
     /// and its answered calls follow, until the Agent call's own Answered, for print mode's
     /// records (fixtures/print/forward-subagent-text.json).
@@ -1809,6 +1811,9 @@ fn run<E: Effects>(
                         Step::AgentPart(part) => Event::AgentPart(part.clone()),
                         Step::AgentReply(text, content) => {
                             Event::AgentReply(text.to_owned(), content.to_vec())
+                        }
+                        Step::Messaged(from, text) => {
+                            Event::AgentMessage(from.to_owned(), text.to_owned())
                         }
                         Step::AgentSpent(used) => {
                             waited.replace_with(|before| std::mem::take(before) + used.clone());

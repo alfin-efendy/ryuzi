@@ -355,6 +355,10 @@ macro_rules! strings {
                 }
                 $each(body, Source::Markdown);
             }
+            Entry::AgentMessage { name, body } => {
+                $each(name, Source::Output);
+                $each(body, Source::Markdown);
+            }
             Entry::Group(members) => {
                 for grouped::Folded {
                     id: _,

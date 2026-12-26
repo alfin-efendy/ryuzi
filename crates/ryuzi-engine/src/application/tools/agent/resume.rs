@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::super::messaging::{self, Status};
+use super::super::messaging::{self, Sent, Status};
 use super::super::{
     judged, Actions, Answer, Background, Cancel, Effects, Inquiry, Meta, Notification, Reads,
     Report, SharedJudgement, Step, Told, ToolResult, TurnRequest, REJECTED,
@@ -82,6 +82,9 @@ pub(super) struct Resumed {
     pub(super) continued: bool,
     /// The worktree kept for it, where it goes on working.
     pub(super) worktree: Option<(PathBuf, String)>,
+    /// The sub-agent whose message started this run, if one's did, which hears of its end while
+    /// it runs itself (sub-agent-messages-print.json, p-ended-round).
+    pub(super) resumer: Option<String>,
 }
 
 /// How a run that is kept ended.
@@ -136,16 +139,18 @@ impl<E: Effects> Actions<E> {
     pub(in super::super) fn resumption(
         &mut self,
         id: &str,
-        message: &str,
+        message: &Sent,
         call: Option<&str>,
     ) -> Result<Queued, &'static str> {
-        let listed = self.agents.listed.iter().find(|agent| agent.id == id);
-        let inbox = listed.ok_or("nothing was kept of it")?.inbox().clone();
+        let inbox = self.agents.known.inbox(id);
+        let inbox = inbox.ok_or("nothing was kept of it")?;
         let kept = inbox.take_kept(WINDING_DOWN);
         let kept = kept.ok_or("nothing was kept of its last run to go on from")?;
         // It would work in a folder that is not there (chunk-r8434nwf.js, worktree_gone; read
         // from source, unmeasured).
-        if (kept.worktree.as_ref()).is_some_and(|(path, _)| !self.effects.is_dir(path)) {
+        let worktree = kept.worktree.as_ref().map(|(path, _)| path);
+        if (worktree.or(kept.child.folder.as_ref())).is_some_and(|path| !self.effects.is_dir(path))
+        {
             inbox.keep(kept);
             return Err("the worktree it worked in no longer exists");
         }
@@ -178,15 +183,16 @@ impl<E: Effects> Actions<E> {
         if interrupted {
             appended.push(Message::User(USER_INTERRUPT.to_owned()));
         }
-        appended.push(Message::User(messaging::framed(message)));
+        appended.push(Message::User(message.framed()));
         if let Some(from) = removed {
             // A run apart follows the conversation's folder, which may have changed since; one
-            // within the send keeps the folder of its launch.
+            // within the send, or that another sub-agent resumes, keeps the folder of its launch.
             let launched = judged(&child.judgement)
                 .places
                 .root()
                 .map(Path::to_path_buf);
-            let to = launched.filter(|_| self.agents.foreground).unwrap_or(cwd);
+            let follows = !self.agents.foreground && self.agent_owner.is_none();
+            let to = launched.filter(|_| !follows).unwrap_or(cwd);
             let linked = self.effects.place(&to).linked;
             let update = worktree::agent_moved_out(&to, &from, linked);
             appended.push(Message::System(update));
@@ -203,19 +209,19 @@ impl<E: Effects> Actions<E> {
             reads: ran.reads,
             continued: call.is_none(),
             worktree,
+            resumer: (self.agent_owner.as_ref())
+                .filter(|_| call.is_some())
+                .map(|own| own.id.clone()),
         }));
         // The conversation sent it a message, so it has SendMessage now.
         child.continuable = true;
         child.turn = child.turn.fresh();
-        child.prompt = message.to_owned();
+        child.prompt = message.prompt();
         if let Some(call) = call {
             call.clone_into(&mut child.call);
         }
         child.place = self.agents.resumed_place();
-        inbox.reopen();
-        if let Some(listed) = self.agents.listed.iter_mut().find(|agent| agent.id == id) {
-            listed.resume(child.started);
-        }
+        inbox.reopen(child.started);
         Ok(Queued {
             call: child.call.clone(),
             description: child.description.clone(),
@@ -230,20 +236,12 @@ impl<E: Effects> Actions<E> {
     /// on only with a message sent after that; what waited before waits for the next send
     /// (chunk-60gqakxs.js `Nqs`, chunk-apeq4vjx.js `jDe`; read from source, unmeasured).
     pub(super) fn continue_agent(&mut self, id: &str) -> Option<Background> {
-        let listed = self.agents.listed.iter().find(|agent| agent.id == id)?;
-        let goes_on = match listed.status {
-            Status::Completed => true,
-            Status::Failed => listed.inbox().reached_late(),
-            Status::Running | Status::Idle | Status::Killed => false,
-        };
-        if !goes_on || listed.inbox().stopped_by_person() {
-            return None;
-        }
-        let inbox = listed.inbox().clone();
-        let message = inbox.next_waiting()?;
+        let inbox = self.agents.known.inbox(id)?;
+        let (message, was) = inbox.goes_on()?;
         let Ok(queued) = self.resumption(id, &message, None) else {
             // The next send is told why it cannot go on.
             inbox.wait_on(message);
+            inbox.stays(was);
             return None;
         };
         let task = queued.task(None, Vec::new());
@@ -326,6 +324,9 @@ pub(in super::super) fn run_within<E: Effects>(
     observe(Step::Began(&task), Meta::Ordinary);
     let tap = child.tap.take();
     let mut run = None;
+    // It works where its first run did, not where the sender does.
+    let folder = child.folder.clone().map(Arc::new);
+    let outer = std::mem::replace(&mut actions.agents.worktree_root, folder);
     let ended = super::drive(
         actions,
         &child,
@@ -341,6 +342,7 @@ pub(in super::super) fn run_within<E: Effects>(
         tap,
         &mut run,
     );
+    actions.agents.worktree_root = outer;
     let (end, cut) = match ended {
         Ok(super::Ended::Completed(text, tokens, calls)) => {
             let report = Final {
@@ -362,7 +364,7 @@ pub(in super::super) fn run_within<E: Effects>(
         Some(Err(_)) => Status::Failed,
         None => Status::Killed,
     };
-    actions.agents.mark(&child.turn.id, status);
+    let inbox = child.inbox.clone();
     let record = match (&end, &run) {
         (Some(Ok(report)), Some(ran)) => {
             let to = call.text("to").unwrap_or_default();
@@ -387,6 +389,8 @@ pub(in super::super) fn run_within<E: Effects>(
         };
         keep(child, left, None);
     }
+    inbox.close();
+    inbox.finish(status);
     let Some(end) = end else {
         observe(Step::Stopped(&ended), Meta::Ordinary);
         return match cut {
@@ -442,7 +446,7 @@ mod tests {
         )
         .unwrap();
         let worktree = PathBuf::from(r"D:\p\ws\.ryuzi\worktrees\agent-a");
-        let inbox = actions.agents.listed[0].inbox().clone();
+        let inbox = actions.agents.known.sub_agents()[0].inbox().clone();
         let mut kept = inbox.take_kept(Duration::ZERO).unwrap();
         kept.worktree = Some((worktree.clone(), "worktree-agent-a".into()));
         inbox.keep(kept);
@@ -481,8 +485,8 @@ mod tests {
             &mut |_, _, _| None,
         )
         .unwrap();
-        let id = actions.agents.listed[0].id.clone();
-        let inbox = actions.agents.listed[0].inbox().clone();
+        let alpha = actions.agents.known.sub_agents().remove(0);
+        let (id, inbox) = (alpha.id.clone(), alpha.inbox().clone());
         let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
         let message = call("s", "SendMessage", r#"{"to":"alpha","message":"Again."}"#);
         let told = worker.run_agent(

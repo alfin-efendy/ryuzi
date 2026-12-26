@@ -707,7 +707,7 @@ fn transcript(
                         if let Some(prompt) = tools::delivered_prompt(text) {
                             entries.push(Entry::prompt(prompt.to_owned(), Vec::new()));
                         }
-                        entries.extend(peers::replayed(text).flatten());
+                        entries.extend(peers::replayed(text).into_iter().flatten());
                     }
                     let Content::ToolResult(result) = block else {
                         continue;
@@ -881,6 +881,10 @@ fn transcript(
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
+            // A sub-agent's message that joined the main conversation's Turn.
+            Record::Message(Message::System(text)) if agent.is_none() => {
+                entries.extend(peers::replayed(text).into_iter().flatten());
+            }
             Record::Message(
                 Message::Assistant(_)
                 | Message::System(_)
@@ -989,6 +993,8 @@ enum Event {
     Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
+    /// This sub-agent's message joined the Turn: its name, and what it says.
+    Messaged(String, String),
     /// The sub-agent that ran within a call completed: its row's result.
     AgentDone(String),
     /// A call needs approval; the answer goes back on the sender.
@@ -1053,6 +1059,7 @@ impl Event {
             | driver::Event::PicturesRemoved(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
+            driver::Event::AgentMessage(from, text) => Event::Messaged(from, text),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),

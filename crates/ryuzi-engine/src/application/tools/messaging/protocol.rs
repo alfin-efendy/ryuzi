@@ -214,7 +214,8 @@ impl<E: Effects> Actions<E> {
         let teamed = self.agents.teaming || matches!(from, From::Teammate(_));
         let sent = match teamed {
             true => self.agents.team.ask_to_shut_down(from, to, reason),
-            false => (lookup(&self.agents.listed, to).is_none_or(|agent| agent.id != to))
+            false => (lookup(&self.agents.known.sub_agents(), to))
+                .is_none_or(|agent| agent.id != to)
                 .then(|| (to.to_owned(), shutdown::request_id(to))),
         };
         let Some((target, request)) = sent else {

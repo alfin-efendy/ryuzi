@@ -325,11 +325,18 @@ impl Conversation {
         if !self.exit_dialog_open() {
             self.panel = None;
         }
-        // A monitor's event ends nothing.
-        let over = batch.iter().any(|ended| ended.event.is_none());
+        // A monitor's event ends nothing, and neither does a message.
+        let over =
+            (batch.iter()).any(|told| told.event.is_none() && told.told != tools::Told::Message);
         self.shells_changed(transcript, over);
         let at = transcript.len();
         for ended in &batch {
+            // A sub-agent's messages show who sent them
+            // (fixtures/background/sub-agent-messages-120x40.json, t-main-idle).
+            if ended.told == tools::Told::Message {
+                transcript.extend(peers::replayed(&ended.prompt).into_iter().flatten());
+                continue;
+            }
             // A monitor's event, or the notice of its stop, is one row cut at the screen's edge,
             // its lines joined by spaces (not measured), before the description
             // (fixtures/background/bg-monitor-tty-120x40.json, MON_END: '● Monitor event: MON_1 ·

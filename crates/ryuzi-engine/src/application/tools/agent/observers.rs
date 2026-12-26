@@ -465,6 +465,7 @@ impl Pairing {
             resumable: false,
             continuable: false,
             resumed: None,
+            folder: None,
             awaited: None,
             opening,
             tap: None,

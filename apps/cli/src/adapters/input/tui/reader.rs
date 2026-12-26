@@ -455,6 +455,11 @@ fn entry_lines(
             lines.extend(message_lines(body, width, code));
             lines
         }
+        Entry::AgentMessage { name, body } if detailed => {
+            let mut lines = at_edge(&format!("Message from {name}"), width);
+            lines.extend(message_lines(body, width, code));
+            lines
+        }
         // The detailed transcript reads the whole script.
         Entry::Workflow {
             title,
@@ -486,6 +491,7 @@ fn entry_lines(
         | Entry::Framed { .. }
         | Entry::Cut(_)
         | Entry::PeerMessage { .. }
+        | Entry::AgentMessage { .. }
         | Entry::AgentPrompt { .. }
         | Entry::Rows(_)
         | Entry::Agent { .. }
