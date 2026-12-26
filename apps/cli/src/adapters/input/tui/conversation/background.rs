@@ -515,7 +515,7 @@ pub(super) fn told_row(prompt: &str) -> Option<Entry> {
     }
     let summary = tools::monitor::unescape(bash::summary_of(prompt)?);
     if let Some(event) = bash::event_of(prompt) {
-        let event = tools::monitor::unescape(event);
+        let event = tools::monitor::shown_event(&tools::monitor::unescape(event));
         let named = summary.strip_prefix("Monitor event: \"");
         let description = named.and_then(|named| named.strip_suffix('"'));
         let shown = |text: &str| web_permission_text(text, false).into_owned();
