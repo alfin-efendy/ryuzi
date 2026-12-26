@@ -334,6 +334,79 @@
       "isError": true
     }
   },
+  "deniedRecords": {
+    "note": "The stream's system/permission_denied record of each refused Write, by the Session's mode and the one the type names: its reason, where it has one, and its message by the names in texts. Each has tool_name, tool_use_id and agent_id too.",
+    "foreground": {
+      "default-none": [
+        {
+          "message": "ungranted"
+        },
+        {
+          "message": "ungranted",
+          "decision_reason_type": "workingDir",
+          "decision_reason": "Path is outside allowed working directories"
+        }
+      ],
+      "dontAsk-none": [
+        {
+          "message": "dontAsk",
+          "decision_reason_type": "mode"
+        },
+        {
+          "message": "dontAsk",
+          "decision_reason_type": "mode"
+        }
+      ],
+      "plan-none": [
+        {
+          "message": "planning",
+          "decision_reason_type": "mode"
+        },
+        {
+          "message": "planning",
+          "decision_reason_type": "mode"
+        }
+      ],
+      "plan-dontAsk": [
+        {
+          "message": "denied",
+          "decision_reason_type": "asyncAgent",
+          "decision_reason": "Permission prompts are not available in this context"
+        },
+        {
+          "message": "denied",
+          "decision_reason_type": "asyncAgent",
+          "decision_reason": "Permission prompts are not available in this context"
+        }
+      ]
+    },
+    "background": {
+      "default-none": [
+        {
+          "message": "denied",
+          "decision_reason_type": "asyncAgent",
+          "decision_reason": "Permission prompts are not available in this context"
+        },
+        {
+          "message": "denied",
+          "decision_reason_type": "asyncAgent",
+          "decision_reason": "Permission prompts are not available in this context"
+        }
+      ],
+      "plan-none": [
+        {
+          "message": "denied",
+          "decision_reason_type": "asyncAgent",
+          "decision_reason": "Permission prompts are not available in this context"
+        },
+        {
+          "message": "denied",
+          "decision_reason_type": "asyncAgent",
+          "decision_reason": "Permission prompts are not available in this context"
+        }
+      ]
+    }
+  },
   "texts": {
     "ungranted": "Claude requested permissions to write to {path}, but you haven't granted it yet.",
     "written": "File created successfully at: {path} (file state is current in your context — no need to Read it back)",
