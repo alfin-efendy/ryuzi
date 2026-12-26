@@ -56,7 +56,7 @@ use crate::domain::plugin::{Inventory, Plugin, Scope};
 use crate::domain::retry::js_integer;
 use crate::domain::session::{Denied, Entrypoint, Message};
 pub(super) use crate::domain::turn::is_blank;
-use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
+use crate::domain::turn::{self, Event, Reply, TurnError, Unfinished, Usage};
 use crate::domain::workspace::PrintValues;
 use crate::domain::worktree::{self, resuming};
 use records::{Prompt, Records, StateEvents};
@@ -535,6 +535,12 @@ impl<P: FnOnce(), E: Effects + Send + 'static> Configured<P, E> {
                         ctx.written.synthetic(&feedback);
                     }
                 }
+                // The records that tell a client why are f05-turns-and-streaming/23's.
+                driver::Event::GoingOn(why, _) => {
+                    if let Some(ctx) = &self.tool_context {
+                        ctx.written.synthetic(why.note());
+                    }
+                }
                 driver::Event::StopCapped(warning) => {
                     if let Some(ctx) = &self.tool_context {
                         ctx.written.warning(&warning);
@@ -613,10 +619,13 @@ impl Printed {
         self.reply.usage.clone() + self.apart.clone()
     }
 
-    /// Whether the Turn's end fails the run: a limit, or StructuredOutput's retries running out.
+    /// Whether the Turn's end fails the run: a limit, a reply that stopped before it was
+    /// finished, or StructuredOutput's retries running out.
     fn failed(&self) -> bool {
-        matches!(self.end, End::MaxTurns(_) | End::Budget(_))
-            || matches!(self.structured, Some(Outcome::Exhausted { .. }))
+        matches!(
+            self.end,
+            End::MaxTurns(_) | End::Budget(_) | End::Unfinished(_)
+        ) || matches!(self.structured, Some(Outcome::Exhausted { .. }))
     }
 }
 
@@ -629,6 +638,8 @@ enum End {
     Budget(Usd),
     /// A StructuredOutput call was accepted, or the retries ran out.
     StructuredOutput,
+    /// The last reply stopped before it was finished, and the Turn could not go on from it.
+    Unfinished(Unfinished),
 }
 
 impl From<Ending> for End {
@@ -639,6 +650,7 @@ impl From<Ending> for End {
             Ending::MaxTurns(limit) => End::MaxTurns(limit),
             Ending::Budget(limit) => End::Budget(limit),
             Ending::StructuredOutput => End::StructuredOutput,
+            Ending::Unfinished(why) => End::Unfinished(why),
         }
     }
 }
@@ -1195,6 +1207,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
                 )),
                 (_, End::Budget(limit)) => format!("Error: Exceeded USD budget ({limit})"),
                 (_, End::MaxTurns(limit)) => format!("Error: Reached max turns ({limit})"),
+                (_, End::Unfinished(why)) => {
+                    format!("{}\n", failure::unfinished(why, &turn.reply.model))
+                }
                 // Text output writes the accepted output's JSON, or the error with no final LF
                 // (fixtures/print/json-schema-structured-output.json, valid-text, exhaust-text).
                 (_, End::StructuredOutput) => match &turn.structured {
@@ -2588,6 +2603,16 @@ struct Turn<'a> {
     structured: Option<&'a Outcome>,
 }
 
+/// How an error result and its synthetic assistant record name the failure of a Turn whose last
+/// reply stopped before it was finished, `api_error`: only one without its call has a name
+/// (fixtures/print/unfinished-reply.json).
+fn unfinished_name(why: Unfinished) -> Option<&'static str> {
+    match why {
+        Unfinished::Refused => None,
+        Unfinished::NoCall => Some("malformed_tool_use_exhausted"),
+    }
+}
+
 /// The diagnostic the comparator's result carries after a tool call was interrupted
 /// (fixtures/print/interrupt-during-tool-call.json).
 const INTERRUPTED_DIAGNOSTIC: &str =
@@ -2605,9 +2630,9 @@ impl Turn<'_> {
         let api_ms = reply.map_or(ms(self.started, finished), |reply| {
             ms(reply.timeline.sent, reply.timeline.finished)
         });
-        let stop_reason = match reply {
-            Ok(reply) => reply.stop_reason.as_deref().map_or(null(), string),
-            Err(_) => string("stop_sequence"),
+        let stop_reason = match (reply, end) {
+            (Err(_), _) | (_, End::Unfinished(Unfinished::NoCall)) => string("stop_sequence"),
+            (Ok(reply), _) => reply.stop_reason.as_deref().map_or(null(), string),
         };
         // A limit counts the round it prevented. An interrupted call counts both its
         // result and the interruption (fixtures/print/max-turns.json, interrupt-during-tool-call.json).
@@ -2637,6 +2662,11 @@ impl Turn<'_> {
                 Ok(r) => ("completed", r.requests + skill_bodies, None),
                 Err(_) => ("api_error", 1, None),
             },
+            End::Unfinished(why) => (
+                unfinished_name(why).unwrap_or("api_error"),
+                reply.map_or(1, |r| r.requests),
+                None,
+            ),
             // The structured output counts the round it ended, as a limit does
             // (fixtures/print/json-schema-structured-output.json, facts).
             End::StructuredOutput => {
@@ -2655,6 +2685,14 @@ impl Turn<'_> {
                     _ => ("completed", turns, None),
                 }
             }
+        };
+        // The name and the message of a failure without a subtype of its own.
+        let reply = match (reply, end) {
+            (Err(message), _) => Err((Some("connection_failed"), message.to_owned())),
+            (Ok(reply), End::Unfinished(why)) => {
+                Err((unfinished_name(why), failure::unfinished(why, &reply.model)))
+            }
+            (Ok(reply), _) => Ok(reply),
         };
         let mut members = vec![
             ("duration_api_ms", api_ms),
@@ -2703,10 +2741,10 @@ impl Turn<'_> {
         members.extend([("subtype", string("success")), ("api_error_status", null())]);
         let reply = match reply {
             Ok(reply) => reply,
-            Err(message) => {
+            Err((name, message)) => {
+                members.extend(name.map(|name| ("api_error", string(name))));
                 members.extend([
-                    ("api_error", string("connection_failed")),
-                    ("result", string(message)),
+                    ("result", string(&message)),
                     ("type", string("result")),
                     ("duration_ms", ms(self.started, finished)),
                     ("uuid", string(&uuid_v4())),

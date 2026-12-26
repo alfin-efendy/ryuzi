@@ -358,13 +358,19 @@ impl<'a> Replay<'a> {
             Record::TurnError { text, status, .. } => {
                 show_error(&mut self.entries, *status, text.clone());
             }
+            // Under the rows of the calls before it, as it showed live.
+            Record::Message(Message::System(text)) => {
+                if let Some(report) = observers::replayed(text, true) {
+                    self.push(report);
+                }
+            }
             Record::RewindSummary(_)
             | Record::PlanWrite(..)
             | Record::PlanInterruption(_)
             | Record::PlanExit { .. }
             | Record::PlanResult { .. }
             | Record::PermissionMode { .. }
-            | Record::Message(Message::System(_) | Message::Attached(_) | Message::Summary(_))
+            | Record::Message(Message::Attached(_) | Message::Summary(_))
             | Record::QueuedRefusal
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
@@ -609,8 +615,8 @@ impl<'a> Replay<'a> {
             name if name.starts_with("mcp__") => {
                 return Report::Mcp {
                     grant,
-                    blocks: None,
-                    plain_error: false,
+                    record: None,
+                    blocks: false,
                 };
             }
             _ => {}

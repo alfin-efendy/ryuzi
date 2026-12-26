@@ -1485,12 +1485,6 @@ impl Protocol<Session> {
         if self.io.cancel.is_cancelled() && matches!(result, Err(Error::Http(_))) {
             return Err(self.give_up(id));
         }
-        let plain_error = matches!(
-            result,
-            Err(Error::Http(
-                Fault::Forbidden(_) | Fault::InsufficientScope(_)
-            ))
-        );
         let problem = match result {
             Ok(mut result) => {
                 if expired {
@@ -1538,7 +1532,9 @@ impl Protocol<Session> {
         Ok(CallResult {
             content: vec![json!({"type":"text","text":problem})],
             is_error: true,
-            plain_error,
+            // A fault of the connection, not the tool's own error: it has no blocks of the tool
+            // (fixtures/protocols/mcp-http-faults-print.json, tool_use_result).
+            plain_error: true,
             reconnected_server: (self.io.relist && !self.io.failed).then_some(server),
         })
     }

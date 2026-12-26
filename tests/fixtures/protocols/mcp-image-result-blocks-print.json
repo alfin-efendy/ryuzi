@@ -1,0 +1,1132 @@
+{
+ "case": "mcp-image-result-blocks-print",
+ "family": "F11",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: piped stdout and stderr",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/f11-48/driver/f11_48_mcp.py",
+  "peerFile": "stock/f11-48/driver/f11_48_peer.py",
+  "extractFile": "stock/f11-48/driver/f11_48_extract.py",
+  "fixtureFile": "stock/f11-48/driver/f11_48_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f11-48 -File driver/f11_48_mcp.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "runsPerCase": 1,
+  "date": "2026-12-25"
+ },
+ "conditions": [
+  "As fixtures/protocols/mcp-image-result-print.json conditions: fresh home, profile, workspace, app data and temporary directories for each run; loopback mock Provider; both proxies point to an unused loopback port; telemetry off; no sign-in; one launch at a time.",
+  "The profile's .claude.json starts with projects[\"{wsForward}\"].hasTrustDialogAccepted true and no other entry; the user settings are in {profile}\\settings.json.",
+  "The mock Provider answers request 1 with one tool call (no arguments) and request 2 with the text 'Done.'. The cases whose name ends -loaded or whose label is e, x-not-base64 first send a ToolSearch call 'select:mcp__probe__<tool>' (the peer's tool is deferred), so they have three requests.",
+  "The peer is a scripted MCP server with one tool for each case, named 'probe', passed with --mcp-config mcp.json (-p, --allowedTools mcp__probe__<tool>, --model claude-opus-5-5, --output-format json). Over stdio the comparator starts it as the absolute py314 python.exe with -I and the script, without a shell. For case f it runs as a Streamable HTTP server on a loopback port that the case starts before the comparator: POST /mcp answers application/json (202 for a notification), GET /mcp answers 405, server/discover gets -32601 and the legacy initialize follows, as in stdio.",
+  "Every picture is 8 by 6 pixels, made with Pillow and decoded again to check it: PNG 81 bytes, JPEG 667, GIF 276, WebP 112. Their bytes are in each case's peerResult as base64."
+ ],
+ "provider": {
+  "tool": "tools/mock-provider",
+  "scripts": "request 1: one tool_use of mcp__probe__<tool> with input {}; request 2: text 'Done.'"
+ },
+ "peer": {
+  "initialize": "protocolVersion as the client sent it, capabilities {tools: {listChanged: false}}, serverInfo {name: peer-server, version: 0.1.0}.",
+  "tools": "One tool for each case, input schema {type: object, properties: {}}: fail_shot, jpeg_gif_webp, not_base64, not_picture, shot, shot_text, text_gif, text_jpeg, text_webp, two_shots, wrong_type."
+ },
+ "summary": "The reference converts each block of a result on its own and joins the converted blocks in the server's order, over stdio and over Streamable HTTP. A picture block becomes the picture (media type as declared; for these four formats equal to the bytes' own) followed by a text note '[Image: source: <saved file>]', and a text block stays a text: [image, note] for a picture alone, [image, note, text] for case b, [image, note, text, image, note] for case c, [text, image, note] for a JPEG, a GIF and a WebP, and the three in one result in the server's order. The picture is saved first, as it came, in {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results as mcp-probe-blob-<13-digit milliseconds>-<six characters>.<png|jpg|gif|webp>, and each saved file's bytes equal the bytes sent. Two pictures of one result get two files, even in adjacent milliseconds. An error result (isError true) with a text and a picture reaches the Model as the text alone, a plain string, with is_error true: the picture is dropped, nothing is saved. A picture whose mimeType does not match its bytes is sent under the type the bytes have (a PNG declared image/jpeg goes as image/png) and saved with the extension of the bytes' type. Data that is not base64 fails the client's check of the whole result: the Model gets one error string and none of the result's blocks, no file is saved. Bytes that are base64 but no picture give a text '[Image could not be processed: ...]' and '[Image source: <saved file>]' in place of the picture, and the other blocks stay.",
+ "cases": [
+  {
+   "name": "a",
+   "what": "AC1 (a): a picture alone",
+   "recordedCase": "a-shot",
+   "tool": "shot",
+   "toolUseId": "toolu_a_1",
+   "argv": [
+    "-p",
+    "Call shot.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__shot",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkZGKXY2DARCwMGgxYAT0kALY0Abq1F2JXAAAAAElFTkSuQmCC"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_a_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkZGKXY2DARCwMGgxYAT0kALY0Abq1F2JXAAAAAElFTkSuQmCC"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.png]"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "png",
+      "bytes": 81,
+      "sha256Prefix": "90177aab1996"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 2,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "b",
+   "what": "AC1 (b): a picture followed by a text",
+   "recordedCase": "b-shot-text",
+   "tool": "shot_text",
+   "toolUseId": "toolu_b_1",
+   "argv": [
+    "-p",
+    "Call shot_text.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__shot_text",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkYuGTY2DARCwMGgxYAT0kALv2AcTUJ7C1AAAAAElFTkSuQmCC"
+     },
+     {
+      "type": "text",
+      "text": "TEXT_AFTER_ONE"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_b_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkYuGTY2DARCwMGgxYAT0kALv2AcTUJ7C1AAAAAElFTkSuQmCC"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.png]"
+      },
+      {
+       "type": "text",
+       "text": "TEXT_AFTER_ONE"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "png",
+      "bytes": 81,
+      "sha256Prefix": "943f60d6fe3f"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 3,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "c",
+   "what": "AC1 (c): two pictures with a text between them",
+   "recordedCase": "c-two-shots",
+   "tool": "two_shots",
+   "toolUseId": "toolu_c_1",
+   "argv": [
+    "-p",
+    "Call two_shots.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__two_shots",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkZhOVY2DARCwMGgxYAT0kAMG4Ac6cjpHSAAAAAElFTkSuQmCC"
+     },
+     {
+      "type": "text",
+      "text": "TEXT_BETWEEN"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNk4ZCRY2DARCwMGgxYAT0kAMd6AdhnQFYxAAAAAElFTkSuQmCC"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_c_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkZhOVY2DARCwMGgxYAT0kAMG4Ac6cjpHSAAAAAElFTkSuQmCC"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.png]"
+      },
+      {
+       "type": "text",
+       "text": "TEXT_BETWEEN"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNk4ZCRY2DARCwMGgxYAT0kAMd6AdhnQFYxAAAAAElFTkSuQmCC"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.png]"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "png",
+      "bytes": 81,
+      "sha256Prefix": "6f17e316d7bc"
+     },
+     {
+      "extension": "png",
+      "bytes": 81,
+      "sha256Prefix": "5f9f2756726c"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true,
+     true
+    ],
+    "toolResultNumberOfBlocks": 5,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "d-jpeg",
+   "what": "AC1 (d): a text followed by a JPEG",
+   "recordedCase": "d-text-jpeg",
+   "tool": "text_jpeg",
+   "toolUseId": "toolu_dj_1",
+   "argv": [
+    "-p",
+    "Call text_jpeg.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__text_jpeg",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_JPEG"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/jpeg",
+      "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDA+Fv7K+jfueYe38P/ANaiiiv5XzXOsx+sv98z3uAeIc1/sSn/ALRL+kf/2Q=="
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_dj_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_JPEG"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/jpeg",
+        "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDA+Fv7K+jfueYe38P/ANaiiiv5XzXOsx+sv98z3uAeIc1/sSn/ALRL+kf/2Q=="
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.jpg]"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "jpg",
+      "bytes": 667,
+      "sha256Prefix": "b5bf4d106c01"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 3,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "d-gif",
+   "what": "AC1 (d): a text followed by a GIF",
+   "recordedCase": "d-text-gif",
+   "tool": "text_gif",
+   "toolUseId": "toolu_dg_1",
+   "argv": [
+    "-p",
+    "Call text_gif.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__text_gif",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_GIF"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/gif",
+      "data": "R0lGODdhCAAGAIUAANjUKrrUKpzUKtisKrqsKpysKn7UKmDUKn6sKmCsKtiEKrqEKpyEKn6EKmCEKkLUKiTUKgbUKkKsKiSsKgasKkKEKiSEKgaEKthcKrpcKpxcKn5cKmBcKkJcKiRcKgZcKtg0Kro0Kpw0KtgMKroMKpwMKn40KmA0Kn4MKmAMKkI0KiQ0KgY0KkIMKiQMKgYMKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAAACAAGAAAIOQBfuGiRAkUJEiNYrFBxwoSIECA+eOjAYYOGDBguWKjgoAGDBQooTJCQAEEBAgMiQHhwwICAAAACAgA7"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_dg_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_GIF"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/gif",
+        "data": "R0lGODdhCAAGAIUAANjUKrrUKpzUKtisKrqsKpysKn7UKmDUKn6sKmCsKtiEKrqEKpyEKn6EKmCEKkLUKiTUKgbUKkKsKiSsKgasKkKEKiSEKgaEKthcKrpcKpxcKn5cKmBcKkJcKiRcKgZcKtg0Kro0Kpw0KtgMKroMKpwMKn40KmA0Kn4MKmAMKkI0KiQ0KgY0KkIMKiQMKgYMKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAAACAAGAAAIOQBfuGiRAkUJEiNYrFBxwoSIECA+eOjAYYOGDBguWKjgoAGDBQooTJCQAEEBAgMiQHhwwICAAAACAgA7"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.gif]"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "gif",
+      "bytes": 276,
+      "sha256Prefix": "ac439cad069f"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 3,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "d-webp",
+   "what": "AC1 (d): a text followed by a WebP",
+   "recordedCase": "d-text-webp",
+   "tool": "text_webp",
+   "toolUseId": "toolu_dw_1",
+   "argv": [
+    "-p",
+    "Call text_webp.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__text_webp",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_WEBP"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/webp",
+      "data": "UklGRmgAAABXRUJQVlA4IFwAAACQAgCdASoIAAYAAMASJbACdLoB+ADXAAOri7KKAAD+/sHcvOYx9wzZvW89pPtJm60f/a/4H0hn8WL/uJf5iVzP/XLpP/jF/nODzzlvtnf/oODkk+Of/xSs8eFQAA=="
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_dw_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_WEBP"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/webp",
+        "data": "UklGRmgAAABXRUJQVlA4IFwAAACQAgCdASoIAAYAAMASJbACdLoB+ADXAAOri7KKAAD+/sHcvOYx9wzZvW89pPtJm60f/a/4H0hn8WL/uJf5iVzP/XLpP/jF/nODzzlvtnf/oODkk+Of/xSs8eFQAA=="
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.webp]"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "webp",
+      "bytes": 112,
+      "sha256Prefix": "84f2f6ac7b11"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 3,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "d-mixed",
+   "what": "AC1 (d): one result with a JPEG, a GIF and a WebP, each after a text",
+   "recordedCase": "d-mixed",
+   "tool": "jpeg_gif_webp",
+   "toolUseId": "toolu_dm_1",
+   "argv": [
+    "-p",
+    "Call jpeg_gif_webp.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__jpeg_gif_webp",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_JPEG"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/jpeg",
+      "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDA+Fv7K+jfueYe38P/ANaiiiv5XzXOsx+sv98z3uAeIc1/sSn/ALRL+kf/2Q=="
+     },
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_GIF"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/gif",
+      "data": "R0lGODdhCAAGAIUAANjUKrrUKpzUKtisKrqsKpysKn7UKmDUKn6sKmCsKtiEKrqEKpyEKn6EKmCEKkLUKiTUKgbUKkKsKiSsKgasKkKEKiSEKgaEKthcKrpcKpxcKn5cKmBcKkJcKiRcKgZcKtg0Kro0Kpw0KtgMKroMKpwMKn40KmA0Kn4MKmAMKkI0KiQ0KgY0KkIMKiQMKgYMKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAAACAAGAAAIOQBfuGiRAkUJEiNYrFBxwoSIECA+eOjAYYOGDBguWKjgoAGDBQooTJCQAEEBAgMiQHhwwICAAAACAgA7"
+     },
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_WEBP"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/webp",
+      "data": "UklGRmgAAABXRUJQVlA4IFwAAACQAgCdASoIAAYAAMASJbACdLoB+ADXAAOri7KKAAD+/sHcvOYx9wzZvW89pPtJm60f/a/4H0hn8WL/uJf5iVzP/XLpP/jF/nODzzlvtnf/oODkk+Of/xSs8eFQAA=="
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_dm_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_JPEG"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/jpeg",
+        "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDA+Fv7K+jfueYe38P/ANaiiiv5XzXOsx+sv98z3uAeIc1/sSn/ALRL+kf/2Q=="
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.jpg]"
+      },
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_GIF"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/gif",
+        "data": "R0lGODdhCAAGAIUAANjUKrrUKpzUKtisKrqsKpysKn7UKmDUKn6sKmCsKtiEKrqEKpyEKn6EKmCEKkLUKiTUKgbUKkKsKiSsKgasKkKEKiSEKgaEKthcKrpcKpxcKn5cKmBcKkJcKiRcKgZcKtg0Kro0Kpw0KtgMKroMKpwMKn40KmA0Kn4MKmAMKkI0KiQ0KgY0KkIMKiQMKgYMKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAAACAAGAAAIOQBfuGiRAkUJEiNYrFBxwoSIECA+eOjAYYOGDBguWKjgoAGDBQooTJCQAEEBAgMiQHhwwICAAAACAgA7"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.gif]"
+      },
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_WEBP"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/webp",
+        "data": "UklGRmgAAABXRUJQVlA4IFwAAACQAgCdASoIAAYAAMASJbACdLoB+ADXAAOri7KKAAD+/sHcvOYx9wzZvW89pPtJm60f/a/4H0hn8WL/uJf5iVzP/XLpP/jF/nODzzlvtnf/oODkk+Of/xSs8eFQAA=="
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.webp]"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "jpg",
+      "bytes": 667,
+      "sha256Prefix": "b5bf4d106c01"
+     },
+     {
+      "extension": "gif",
+      "bytes": 276,
+      "sha256Prefix": "ac439cad069f"
+     },
+     {
+      "extension": "webp",
+      "bytes": 112,
+      "sha256Prefix": "84f2f6ac7b11"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true,
+     true,
+     true
+    ],
+    "toolResultNumberOfBlocks": 9,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "e",
+   "what": "AC1 (e): an error result that holds a text and a picture",
+   "recordedCase": "e-error-loaded",
+   "tool": "fail_shot",
+   "toolUseId": "toolu_el_1",
+   "argv": [
+    "-p",
+    "Call fail_shot.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__fail_shot",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_OF_THE_FAILURE"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGPkELCQY2DARCwMGgxYAT0kAN6CAgBokhhtAAAAAElFTkSuQmCC"
+     }
+    ],
+    "isError": true
+   },
+   "expect": {
+    "providerRequests": 3,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_el_1",
+     "type": "tool_result",
+     "content": "TEXT_OF_THE_FAILURE",
+     "is_error": true
+    },
+    "savedFiles": [],
+    "savedFilesEqualBytesSent": [],
+    "toolResultNumberOfBlocks": "string",
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 3
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": true
+  },
+  {
+   "name": "e-unloaded",
+   "what": "AC1 (e), the tool not loaded by ToolSearch before the call",
+   "recordedCase": "e-error",
+   "tool": "fail_shot",
+   "toolUseId": "toolu_e_1",
+   "argv": [
+    "-p",
+    "Call fail_shot.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__fail_shot",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_OF_THE_FAILURE"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGPkELCQY2DARCwMGgxYAT0kAN6CAgBokhhtAAAAAElFTkSuQmCC"
+     }
+    ],
+    "isError": true
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_e_1",
+     "type": "tool_result",
+     "content": "TEXT_OF_THE_FAILURE\n\nThis tool's input schema was not in your prompt when you called it. The input schema is: {\"type\":\"object\",\"properties\":{}}\nIf your input does not match this schema, correct it and call the tool again. If it matches, the error above has another cause. If the corrected call fails the same way, call ToolSearch with query \"select:mcp__probe__fail_shot\" to load the tool, then call it again.",
+     "is_error": true
+    },
+    "savedFiles": [],
+    "savedFilesEqualBytesSent": [],
+    "toolResultNumberOfBlocks": "string",
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "f",
+   "what": "AC1 (f): case (b) from a Streamable HTTP server",
+   "recordedCase": "f-http",
+   "tool": "shot_text",
+   "toolUseId": "toolu_f_1",
+   "argv": [
+    "-p",
+    "Call shot_text.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__shot_text",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "Streamable HTTP",
+   "peerResult": {
+    "content": [
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkYuGTY2DARCwMGgxYAT0kALv2AcTUJ7C1AAAAAElFTkSuQmCC"
+     },
+     {
+      "type": "text",
+      "text": "TEXT_AFTER_ONE"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_f_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGNkYuGTY2DARCwMGgxYAT0kALv2AcTUJ7C1AAAAAElFTkSuQmCC"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.png]"
+      },
+      {
+       "type": "text",
+       "text": "TEXT_AFTER_ONE"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "png",
+      "bytes": 81,
+      "sha256Prefix": "943f60d6fe3f"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 3,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "x-wrong-type",
+   "what": "edge case 1: the mimeType does not match the bytes",
+   "recordedCase": "x-wrong-type",
+   "tool": "wrong_type",
+   "toolUseId": "toolu_xt_1",
+   "argv": [
+    "-p",
+    "Call wrong_type.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__wrong_type",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_WRONG_TYPE"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/jpeg",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGPkFLKXY2DARCwMGgxYAT0kAOREAgpZhOSIAAAAAElFTkSuQmCC"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_xt_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_WRONG_TYPE"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAGElEQVR4nGPkFLKXY2DARCwMGgxYAT0kAOREAgpZhOSIAAAAAElFTkSuQmCC"
+       }
+      },
+      {
+       "type": "text",
+       "text": "[Image: source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.png]"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "png",
+      "bytes": 81,
+      "sha256Prefix": "ab0fb2861a49"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 3,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "x-not-base64",
+   "what": "edge case 1: data that is not base64",
+   "recordedCase": "x-not-base64-loaded",
+   "tool": "not_base64",
+   "toolUseId": "toolu_xl_1",
+   "argv": [
+    "-p",
+    "Call not_base64.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__not_base64",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_BAD_DATA"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "!!not base64!!"
+     },
+     {
+      "type": "text",
+      "text": "TEXT_AFTER_BAD_DATA"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 3,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_xl_1",
+     "type": "tool_result",
+     "content": "MCP server \"probe\" returned a malformed result that failed schema validation: Invalid result for tools/call: [\n  {\n    \"code\": \"custom\",\n    \"path\": [\n      \"content\",\n      1,\n      \"data\"\n    ],\n    \"message\": \"Invalid Base64 string\"\n  }\n]",
+     "is_error": true
+    },
+    "savedFiles": [],
+    "savedFilesEqualBytesSent": [],
+    "toolResultNumberOfBlocks": "string",
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 3
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": true
+  },
+  {
+   "name": "x-not-base64-unloaded",
+   "what": "edge case 1: data that is not base64, tool not loaded first",
+   "recordedCase": "x-not-base64",
+   "tool": "not_base64",
+   "toolUseId": "toolu_xb_1",
+   "argv": [
+    "-p",
+    "Call not_base64.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__not_base64",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_BAD_DATA"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "!!not base64!!"
+     },
+     {
+      "type": "text",
+      "text": "TEXT_AFTER_BAD_DATA"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_xb_1",
+     "type": "tool_result",
+     "content": "MCP server \"probe\" returned a malformed result that failed schema validation: Invalid result for tools/call: [\n  {\n    \"code\": \"custom\",\n    \"path\": [\n      \"content\",\n      1,\n      \"data\"\n    ],\n    \"message\": \"Invalid Base64 string\"\n  }\n]",
+     "is_error": true
+    },
+    "savedFiles": [],
+    "savedFilesEqualBytesSent": [],
+    "toolResultNumberOfBlocks": "string",
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  },
+  {
+   "name": "x-not-picture",
+   "what": "an image block whose base64 decodes to bytes that are no picture",
+   "recordedCase": "x-not-picture",
+   "tool": "not_picture",
+   "toolUseId": "toolu_xp_1",
+   "argv": [
+    "-p",
+    "Call not_picture.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__not_picture",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "transport": "stdio",
+   "peerResult": {
+    "content": [
+     {
+      "type": "text",
+      "text": "TEXT_BEFORE_NOT_A_PICTURE"
+     },
+     {
+      "type": "image",
+      "mimeType": "image/png",
+      "data": "dGhpcyBpcyBwbGFpbiB0ZXh0LCBub3QgYSBwaWN0dXJlIGF0IGFsbC4="
+     },
+     {
+      "type": "text",
+      "text": "TEXT_AFTER_NOT_A_PICTURE"
+     }
+    ]
+   },
+   "expect": {
+    "providerRequests": 2,
+    "secondRequestToolResult": {
+     "tool_use_id": "toolu_xp_1",
+     "type": "tool_result",
+     "content": [
+      {
+       "type": "text",
+       "text": "TEXT_BEFORE_NOT_A_PICTURE"
+      },
+      {
+       "type": "text",
+       "text": "[Image could not be processed: Unable to resize image — image processing is unavailable and dimensions could not be read from the file header. Please convert the image to PNG, JPEG, GIF, or WebP.]"
+      },
+      {
+       "type": "text",
+       "text": "[Image source: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-blob-{timestamp}-{suffix}.png]"
+      },
+      {
+       "type": "text",
+       "text": "TEXT_AFTER_NOT_A_PICTURE"
+      }
+     ]
+    },
+    "savedFiles": [
+     {
+      "extension": "png",
+      "bytes": 41,
+      "sha256Prefix": "0b7677332d01"
+     }
+    ],
+    "savedFilesEqualBytesSent": [
+     true
+    ],
+    "toolResultNumberOfBlocks": 4,
+    "result": {
+     "subtype": "success",
+     "is_error": false,
+     "result": "Done.",
+     "num_turns": 2
+    },
+    "exitCode": 0,
+    "stderrUtf8": ""
+   },
+   "toolLoadedBeforeTheCall": false
+  }
+ ],
+ "normalizations": [
+  "{root} is the run directory. {profile} is its profile child, {projectKey} the workspace path with non-alphanumeric characters replaced by hyphens, {sessionId} the session directory name. The screen showed backslashes.",
+  "{timestamp} replaces the 13-digit timestamp and {suffix} the six-character suffix in a saved picture's name; the extension is kept.",
+  "Tool results omit cache_control as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]. Message and block indexes start at 0.",
+  "The peerResult of a case is the result member of the peer's tools/call answer: its blocks as sent, with the data of each picture in base64.",
+  "Each case also names the `tool` the peer's log shows called, the `toolUseId` of the recorded journal's result and the `argv` of the run, so that a test can replay the case. They are not a capture of their own. The `argv` names the config file `mcp-config.json`, which is where the test helper writes it, where the recorded run passed it as `mcp.json`.",
+  "Prose the reference sends beside a result that is not a picture's note (the paragraph about an unloaded schema in the e-unloaded and x-not-base64-unloaded cases, and the schema-validation text of x-not-base64) is kept as recorded: it is the reference's own wording of its error, not a picture note."
+ ],
+ "coverage": "Recorded: print mode, one run for each case (b and c twice: identical but for the name's timestamp and suffix). Not recorded: how a picture is drawn on the screen; a result of more than one picture that is over the size limits (mcp-image-result-print.json already records the single scaled picture, and the note texts for a scaled picture come from it); the audio, resource and resource_link blocks; a call that moved to the background; a Provider that refuses one of two pictures as too large (a Provider's reply, not a result of the server); two pictures saved in the same millisecond (the harness cannot make the comparator save two in one millisecond: the two of case c fell 1 ms apart in both runs; the source forms the name as mcp-<server>-blob-<Date.now()>-<6 random base-36 characters>, so the random suffix, not a bump of the stamp, keeps two names apart: read, not recorded); the stream-json form of the same results; and any format other than PNG, JPEG, GIF and WebP."
+}

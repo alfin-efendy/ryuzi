@@ -7,7 +7,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, fixture_rows, keys, observe_text, post, quick, row, sleep, text, tree,
-    wait_for, wait_gone, Probe, PRODUCT, VERSION,
+    wait_for, wait_for_inverse, wait_for_single_click, wait_gone, Probe, PRODUCT, VERSION,
 };
 use std::fs;
 
@@ -1438,7 +1438,22 @@ fn replay_suggestion_queue(name: &str) {
                         _ => (at, text.replacen("❯ ", "❯\u{a0}", 1)),
                     })
                     .collect();
-                wait_for(&label, &common::shell::rows_text(&rows, 40))
+                let draft = common::shell::rows_text(&rows, 40);
+                steps.push(quick(wait_for(&format!("{label}-draft"), &draft)));
+                // That text may stand from the step before: the key moved the cursor alone, closed
+                // the list, or moved only its mark, which a longer quiet is left for.
+                let cursor = &step["drawnCursor"];
+                let (row, column) = (
+                    cursor["row"].integer() as usize,
+                    cursor["column"].integer() as usize,
+                );
+                match suggestion_list(&suggestion_rows(None, step)).is_empty() {
+                    true => {
+                        steps.push(quick(wait_gone(&format!("{label}-closed"), "\n  ❯ ")));
+                        wait_for_inverse(&label, row, column)
+                    }
+                    false => wait_for_single_click(&label, row, column),
+                }
             }
         };
         steps.push(wait);

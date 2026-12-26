@@ -132,6 +132,7 @@ impl Conversation {
                     }
                     // The prompt's hooks let it through and the journal has it.
                     if matches!(received, Ok(driver::Event::Requesting)) {
+                        running.earlier = running.reply.len();
                         self.job_reports.turn_sent(self.job.as_deref(), running);
                         if let Some((route, prompt)) = running.unasked_title.take() {
                             running.asked_title = self.titles.ask_on(route, &prompt);
@@ -194,6 +195,13 @@ impl Conversation {
                         }
                     }
                 }
+                Event::GoingOn(why, notice) => running.going_on(
+                    (why, notice),
+                    now,
+                    transcript,
+                    self.chat.model_id(),
+                    &self.preferences,
+                ),
                 Event::Delta(Delta::Retry(retrying)) => {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
@@ -387,6 +395,11 @@ impl Conversation {
                     self.unrecorded(&why, transcript);
                     return true;
                 }
+                // Under the rows of the calls before it (observer-120x40.json, report-turn).
+                Event::Reported(report) => {
+                    running.calls.collapse_call(transcript);
+                    transcript.push(observers::report_entry(&report.from, &report.shown));
+                }
                 Event::Stopped(left) => background::stopped(
                     &mut self.panel,
                     &mut self.footer_shells,
@@ -515,12 +528,15 @@ impl Conversation {
         let report = running.report.take();
         self.running = None;
         let done = ended.as_ref().ok().and_then(Option::as_ref);
-        if let Some(turn) = done.filter(|_| !stopped) {
+        let unfinished = done.is_some_and(|turn| turn.unfinished.is_some());
+        if done.is_some() && !stopped {
             self.name_conversation();
+        }
+        if let Some(turn) = done.filter(|_| !stopped && !unfinished) {
             self.report_turn(report, turn);
         }
         if let Some(prompt) = woken {
-            self.keep_loop(&prompt, request_failed);
+            self.keep_loop(&prompt, request_failed || unfinished);
         }
         // The first reply may have ended the Turn: the open request keeps the shell polling.
         self.titles.send_awaited();
@@ -551,7 +567,7 @@ impl Conversation {
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
             let (agents, runs) = (
-                conversation.agents.active.len(),
+                conversation.agents.active.len() + conversation.agents.observers.at_turn_end(),
                 conversation.workflows.pending(),
             );
             match workflows::waiting_row(agents, runs) {
@@ -627,6 +643,24 @@ impl Conversation {
                     }
                 }
                 self.chat.finish_with(messages);
+            }
+            // What the Turn did stays, and its row says why it failed.
+            Ok(Some(tools::Turn {
+                unfinished: Some(why),
+                messages,
+                reply: last,
+                ..
+            })) => {
+                self.chat.finish_with(messages);
+                let text = failure::unfinished(why, &last.model);
+                self.record(|journal| {
+                    journal.append(Record::TurnError {
+                        text: text.clone(),
+                        status: None,
+                        kind: None,
+                    })
+                });
+                show_error(transcript, None, text);
             }
             // Text-only turns can also carry a plan reminder or an exit.
             Ok(Some(turn))

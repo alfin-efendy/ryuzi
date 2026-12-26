@@ -130,7 +130,7 @@ impl Inspection {
                 }
                 if let Some((provider, key)) = &self.provider {
                     if let Some(tokens) =
-                        provider.count_tokens(&inputs.model, messages, tools, key, stop)?
+                        provider.count_tokens(&inputs.model, messages, tools, key, stop, None)?
                     {
                         return Ok(tokens);
                     }

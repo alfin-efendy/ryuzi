@@ -632,6 +632,7 @@ mod tests {
             model: "big-pickle".into(),
             text: String::new(),
             stop_reason: Some("tool_use".into()),
+            refused: false,
             usage: Usage::default(),
             timeline: Timeline {
                 sent: now,

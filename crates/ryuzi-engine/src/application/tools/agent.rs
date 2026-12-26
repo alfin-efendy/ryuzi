@@ -28,7 +28,7 @@ use crate::domain::context::{attribution_reminder, Context};
 use crate::domain::permission::{parsed_entry, Mode, Policy};
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
-use crate::domain::turn::{failure, reminder, Usage};
+use crate::domain::turn::{failure, reminder, Unfinished, Usage};
 use crate::domain::worktree;
 
 mod awaited;
@@ -366,7 +366,7 @@ pub struct Switches {
     /// `RYUZI_EXPERIMENTAL_AGENT_TEAMS`: the Agent tool takes a name, and in the shell a named
     /// call starts a teammate ([`team`]).
     pub teams: bool,
-    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: print mode runs the observers agent types declare.
+    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: the observers agent types declare run.
     pub observers: bool,
     /// Coordinator mode, which no variable of these switches: worker is the one built-in type
     /// and there is no fork (fixtures/background/coordinator-print.json, coord-general and
@@ -519,6 +519,21 @@ const NOTE_ENDED: &str = "The user has not seen what it wrote.";
 /// the comparator's words, the whole text of the call's error result, of the task's error and of
 /// the notification's summary (fixtures/background/failed-subagent-request.json).
 pub const TERMINATED: &str = "Agent terminated early due to an API error: ";
+/// What follows the reason of a sub-agent whose replies the Provider's safety check stopped, for
+/// the Model that called it alone: Ryuzi's own words for the comparator's advice (ADR 0025,
+/// fixtures/print/unfinished-reply.json, sub-refusal-thinking-4).
+const LEFT_TO_USER: &str = "\n\nThe Provider's safety check ended this agent. Tell the user what \
+                            the message above says. Do not take over the agent's task yourself: \
+                            the same check applies to this conversation.";
+
+/// The Provider's error in `reason`, why a sub-agent ended or its call's error result, without
+/// the advice after it. None where no failed request ended it, a reply without its tool call
+/// among them (fixtures/print/unfinished-reply.json, sub-tooluse-thinking-4).
+pub fn provider_error(reason: &str) -> Option<&str> {
+    let error = reason.strip_prefix(TERMINATED)?;
+    let error = error.strip_suffix(LEFT_TO_USER).unwrap_or(error);
+    (error != failure::unfinished(Unfinished::NoCall, "")).then_some(error)
+}
 
 /// The calls counted by their run_in_background member (true, false, left out), the sub-agents
 /// launched in the background, and how the sub-agents that ended did.
@@ -1259,12 +1274,12 @@ pub struct Subagent {
 
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
 /// number of its answered calls; without one, for this reason; ended by a failed request, with
-/// the comparator's reason ([`TERMINATED`]), or not started, with Ryuzi's; or stopped by a
-/// refused call or an interrupt.
+/// the comparator's reason ([`TERMINATED`]) and what the calling Model is told after it, or not
+/// started, with Ryuzi's; or stopped by a refused call or an interrupt.
 enum Ended {
     Completed(String, u64, usize),
     Failed(String),
-    Terminated(String),
+    Terminated(String, &'static str),
     Stopped,
 }
 
@@ -1411,7 +1426,7 @@ impl<E: Effects> Actions<E> {
         };
         let foreground = switches.no_background;
         // An observer is a background sub-agent: none where nothing runs in the background.
-        let observers_on = switches.observers && !shell && !switches.no_background;
+        let observers_on = switches.observers && !switches.no_background;
         {
             let mut judged = self.judged();
             judged.teams = switches.teams;
@@ -2093,13 +2108,14 @@ pub(super) fn launch_record(
 /// notificationPrompt), and the worktree `kept` for it, however it ended
 /// (subagent-worktree-print.json, bg-write; agent-shell-offer-120x40.json, worktree-failed). The
 /// summary and the final message are written with entities ([`monitor::escape`];
-/// chunk-60gqakxs.js, `gno`). With it, the summary as it reads.
+/// chunk-60gqakxs.js, `gno`). A failed one's `advice` is a note of its own. With it, the summary
+/// as it reads.
 fn notice(
     id: &str,
     call: &str,
     file: &Path,
     description: &str,
-    end: &Result<Final, String>,
+    (end, advice): (&Result<Final, String>, &str),
     kept: Option<&(PathBuf, String)>,
     resumable: bool,
 ) -> (String, String) {
@@ -2127,11 +2143,15 @@ fn notice(
                 [Some(note), result, Some(usage), worktree],
             )
         }
-        Err(reason) => (
-            "failed",
-            format!("Agent \"{description}\" failed: {reason}"),
-            [Some(note), None, None, worktree],
-        ),
+        Err(reason) => {
+            let advice = Some(advice.trim_start()).filter(|advice| !advice.is_empty());
+            let advice = advice.map(|advice| format!("<note>{advice}</note>"));
+            (
+                "failed",
+                format!("Agent \"{description}\" failed: {reason}"),
+                [Some(note), advice, None, worktree],
+            )
+        }
     };
     let after: Vec<String> = after.into_iter().flatten().collect();
     let shown = monitor::escape(&summary);
@@ -2925,7 +2945,7 @@ fn settle<E: Effects>(
         verify,
     } = checkout?;
     let mut warn = |detail: String| {
-        if let Ok(Ended::Completed(text, ..) | Ended::Failed(text) | Ended::Terminated(text)) =
+        if let Ok(Ended::Completed(text, ..) | Ended::Failed(text) | Ended::Terminated(text, _)) =
             ended
         {
             text.push_str(&format!("\nWorktree cleanup: {detail}"));
@@ -3091,7 +3111,7 @@ fn drive<E: Effects>(
     let mut rounds = 0;
     let mut calls = prior;
     let mut last = Usage::default();
-    let mut terminated = false;
+    let mut terminated = None;
     let mut messages = match (&child.resumed, &child.fork) {
         (Some(resumed), _) => resumed.messages.clone(),
         (None, Some((messages, _))) => messages.clone(),
@@ -3106,11 +3126,13 @@ fn drive<E: Effects>(
     // The conversation as last sent: what a run without a last reply is kept as, and the history
     // a teammate's failed Turn leaves.
     let mut sent = Vec::new();
+    let watching = actions.agents.watching.is_some();
     // A workflow agent whose call gave a schema ends once a call of StructuredOutput is accepted
     // or its retries ran out, before the next request.
     let structured = actions.structured_agent_turn();
     let answered =
         || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
+    let mut refused = 0;
     let result = loop {
         if let (Some(_), Some(prompt)) = (&child.mate, messages.last()) {
             // What each Turn starts with, for the teammate's view alone: a Client that cannot
@@ -3131,7 +3153,7 @@ fn drive<E: Effects>(
                         if answered() {
                             return Err(TurnError::Invalid("structured output".into()));
                         }
-                        if child.resumable || child.mate.is_some() {
+                        if child.resumable || child.mate.is_some() || watching {
                             sent = wire.to_vec();
                         }
                         if limit == Some(rounds) {
@@ -3177,7 +3199,7 @@ fn drive<E: Effects>(
                     // foreground call returns an error result, and a background agent sends its
                     // failure notification (fixtures/background/failed-subagent-request.json).
                     _ if conversation => {
-                        terminated = true;
+                        terminated = Some("");
                         let shell = entrypoint == Entrypoint::Shell;
                         let reason = failure::reason_in(&error, shell);
                         TurnError::Failed(format!("{TERMINATED}{reason}"))
@@ -3226,7 +3248,21 @@ fn drive<E: Effects>(
             cancel,
             record,
             before,
+            &mut refused,
         );
+        // Replies that stopped before they were finished end the sub-agent as a failed request
+        // does, not as one with nothing to say.
+        let result = result.and_then(|turn| {
+            let Some(why) = turn.unfinished else {
+                return Ok(turn);
+            };
+            terminated = Some(match why {
+                Unfinished::Refused => LEFT_TO_USER,
+                Unfinished::NoCall => "",
+            });
+            let reason = failure::unfinished(why, &turn.reply.model);
+            Err(TurnError::Failed(format!("{TERMINATED}{reason}")))
+        });
         // A teammate tells the lead how its Turn ended and waits for mail: its next Turn has
         // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
         // Turn alone, whose calls and results stay (chunk-azkw7jhh.js, `dt`).
@@ -3246,6 +3282,7 @@ fn drive<E: Effects>(
                 break Err(TurnError::Interrupted);
             };
             messages.push(Message::User(prompt));
+            refused = 0;
             continue;
         }
         // One that ends with text before an accepted call is reminded once, and goes on
@@ -3287,6 +3324,7 @@ fn drive<E: Effects>(
         actions.agents.parked = true;
         messages.extend(turn.messages);
         messages.push(prompt);
+        refused = 0;
     };
     // A foreground agent has no independent lifetime after its hand-back.
     // A background agent can have outstanding work (and in the comparator can
@@ -3300,7 +3338,8 @@ fn drive<E: Effects>(
     let mut watched = std::mem::replace(&mut actions.tap, parent_tap);
     if let Some(tap) = &mut watched {
         let reason = match &result {
-            Ok(turn) if turn.stopped || cancel.is_cancelled() => "aborted_streaming",
+            Ok(turn) if turn.stopped => "aborted_tools",
+            _ if cancel.is_cancelled() => "aborted_streaming",
             Ok(_) => "completed",
             Err(TurnError::Failed(why) | TurnError::Invalid(why))
                 if why.starts_with("Error: Reached max turns") =>
@@ -3311,8 +3350,15 @@ fn drive<E: Effects>(
         };
         tap.finish(&child.turn.id, reason);
     }
-    if let (Ok(turn), Some(observer)) = (&result, &actions.agents.watching) {
-        observer.keep(&messages, &turn.messages);
+    if let Some(observer) = &actions.agents.watching {
+        let interrupted = cancel.is_cancelled();
+        match &result {
+            Ok(turn) => observer.keep(&messages, &turn.messages, interrupted),
+            // A refused or interrupted delivery's digest stays for the next one
+            // (observer-120x40.json, fails and exit-stay).
+            Err(_) if sent.is_empty() => observer.keep(&messages, &[], interrupted),
+            Err(_) => observer.keep(&sent, &[], interrupted),
+        }
     }
     actions.agent_owner = parent_owner;
     if swap {
@@ -3353,8 +3399,8 @@ fn drive<E: Effects>(
         Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
             actions.agents.stats.failed += counted;
             Ok(match terminated {
-                true => Ended::Terminated(reason),
-                false => Ended::Failed(reason),
+                Some(advice) => Ended::Terminated(reason, advice),
+                None => Ended::Failed(reason),
             })
         }
         Err(error) => Err(error),
@@ -3647,7 +3693,7 @@ pub(super) fn run_with_questions<E: Effects>(
     actions.agents.worktree_root = outer;
     let ended = ended?;
     let status = match &ended {
-        Ended::Failed(_) | Ended::Terminated(_) => Status::Failed,
+        Ended::Failed(_) | Ended::Terminated(..) => Status::Failed,
         Ended::Completed(..) | Ended::Stopped => Status::Completed,
     };
     let end = match &ended {
@@ -3658,7 +3704,7 @@ pub(super) fn run_with_questions<E: Effects>(
             tool_uses: *calls,
             duration_ms: child.started.elapsed().as_millis() as u64,
         })),
-        Ended::Failed(reason) | Ended::Terminated(reason) => Some(Err(reason.clone())),
+        Ended::Failed(reason) | Ended::Terminated(reason, _) => Some(Err(reason.clone())),
     };
     if let Some(Ok(end)) = &end {
         actions.agents.totals = Some(end.totals());
@@ -3708,7 +3754,7 @@ fn answer(
             format!("The sub-agent ended without a final message: {reason}"),
             Some(true),
         ),
-        Ended::Terminated(reason) => (reason.clone(), Some(true)),
+        Ended::Terminated(reason, advice) => (format!("{reason}{advice}"), Some(true)),
     };
     Some(ToolResult::ran(call, text, error))
 }
@@ -3795,7 +3841,7 @@ fn run_launched<E: Effects>(
             Err(reason) => {
                 actions.agents.stats.failed += 1;
                 let reason = format!("The sub-agent was not started: {reason}");
-                (Ok(Ended::Terminated(reason)), None)
+                (Ok(Ended::Terminated(reason, "")), None)
             }
         };
         let child = &queued.child;
@@ -3804,6 +3850,10 @@ fn run_launched<E: Effects>(
             let ended = ended.as_ref().ok();
             awaited.end(ended.and_then(|ended| answer(&queued.call, child, ended, kept.as_ref())))
         });
+        let advice = match &ended {
+            Ok(Ended::Terminated(_, advice)) => *advice,
+            _ => "",
+        };
         let end = match ended {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,
@@ -3811,7 +3861,7 @@ fn run_launched<E: Effects>(
                 tool_uses: calls,
                 duration_ms: child.started.elapsed().as_millis() as u64,
             }),
-            Ok(Ended::Failed(reason) | Ended::Terminated(reason)) => Err(reason),
+            Ok(Ended::Failed(reason) | Ended::Terminated(reason, _)) => Err(reason),
             Ok(Ended::Stopped) | Err(_) => {
                 // Stopped, it is kept too (agent-resume-print.json, p-stopped), unless it was
                 // stopped within its call.
@@ -3832,7 +3882,7 @@ fn run_launched<E: Effects>(
             call,
             &queued.file,
             &queued.description,
-            &end,
+            (&end, advice),
             kept.as_ref(),
             child.continuable,
         );
@@ -4114,7 +4164,7 @@ mod tests {
             "toolu_1",
             file,
             "Say \"it\" & go",
-            &report("1 < 2\nend"),
+            (&report("1 < 2\nend"), ""),
             None,
             true,
         );
@@ -4136,7 +4186,15 @@ mod tests {
             bash::summary_of(&bash::notification(&told)),
             Some(monitor::escape(&summary).as_str())
         );
-        let (told, _) = notice("a1", "toolu_1", file, "Say it", &report(""), None, true);
+        let (told, _) = notice(
+            "a1",
+            "toolu_1",
+            file,
+            "Say it",
+            (&report(""), ""),
+            None,
+            true,
+        );
         assert!(!told.contains("<result>"), "{told}");
         assert!(
             told.contains("</note>\n<usage><subagent_tokens>17"),
@@ -4153,7 +4211,7 @@ mod tests {
             "toolu_1",
             file,
             "Say it",
-            &report(""),
+            (&report(""), ""),
             Some(&kept),
             true,
         );
@@ -4171,7 +4229,7 @@ mod tests {
     fn a_notice_tells_a_failed_sub_agent_with_its_reason_alone() {
         let file = Path::new(r"D:\t\a1.output");
         let end = Err("Error: Reached max turns (2)".to_owned());
-        let (told, summary) = notice("a1", "toolu_1", file, "Say it", &end, None, true);
+        let (told, summary) = notice("a1", "toolu_1", file, "Say it", (&end, ""), None, true);
         assert_eq!(
             summary,
             "Agent \"Say it\" failed: Error: Reached max turns (2)"

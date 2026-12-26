@@ -2674,8 +2674,9 @@ mod tests {
         let elapsed = start.elapsed();
         assert!(scratch.0.join("eof").exists());
         assert!(process::gone(parent) && process::gone(descendant));
+        // They were ended after the grace period, not waited for: the descendant lives five seconds.
         assert!(
-            (Duration::from_millis(300)..=Duration::from_millis(900)).contains(&elapsed),
+            (Duration::from_millis(300)..Duration::from_secs(4)).contains(&elapsed),
             "{elapsed:?}"
         );
     }

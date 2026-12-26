@@ -27,7 +27,8 @@ use common::json::{quote, Json};
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, assert_rows, drawn_rows, ending_at, forward, keys, keys_apart, row, sleep,
-    text, tree, wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+    text, tree, wait_exit, wait_for, Capture, Probe, Step, DEFAULT_FOOTER, PRODUCT, TEMPORARY,
+    VERSION,
 };
 
 /// The description column of Ryuzi's own commands: 4, the 16 cells of '/auto-mode-setup', 3.
@@ -879,29 +880,6 @@ fn user_and_project_commands_in_the_menu() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
-    let steps = [
-        composer(),
-        text("open", "/"),
-        keys("user", &["Down"; 59]),
-        keys("project", &["Down"; 4]),
-        keys("esc", &["Esc"]),
-        keys("emptied", &["Backspace"]),
-        text("dep", "/dep"),
-        keys("dep tab", &["Tab"]),
-        keys("dep cleared", &["Backspace"; 8]),
-        text("zz", "/zz"),
-        keys("zz cleared", &["Backspace"; 3]),
-        text("front", "/front"),
-        keys("front tab", &["Tab"]),
-        keys("front cleared", &["Backspace"; 20]),
-        text("frontend f", "/frontend:f"),
-        keys("frontend f cleared", &["Backspace"; 11]),
-        text("rev", "/rev"),
-        keys("rev tab", &["Tab"]),
-        keys("exit", &["Ctrl+C", "Ctrl+C"]),
-        wait_exit("exited"),
-    ];
-    let capture = probe.launch(&workspace, (120, 40), &steps);
     // The longest name is now '/frontend:forms:field', 21 cells.
     let column = 28;
     let user_rows = [
@@ -926,11 +904,7 @@ fn user_and_project_commands_in_the_menu() {
             column,
         ),
     ];
-    assert_rows(
-        capture.screen("user"),
-        &from(31, &user_rows),
-        "user commands",
-    );
+    let user_rows = from(31, &user_rows);
     let project_rows = [
         entry(
             false,
@@ -963,11 +937,7 @@ fn user_and_project_commands_in_the_menu() {
             column,
         ),
     ];
-    assert_rows(
-        capture.screen("project"),
-        &from(31, &project_rows),
-        "project commands",
-    );
+    let project_rows = from(31, &project_rows);
     let dep = [
         (34, String::new()),
         (
@@ -980,10 +950,7 @@ fn user_and_project_commands_in_the_menu() {
             ),
         ),
     ];
-    assert_rows(capture.screen("dep"), &dep, "/dep");
     let dep_tab = [(37, "❯\u{a0}/deploy  [environment] [--dry-run]".into())];
-    assert_rows(capture.screen("dep tab"), &dep_tab, "/dep tab");
-    assert_drawn_cursor(capture.screen("dep tab"), 37, 10, "/dep tab");
     let zz = [(
         35,
         entry(
@@ -993,7 +960,6 @@ fn user_and_project_commands_in_the_menu() {
             column,
         ),
     )];
-    assert_rows(capture.screen("zz"), &zz, "/zz");
     let front = [
         (33, String::new()),
         (
@@ -1015,9 +981,7 @@ fn user_and_project_commands_in_the_menu() {
             ),
         ),
     ];
-    assert_rows(capture.screen("front"), &front, "/front");
     let front_tab = [(37, "❯\u{a0}/frontend:component  <name>".into())];
-    assert_rows(capture.screen("front tab"), &front_tab, "/front tab");
     let frontend_f = [
         (
             34,
@@ -1038,7 +1002,6 @@ fn user_and_project_commands_in_the_menu() {
             ),
         ),
     ];
-    assert_rows(capture.screen("frontend f"), &frontend_f, "/frontend:f");
     let rev = [
         (34, String::new()),
         (
@@ -1051,12 +1014,46 @@ fn user_and_project_commands_in_the_menu() {
             ),
         ),
     ];
+    let rev_tab = [(37, "❯\u{a0}/review-pr".into())];
+    let mut closed = blank(31..=35);
+    closed.extend(composer_rows((120, 40), "/"));
+    // The footer names its shortcuts only under an empty draft.
+    let empty = [(39, DEFAULT_FOOTER.to_owned())];
+    let mut steps = vec![composer(), text("open", "/")];
+    for (step, rows) in [
+        (keys("user", &["Down"; 59]), &user_rows[..]),
+        (keys("project", &["Down"; 4]), &project_rows),
+        (keys("esc", &["Esc"]), &closed),
+        (keys("emptied", &["Backspace"]), &empty),
+        (text("dep", "/dep"), &dep),
+        (keys("dep tab", &["Tab"]), &dep_tab),
+        (keys("dep cleared", &["Backspace"; 8]), &empty),
+        (text("zz", "/zz"), &zz),
+        (keys("zz cleared", &["Backspace"; 3]), &empty),
+        (text("front", "/front"), &front),
+        (keys("front tab", &["Tab"]), &front_tab),
+        (keys("front cleared", &["Backspace"; 20]), &empty),
+        (text("frontend f", "/frontend:f"), &frontend_f),
+        (keys("frontend f cleared", &["Backspace"; 11]), &empty),
+        (text("rev", "/rev"), &rev),
+        (keys("rev tab", &["Tab"]), &rev_tab),
+    ] {
+        steps.extend(drawn_rows(step, rows, 40));
+    }
+    steps.push(keys("exit", &["Ctrl+C", "Ctrl+C"]));
+    steps.push(wait_exit("exited"));
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    assert_rows(capture.screen("user"), &user_rows, "user commands");
+    assert_rows(capture.screen("project"), &project_rows, "project commands");
+    assert_rows(capture.screen("dep"), &dep, "/dep");
+    assert_rows(capture.screen("dep tab"), &dep_tab, "/dep tab");
+    assert_drawn_cursor(capture.screen("dep tab"), 37, 10, "/dep tab");
+    assert_rows(capture.screen("zz"), &zz, "/zz");
+    assert_rows(capture.screen("front"), &front, "/front");
+    assert_rows(capture.screen("front tab"), &front_tab, "/front tab");
+    assert_rows(capture.screen("frontend f"), &frontend_f, "/frontend:f");
     assert_rows(capture.screen("rev"), &rev, "/rev keeps the user copy");
-    assert_rows(
-        capture.screen("rev tab"),
-        &[(37, "❯\u{a0}/review-pr".into())],
-        "/rev tab",
-    );
+    assert_rows(capture.screen("rev tab"), &rev_tab, "/rev tab");
     assert_drawn_cursor(capture.screen("rev tab"), 37, 13, "/rev tab");
     probe.assert_no_provider_request();
 }
@@ -4039,22 +4036,31 @@ fn wide_and_emoji_descriptions_in_the_menu() {
             .iter()
             .filter(|step| step["label"].str() != "w-wide-zwj")
             .collect();
+        let zwj = ["/wide-zwj", "👨", "🇯", "Family"];
+        let listed = |step: &Json| {
+            changed(step, (rows - 9, rows - 5), columns, |text| {
+                (!zwj.iter().any(|mark| text.contains(mark))).then(|| text.to_owned())
+            })
+        };
+        // The footer names its shortcuts only under an empty draft.
+        let empty = [(rows - 1, DEFAULT_FOOTER.to_owned())];
         let mut steps = vec![composer()];
         for step in &checked {
             if step["input"].get("afterDraft").is_some() {
-                steps.push(cleared(&format!("{} cleared", step["label"].str()), 12));
+                let clear = cleared(&format!("{} cleared", step["label"].str()), 12);
+                steps.extend(drawn_rows(clear, &empty, rows));
             }
-            steps.push(replayed(step));
+            steps.extend(drawn_rows(replayed(step), &listed(step), rows));
         }
         steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
         let capture = probe.launch(&workspace, size, &steps);
-        let zwj = ["/wide-zwj", "👨", "🇯", "Family"];
         for step in &checked {
             let label = step["label"].str();
-            let list = changed(step, (rows - 9, rows - 5), columns, |text| {
-                (!zwj.iter().any(|mark| text.contains(mark))).then(|| text.to_owned())
-            });
-            assert_rows(capture.screen(label), &list, &format!("{name} {label}"));
+            assert_rows(
+                capture.screen(label),
+                &listed(step),
+                &format!("{name} {label}"),
+            );
         }
         assert_eq!(capture.exit_code(), 0);
         probe.assert_no_provider_request();

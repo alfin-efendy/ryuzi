@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/138
 type: task
 title: "Tests in five terminal targets wait for their frame"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: []
 areas: [terminal/dialog-test-waits]

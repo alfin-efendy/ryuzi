@@ -476,6 +476,7 @@ mod tests {
             text: String::new(),
             model: String::new(),
             stop_reason: None,
+            refused: false,
             usage: Usage {
                 input_tokens,
                 output_tokens,
