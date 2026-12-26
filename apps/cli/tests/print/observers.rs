@@ -1,8 +1,9 @@
 //! Observer agents in print mode (spec f12-background-and-delegated-work R64;
-//! fixtures/background/observer-print.json), with the packaged binary against the mock Provider
-//! (seam AS3). Each recorded case runs again with its agent files, its replies and the switch
-//! RYUZI_EXPERIMENTAL_OBSERVER_AGENTS; what each observer is sent, offered and answered is the
-//! recording's. A reply is held until the request the recording's order needs has arrived.
+//! fixtures/background/observer-print.json and observer-review-print.json), with the packaged
+//! binary against the mock Provider (seam AS3). Each recorded case runs again with its agent
+//! files, its replies and the switch RYUZI_EXPERIMENTAL_OBSERVER_AGENTS; what each observer is
+//! sent, offered and answered is the recording's. A reply is held until the request the
+//! recording's order needs has arrived.
 //!
 //! Ryuzi words the prose the Model is sent (ADR 0025 as amended by ADR 0079). Its facts are
 //! listed beside the checks of the framing, the digest's first line and closing words, and the
@@ -1154,7 +1155,13 @@ fn led(observer: &str, replies: &[(&str, &str, String)]) -> Case {
             if !gate.is_empty() {
                 lines.push(format!("@hold {}", Case::gate(&dirs, gate).display()));
             }
-            format!("{}\n\n{script}", lines.join("\n"))
+            // A script of directives alone goes on with the rules.
+            let gap = if script.starts_with('@') {
+                "\n"
+            } else {
+                "\n\n"
+            };
+            format!("{}{gap}{script}", lines.join("\n"))
         })
         .collect();
     Case::new(dirs, &queue)
@@ -1273,4 +1280,182 @@ fn the_turn_of_a_report_gives_an_observer_no_more_time() {
     assert!(after < Duration::from_secs(4), "{after:?}");
     assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
     assert_eq!(ran.records.last().unwrap()["result"], "LEAD_MORE");
+}
+
+/// The case `name` of the review's recording.
+fn reviewed(name: &str) -> Value {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/observer-review-print.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let case = cases.iter().find(|case| case["case"] == name);
+    case.unwrap_or_else(|| panic!("no recorded case {name}"))
+        .clone()
+}
+
+/// The texts of the last message of each request that holds `marks`.
+fn sent_with(case: &Case, marks: &[&str]) -> Vec<Vec<String>> {
+    let log = case.log();
+    (case.requests(marks).iter())
+        .map(|seq| {
+            let holds = |r: &&Value| r["type"] == "request" && r["seq"] == *seq;
+            let body = log.iter().find(holds).unwrap()["bodyUtf8"].as_str();
+            let body: Value = serde_json::from_str(body.unwrap()).unwrap();
+            match &body["messages"].as_array().unwrap().last().unwrap()["content"] {
+                Value::String(text) => vec![text.clone()],
+                blocks => (blocks.as_array().unwrap().iter())
+                    .filter_map(|block| block["text"].as_str().map(str::to_owned))
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// The input lines of `prompts`.
+fn prompts(prompts: &[&str]) -> String {
+    let line = |prompt: &&str| {
+        let message = json!({"role": "user", "content": prompt});
+        format!("{}\n", json!({"type": "user", "message": message}))
+    };
+    prompts.iter().map(line).collect()
+}
+
+/// Reports that wait together start one Turn, as one text that names the first one's observer
+/// and holds an element of each, and neither observer is sent anything of that Turn, so nothing
+/// follows it however long the input stays open (observer-review-print.json, print-two).
+#[test]
+fn reports_that_wait_together_start_one_turn() {
+    let recorded = reviewed("print-two");
+    let report = |route: &str, n: usize| {
+        let call = &recorded["routes"][route][n]["queuedToolUse"];
+        let (id, name) = (call["id"].as_str().unwrap(), call["name"].as_str().unwrap());
+        tool_use_script("msg_r", id, name, &call["input"].to_string())
+    };
+    let done = |id: &str| text_script(id, "OBS_DONE");
+    let case = led(
+        "watcher, second",
+        &[
+            ("main", "", text_script("msg_1", "LEAD_M1")),
+            // Both report while the second Turn runs, and it has no further request.
+            ("main", "main", text_script("msg_2", "LEAD_M2")),
+            ("main", "", text_script("msg_3", "LEAD_M3")),
+            ("OBS_WATCHER", "watcher", report("OBS_WATCHER", 0)),
+            ("OBS_WATCHER", "", done("msg_4")),
+            ("OBS_WATCHER", "", done("msg_5")),
+            ("OBS_SECOND", "second", report("OBS_SECOND", 0)),
+            ("OBS_SECOND", "", done("msg_6")),
+            ("OBS_SECOND", "", done("msg_7")),
+        ],
+    );
+    let argv = [&LED[..], &["--input-format", "stream-json"]].concat();
+    let input = prompts(&["Say one.", "Say two."]);
+    let mut running = case.run_with(&argv, &input, false, None, observed);
+    case.until("the second Turn", |case| {
+        case.requests(&["BODY_LEAD", "Say two."]).len() == 1
+    });
+    for (gate, observer) in [("watcher", "OBS_WATCHER"), ("second", "OBS_SECOND")] {
+        case.open(gate);
+        case.until("its report", |case| {
+            case.requests(&[observer, "Report queued for the main conversation."])
+                .len()
+                == 1
+        });
+    }
+    case.open("main");
+    case.until("the reports' Turn", |case| {
+        Until::Answered(&["BODY_LEAD", "REPORT_S1"]).happened(case)
+    });
+    // Each is sent the second prompt's Turn, and nothing of the reports'.
+    case.until("the observers' last digests", |case| {
+        ["OBS_WATCHER", "OBS_SECOND"].iter().all(|observer| {
+            let digests = case.requests(&[observer, "OBS_DONE", "LEAD_M2"]);
+            digests.len() == 1 && case.at("response", digests[0]).is_some()
+        })
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    running.end_input();
+    let ran = running.finish();
+    assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
+    let told = sent_with(&case, &["BODY_LEAD", "REPORT_S1"]);
+    let [told] = &told[..] else {
+        panic!("{told:#?}");
+    };
+    let requests = recorded["requests"].as_array().unwrap();
+    let element = requests
+        .iter()
+        .find_map(|r| r["lastUser"][0]["report"].as_str());
+    assert!(
+        told.len() == 1 && told[0].contains(element.unwrap()),
+        "{told:#?}"
+    );
+    check_advice(&told[0], false);
+    assert_eq!(case.requests(&[]).len(), 9);
+    let results = ran.records.iter().filter(|r| r["type"] == "result");
+    let results: Vec<_> = results
+        .map(|r| (&r["result"], &r["origin"]["from"]))
+        .collect();
+    let origin = &recorded["results"][1]["origin"]["from"];
+    assert_eq!(
+        results,
+        [
+            (&json!("LEAD_M1"), &Value::Null),
+            (&json!("LEAD_M2"), &Value::Null),
+            (&json!("LEAD_M3"), origin),
+        ]
+    );
+}
+
+/// The digest of a delivery the Provider refused is sent again with the next, once
+/// (observer-review-print.json, print-refused).
+#[test]
+fn a_refused_digest_goes_with_the_next() {
+    let recorded = reviewed("print-refused");
+    let status = &recorded["routes"]["OBS_WATCHER"][0]["status"];
+    let case = led(
+        "watcher",
+        &[
+            ("main", "", text_script("msg_1", "LEAD_ONE")),
+            ("main", "main", text_script("msg_2", "LEAD_TWO")),
+            ("OBS_WATCHER", "", format!("@status {status}\n")),
+            ("OBS_WATCHER", "", text_script("msg_3", "OBS_ONE")),
+        ],
+    );
+    let argv = [&LED[..], &["--input-format", "stream-json"]].concat();
+    let input = prompts(&["Say one.", "Say two."]);
+    let mut running = case.run_with(&argv, &input, false, None, observed);
+    case.until("the refusal", |case| {
+        Until::Answered(&["OBS_WATCHER"]).happened(case)
+    });
+    case.open("main");
+    case.until("the next digest", |case| {
+        case.requests(&["OBS_WATCHER", "LEAD_TWO"]).len() == 1
+    });
+    running.end_input();
+    let ran = running.finish();
+    assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
+    let digests = |texts: &[String]| -> Vec<String> {
+        let block = Regex::new("(?s)<lead-activity .*</lead-activity>").unwrap();
+        (texts.iter())
+            .filter(|text| text.starts_with(HEAD))
+            .map(|text| normal(block.find(text).unwrap().as_str(), "{ws}"))
+            .collect()
+    };
+    let sent = sent_with(&case, &["OBS_WATCHER"]);
+    let requests = recorded["requests"].as_array().unwrap().iter();
+    let requests: Vec<Vec<String>> = requests
+        .filter(|request| request["conversation"] == "OBS_WATCHER")
+        .map(|request| {
+            let blocks = request["lastUser"].as_array().unwrap().iter();
+            blocks
+                .filter_map(|block| block["digest"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        sent.iter().map(|texts| digests(texts)).collect::<Vec<_>>(),
+        requests
+    );
+    // The framing stands before the first alone.
+    assert!(sent.iter().all(|texts| texts[0].starts_with(DIRECT)));
 }
