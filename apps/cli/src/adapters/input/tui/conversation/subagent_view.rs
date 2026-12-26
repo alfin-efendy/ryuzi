@@ -139,7 +139,7 @@ pub(super) struct Run<'a> {
     pub(super) pending: Option<&'a mut Vec<Call>>,
 }
 
-/// The viewed sub-agent's conversation as laid out, rebuilt when it grows or ends.
+/// A viewed sub-agent's conversation as laid out, rebuilt when it grows or ends.
 #[derive(Default)]
 pub(super) struct Viewed {
     id: String,
@@ -152,7 +152,101 @@ pub(super) struct Viewed {
     since: Option<Instant>,
 }
 
+impl Viewed {
+    /// A conversation that is kept elsewhere: its `entries` and its calls with no result yet,
+    /// which run since `since`.
+    pub(super) fn kept(entries: Vec<Entry>, running: Vec<Call>, since: Instant) -> Viewed {
+        Viewed {
+            entries,
+            running,
+            since: Some(since),
+            ..Viewed::default()
+        }
+    }
+
+    /// The entries, without the last where the running call's rows count it.
+    pub(super) fn entries(&self, counted: bool) -> &[Entry] {
+        &self.entries[..self.entries.len() - usize::from(counted)]
+    }
+
+    /// The rows of the running call at `now`, and whether they stand for the group that ends the
+    /// entries too. A running shell command is counted with the group's commands that returned;
+    /// `detailed`, it shows its command and that it runs. `still`, nothing blinks.
+    pub(super) fn running_rows(
+        &self,
+        now: Instant,
+        width: usize,
+        detailed: bool,
+        still: bool,
+    ) -> Option<(Laid, bool)> {
+        let call = (self.running.first()).filter(|call| call.shows_running())?;
+        let elapsed = now.saturating_duration_since(self.since?);
+        let group = match self.entries.last() {
+            Some(Entry::Group(members)) if !detailed => Some(members),
+            _ => None,
+        };
+        let Some(command) = call.plain_command() else {
+            let counted = group.is_some() && call.kind().is_some();
+            let rows = call.rows(now, &Cancel::default(), width, false, still, true);
+            return Some((rows, counted));
+        };
+        // A call's time shows from its third second, as a foreground command's does.
+        let time = (elapsed.as_secs() >= 2).then(|| duration(elapsed));
+        let after = |before: &str, after: &str| {
+            (time.as_ref()).map_or_else(String::new, |time| format!("{before}{time}{after}"))
+        };
+        let blink = bullet(elapsed, still);
+        // A command loses its control characters as its output does, on the one row.
+        let command = printable::line(command.replace('\n', "\\n"));
+        if detailed {
+            let mut rows = wrapped(&format!("{blink}Bash({command})"), 2, width);
+            rows.push(format!("  ⎿ \u{a0}Running…{}", after(" (", ")")));
+            return Some((rows, false));
+        }
+        let earlier =
+            group.filter(|members| members.iter().all(|m| m.kind == grouped::Kind::Command));
+        let pending = self.running.iter();
+        let count = earlier.map_or(0, Vec::len)
+            + pending
+                .filter(|call| call.plain_command().is_some())
+                .count();
+        let noun = if count == 1 { "command" } else { "commands" };
+        let title = format!("{blink}Running {count} shell {noun}{}…", after(" · ", ""));
+        let mut rows = wrapped(&title, 2, width);
+        let target = format!("  ⎿  $ {command}{}", after(" (", ")"));
+        rows.append(wrapped(&target, 5, width));
+        Some((rows, earlier.is_some()))
+    }
+}
+
 impl Conversation {
+    /// The `records` of a sub-agent's conversation as `run` has them laid out, the `labels` over
+    /// its replies.
+    pub(super) fn agent_conversation(
+        &self,
+        records: &[Record],
+        run: Run<'_>,
+        labels: &[String],
+    ) -> Vec<Entry> {
+        let recorder = Recorder::new(Box::new(Unsaved));
+        let mut rows = transcript(
+            records,
+            self.places.as_ref(),
+            &self.mcp,
+            &recorder,
+            &mut Vec::new(),
+            Some(run),
+        );
+        let mut labels = labels.iter();
+        for entry in &mut rows {
+            if let Entry::Reply { text, label } = entry {
+                *text = web_permission_text(text, true).into_owned();
+                *label = labels.next().cloned();
+            }
+        }
+        rows
+    }
+
     /// The ID of the agent whose view is open.
     pub(in super::super) fn viewed_agent(&self) -> Option<&str> {
         self.agent_view().map(|task| task.task.id.as_str())
@@ -189,27 +283,11 @@ impl Conversation {
         }];
         let mut running = Vec::new();
         if let Some(said) = &said {
-            let recorder = Recorder::new(Box::new(Unsaved));
             let run = Run {
                 changes: &said.changes,
                 pending: (!ended).then_some(&mut running),
             };
-            let mut rows = transcript(
-                &said.records,
-                self.places.as_ref(),
-                &self.mcp,
-                &recorder,
-                &mut Vec::new(),
-                Some(run),
-            );
-            let mut labels = said.labels.iter();
-            for entry in &mut rows {
-                if let Entry::Reply { text, label } = entry {
-                    *text = web_permission_text(text, true).into_owned();
-                    *label = labels.next().cloned();
-                }
-            }
-            entries.append(&mut rows);
+            entries.append(&mut self.agent_conversation(&said.records, run, &said.labels));
         }
         // The report is the last reply, which is drawn already; what was added to it is not.
         let last = said.as_ref().map_or_else(String::new, |s| s.last_reply());
@@ -255,8 +333,7 @@ impl Conversation {
 
     /// The viewed sub-agent's entries, without the last where the running call's rows count it.
     pub(in super::super) fn agent_entries(&self, counted: bool) -> &[Entry] {
-        let entries = &self.agents.viewed.entries;
-        &entries[..entries.len() - usize::from(counted)]
+        self.agents.viewed.entries(counted)
     }
 
     /// The spinner row of the viewed sub-agent at `now` and the tip row under it, while it runs:
@@ -301,9 +378,7 @@ impl Conversation {
         )
     }
 
-    /// The rows of the viewed sub-agent's running call at `now`, and whether they stand for the
-    /// group that ends its entries too. A running shell command is counted with the group's
-    /// commands that returned; `detailed`, it shows its command and that it runs.
+    /// The rows of the viewed sub-agent's running call ([`Viewed::running_rows`]).
     pub(in super::super) fn agent_running(
         &self,
         now: Instant,
@@ -311,44 +386,7 @@ impl Conversation {
         detailed: bool,
     ) -> Option<(Laid, bool)> {
         let viewed = &self.agents.viewed;
-        let call = (viewed.running.first()).filter(|call| call.shows_running())?;
-        let elapsed = now.saturating_duration_since(viewed.since?);
-        let still = self.reduced_motion;
-        let group = match viewed.entries.last() {
-            Some(Entry::Group(members)) if !detailed => Some(members),
-            _ => None,
-        };
-        let Some(command) = call.plain_command() else {
-            let counted = group.is_some() && call.kind().is_some();
-            let rows = call.rows(now, &Cancel::default(), width, false, still, true);
-            return Some((rows, counted));
-        };
-        // A call's time shows from its third second, as a foreground command's does.
-        let time = (elapsed.as_secs() >= 2).then(|| duration(elapsed));
-        let after = |before: &str, after: &str| {
-            (time.as_ref()).map_or_else(String::new, |time| format!("{before}{time}{after}"))
-        };
-        let blink = bullet(elapsed, still);
-        // A command loses its control characters as its output does, on the one row.
-        let command = printable::line(command.replace('\n', "\\n"));
-        if detailed {
-            let mut rows = wrapped(&format!("{blink}Bash({command})"), 2, width);
-            rows.push(format!("  ⎿ \u{a0}Running…{}", after(" (", ")")));
-            return Some((rows, false));
-        }
-        let earlier =
-            group.filter(|members| members.iter().all(|m| m.kind == grouped::Kind::Command));
-        let pending = viewed.running.iter();
-        let count = earlier.map_or(0, Vec::len)
-            + pending
-                .filter(|call| call.plain_command().is_some())
-                .count();
-        let noun = if count == 1 { "command" } else { "commands" };
-        let title = format!("{blink}Running {count} shell {noun}{}…", after(" · ", ""));
-        let mut rows = wrapped(&title, 2, width);
-        let target = format!("  ⎿  $ {command}{}", after(" (", ")"));
-        rows.append(wrapped(&target, 5, width));
-        Some((rows, earlier.is_some()))
+        viewed.running_rows(now, width, detailed, self.reduced_motion)
     }
 }
 

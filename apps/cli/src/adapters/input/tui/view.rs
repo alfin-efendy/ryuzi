@@ -3469,6 +3469,20 @@ impl Frame<'_> {
     }
 }
 
+/// The rows of a conversation's `entries` as the transcript draws them, the first without the
+/// blank row above it; `detailed`, as the detailed transcript does.
+pub(super) fn conversation_rows(entries: &[Entry], width: usize, detailed: bool) -> Vec<String> {
+    let frame = Frame {
+        transcript: entries,
+        detailed,
+        ..Frame::default()
+    };
+    // The header between its two blank rows, and the first entry's.
+    let above = header(width, frame.workspace, None).len() + 3;
+    let rows = frame.above_with(width, false, false).rows;
+    rows.into_iter().skip(above).collect()
+}
+
 /// The notice under the header, each row after [`STARTUP`].
 fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
     let Some(text) = startup else {

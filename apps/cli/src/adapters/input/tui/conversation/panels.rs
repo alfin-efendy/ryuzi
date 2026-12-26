@@ -323,6 +323,7 @@ impl Conversation {
         let runs = self.workflows.seen();
         let mut panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
         panel.mid_turn = self.busy();
+        panel.still = self.reduced_motion;
         self.panel = Some(Panel::Workflows(panel));
     }
 
@@ -351,7 +352,8 @@ impl Conversation {
             },
             _ => 0,
         };
-        panel.follow(&self.workflows.seen(), waiting)
+        let changed = panel.follow(&self.workflows.seen(), waiting);
+        self.refresh_run_agent() || changed
     }
 
     pub(super) fn workflows_followed(&self) -> bool {
@@ -372,6 +374,7 @@ impl Conversation {
                 self.workflows.dismissed_until = Some(until);
             }
         }
+        self.refresh_run_agent();
     }
 
     pub fn show_mcp(&mut self, workspace: &std::path::Path) {

@@ -775,6 +775,11 @@ impl Agents {
         self.0.kept.get().map(|kept| kept.book.journal())
     }
 
+    /// The folder of the agents' metadata and conversations, when the run's records are kept.
+    pub(super) fn folder(&self) -> Option<PathBuf> {
+        self.0.kept.get().map(|kept| kept.book.folder())
+    }
+
     /// Writes the snapshot of the run, which ended with `status` after `took`, with what it
     /// returned or why it did not.
     pub fn ended(
@@ -980,7 +985,10 @@ impl Crew {
         let crew = self.clone();
         let (key, label) = (key.to_owned(), label.to_owned());
         Box::new(move |agent| {
-            crew.tell(index, |told| told.model = Some(agent.model.to_owned()));
+            crew.tell(index, |told| {
+                told.model = Some(agent.model.to_owned());
+                told.effort = agent.effort.map(str::to_owned);
+            });
             let phase = crew.started(index, &key, &label, agent.id);
             let kept = crew.kept.get()?;
             let mut meta = json!({"agentType": agent.kind, "isBuiltIn": agent.built_in});
@@ -1834,6 +1842,17 @@ fn spaced(text: &str) -> String {
 pub fn framed(prompt: &str) -> String {
     let indented: Vec<String> = prompt.split('\n').map(|line| format!("  {line}")).collect();
     format!("{FRAME}{}", indented.join("\n"))
+}
+
+/// The prompt that a task [`framed`], and [`noted`] for a worktree, was made from; any other text
+/// as it is.
+pub fn unframed(task: &str) -> String {
+    let Some(indented) = task.strip_prefix(FRAME) else {
+        return task.to_owned();
+    };
+    let lines = indented.split('\n');
+    let lines: Vec<&str> = lines.map_while(|line| line.strip_prefix("  ")).collect();
+    lines.join("\n")
 }
 
 /// The framed `task` of an agent that works in a worktree of its own, followed after a line of

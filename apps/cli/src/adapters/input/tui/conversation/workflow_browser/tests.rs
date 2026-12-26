@@ -23,11 +23,18 @@ fn agent(label: &str, standing: Standing) -> SeenAgent {
         phase: Some("Fan".into()),
         standing,
         model: None,
+        effort: None,
         isolated: false,
         tokens: matches!(standing, Standing::Done | Standing::Failed).then_some(0),
         time: (!matches!(standing, Standing::Queued | Standing::Stopped))
             .then_some(Duration::from_secs(5)),
         idle: Duration::ZERO,
+        id: (standing != Standing::Queued).then(|| format!("a-{label}")),
+        kind: None,
+        task: Some(format!("Do {label}.")),
+        result: None,
+        error: None,
+        cached: false,
     }
 }
 
@@ -53,6 +60,7 @@ fn run(name: &str, state: State, seconds: u64, agents: Vec<SeenAgent>) -> Seen {
         took: Duration::from_secs(seconds),
         total: agents.len(),
         tokens: 0,
+        folder: None,
         phases: vec![declared("Fan")],
         agents,
     }
@@ -286,6 +294,148 @@ fn an_agents_row_tells_what_there_is_of_it() {
         told(bare(Standing::Failed)),
         "  ✘ bare         Opus 5.5 · failed"
     );
+}
+
+/// An agent's row tells its effort after its Model, once that is known, and stays on one line where
+/// the pane is too narrow for all of it.
+#[test]
+fn an_agents_row_tells_its_effort_after_its_model() {
+    let worked = SeenAgent {
+        model: Some("claude-sonnet-5-5".into()),
+        effort: Some("high".into()),
+        isolated: true,
+        ..agent("worker", Standing::Running)
+    };
+    let runs = [run(
+        "one",
+        State::Running,
+        5,
+        vec![worked, agent("unknown", Standing::Running)],
+    )];
+    let panel = Browser::open(&runs, None);
+    let rows = panel.rows(&runs, "claude-opus-5-5", 120, 40);
+    let told = |row: &str| row.split('│').nth(2).unwrap().trim_end().to_owned();
+    let gap = " ".repeat(35);
+    assert_eq!(
+        told(&rows[5]),
+        format!("  ● worker       claude-sonnet-5-5 · high effort · worktree{gap}5s")
+    );
+    assert!(told(&rows[6]).starts_with("  ● unknown      Opus 5.5     "));
+
+    let narrow = panel.rows(&runs, "claude-opus-5-5", 60, 40);
+    assert_eq!(narrow.len(), rows.len());
+    assert_eq!(told(&narrow[5]), "  ● worker       claude-sonnet-5… 5s");
+}
+
+/// wb-d-phases, right and right-left, and wb-w-detail, enter and enter-escape: Right or Enter
+/// moves from a phase to its first agent, whose row takes the pointer from the phase's, and Esc or
+/// Left goes back to the phase. Esc and Left go back one level at a time: the agent's view, its
+/// phase's agents, the phases, the list and out of the panel.
+#[test]
+fn the_keys_go_to_an_agent_and_back_one_level_at_a_time() {
+    let ran = |label: &str, phase: &str| SeenAgent {
+        phase: Some(phase.into()),
+        ..agent(label, Standing::Running)
+    };
+    let mut two = run(
+        "two",
+        State::Running,
+        5,
+        vec![ran("a", "Fan"), ran("b", "Check"), ran("c", "Check")],
+    );
+    two.phases = vec![declared("Fan"), declared("Check"), declared("Later")];
+    let runs = [two, run("other", State::Completed, 5, Vec::new())];
+    let mut panel = Browser::open(&runs, None);
+    let rows = |panel: &Browser| panel.rows(&runs, "claude-opus-5-5", 120, 40);
+    // The pointed row of each pane.
+    let pointed = |panel: &Browser| -> Vec<String> {
+        let rows = rows(panel).into_iter().filter(|row| row.contains('❯'));
+        rows.map(|row| {
+            let cells = row.split('│').find(|cells| cells.contains('❯')).unwrap();
+            cells
+                .split_whitespace()
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+    };
+    let hint = |panel: &Browser| rows(panel).last().unwrap().clone();
+    let agents = "  ↑/↓ to navigate · Enter to view · Esc to go back";
+    for (enter, back) in [(Key::Enter, Key::Esc), (Key::Right, Key::Left)] {
+        assert_eq!(rows(&panel)[1], "  Dynamic workflows");
+        panel.key(Key::Enter, &runs);
+        assert_eq!(pointed(&panel), ["❯ 1 Fan"]);
+        assert_eq!(hint(&panel), agents, "the phase has an agent to view");
+        panel.key(Key::Down, &runs);
+        panel.key(enter, &runs);
+        assert_eq!(pointed(&panel), ["❯● b Opus"]);
+        assert_eq!(hint(&panel), agents);
+        for _ in 0..2 {
+            panel.key(Key::Down, &runs);
+            assert_eq!(pointed(&panel), ["❯● c Opus"], "the last one stays chosen");
+        }
+        panel.key(Key::Enter, &runs);
+        assert_eq!(rows(&panel)[1], "  c");
+        assert!(!panel.key(back, &runs));
+        assert_eq!(pointed(&panel), ["❯● c Opus"], "the agent is still chosen");
+        panel.key(Key::Up, &runs);
+        assert_eq!(pointed(&panel), ["❯● b Opus"]);
+        assert!(!panel.key(back, &runs));
+        assert_eq!(pointed(&panel), ["❯ 2 Check"], "the phase is still chosen");
+        assert!(!panel.key(back, &runs));
+    }
+    assert!(panel.key(Key::Esc, &runs), "the list closes");
+
+    // Right alone moves to the agents: it opens none.
+    panel.key(Key::Enter, &runs);
+    panel.key(Key::Right, &runs);
+    panel.key(Key::Right, &runs);
+    assert_eq!(pointed(&panel), ["❯● a Opus"]);
+    assert!(panel.key(Key::CtrlC, &runs), "Ctrl+C closes from any level");
+}
+
+/// A phase that ran no agent yet has none to move to, and its hint names no Enter.
+#[test]
+fn a_phase_without_an_agent_has_none_to_view() {
+    let mut one = run(
+        "one",
+        State::Running,
+        5,
+        vec![agent("a", Standing::Running)],
+    );
+    one.phases.push(declared("Later"));
+    let runs = [one];
+    let mut panel = Browser::open(&runs, None);
+    panel.key(Key::Down, &runs);
+    let before = panel.rows(&runs, "claude-opus-5-5", 120, 40);
+    assert_eq!(
+        before.last().unwrap(),
+        "  ↑/↓ to navigate · Esc to close",
+        "{before:?}"
+    );
+    panel.key(Key::Enter, &runs);
+    panel.key(Key::Right, &runs);
+    assert_eq!(panel.rows(&runs, "claude-opus-5-5", 120, 40), before);
+}
+
+/// The chosen agent stays in sight, as a chosen phase does (wb-d-many, enter, for the first).
+#[test]
+fn agents_past_the_screen_scroll_with_the_chosen_one() {
+    let agents = (1..=35).map(|n| agent(&format!("w{n}"), Standing::Done));
+    let runs = [run("many", State::Completed, 5, agents.collect())];
+    let mut panel = Browser::open(&runs, None);
+    panel.key(Key::Enter, &runs);
+    let rows = panel.rows(&runs, "claude-opus-5-5", 120, 40);
+    assert!(rows[5].contains("│ ❯✔ w1 "), "{}", rows[5]);
+    assert!(rows[34].ends_with("   1–29 of 35 ↓ ╯"), "{}", rows[34]);
+    for _ in 0..20 {
+        panel.key(Key::Down, &runs);
+    }
+    let rows = panel.rows(&runs, "claude-opus-5-5", 120, 40);
+    assert!(rows[5].contains("│  ✔ w7 "), "{}", rows[5]);
+    assert!(rows[19].contains("│ ❯✔ w21 "), "{}", rows[19]);
+    assert!(rows[34].ends_with(" ↑ 7–35 of 35   ╯"), "{}", rows[34]);
 }
 
 /// What waits for the panel to close stands over its rule, one or more (chunk-7efwbsvy.js `jF`).

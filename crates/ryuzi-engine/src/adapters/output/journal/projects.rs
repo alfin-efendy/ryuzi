@@ -84,6 +84,13 @@ pub(super) fn results_of(journal: &Path) -> PathBuf {
     journal.with_extension("").join("tool-results")
 }
 
+/// The records of the journal at `journal`. It takes no writer lock, so that a conversation can be
+/// read while it goes on.
+pub fn read(journal: &Path) -> io::Result<Vec<Record>> {
+    let bytes = fs::read(journal)?;
+    Ok(decode_through(&bytes, None, |_, _, _| {}, preview_record, None).records)
+}
+
 /// The journal of Session `session` in any project of the profile at `data`.
 pub fn find(data: &Path, session: &str) -> Option<PathBuf> {
     let name = format!("{session}.jsonl");
@@ -170,9 +177,7 @@ impl Projects {
     /// Read the selected path without taking a writer lock. A failed read
     /// must not look like a successfully opened empty Session.
     pub fn preview(&self, saved: &Saved) -> io::Result<Reopened> {
-        let bytes = fs::read(&saved.location)?;
-        let decoded = decode_through(&bytes, None, |_, _, _| {}, preview_record, None);
-        Ok(journal::reopen(decoded.records))
+        Ok(journal::reopen(read(&saved.location)?))
     }
 
     /// Gdo and C0n (chunk-apeq4vjx.js) count visible Sessions, not files visited.

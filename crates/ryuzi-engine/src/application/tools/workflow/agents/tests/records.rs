@@ -11,7 +11,9 @@ use crate::adapters::output::workflow::QuickJs;
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Unsaved};
 use crate::application::tools::tests::call as tool_call;
-use crate::application::tools::workflow::records::{recorded, Header, Keeping, Place, Records};
+use crate::application::tools::workflow::records::{
+    conversation, metadata, recorded, Header, Keeping, Place, Records,
+};
 use crate::application::tools::workflow::{catalog, launch, Runs, SeenPhase, Standing};
 
 /// The files a run wrote, by path.
@@ -833,6 +835,89 @@ fn a_call_that_never_started_is_told_under_the_model_it_chose() {
     assert_eq!(progress[0]["state"], "start");
     assert_eq!(progress[0]["model"], "probe-model");
     assert_eq!(progress[1]["model"], "model-0");
+}
+
+/// An agent tells the effort level its requests carry from its start on, and the snapshot keeps it
+/// as `effort`; a call that waits, one whose agent's level is not known and a snapshot of before
+/// that member tell none (ADR 0098).
+#[test]
+fn an_agents_effort_is_told_once_it_starts_and_kept_in_the_snapshot() {
+    let (asked, attempts) = mpsc::channel();
+    let asked = Mutex::new(asked);
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        let (go, held) = mpsc::channel::<()>();
+        lock(&asked).send(go).unwrap();
+        let _ = held.recv_timeout(WAIT);
+        let known = attempt.label == "known";
+        let id = attempt.label.clone();
+        (attempt.begin)(Began {
+            effort: known.then_some("high"),
+            ..default_agent(&id)
+        });
+        Box::new(move || Spawned {
+            id,
+            ..completed("Done.", 5, 0)
+        })
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let memory = kept(&agents, Header::default());
+    let efforts = |ended| -> Vec<Option<String>> {
+        let (_, calls) = agents.progress_seen(ended);
+        calls.into_iter().map(|call| call.effort).collect()
+    };
+    let known = call(&agents, "known", None, None);
+    let unknown = call(&agents, "unknown", None, None);
+    let go = attempts.recv_timeout(WAIT).unwrap();
+    assert_eq!(efforts(false), [None, None], "no agent started");
+    go.send(()).unwrap();
+    known.answer();
+    attempts.recv_timeout(WAIT).unwrap().send(()).unwrap();
+    unknown.answer();
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    assert_eq!(efforts(true), [Some("high".to_owned()), None]);
+    kept_as_seen(&agents, &memory);
+    let mut snapshot = memory.snapshot();
+    let progress = snapshot["workflowProgress"].as_array_mut().unwrap();
+    assert_eq!(progress[0]["effort"], "high");
+    assert_eq!(progress[1].get("effort"), None);
+    progress[0].as_object_mut().unwrap().remove("effort");
+    let older = recorded(&snapshot.to_string()).unwrap();
+    assert_eq!(older.agents[0].effort, None);
+    assert_eq!(older.agents[0].label, "known");
+}
+
+/// What a Client needs to open an agent: its ID, under which the run's folder keeps its
+/// conversation and metadata, the type its call named, and the previews of its task and of what
+/// came of it.
+#[test]
+fn an_agent_tells_where_its_conversation_is_and_what_came_of_it() {
+    let (agents, memory) = recording(None, Header::default(), answer_long_or_fail);
+    let one = call(&agents, "one", None, None);
+    let options = json!({"agentType": "Explore"});
+    let two = call(&agents, "two", Some(options), None);
+    settled(&agents, 2);
+    drop((one, two));
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    kept_as_seen(&agents, &memory);
+    let folder = agents.folder().unwrap();
+    assert_eq!(folder, Path::new("session/subagents/workflows/wf_1"));
+    let [one, two] = agents.progress_seen(true).1.try_into().unwrap();
+    assert_eq!((one.id.as_deref(), one.kind), (Some("a1"), None));
+    assert_eq!(one.task.as_deref(), Some("one"));
+    assert_eq!(one.result, Some(format!("{}…", "x".repeat(400))));
+    assert_eq!((one.error, one.cached), (None, false));
+    assert_eq!(two.kind.as_deref(), Some("Explore"));
+    assert_eq!(two.error.as_deref(), Some("API Error: 500 down"));
+    let meta = metadata(&folder, "a1");
+    assert!(memory.0.lock().unwrap().contains_key(&meta), "{meta:?}");
+    assert_eq!(
+        conversation(&folder, "a1"),
+        meta.with_file_name("agent-a1.jsonl")
+    );
 }
 
 /// While an agent runs, each block of its replies is heard: its row tells the tokens of its last
