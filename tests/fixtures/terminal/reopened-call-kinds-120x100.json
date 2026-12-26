@@ -14,7 +14,7 @@
  "conditions": [
   "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root, on a drive other than the account's home",
   "the scripts are answered by a mock Provider on 127.0.0.1; replies lists the calls and texts of each reply in order",
-  "the screen has 120 columns and 100 rows in the first four cases, so that one shows the whole transcript, and 40 rows in the loaded-* cases"
+  "the screen has 120 columns and 100 rows in the first five cases, so that one shows the whole transcript, and 40 rows in the loaded-* cases"
  ],
  "normalization": "{ws} is the workspace, {run} the folder of the run, {clock} a time of day, {t} and {g} a count of seconds, {rule} a horizontal rule, {right} the spaces before a label at the right edge, {blink} the two cells of a mark that blinks. The header, the composer and the spinner row are left out, and in shown the blank rows, the tips and the Turn before",
  "cases": [
@@ -382,29 +382,7 @@
      "reopened": [
       "✻ {pastVerb} for {t}s · done {clock}",
       "",
-      "● Background shell command didn't finish before the previous session ended",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "● Background shell command didn't finish before the previous session ended"
      ]
     }
    ],
@@ -791,32 +769,7 @@
     "● Bash(mkdir second)",
     "  ⎿  Interrupted · What should Claude do instead?"
    ],
-   "reopenedDiffers": [
-    {
-     "at": 71,
-     "live": [],
-     "reopened": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
-     ]
-    }
-   ],
+   "reopenedDiffers": [],
    "reopenedDetailDiffers": [
     {
      "at": 74,
@@ -1181,48 +1134,7 @@
     "",
     "✻ {pastVerb} for {t}s · done {clock}"
    ],
-   "reopenedDiffers": [
-    {
-     "at": 55,
-     "live": [],
-     "reopened": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
-     ]
-    }
-   ],
+   "reopenedDiffers": [],
    "reopenedDetailDiffers": [],
    "journal": [
     {
@@ -1540,53 +1452,7 @@
     "",
     "✻ {pastVerb} for {t}s · done {clock}"
    ],
-   "reopenedDiffers": [
-    {
-     "at": 50,
-     "live": [],
-     "reopened": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
-     ]
-    }
-   ],
+   "reopenedDiffers": [],
    "reopenedDetailDiffers": [],
    "journal": [
     {
@@ -1619,6 +1485,292 @@
        "Which one?": "Red"
       },
       "annotations": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "told",
+   "about": "what the Session is told after a Turn: the ends of two background commands, a monitor's events and its end, the end of a background agent",
+   "replies": [
+    [
+     {
+      "tool": "ToolSearch",
+      "input": {
+       "query": "select:Monitor"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "sleep 4; echo over",
+       "description": "Wait <a> & go",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_START."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_COMMAND."
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "sleep 4; exit 3",
+       "description": "Fail & stop",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_FAILING."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_FAILED."
+     }
+    ],
+    [
+     {
+      "tool": "Monitor",
+      "input": {
+       "description": "watch <b> & c",
+       "timeout_ms": 90000,
+       "command": "sleep 4; echo MON_1 '&' '<x>'; sleep 5; echo MON_2; sleep 5"
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_WATCH."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_EVENT."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_EVENT."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_OVER."
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Later <task> & more",
+       "prompt": "CHILD_TWO: say so.",
+       "subagent_type": "general-purpose",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_AGENT."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_AGENT_OVER."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_MORE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Turn one.",
+    "",
+    "  Ran 1 shell command",
+    "",
+    "● TOLD_START.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Wait <a> & go\" completed (exit code 0)",
+    "",
+    "● TOLD_COMMAND.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn two.",
+    "",
+    "  Ran 1 shell command",
+    "",
+    "● TOLD_FAILING.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn three.",
+    "",
+    "● TOLD_FAILED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Fail & stop\" failed with exit code 3",
+    "",
+    "● Monitor(watch <b> & c)",
+    "  ⎿  Monitor started · task blea8cqdw · timeout 1m 30s",
+    "",
+    "● TOLD_WATCH.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: MON_1 & <x> · watch <b> & c",
+    "",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: MON_2 · watch <b> & c",
+    "",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor \"watch <b> & c\" stream ended",
+    "",
+    "● TOLD_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn four.",
+    "",
+    "● Agent(Later <task> & more)",
+    "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+    "",
+    "● TOLD_AGENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Later <task> & more\" finished · {t}s",
+    "",
+    "● TOLD_AGENT_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Turn one.",
+    "",
+    "● Bash(sleep 4; echo over)",
+    "  ⎿  Running in the background (↓ to manage)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_START.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Wait <a> & go\" completed (exit code 0)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_COMMAND.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn two.",
+    "",
+    "● Bash(sleep 4; exit 3)",
+    "  ⎿  Running in the background (↓ to manage)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_FAILING.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn three.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_FAILED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Fail & stop\" failed with exit code 3",
+    "",
+    "● Monitor(watch <b> & c)",
+    "  ⎿  Monitor started · task blea8cqdw · timeout 1m 30s",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_WATCH.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: \"watch <b> & c\"",
+    "  MON_1 & <x>",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: \"watch <b> & c\"",
+    "  MON_2",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor \"watch <b> & c\" stream ended",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn four.",
+    "",
+    "● Agent(Later <task> & more)",
+    "  ⎿  Backgrounded agent",
+    "  ⎿  Prompt:",
+    "       CHILD_TWO: say so.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_AGENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Later <task> & more\" finished · {t}s",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_AGENT_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": [],
+   "journal": [
+    {
+     "tool": "Monitor",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "config",
+      "reasonType": "rule",
+      "ruleSource": "localSettings"
+     },
+     "toolUseResult": {
+      "taskId": "blea8cqdw",
+      "timeoutMs": 90000,
+      "persistent": false
      }
     }
    ]
@@ -1806,26 +1958,7 @@
     "",
     "✻ {pastVerb} for {t}s · done {clock}"
    ],
-   "reopenedDiffers": [
-    {
-     "at": 17,
-     "live": [],
-     "reopened": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
-     ]
-    }
-   ],
+   "reopenedDiffers": [],
    "reopenedDetailDiffers": []
   },
   {
@@ -2197,28 +2330,7 @@
     "",
     "✻ {pastVerb} for {t}s · done {clock}"
    ],
-   "reopenedDiffers": [
-    {
-     "at": 15,
-     "live": [],
-     "reopened": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
-     ]
-    }
-   ],
+   "reopenedDiffers": [],
    "reopenedDetailDiffers": []
   },
   {
