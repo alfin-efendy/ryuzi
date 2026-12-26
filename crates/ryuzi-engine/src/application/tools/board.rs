@@ -24,10 +24,13 @@ pub struct Posted {
     pub started: Instant,
 }
 
+/// A posted task, and what stops the Actions that posted it.
+type Entry = (Weak<Posted>, Cancel);
+
 /// The background tasks of a Session's Actions and of its sub-agents', which every clone shares.
 #[derive(Clone, Default)]
 pub struct Board {
-    tasks: Arc<Mutex<Vec<(Weak<Posted>, Cancel)>>>,
+    tasks: Arc<Mutex<Vec<Entry>>>,
     /// What stops the Actions that post here.
     cancel: Cancel,
 }
