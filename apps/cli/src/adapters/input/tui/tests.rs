@@ -490,6 +490,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         first_composer: true,
         announcement_layout: None,
         printed_errors: 0,
+        detailed_rows: 0,
         session_data: None,
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),

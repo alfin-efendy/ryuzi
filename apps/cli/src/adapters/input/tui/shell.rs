@@ -101,6 +101,8 @@ pub(super) struct Shell<'a> {
     pub(super) announcement_layout: Option<(usize, Vec<usize>)>,
     /// The missing tools' errors the last change printed by the classic renderer held then.
     pub(super) printed_errors: usize,
+    /// How many rows the detailed transcript had when the classic renderer opened it.
+    pub(super) detailed_rows: usize,
     pub(super) session_data: Option<PathBuf>,
     pub(super) plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     pub(super) plugin_hooks: Vec<settings::hooks::Hook>,
@@ -3802,16 +3804,34 @@ impl Shell<'_> {
                     });
                     printed.push(String::new());
                 }
-                // The detailed frame replaces even the rows already printed above the draft.
-                if frame.detailed {
-                    *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
-                    printed.clear();
-                    if switching {
-                        printed = scrolled;
-                    }
-                }
                 if let Some(group) = pending {
                     rows.splice(..0, group);
+                }
+                // The detailed frame replaces even the rows already printed above the draft. One
+                // of the two transcripts takes the other's place row by row from the bottom: only
+                // the rows it has more, of those the screen does not hold, go to the scrollback
+                // (fixtures/context/compact-detail-edges-120x40.json, classic-long, classic-many
+                // and classic-tall).
+                let screen = height.saturating_sub(1);
+                let mut replaced = None;
+                let mut detailed_rows = self.detailed_rows;
+                if frame.detailed {
+                    let before = *drawn + printed.len();
+                    *drawn = before.min(screen);
+                    printed = scrolled;
+                    if switching {
+                        replaced = Some(before);
+                        detailed_rows = printed.len() + rows.len();
+                    } else {
+                        printed.clear();
+                    }
+                } else if switching {
+                    replaced = Some(detailed_rows);
+                }
+                if let Some(before) = replaced {
+                    let all = printed.len() + rows.len();
+                    let written = screen + all.saturating_sub(before.max(screen));
+                    printed.drain(..all.saturating_sub(written).min(printed.len()));
                 }
                 self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
@@ -3844,6 +3864,7 @@ impl Shell<'_> {
                     }
                 }
                 self.announcement_layout = layout;
+                self.detailed_rows = detailed_rows;
                 drawing.printed = entry_count;
                 let last = self.transcript[..entry_count].last();
                 self.printed_errors = last.map_or(0, |entry| view::joined_errors(entry).len());

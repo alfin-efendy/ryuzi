@@ -1,5 +1,6 @@
-//! What a compaction leaves in the detailed transcript, and what follows the entry it puts among
-//! the others (fixtures/context/compact-detail-edges-120x40.json).
+//! What a compaction leaves in the detailed transcript, what the classic renderer writes for it,
+//! and what follows the entry it puts among the others
+//! (fixtures/context/compact-detail-edges-120x40.json).
 
 use super::*;
 use crate::domain::permission::Launch;
@@ -230,6 +231,117 @@ fn a_summary_among_the_entries_moves_what_points_at_them() {
     let target = shell.expanded.hover.target;
     assert_eq!(target, Some(result_clicks::Target::Result(at)));
     assert_eq!(pill(&shell), "1 new message (ctrl+End) ↓");
+}
+
+/// The classic renderer's draws of a shell, on a screen the conversation has filled.
+struct Classic {
+    drawing: Drawing,
+    size: (usize, usize),
+}
+
+impl Classic {
+    /// How many rows the next frame sends to the scrollback.
+    fn draw(&mut self, shell: &mut Shell) -> usize {
+        let mut scrolled = 0;
+        let size = self.size;
+        let draw = |drawn: &mut usize, printed: &[String], rows: &[String]| {
+            scrolled = (printed.len() + rows.len()).saturating_sub(*drawn);
+            *drawn = rows.len();
+            Ok(())
+        };
+        shell
+            .draw_with(&mut self.drawing, || Ok(size), draw)
+            .unwrap();
+        scrolled
+    }
+}
+
+fn classic_shell(boot: &mut Boot, transcript: Vec<Entry>) -> (Shell<'_>, Classic) {
+    let (mut shell, _) = tool_shell(boot, vec![], Policy::default(), None);
+    shell.composer.set_renderer(Renderer::Classic);
+    shell.conversation.set_classic(true);
+    shell.transcript = transcript;
+    let mut classic = Classic {
+        drawing: Drawing {
+            screen: Screen::Classic(0),
+            message: None,
+            shown: None,
+            printed: 0,
+        },
+        size: (WIDTH, HEIGHT),
+    };
+    classic.draw(&mut shell);
+    (shell, classic)
+}
+
+fn submitted(line: &str) -> Entry {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![text("Ok.")], Policy::default(), None);
+    shell.prompt(line);
+    let sent = |entry: &&Entry| matches!(entry, Entry::Submitted { .. });
+    shell.transcript.iter().find(sent).unwrap().clone()
+}
+
+/// The classic-long launch: the detailed transcript of a conversation longer than the screen adds
+/// no row to the scrollback, however long that is and however often Ctrl+O and Ctrl+E are pressed.
+#[test]
+fn classic_detailed_transcript_of_a_long_conversation_is_not_written_again() {
+    for rows in [70, 3000] {
+        let mut boot = Boot::default();
+        // The time over each reply makes up for the detailed footer, which is two rows shorter.
+        let turn = || {
+            let text = "row\n\n".repeat(rows / 2);
+            let label = Some("claude-opus-5-5".to_owned());
+            [submitted("Go."), Entry::Reply { text, label }]
+        };
+        let entries = [turn(), turn()].concat();
+        let (mut shell, mut classic) = classic_shell(&mut boot, entries);
+        for key in ["o", "o", "o", "e", "e", "o"] {
+            shell.key(if key == "o" { Key::CtrlO } else { Key::CtrlE });
+            assert_eq!(classic.draw(&mut shell), 0, "{rows} {key}");
+        }
+    }
+}
+
+/// The classic-again and classic-tall launches: each opening adds the rows by which the summary
+/// makes the transcript longer than the frame it replaces, and closing it none.
+#[test]
+fn classic_compacted_transcript_adds_the_rows_of_its_summary() {
+    let mut added = Vec::new();
+    for replies in [35, 1500] {
+        let mut boot = Boot::default();
+        let entries = vec![
+            Entry::Summary("line\n".repeat(30).trim_end().to_owned()),
+            submitted("Go."),
+            Entry::reply("row\n\n".repeat(replies)),
+        ];
+        let (mut shell, mut classic) = classic_shell(&mut boot, entries);
+        for _ in 0..3 {
+            shell.key(Key::CtrlO);
+            added.push(classic.draw(&mut shell));
+            shell.key(Key::CtrlO);
+            assert_eq!(classic.draw(&mut shell), 0);
+        }
+    }
+    // The label, thirty rows and a blank one, less the two rows by which the footer is shorter.
+    assert_eq!(added, [30; 6]);
+}
+
+/// The classic-many launch: the detailed transcript starts at the 30th message from the end, so
+/// closing it writes the rows it left out.
+#[test]
+fn classic_detailed_transcript_gives_back_the_messages_it_left_out() {
+    let mut boot = Boot::default();
+    let sent = submitted("Go.");
+    let turn = || [sent.clone(), Entry::reply("Done.".into())];
+    let entries = (0..17).flat_map(|_| turn()).collect();
+    let (mut shell, mut classic) = classic_shell(&mut boot, entries);
+    shell.key(Key::CtrlO);
+    assert_eq!(classic.draw(&mut shell), 0);
+    shell.key(Key::CtrlO);
+    // Four messages of two rows each and the two rows by which the footer is longer, less the row
+    // that said how many messages were hidden.
+    assert_eq!(classic.draw(&mut shell), 9);
 }
 
 /// What starts the compactions of [`rewind_restores_the_files_of_the_picked_prompt`].

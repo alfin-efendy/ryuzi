@@ -3027,8 +3027,8 @@ fn detailed_rows(rows: Vec<String>) -> Vec<String> {
             out.push("{time}".to_owned());
         } else if row.starts_with("✻ ") && row.contains(" · done ") {
             out.push("{completion}".to_owned());
-        } else if row.starts_with("● Read(") && row.ends_with(r"\notes.txt)") {
-            out.push("● Read({path})".to_owned());
+        } else if let Some((_, file)) = row.rsplit_once(r"\notes") {
+            out.push(format!("● Read(notes{file}"));
         } else {
             out.push(row);
         }
@@ -3037,4 +3037,176 @@ fn detailed_rows(rows: Vec<String>) -> Vec<String> {
         out.pop();
     }
     out
+}
+
+/// compact-detail-edges-120x40.json: a compaction between the rounds of a Turn stands above the
+/// last round, live and reopened, and the classic renderer sends as many rows of a transcript
+/// longer than the screen to the scrollback as recorded, each time Ctrl+O or Ctrl+E changes it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_long_detailed_transcript_scrolls_as_recorded() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/compact-detail-edges-120x40.json"
+    ))
+    .unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    assert_eq!(launches.len(), 6);
+    let failed: Vec<_> = launches
+        .iter()
+        .filter(|launch| std::panic::catch_unwind(|| detailed_edge(launch)).is_err())
+        .map(|launch| launch["name"].as_str().unwrap())
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+fn detailed_edge(recorded: &serde_json::Value) {
+    use common::shell::{resize, sleep, wait_gone};
+    let name = recorded["name"].as_str().unwrap();
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&recorded["userSettings"].to_string());
+    let mock = replying(&probe, &ws, &recorded["replies"]);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let replies = recorded["replies"].as_array().unwrap().iter();
+    let mut ends = replies
+        .map(|reply| reply.as_str().unwrap().lines().last().unwrap())
+        .filter(|reply| !reply.starts_with("Read ") && !reply.ends_with("</summary>"));
+    let mut send = |label: &str, line: &str| {
+        let end = match line {
+            "/compact" => "Compacted (ctrl+o to see full summary)",
+            _ => ends.next().unwrap(),
+        };
+        [
+            text(&format!("type-{label}"), line),
+            keys(&format!("send-{label}"), &["Enter"]),
+            wait_for(&format!("end-{label}"), end),
+            wait_gone(&format!("idle-{label}"), "esc to interrupt"),
+        ]
+    };
+    let fullscreen = recorded["renderer"] == "fullscreen";
+    let compacted = !["classic-long", "classic-many"].contains(&name);
+    let mut lines = recorded["lines"].as_array().unwrap().iter();
+    for (i, snapshots) in recorded["snapshots"].as_array().unwrap().iter().enumerate() {
+        let snapshots = snapshots.as_array().unwrap();
+        let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+        if i == 0 {
+            let sent = lines.by_ref().map(|line| line.as_str().unwrap());
+            for (n, line) in sent
+                .take_while(|line| !["{reopen}", "Third prompt."].contains(line))
+                .enumerate()
+            {
+                steps.extend(send(&n.to_string(), line));
+            }
+        } else {
+            steps.push(wait_for("reopened", "Reply two."));
+        }
+        // The steps that lead to each snapshot: what they send to the scrollback is the snapshot's.
+        let mut own: Vec<(&str, Vec<String>)> = Vec::new();
+        for (n, snapshot) in snapshots.iter().enumerate() {
+            let label = snapshot["label"].as_str().unwrap();
+            let (key, seen) = (format!("key-{label}"), format!("seen-{label}"));
+            let from = steps.len();
+            match label.trim_end_matches(|c: char| c.is_ascii_digit()) {
+                _ if n == 0 => {}
+                "detail" => steps.extend([keys(&key, &["Ctrl+O"]), wait_for(&seen, DETAILED)]),
+                "back" => steps.extend([keys(&key, &["Ctrl+O"]), wait_gone(&seen, DETAILED)]),
+                "all" | "fewer" => steps.push(keys(&key, &["Ctrl+E"])),
+                "up" => steps.push(keys(&key, &["PageUp"])),
+                "resized" => steps.push(resize(&key, 100, 30)),
+                "third" => steps.extend(send("third", "Third prompt.")),
+                _ => unreachable!("{label}"),
+            }
+            let names = match (label, steps.len() - from) {
+                ("third", _) => ["type-", "send-", "end-", "idle-", ""]
+                    .map(|own| format!("{own}third"))
+                    .to_vec(),
+                (_, 0) => vec![label.to_owned()],
+                (_, 1) => vec![key, label.to_owned()],
+                _ => vec![key, seen, label.to_owned()],
+            };
+            own.push((label, names));
+            steps.push(sleep(label, 700));
+        }
+        steps.extend(exit_by_ctrl_c_twice());
+        let argv: &[&str] = if i == 0 { &[] } else { &["--continue"] };
+        let cap = probe.launch_with(argv, &ws, SIZE, &steps, &env);
+        assert_eq!(cap.exit_code(), 0, "{name} {i}");
+        let shown = |label: &str| -> Vec<String> {
+            let screen = cap.screen(label);
+            let rows = screen["rows"].array().len();
+            (0..rows).map(|at| row(screen, at)).collect()
+        };
+        let want = |snapshot: &serde_json::Value| {
+            let mut screen = vec![String::new(); SIZE.1];
+            for (at, row) in snapshot["rows"].as_object().unwrap() {
+                let row = row.as_str().unwrap().replace("{assistantName}", PRODUCT);
+                screen[at.parse::<usize>().unwrap()] = row;
+            }
+            screen
+        };
+
+        for ((label, steps), snapshot) in own.iter().zip(snapshots).skip(1) {
+            let above: Vec<String> = steps.iter().flat_map(|step| cap.scrolled(step)).collect();
+            let recorded_above = snapshot["scrolledOff"].as_array();
+            let recorded_above: Vec<String> = recorded_above
+                .into_iter()
+                .flatten()
+                .map(|line| line.as_str().unwrap().to_owned())
+                .collect();
+            let count = match (name, *label) {
+                // The reference counts a Turn's completion row among the thirty messages that the
+                // detailed transcript shows at first. Ryuzi does not, and shows five Turns more.
+                ("classic-many", "detail") => 2,
+                ("classic-many", _) => 0,
+                // One blank row, which only the reference's own redraw leaves.
+                ("classic-tall", "back4") => 0,
+                // The reference's own words round the summary take five rows more.
+                _ if compacted && label.starts_with("detail") => {
+                    recorded_above.len().saturating_sub(5)
+                }
+                _ => recorded_above.len(),
+            };
+            assert_eq!(above.len(), count, "{name} {i} {label}: {above:#?}");
+            if name == "classic-many" || label.starts_with("up") {
+                continue;
+            }
+
+            let (mut rows, mut recorded_rows) = (shown(label), want(snapshot));
+            if fullscreen && *label == "detail" {
+                let at = |up: &str| own.iter().position(|(label, _)| *label == up).unwrap();
+                for up in ["up1", "up2", "up3"] {
+                    rows = merged(shown(up), rows);
+                    recorded_rows = merged(want(&snapshots[at(up)]), recorded_rows);
+                }
+            } else {
+                rows.splice(..0, above);
+                recorded_rows.splice(..0, recorded_above);
+            }
+            // With the file of the round before the compaction, which only the reference's next
+            // request carries, the reference also draws its row.
+            let file = "Read notes1.txt (1 line)";
+            recorded_rows.retain(|row| row.trim_start_matches("  ⎿ \u{a0}") != file);
+            let (rows, recorded_rows) = (detailed_rows(rows), detailed_rows(recorded_rows));
+            // A long transcript is compared from where both show it.
+            let shared = rows.len().min(recorded_rows.len());
+            assert!(shared > 10, "{name} {i} {label}: {rows:#?}");
+            if !name.ends_with("-tall") {
+                assert_eq!(
+                    rows.len(),
+                    recorded_rows.len(),
+                    "{name} {i} {label}: {rows:#?}"
+                );
+            }
+            assert_eq!(
+                rows[rows.len() - shared..],
+                recorded_rows[recorded_rows.len() - shared..],
+                "{name} {i} {label}"
+            );
+        }
+    }
+    mock.finish();
 }
