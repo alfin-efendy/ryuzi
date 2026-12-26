@@ -825,6 +825,13 @@ pub enum Entry {
         summary: Option<String>,
         body: String,
     },
+    /// The report an observer sent under the name `from`, `text` being what the Model reads: a row
+    /// says who sent it, and the detailed transcript shows the whole of it
+    /// (fixtures/background/observer-120x40.json, expand).
+    ObserverReport {
+        from: String,
+        text: String,
+    },
     /// What opens a sub-agent's view: where its task came from, unless that row is turned off,
     /// and its prompt (fixtures/background/subagent-view-activity-120x40.json).
     AgentPrompt {
@@ -1090,6 +1097,17 @@ impl Entry {
             }
             Entry::Framed { title, parts } => framed(title, parts, width).into(),
             Entry::Event { row, .. } if !verbose => vec![cut(row, width)].into(),
+            Entry::ObserverReport { from, .. } if !verbose => {
+                let from = peer_handle(from);
+                wrapped_at_words(
+                    &format!("\u{203a} Message from @{from} (ctrl+o to expand)"),
+                    width,
+                )
+            }
+            Entry::ObserverReport { from, text } => {
+                Entry::Wrapped(format!("\u{203a} Message from {from}\n{text}"))
+                    .laid_held(width, verbose, classic, alone)
+            }
             Entry::PeerMessage {
                 name,
                 summary: Some(_),
@@ -1583,6 +1601,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::PeerMessage {
             summary: Some(_), ..
         }
+        | Entry::ObserverReport { .. }
         | Entry::Framed { .. }
         | Entry::Event { .. }
         | Entry::Rows(_)
@@ -1652,6 +1671,10 @@ pub fn export(
             Entry::Event { row, whole } => Entry::Event {
                 row: redact(row),
                 whole: redact(whole),
+            },
+            Entry::ObserverReport { from, text } => Entry::ObserverReport {
+                from: redact(from),
+                text: redact(text),
             },
             Entry::PeerMessage {
                 name,

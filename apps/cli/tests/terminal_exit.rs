@@ -527,6 +527,19 @@ fn late_ctrl_c_writes_are_told_from_a_broken_exit() {
         .cloned()
         .unwrap_or_default();
     assert!(message.contains("required wait did not match"), "{message}");
+    // It says which presses the shell read, and when: both, as far apart as they were written.
+    let (_, reads) = message
+        .split_once("Ctrl+C read by the shell: ")
+        .expect("the presses the shell read");
+    let arrivals: Vec<i64> = reads
+        .split("; last output")
+        .next()
+        .unwrap()
+        .split("at ")
+        .filter_map(|read| read.split_once(" ms (held back")?.0.parse().ok())
+        .collect();
+    assert_eq!(arrivals.len(), 2, "{message}");
+    assert!(arrivals[1] - arrivals[0] > 800, "{message}");
     // The rule on the harness's times: within the window means at most 800 ms apart.
     assert!(exit_pair_failure(false, &[100, 900]).is_some());
     assert_eq!(exit_pair_failure(false, &[100, 901]), None);

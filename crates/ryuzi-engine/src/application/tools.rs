@@ -4574,6 +4574,7 @@ mod tests {
                     Step::Running(_) => "run".to_owned(),
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
+                    Step::Reported(_) => "reported".to_owned(),
                     Step::AgentStarted(_)
                     | Step::AgentAnswered(..)
                     | Step::AgentPart(_)

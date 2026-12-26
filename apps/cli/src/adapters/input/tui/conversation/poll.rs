@@ -387,6 +387,11 @@ impl Conversation {
                     self.unrecorded(&why, transcript);
                     return true;
                 }
+                // Under the rows of the calls before it (observer-120x40.json, report-turn).
+                Event::Reported(report) => {
+                    running.calls.collapse_call(transcript);
+                    transcript.push(observers::report_entry(&report.from, &report.shown));
+                }
                 Event::Stopped(left) => background::stopped(
                     &mut self.panel,
                     &mut self.footer_shells,
@@ -551,7 +556,7 @@ impl Conversation {
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
             let (agents, runs) = (
-                conversation.agents.active.len(),
+                conversation.agents.active.len() + conversation.agents.observers.at_turn_end(),
                 conversation.workflows.pending(),
             );
             match workflows::waiting_row(agents, runs) {

@@ -110,6 +110,8 @@ pub enum Event {
     PicturesRemoved(String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(String, Vec<String>),
+    /// The Turn's next request carries this report of an observer.
+    Reported(tools::agent::observers::Report),
     /// A TaskStop call ended this background command; with the background commands still
     /// running.
     Stopped(Background),
@@ -1005,6 +1007,7 @@ fn run<E: Effects>(
     let ended = interrupt;
     let stop = cancel;
     let submitted = turn.submitted().map(str::to_owned);
+    let by_user = turn.input.prompt.is_some();
     // A Turn that stops by the client's own interrupt (D57) stops its hooks by it too, and keeps
     // its results open: a call it stops records its result as any other.
     let client_interrupt = turn.input.interrupt.is_some();
@@ -1375,7 +1378,7 @@ fn run<E: Effects>(
             };
             launching(&outgoing);
             // The main conversation's observers, if it runs as an agent that declares any.
-            actions.observed_turn_begins(&recorded, prompt_hooks_ran);
+            actions.observed_turn_begins(&recorded, by_user);
             let mut messages = outgoing.messages().to_vec();
             let (asks, steps) = (send.clone(), send.clone());
             let compact_settings = (environment.auto_compact)(actions.places().root());
@@ -1782,6 +1785,7 @@ fn run<E: Effects>(
                             }),
                         },
                         Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
+                        Step::Reported(report) => Event::Reported(report.clone()),
                         Step::AgentStarted(started) => Event::AgentStarted(started.clone()),
                         Step::AgentAnswered(call, result, report) => Event::AgentAnswered(
                             Box::new(Called {
@@ -1902,9 +1906,9 @@ fn run<E: Effects>(
             });
             answered = outgoing.answered_by();
             actions.observed_turn_ends(match (&spent.ending, &turn) {
+                (_, Ok(Some(turn))) if turn.stopped => "aborted_tools",
                 _ if stop.is_cancelled() || stop.stopped() => "aborted_streaming",
                 (Ending::MaxTurns(_), _) => "max_turns",
-                (_, Ok(Some(turn))) if turn.stopped => "aborted_streaming",
                 (_, Ok(_)) => "completed",
                 (_, Err(_)) => "model_error",
             });
@@ -2590,11 +2594,16 @@ impl<E: Effects + Send + 'static> Handle<E> {
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
     }
 
-    /// Runs the observers of the Session's conversations, when its launch turned them on (print
-    /// mode; F12 R64), each delivery on Actions of its own on `effects`, on the Provider, account
-    /// and Model that answered the Session's last Turn. A request of theirs that shows no
-    /// progress for the sub-agents' stall time is given up, as theirs are.
-    pub fn start_observers(&self, effects: impl Fn() -> E + Send + Sync + 'static) {
+    /// Runs the observers of the Session's conversations, when its launch turned them on (F12
+    /// R64), each delivery on Actions of its own on `effects`, on the Provider, account and Model
+    /// that answered the Session's last Turn. A request of theirs that shows no progress for the
+    /// sub-agents' stall time is given up, as theirs are. A Client that `shows` them keeps what
+    /// each says and is asked its questions.
+    pub fn start_observers(
+        &self,
+        effects: impl Fn() -> E + Send + Sync + 'static,
+        shows: Option<launcher::ShowObservers>,
+    ) {
         let Some(actions) = &self.actions else {
             return;
         };
@@ -2603,6 +2612,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
             self.owner.session.clone(),
             Arc::new(effects),
             actions.agents.stall(),
+            shows.map(Arc::new),
         );
         actions.observe_with(deliver);
     }
