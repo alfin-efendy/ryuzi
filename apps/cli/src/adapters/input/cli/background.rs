@@ -2149,6 +2149,10 @@ mod tests {
             (&["--bg", "--resume", "a", "--resume", "b"], "--resume"),
             (&["--bg", "--resume", "a", "-w"], "-w with --resume"),
             (
+                &["--bg", "--permission-mode", "plan", "--resume", "a"],
+                "--permission-mode with --resume",
+            ),
+            (
                 &["--bg", "--model", "m", "--resume", "a"],
                 "--model with --resume",
             ),
