@@ -215,8 +215,9 @@ fn workspace(probe: &Probe) -> PathBuf {
 }
 
 /// The recorded base launch: a reply, a Bash call answered at its prompt with 1 and Enter, the
-/// mode cycled with Shift+Tab, a key typed and erased, and a resize to 80x24.
-fn base_steps(held: &str, start: &str) -> Vec<Step> {
+/// mode cycled with Shift+Tab, a key typed and erased, and a resize to 80x24. `parks` says that a
+/// frame that rewrites lines comes 2 s after the cursor parks.
+fn base_steps(held: &str, start: &str, parks: bool) -> Vec<Step> {
     // The typed key in the draft: flat in the screen-reader mode, whose announcement is in
     // brackets, after the pointer otherwise.
     let reader = held.starts_with('[');
@@ -232,6 +233,15 @@ fn base_steps(held: &str, start: &str) -> Vec<Step> {
             wait_for("answer-1", "Escape to cancel: 1"),
         ],
         false => vec![keys("answer-1", &["1"])],
+    };
+    // The recorded screen after Backspace still shows the key where the frame without it comes 2 s
+    // later, so there the quiet after the key is all there is to wait for.
+    let erased = match parks {
+        true => vec![keys("erased", &["Backspace"])],
+        false => vec![
+            acting(keys("erased", &["Backspace"])),
+            wait_gone("erased", drawn),
+        ],
     };
     let mut steps = vec![
         wait_for("start", start),
@@ -253,8 +263,9 @@ fn base_steps(held: &str, start: &str) -> Vec<Step> {
         wait_for("held", held),
         text("mode-type", "x"),
         wait_for("mode-on", drawn),
-        acting(keys("erased", &["Backspace"])),
-        wait_gone("erased", drawn),
+    ]);
+    steps.extend(erased);
+    steps.extend([
         resize("resize", 80, 24),
         wait_for("resized", "accept edits on (shift+tab to cycle)"),
     ]);
@@ -315,7 +326,9 @@ fn base(args: &[&str], extra: &[(&'static str, &str)]) -> (Capture, PathBuf) {
     } else {
         &header
     };
-    let capture = probe.launch_with(&launch, &ws, SIZE, &base_steps(held, start), &variables);
+    let parks = extra.contains(&("RYUZI_AX_PREPARK_MS", "2000"));
+    let steps = base_steps(held, start, parks);
+    let capture = probe.launch_with(&launch, &ws, SIZE, &steps, &variables);
     assert_eq!(capture.exit_code(), 0);
     (capture, ws)
 }
