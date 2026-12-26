@@ -714,7 +714,7 @@ impl Change {
             }
             _ => return None,
         };
-        (before.as_ref() != Some(&after)).then_some(Self {
+        Some(Self {
             path,
             before,
             after,

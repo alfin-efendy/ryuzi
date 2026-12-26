@@ -511,6 +511,39 @@ pub(super) fn recorded(name: &str) -> Value {
         .clone()
 }
 
+/// A Write of what its file already holds leaves an empty result row, live and reopened
+/// (reopened-agents-and-writes-120x100.json, writes).
+#[test]
+fn a_write_that_changes_nothing_leaves_an_empty_row() {
+    let recorded = recorded("writes");
+    assert_eq!(recorded["reopenedDiffers"], json!([]));
+    let recorded: Vec<String> = serde_json::from_value(recorded["ended"].clone()).unwrap();
+    let of_writes: Vec<&[String]> = (recorded.windows(2))
+        .filter(|rows| rows[0] == "● Write(one.txt)")
+        .collect();
+    assert_eq!(of_writes.len(), 2);
+    let script = Script {
+        allow: &["Write", "Edit"],
+        files: &[("one.txt", "alpha\nbeta\n")],
+        turns: vec![
+            vec![write_call("w1", "one.txt", "alpha\nbeta\n")],
+            vec![edit_call("e", "one.txt", "alpha", "gamma", None)],
+            vec![write_call("w2", "one.txt", "gamma\nbeta\n")],
+            text("Done."),
+        ],
+        ..Default::default()
+    };
+    let (live, reopened) = both("a write that changes nothing", script);
+    assert_eq!(live, reopened);
+    for (at, expected) in [1, 3].into_iter().zip(of_writes) {
+        let Entry::FileChange { rows, .. } = &live[at] else {
+            panic!("{:?}", live[at]);
+        };
+        let rows: Vec<&str> = rows.iter().map(|row| row.trim_end()).collect();
+        assert_eq!(rows, expected);
+    }
+}
+
 /// The calls that asked, answered in every way.
 #[test]
 fn a_call_that_asked_reopens_as_it_showed() {
