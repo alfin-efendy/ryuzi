@@ -39,7 +39,7 @@ use crate::application::client::ClientCapabilities;
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::ToolStep;
-use crate::application::tools::{Actions, Effects};
+use crate::application::tools::{web_fetch, web_search, Actions, Effects};
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::journal::SavedMode;
 use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
@@ -52,6 +52,7 @@ use crate::domain::workspace::{SettingsError, TrustRoot};
 use crate::domain::worktree as worktree_rules;
 
 mod argument_rows;
+mod attached_files;
 #[cfg(windows)]
 mod authorization;
 mod background_footer;
@@ -80,6 +81,7 @@ mod menu_recordings;
 mod mermaid;
 mod model_pages;
 mod model_picker;
+mod one_transcript;
 mod option_clicks;
 mod orchestration;
 mod own_rows;
@@ -536,6 +538,26 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     }
 }
 
+/// The rows of `frame` on a screen `width` columns wide and `height` rows high, without trailing
+/// spaces.
+fn drawn(frame: &view::Frame<'_>, width: usize, height: usize) -> Vec<String> {
+    let backend = TestBackend::new(width as u16, height as u16);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|area| area.render_widget(frame, area.area()))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..height as u16)
+        .map(|y| {
+            (0..width as u16)
+                .map(|x| buffer[(x, y)].symbol().to_owned())
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_owned()
+        })
+        .collect()
+}
+
 impl Shell<'_> {
     // The main loop polls the mention index in Composer::expire, outside tick.
     fn wait_for_paths(&mut self) {
@@ -618,22 +640,7 @@ impl Shell<'_> {
 
     /// The rows of a screen `width` columns wide and `height` rows high, without trailing spaces.
     fn screen_at(&self, width: usize, height: usize) -> Vec<String> {
-        let (_, frame) = self.frame(None, width, height);
-        let backend = TestBackend::new(width as u16, height as u16);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|area| area.render_widget(&frame, area.area()))
-            .unwrap();
-        let buffer = terminal.backend().buffer();
-        (0..height as u16)
-            .map(|y| {
-                (0..width as u16)
-                    .map(|x| buffer[(x, y)].symbol().to_owned())
-                    .collect::<String>()
-                    .trim_end_matches(' ')
-                    .to_owned()
-            })
-            .collect()
+        drawn(&self.frame(None, width, height).1, width, height)
     }
 
     fn rows(&self, from: usize, to: usize) -> Vec<String> {
@@ -4794,7 +4801,8 @@ type Files = Arc<Mutex<Vec<(PathBuf, Vec<u8>)>>>;
 /// Commands end at once unless held until cancelled or released. Only `cat rejection.txt`
 /// produces output, and `cat missing.txt` an error. The exit code is 3 for commands ending in
 /// 'exit 3', 1 for `cat missing.txt` and 0 otherwise.
-/// A background command is task [`TASK`], which ends when the test says so.
+/// A background command is task [`TASK`], which ends when the test says so. Only a search for
+/// QUERY_X and the page https://example.test/ are answered.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
@@ -4856,6 +4864,36 @@ impl Effects for MemoryEffects {
             interrupted: cancel.is_cancelled(),
             ..Default::default()
         })
+    }
+
+    fn web_search(
+        &mut self,
+        search: &web_search::Search<'_>,
+        _interrupt: &crate::application::retry::Interrupt,
+    ) -> Result<Vec<web_search::Hit>, String> {
+        match search.query {
+            "QUERY_X" => Ok(Vec::new()),
+            _ => Err("WebSearch is unavailable.".into()),
+        }
+    }
+
+    fn fetch(
+        &mut self,
+        fetch: &web_fetch::Fetch<'_>,
+        _results: Option<&Path>,
+        _cancel: &crate::application::tools::Cancel,
+    ) -> web_fetch::Fetched {
+        match fetch.original {
+            "https://example.test/" => web_fetch::Fetched::Page(web_fetch::Page {
+                text: "A page.".into(),
+                saved: String::new(),
+                receipt: web_fetch::Receipt {
+                    bytes: 7,
+                    status: "200 OK".into(),
+                },
+            }),
+            _ => web_fetch::Fetched::Error("WebFetch is unavailable.".into()),
+        }
     }
 
     /// A worktree of the checkout `working`, which holds the files written under it. Its removal
@@ -5338,6 +5376,30 @@ fn tool_shell_with<'a>(
     files: Vec<(PathBuf, Vec<u8>)>,
     interactive: bool,
 ) -> (Shell<'a>, ToolRecord) {
+    tool_shell_prepared(
+        boot,
+        provider,
+        policy,
+        held,
+        places,
+        files,
+        interactive,
+        |_| {},
+    )
+}
+
+/// [`tool_shell_with`], its tools once `prepare` had them.
+#[allow(clippy::too_many_arguments)]
+fn tool_shell_prepared<'a>(
+    boot: &'a mut Boot,
+    provider: Arc<Recording>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    places: Places,
+    files: Vec<(PathBuf, Vec<u8>)>,
+    interactive: bool,
+    prepare: impl FnOnce(&mut Actions<Box<dyn Effects + Send>>),
+) -> (Shell<'a>, ToolRecord) {
     let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
     let ran = Arc::new(Mutex::new(Vec::new()));
     let files = Arc::new(Mutex::new(files));
@@ -5350,11 +5412,13 @@ fn tool_shell_with<'a>(
     });
     let actions = Actions::new(policy, places, effects);
     let judgement = actions.judgement();
-    let actions = Arc::new(Mutex::new(if interactive {
+    let mut actions = if interactive {
         actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
     } else {
         with_permission_questions(actions)
-    }));
+    };
+    prepare(&mut actions);
+    let actions = Arc::new(Mutex::new(actions));
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();
     let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
@@ -15909,7 +15973,6 @@ fn every_kind_of_entry_loses_its_control_characters() {
             summary: p(),
             title: p(),
             result: v(),
-            loaded: v(),
         },
         view::Entry::Workflow {
             title: p(),

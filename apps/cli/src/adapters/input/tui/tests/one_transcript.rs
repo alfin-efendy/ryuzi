@@ -1,0 +1,736 @@
+//! One transcript: the entries a Session shows while it runs are those its records give when it is
+//! reopened. The scripts are those of fixtures/terminal/reopened-call-kinds-120x100.json, where the
+//! reference draws every kind of call the same in both.
+use serde_json::{json, Value};
+
+use super::*;
+use crate::adapters::output::hooks::Commands;
+use crate::adapters::output::journal::Projects;
+use crate::application::session::Store as _;
+use crate::application::tools::agent::{Fork, Switches};
+use crate::domain::permission::Launch;
+
+const ID: &str = "77777777-7777-4777-8777-777777777777";
+
+/// A Turn to run: the calls and texts of its replies, what it may do unasked, and the keys each of
+/// its questions is answered with.
+#[derive(Default)]
+struct Script<'a> {
+    allow: &'a [&'a str],
+    deny: &'a [&'a str],
+    hooks: Option<Value>,
+    /// The files of the workspace, by name.
+    files: &'a [(&'a str, &'a str)],
+    turns: Vec<Vec<Content>>,
+    keys: Vec<Vec<Key>>,
+    /// Each folder below the workspace holds instructions, which its files' reads attach.
+    nested: bool,
+    /// The Agent tool is there, and each prompt of a sub-agent gets this reply.
+    agents: &'a [(&'a str, &'a str)],
+    /// The Session plans, and this file of the workspace is its plan.
+    plan: Option<&'a str>,
+    /// Escape while this command runs.
+    interrupts: Option<&'static str>,
+}
+
+/// The instructions of the folders below the first.
+struct Nested(PathBuf);
+
+impl crate::application::tools::Attachments for Nested {
+    fn clear_session(&mut self) {}
+
+    fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
+        let below = path.parent().filter(|folder| **folder != self.0);
+        let file = below.map(|folder| folder.join("AGENTS.md"));
+        file.map(|file| (file, "Rules.".into()))
+            .into_iter()
+            .collect()
+    }
+}
+
+fn store(scratch: &Scratch) -> Projects {
+    Projects {
+        workspace: scratch.0.clone(),
+        data: scratch.0.join("data"),
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    }
+}
+
+fn rules(rules: &[&str]) -> Vec<Rule> {
+    rules
+        .iter()
+        .map(|rule| Rule::parse(rule).unwrap())
+        .collect()
+}
+
+/// `entries` as they are compared: a reopened Session names a reply's time by its Turn's end, and
+/// keeps a thinking's time in milliseconds.
+pub(super) fn compared(entries: &[Entry]) -> Vec<Entry> {
+    let mut entries = entries.to_vec();
+    for entry in &mut entries {
+        match entry {
+            Entry::Reply { label, .. } => *label = None,
+            Entry::Agent { label, .. } => label.clear(),
+            Entry::Group(members) => {
+                for member in members {
+                    if let grouped::Kind::Thought(took) = &mut member.kind {
+                        *took = Duration::from_millis(took.as_millis() as u64);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    entries
+}
+
+/// The entries `script` leaves as it runs, and those its Session reopens to.
+fn both(name: &str, script: Script<'_>) -> (Vec<Entry>, Vec<Entry>) {
+    let scratch = Scratch::new(&name.replace(|c: char| !c.is_alphanumeric(), "-"));
+    let ws = &scratch.0;
+    let places = Places {
+        working: vec![ws.clone()],
+        home: None,
+    };
+    let mut policy = Policy::new(
+        &Launch {
+            allow: rules(script.allow),
+            deny: rules(script.deny),
+            ..Default::default()
+        },
+        &[],
+        true,
+    );
+    if script.plan.is_some() {
+        policy.mode = Mode::Plan;
+    }
+    let mut files = Vec::new();
+    for (name, text) in script.files {
+        let path = ws.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        files.push((path, text.as_bytes().to_vec()));
+    }
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let held = script.interrupts.map(|command| (command, release));
+    let mut boot = Boot::default();
+    // Each held request takes one of the empty replies.
+    let mut turns = script.turns;
+    turns.extend(script.agents.iter().map(|_| Vec::new()));
+    let mut provider = anthropic().turns(turns);
+    for (prompt, reply) in script.agents {
+        provider.hold_prompt(prompt).send(text(reply)).unwrap();
+    }
+    let at = places.clone();
+    let prepare = |actions: &mut Actions<Box<dyn Effects + Send>>| {
+        if !script.agents.is_empty() {
+            let switches = Switches {
+                fork: Fork::Off,
+                ..Switches::default()
+            };
+            actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
+        }
+        if let Some(plan) = script.plan {
+            actions.set_plan_profile(Some(ws.join("profile")));
+            let plan = ws.join(plan);
+            let write = write_call("seed", plan.to_str().unwrap(), "");
+            let result = ToolResult::ran("seed", "ok", None);
+            let result = Message::UserBlocks(vec![Content::ToolResult(result)]);
+            actions.restore_tools(&[
+                Record::Message(Message::AssistantBlocks(vec![write])),
+                Record::PlanWrite(result, Some((0, [1; 16]))),
+            ]);
+        }
+    };
+    let provider = provider.shared();
+    let (mut shell, _) =
+        tool_shell_prepared(&mut boot, provider, policy, held, at, files, true, prepare);
+    if let Some(settings) = &script.hooks {
+        shell.conversation.hooks = Some(ToolHooks::new(
+            Commands::shell_from_settings(settings),
+            ws.clone(),
+            ws.clone(),
+            "session",
+        ));
+    }
+    if script.nested {
+        shell
+            .conversation
+            .attach_reads(Box::new(Nested(ws.clone())));
+    }
+    let store = store(&scratch);
+    shell
+        .conversation
+        .open_journal(Recorder::new(store.create(ID)), &Reopened::default());
+    shell.enter("Run it.");
+    for keys in script.keys {
+        shell.wait(|shell| shell.conversation.modal());
+        for key in keys {
+            shell.key(key);
+            shell.screen();
+            shell.conversation.drawn();
+        }
+    }
+    if let Some(command) = script.interrupts {
+        shell.wait(|shell| shell.screen().iter().any(|row| row.contains(command)));
+        shell.key(Key::Esc);
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    let live = compared(&shell.transcript);
+    drop(shell);
+
+    let saved = store.find(ID).unwrap();
+    let (journal, reopened) = store.open(&saved).unwrap();
+    let mut boot = Boot::default();
+    let provider = anthropic().turns(vec![]).shared();
+    let policy = Policy::default();
+    let (mut shell, _) =
+        tool_shell_with(&mut boot, provider, policy, None, places, Vec::new(), true);
+    let entries = shell
+        .conversation
+        .open_journal(Recorder::reopened(journal, &reopened), &reopened);
+    (live, compared(&entries))
+}
+
+fn words(text: &str) -> Vec<Key> {
+    text.chars().map(Key::Char).collect()
+}
+
+/// A Yes, or the No `down` rows below it, with `text`.
+fn worded(down: usize, text: &str) -> Vec<Key> {
+    let mut keys = vec![Key::Down; down];
+    keys.push(Key::Tab);
+    keys.extend(words(text));
+    keys.push(Key::Enter);
+    keys
+}
+
+fn question() -> Vec<Content> {
+    let option = |label: &str| json!({"label": label, "description": format!("The {label} one")});
+    let question = json!({"question": "Which one?", "header": "Choice", "multiSelect": false,
+        "options": [option("Red"), option("Blue")]});
+    vec![tool_call(
+        "q",
+        "AskUserQuestion",
+        json!({"questions": [question]}),
+    )]
+}
+
+/// The scripts that differ, each with its live entries and those of its records.
+fn differing(scripts: Vec<(&str, Script<'_>)>) -> Vec<String> {
+    let mut found = Vec::new();
+    for (name, script) in scripts {
+        let (live, reopened) = both(name, script);
+        if live != reopened {
+            found.push(format!(
+                "{name}\n  live:     {:?}\n  reopened: {:?}",
+                &live[1..],
+                &reopened[1..]
+            ));
+        }
+    }
+    found
+}
+
+#[track_caller]
+fn assert_one(scripts: Vec<(&str, Script<'_>)>) {
+    let found = differing(scripts);
+    assert!(
+        found.is_empty(),
+        "{} differ:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
+fn bash(command: &str) -> Vec<Content> {
+    vec![bash_call("b", command, "Run it")]
+}
+
+/// The calls that ran, each with rows of its own or in a group.
+#[test]
+fn a_call_that_ran_reopens_as_it_showed() {
+    let call = |tool: &str, input: Value| vec![vec![tool_call("c", tool, input)], text("Done.")];
+    assert_one(vec![
+        (
+            "commands and reads around thinking",
+            Script {
+                allow: &["Bash"],
+                files: &[("a.txt", "a\n")],
+                turns: vec![
+                    vec![read_call("r1", "a.txt"), bash_call("b1", "echo one", "One")],
+                    bash("cat missing.txt"),
+                    vec![read_call("r2", "missing.txt")],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "Cron",
+            Script {
+                allow: &["CronCreate", "CronList", "CronDelete"],
+                turns: vec![
+                    vec![tool_call(
+                        "s",
+                        "ToolSearch",
+                        json!({"query": "select:CronCreate,CronList,CronDelete"}),
+                    )],
+                    vec![tool_call(
+                        "c",
+                        "CronCreate",
+                        json!({"cron": "23 14 2 3 *", "prompt": "PING", "recurring": false}),
+                    )],
+                    vec![tool_call("l", "CronList", json!({}))],
+                    vec![tool_call("d", "CronDelete", json!({"id": "nojob"}))],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "Monitor",
+            Script {
+                allow: &["Monitor"],
+                turns: vec![
+                    vec![tool_call(
+                        "s",
+                        "ToolSearch",
+                        json!({"query": "select:Monitor,TaskStop"}),
+                    )],
+                    vec![tool_call(
+                        "m",
+                        "Monitor",
+                        json!({"description": "watch", "command": "tail", "timeout_ms": 90000,
+                            "persistent": false}),
+                    )],
+                    vec![tool_call("t", "TaskStop", json!({"task_id": "nothing9"}))],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "web search",
+            Script {
+                allow: &["WebSearch"],
+                turns: call("WebSearch", json!({"query": "QUERY_X"})),
+                ..Default::default()
+            },
+        ),
+        (
+            "web page",
+            Script {
+                allow: &["WebFetch"],
+                turns: call(
+                    "WebFetch",
+                    json!({"url": "https://example.test/", "prompt": "What is it?"}),
+                ),
+                ..Default::default()
+            },
+        ),
+        (
+            "worktree",
+            Script {
+                turns: vec![
+                    vec![tool_call(
+                        "s",
+                        "ToolSearch",
+                        json!({"query": "select:EnterWorktree,ExitWorktree"}),
+                    )],
+                    vec![tool_call("e", "EnterWorktree", json!({"name": "tree"}))],
+                    vec![tool_call("x", "ExitWorktree", json!({"action": "keep"}))],
+                    vec![tool_call("y", "ExitWorktree", json!({"action": "keep"}))],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "notebook",
+            Script {
+                allow: &["Edit", "NotebookEdit"],
+                files: &[("nb.ipynb", NOTEBOOK)],
+                turns: vec![
+                    vec![read_call("r", "nb.ipynb")],
+                    vec![tool_call(
+                        "n",
+                        "NotebookEdit",
+                        json!({"notebook_path": "nb.ipynb", "cell_id": "c1",
+                            "new_source": "print(2)\nprint(3)"}),
+                    )],
+                    vec![tool_call(
+                        "d",
+                        "NotebookEdit",
+                        json!({"notebook_path": "nb.ipynb", "cell_id": "c1", "new_source": "",
+                            "edit_mode": "delete"}),
+                    )],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "changes of one file in one Turn",
+            Script {
+                allow: &["Edit", "Write"],
+                files: &[("note.txt", "one\ntwo\n")],
+                turns: vec![
+                    vec![read_call("r", "note.txt")],
+                    vec![
+                        edit_call("e1", "note.txt", "one", "1", None),
+                        edit_call("e2", "note.txt", "1", "uno", None),
+                    ],
+                    vec![tool_call(
+                        "w",
+                        "Write",
+                        json!({"file_path": "note.txt", "content": "uno\ndos\n"}),
+                    )],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "a skill",
+            Script {
+                turns: vec![
+                    vec![tool_call("k", "Skill", json!({"skill": "nothing"}))],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "the plan written and changed",
+            Script {
+                plan: Some(PLAN),
+                turns: vec![
+                    vec![write_call("w", PLAN, "one\n")],
+                    vec![edit_call("e", PLAN, "one", "two", None)],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "an agent its Turn waited for",
+            Script {
+                agents: &[("CHILD_ONE", "First report.")],
+                turns: vec![
+                    vec![agent("a1", "One task", "CHILD_ONE", false)],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "agents that were not started",
+            Script {
+                agents: &[("CHILD_ONE", "First report.")],
+                turns: vec![
+                    vec![tool_call(
+                        "a1",
+                        "Agent",
+                        json!({"description": "Side task", "prompt": "Say it.",
+                            "subagent_type": "no-such-agent"}),
+                    )],
+                    vec![tool_call(
+                        "a2",
+                        "Agent",
+                        json!({"description": "No prompt"}),
+                    )],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "files its reads attached",
+            Script {
+                allow: &["Bash", "Write"],
+                files: &[
+                    ("a.txt", "a\n"),
+                    ("child/file.txt", "c\n"),
+                    ("other/file.txt", "o\n"),
+                ],
+                nested: true,
+                turns: vec![
+                    vec![read_call("r1", "child/file.txt"), read_call("r2", "a.txt")],
+                    vec![read_call("r3", "a.txt")],
+                    text("So."),
+                    vec![
+                        read_call("r4", "other/file.txt"),
+                        bash_call("b", "echo four", "Four"),
+                        write_call("w", "new.txt", "new\n"),
+                    ],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+    ]);
+}
+
+/// An Agent call, which waits for its agent unless it runs in the background.
+pub(super) fn agent(id: &str, description: &str, prompt: &str, background: bool) -> Content {
+    let input = json!({"description": description, "prompt": prompt,
+        "subagent_type": "general-purpose", "run_in_background": background});
+    tool_call(id, "Agent", input)
+}
+
+const PLAN: &str = "profile/plans/plan-quiet-river.md";
+
+const NOTEBOOK: &str = r##"{"cells":[{"cell_type":"code","execution_count":null,"id":"c1","metadata":{},"outputs":[],"source":["print(1)"]},{"cell_type":"markdown","id":"c2","metadata":{},"source":["# Two"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"##;
+
+/// The calls that asked, answered in every way.
+#[test]
+fn a_call_that_asked_reopens_as_it_showed() {
+    let one = |call: Vec<Content>, keys: Vec<Key>| Script {
+        turns: vec![call, text("Done.")],
+        keys: vec![keys],
+        ..Default::default()
+    };
+    let write = |path: &str, content: &str| {
+        vec![tool_call(
+            "w",
+            "Write",
+            json!({"file_path": path, "content": content}),
+        )]
+    };
+    assert_one(vec![
+        (
+            "a command refused",
+            one(bash("mkdir refused"), vec![Key::Esc]),
+        ),
+        (
+            "a command among reads refused",
+            Script {
+                files: &[("a.txt", "a\n")],
+                turns: vec![vec![
+                    read_call("r1", "a.txt"),
+                    bash_call("b1", "mkdir refused", "One"),
+                    bash_call("b2", "mkdir later", "Two"),
+                ]],
+                keys: vec![vec![Key::Esc]],
+                ..Default::default()
+            },
+        ),
+        (
+            "a Yes with words",
+            one(bash("mkdir named"), worded(0, "and tell me")),
+        ),
+        (
+            "a No with words, then a Yes",
+            Script {
+                turns: vec![bash("mkdir one"), bash("mkdir two"), text("Done.")],
+                keys: vec![worded(2, "use another name"), vec![Key::Enter]],
+                ..Default::default()
+            },
+        ),
+        (
+            "a No with words and nothing after",
+            one(bash("mkdir one"), worded(2, "use another name")),
+        ),
+        (
+            "a No with words, then a No",
+            Script {
+                turns: vec![bash("mkdir one"), bash("mkdir two")],
+                keys: vec![worded(2, "use another name"), vec![Key::Esc]],
+                ..Default::default()
+            },
+        ),
+        (
+            "a Write refused",
+            one(write("new.txt", "one\ntwo\n"), vec![Key::Esc]),
+        ),
+        (
+            "a Write and the next refused",
+            Script {
+                turns: vec![vec![
+                    tool_call(
+                        "w1",
+                        "Write",
+                        json!({"file_path": "1.txt", "content": "1\n"}),
+                    ),
+                    tool_call(
+                        "w2",
+                        "Write",
+                        json!({"file_path": "2.txt", "content": "2\n"}),
+                    ),
+                ]],
+                keys: vec![vec![Key::Esc]],
+                ..Default::default()
+            },
+        ),
+        (
+            "an Edit refused",
+            Script {
+                files: &[("note.txt", "one\ntwo\nthree\n")],
+                turns: vec![
+                    vec![read_call("r", "note.txt")],
+                    vec![edit_call("e", "note.txt", "two", "2", None)],
+                ],
+                keys: vec![vec![Key::Esc]],
+                ..Default::default()
+            },
+        ),
+        (
+            "a notebook's change refused",
+            Script {
+                files: &[("nb.ipynb", NOTEBOOK)],
+                turns: vec![
+                    vec![read_call("r", "nb.ipynb")],
+                    vec![tool_call(
+                        "n",
+                        "NotebookEdit",
+                        json!({"notebook_path": "nb.ipynb", "cell_id": "c1",
+                            "new_source": "print(2)"}),
+                    )],
+                ],
+                keys: vec![vec![Key::Esc]],
+                ..Default::default()
+            },
+        ),
+        (
+            "a page refused",
+            one(
+                vec![tool_call(
+                    "f",
+                    "WebFetch",
+                    json!({"url": "https://example.test/", "prompt": "What is it?"}),
+                )],
+                vec![Key::Esc],
+            ),
+        ),
+        (
+            "a search refused",
+            one(
+                vec![tool_call("s", "WebSearch", json!({"query": "QUERY_X"}))],
+                vec![Key::Esc],
+            ),
+        ),
+        (
+            "a Read refused",
+            one(
+                vec![read_call("r", r"D:\outside\notes.txt")],
+                vec![Key::Esc],
+            ),
+        ),
+        (
+            "a command stopped as it ran",
+            Script {
+                allow: &["Bash"],
+                turns: vec![bash("ping -n 40 127.0.0.1")],
+                interrupts: Some("ping -n 40 127.0.0.1"),
+                ..Default::default()
+            },
+        ),
+        (
+            "a Yes with words to a Write",
+            one(write("new.txt", "one\n"), worded(0, "and tell me")),
+        ),
+        ("a question answered", one(question(), vec![Key::Enter])),
+        (
+            "a question after a read of its reply",
+            Script {
+                files: &[("a.txt", "a\n")],
+                turns: vec![
+                    [vec![read_call("r", "a.txt")], question()].concat(),
+                    text("Done."),
+                ],
+                keys: vec![vec![Key::Enter]],
+                ..Default::default()
+            },
+        ),
+        (
+            "a question answered in words",
+            one(question(), {
+                let mut keys = vec![Key::Down, Key::Down];
+                keys.extend(words("Green"));
+                keys.push(Key::Enter);
+                keys
+            }),
+        ),
+        ("a question declined", one(question(), vec![Key::Esc])),
+    ]);
+}
+
+/// The calls a rule, a hook or the shell refused.
+#[test]
+fn a_call_that_was_refused_reopens_as_it_showed() {
+    let hook = |command: &str| {
+        json!({"hooks": {"PreToolUse": [{"matcher": "Bash",
+            "hooks": [{"type": "command", "command": command}]}]}})
+    };
+    let one = |call: Vec<Content>| Script {
+        turns: vec![call, text("Done.")],
+        ..Default::default()
+    };
+    assert_one(vec![
+        (
+            "a hook's block",
+            Script {
+                allow: &["Bash"],
+                hooks: Some(hook("echo NO_HOOKED >&2; exit 2")),
+                ..one(bash("echo hookblocked"))
+            },
+        ),
+        (
+            "a command a rule denies",
+            Script {
+                deny: &["Bash(rm *)"],
+                ..one(bash("rm denied.txt"))
+            },
+        ),
+        (
+            "a redirection a rule denies",
+            Script {
+                allow: &["Bash"],
+                deny: &["Read(./secret.txt)"],
+                files: &[("secret.txt", "s\n")],
+                ..one(bash("cat < secret.txt"))
+            },
+        ),
+        (
+            "a file a rule denies",
+            Script {
+                deny: &["Edit(./secret.txt)"],
+                files: &[("secret.txt", "s\n")],
+                ..one(vec![edit_call("e", "secret.txt", "s", "t", None)])
+            },
+        ),
+        ("a missing file", one(vec![read_call("r", "missing.txt")])),
+        (
+            "a file never read",
+            Script {
+                allow: &["Edit"],
+                files: &[("note.txt", "one\n")],
+                ..one(vec![edit_call("e", "note.txt", "absent", "t", None)])
+            },
+        ),
+        (
+            "a tool Ryuzi has not, after a change and by itself",
+            Script {
+                allow: &["Write"],
+                turns: vec![
+                    vec![tool_call(
+                        "w",
+                        "Write",
+                        json!({"file_path": "new.txt", "content": "one\n"}),
+                    )],
+                    vec![tool_call("u", "NoSuchTool", json!({}))],
+                    text("So."),
+                    vec![tool_call("v", "NoSuchTool", json!({}))],
+                    text("Done."),
+                ],
+                ..Default::default()
+            },
+        ),
+        (
+            "an input the tool refuses",
+            one(vec![tool_call("m", "Monitor", json!({"command": 3}))]),
+        ),
+    ]);
+}

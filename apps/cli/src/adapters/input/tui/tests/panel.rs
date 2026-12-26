@@ -832,7 +832,8 @@ fn rewind_recorded_edit_resolves_the_relative_path() {
     let Content::ToolUse(call) = edit_call("edit", "dir/../notes.txt", "two", "2", None) else {
         unreachable!()
     };
-    let change = recorder.recorded_change(1, &call).unwrap();
+    let (path, before) = recorder.file_before(1, &call).unwrap();
+    let change = crate::application::tools::Change::recorded(&call, path, before).unwrap();
     assert_eq!(change.path, ws.join("notes.txt"));
     assert_eq!(change.after, b"line one\nline 2\nline three\n");
 }

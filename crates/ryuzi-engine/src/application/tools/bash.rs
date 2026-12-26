@@ -619,8 +619,19 @@ pub fn summary_of(prompt: &str) -> Option<&str> {
     .into_iter()
     .find_map(|sentence| rest.strip_prefix(sentence))?
     .strip_prefix("\n\n<task-notification>\n")?;
-    let (_, rest) = rest.split_once("<summary>")?;
-    rest.split_once("</summary>").map(|(summary, _)| summary)
+    element(rest, "summary")
+}
+
+/// What the monitor's event that the notification `prompt` tells of says, or none when it tells
+/// of something else.
+pub fn event_of(prompt: &str) -> Option<&str> {
+    let rest = prompt.strip_prefix("<system-reminder>\n")?;
+    element(rest.strip_prefix(EVENT_NOTICE)?, "event")
+}
+
+fn element<'a>(notice: &'a str, name: &str) -> Option<&'a str> {
+    let (_, rest) = notice.split_once(&format!("<{name}>"))?;
+    Some(rest.split_once(&format!("</{name}>"))?.0)
 }
 
 /// TaskStop, which ends a background task of the running Session: a command, a monitor, a
@@ -1184,6 +1195,9 @@ mod tests {
             summary_of(&notification(&event)),
             Some("Monitor event: \"m\"")
         );
+        assert_eq!(event_of(&notification(&event)), Some("MON_1"));
+        assert_eq!(event_of(&notification(&ended)), None);
+        assert_eq!(event_of(&event), None);
         let agent = notice(
             super::super::agent::NOTICE,
             "a0123456789abcdef",

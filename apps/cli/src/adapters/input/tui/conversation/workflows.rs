@@ -138,11 +138,12 @@ impl Workflows {
         self.runs.iter().filter(|run| !run.cleared)
     }
 
-    /// Marks the end of the run of the Task `task` told, and gives how long it ran.
-    pub(super) fn told(&mut self, task: &str) -> Option<Duration> {
-        let run = self.runs.iter_mut().find(|run| run.watch.task == task)?;
-        run.told = true;
-        Some(run.watch.took())
+    /// Marks the end of the run of the Task `task` told.
+    pub(super) fn told(&mut self, task: &str) {
+        let run = self.runs.iter_mut().find(|run| run.watch.task == task);
+        if let Some(run) = run {
+            run.told = true;
+        }
     }
 
     /// How many runs' ends are still to be told.
@@ -502,12 +503,15 @@ fn refused(content: &str) -> Vec<String> {
 }
 
 /// The rows a Workflow call leaves in the transcript once it was answered with `report`: its
-/// title and, under it, what follows the run it launched, or why it launched none.
+/// title and, under it, what follows the run it launched, or why it launched none. The records of a
+/// reopened Session say that it ran, whether it `failed`, and nothing of the run, which is not
+/// listed.
 pub(super) fn entry(
     (title, detail): (String, String),
     report: &Report,
     content: &str,
-) -> Option<Entry> {
+    failed: bool,
+) -> Entry {
     let (task, result) = match report {
         Report::Workflow { record, .. } if record.get("error").is_none() => {
             match record["taskId"].as_str() {
@@ -519,35 +523,14 @@ pub(super) fn entry(
         Report::Workflow { .. } => (None, uncompiled(content)),
         Report::Rejected | Report::Declined => (None, vec![CANCELLED.to_owned()]),
         Report::Denied | Report::Refused => (None, refused(content)),
-        _ => return None,
-    };
-    Some(Entry::Workflow {
-        title,
-        detail,
-        task,
-        result,
-    })
-}
-
-/// The rows of a Workflow call of a reopened Session, whose run is not listed: `failed` says
-/// whether it ran with an error, none when it did not run, and `content` is its result.
-pub(super) fn reopened(
-    (title, detail): (String, String),
-    failed: Option<bool>,
-    content: &str,
-) -> Entry {
-    let result = match failed {
-        Some(false) => vec![VIEW_RUNS.to_owned()],
-        Some(true) if content.starts_with(NOT_LAUNCHED) => uncompiled(content),
-        // A script file that turned out to be no script.
-        Some(true) => refused(content),
-        None if content == REJECTED => vec![CANCELLED.to_owned()],
-        None => refused(content),
+        _ if !failed => (None, vec![VIEW_RUNS.to_owned()]),
+        _ if content.starts_with(NOT_LAUNCHED) => (None, uncompiled(content)),
+        _ => (None, refused(content)),
     };
     Entry::Workflow {
         title,
         detail,
-        task: None,
+        task,
         result,
     }
 }
@@ -555,26 +538,6 @@ pub(super) fn reopened(
 /// The row of a run's end that `summary` tells, a failure's lines joined.
 pub(super) fn end_row(summary: &str) -> String {
     format!("● {}", one_line(summary))
-}
-
-/// The row of the end of the run that the notification `prompt` of a reopened Session tells of,
-/// or none when it tells of no run. It keeps the run's time
-/// (fixtures/background/workflow-browser-120x40.json, wb-r-continue).
-pub(super) fn ended_row(prompt: &str) -> Option<String> {
-    let notice = prompt.strip_prefix("<system-reminder>\n")?;
-    if !notice.starts_with(tools::workflow::NOTICE) {
-        return None;
-    }
-    let summary = bash::summary_of(prompt)?;
-    // The notification holds these as entities (`tools::monitor::escape`).
-    let summary = summary.replace("&lt;", "<").replace("&gt;", ">");
-    let row = end_row(&summary.replace("&amp;", "&"));
-    let took = (prompt.rsplit_once("<duration_ms>"))
-        .and_then(|(_, rest)| rest.split_once('<')?.0.parse().ok());
-    Some(match took {
-        Some(took) => format!("{row} · {}", duration(Duration::from_millis(took))),
-        None => row,
-    })
 }
 
 /// The row of a Turn that ended while `agents` background sub-agents run or `workflows` runs are

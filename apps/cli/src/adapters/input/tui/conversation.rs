@@ -19,6 +19,7 @@ mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
+mod replay;
 mod running;
 mod spinner;
 mod subagent_view;
@@ -102,10 +103,13 @@ use permission_rows::{
     preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT,
 };
 pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT};
+#[cfg(test)]
+pub(super) use replay::preview;
+pub(super) use replay::previewed;
+use replay::{transcript, Of, Source as Replayed};
 use running::{
-    call_error, join, leave, message_rows, no_such_task, refuse, resend_may_cure, search_error,
-    single_bash, tool_marker, worked_row, Active, Call, CallContext, McpTool, McpTools, Phase,
-    Progress, Running, Stop, Wait, INTERRUPTION, STILL_RUNNING,
+    leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, INTERRUPTION, STILL_RUNNING,
 };
 pub(super) use running::{MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
@@ -436,433 +440,6 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
     }
 }
 
-/// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
-/// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
-/// denied or refused call; a call the user interrupted, or whose result the journal never got,
-/// with 'No result recorded for 1 call', its command and the interruption; and each finished
-/// Turn's completion row (fixtures/sessions/killed-action-continue-120x40.json,
-/// esc-interrupt-resume-120x40.json, resume-picker-and-continue-120x40.json). What the Session
-/// owed and wrote later, such as 'No response requested.', is not shown. A call's file is shown as
-/// `places` show it.
-fn transcript(
-    records: &[Record],
-    places: Option<&Places>,
-    mcp: &McpTools,
-    recorder: &Recorder,
-    points: &mut Vec<Point>,
-    agent: Option<subagent_view::Run<'_>>,
-) -> Vec<Entry> {
-    let mut entries = Vec::new();
-    let mut calls = Vec::new();
-    let unrecorded = |calls: &mut Vec<Call>, entries: &mut Vec<Entry>| {
-        for call in calls.drain(..) {
-            let left = match call.tool == tools::plan::ENTER.name {
-                true => entry_rows(Entering::Interrupted),
-                false => Entry::Rows(call.stopped("No result recorded for 1 call")),
-            };
-            refuse(left, call.expanded_title(), entries);
-        }
-    };
-    let mut checkpoints = recorder
-        .checkpoints()
-        .iter()
-        .copied()
-        .enumerate()
-        .peekable();
-    let mut turn = None;
-    for (at, record) in records.iter().enumerate() {
-        if let Record::Prompt { model, .. } = record {
-            turn = Some((entries.len(), super::resume::model_id(model)));
-        }
-        if let Some((index, _)) = checkpoints.next_if(|&(_, position)| position == at) {
-            // /compact checkpoints its summary immediately before the command.
-            let source = if matches!(record, Record::Message(Message::Summary(_))) {
-                records.get(at + 1).unwrap_or(record)
-            } else {
-                record
-            };
-            let line = match source {
-                Record::Prompt {
-                    message: Message::User(line) | Message::ExpandedPrompt { line, .. },
-                    ..
-                }
-                | Record::Command { line, .. } => Some(line.clone()),
-                Record::Prompt {
-                    message: Message::UserBlocks(blocks),
-                    ..
-                } => {
-                    let line: String = blocks
-                        .iter()
-                        .filter_map(|block| match block {
-                            Content::Text(text) if text != USER_INTERRUPT => Some(text.as_str()),
-                            _ => None,
-                        })
-                        .collect();
-                    (!line.is_empty()).then_some(line)
-                }
-                _ => None,
-            };
-            if let Some(line) = line {
-                points.push(Point {
-                    line,
-                    sent: Instant::now(),
-                    history: None,
-                    transcript: entries.len(),
-                    index,
-                });
-            }
-        }
-        match record {
-            Record::RewindSummary(boundary) => super::rewind::show_summary(
-                &mut entries,
-                points,
-                boundary,
-                recorder.checkpoints(),
-                recorder.transcript_path().as_deref(),
-                places.and_then(|p| p.home.as_deref()),
-            ),
-            Record::Message(Message::Summary(summary)) => {
-                entries.push(Entry::Summary(summary.clone()))
-            }
-            Record::Message(
-                Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
-            )
-            | Record::Prompt {
-                message: Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
-                ..
-            } => {
-                unrecorded(&mut calls, &mut entries);
-                if agent.as_ref().is_some_and(|run| run.mate) {
-                    entries.extend(teammates::received(prompt));
-                    continue;
-                }
-                // The note on missed jobs, which no row showed.
-                if crate::domain::cron::is_missed_note(prompt) {
-                    continue;
-                }
-                // What a team sent the lead shows as its rows did when it came.
-                if let Some(shown) = teammates::mail_entries(prompt) {
-                    entries.extend(shown);
-                    continue;
-                }
-                // The two marks are at the start of the text and exclude each other: another
-                // Session's message is framed, so one that quotes a run's notice stays a message.
-                if let Some(entry) = peers::replayed(prompt) {
-                    entries.extend(entry);
-                    continue;
-                }
-                // A command's record holds its expansion beside its line, a prompt's only itself.
-                let typed = matches!(
-                    record,
-                    Record::Message(Message::User(_))
-                        | Record::Prompt {
-                            message: Message::User(_),
-                            ..
-                        }
-                );
-                entries.push(told_row(prompt).unwrap_or_else(|| {
-                    let line = prompt.clone();
-                    match typed {
-                        true => Entry::prompt(line, Vec::new()),
-                        false => Entry::Submitted {
-                            line,
-                            result: Vec::new(),
-                        },
-                    }
-                }));
-            }
-            Record::Prompt {
-                message: Message::UserBlocks(blocks),
-                ..
-            } => {
-                unrecorded(&mut calls, &mut entries);
-                for (i, block) in blocks.iter().enumerate() {
-                    if let Content::Text(text) = block {
-                        if let Some(entry) = peers::replayed(text) {
-                            entries.extend(entry);
-                        } else if let Some(row) = told_row(text) {
-                            // Ends told together are a block each.
-                            entries.push(row);
-                        } else if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
-                            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
-                        } else {
-                            let line = if i + 1 < blocks.len() {
-                                text.strip_suffix('\n').unwrap_or(text)
-                            } else {
-                                text
-                            };
-                            entries.push(Entry::prompt(line.into(), Vec::new()));
-                        }
-                    }
-                }
-            }
-            Record::Message(Message::Assistant(text)) if !is_blank(text) => {
-                entries.push(Entry::reply(text.clone()));
-            }
-            Record::Message(Message::AssistantBlocks(blocks)) => {
-                for block in blocks {
-                    match block {
-                        Content::Text(text) if !is_blank(text) => {
-                            entries.push(Entry::reply(text.clone()));
-                        }
-                        Content::Thinking {
-                            thinking,
-                            took: Some(took),
-                            ..
-                        } => join(Folded::thought(thinking.clone(), *took), &mut entries),
-                        Content::ToolUse(call) => {
-                            let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
-                            shown.describe(call, places);
-                            shown.phase = Phase::Running;
-                            let kept = agent.as_ref().and_then(|run| run.changes.get(&call.id));
-                            shown.change = kept.cloned().or_else(|| {
-                                let point = points.last()?;
-                                recorder.recorded_change(point.index, call)
-                            });
-                            calls.push(shown);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            Record::PlanResult {
-                message: Message::UserBlocks(blocks),
-                review,
-            } => {
-                if let Some(Content::ToolResult(result)) = blocks.first() {
-                    calls.retain(|call| call.id != result.tool_use_id);
-                    super::plan::replay(review, places, &mut entries);
-                }
-            }
-            Record::PlanWrite(Message::UserBlocks(blocks), _) => {
-                if let Some(Content::ToolResult(result)) = blocks.first() {
-                    calls.retain(|call| call.id != result.tool_use_id);
-                    entries.push(Entry::Rows(vec![
-                        "● Updated plan".into(),
-                        "  ⎿ \u{a0}/plan to preview".into(),
-                    ]));
-                }
-            }
-            Record::PlanWrite(..)
-            | Record::PlanInterruption(_)
-            | Record::PlanExit { .. }
-            | Record::PermissionMode { .. }
-            | Record::PlanResult { .. } => {}
-            Record::Message(Message::UserBlocks(blocks))
-            | Record::InvalidResultFlags {
-                message: Message::UserBlocks(blocks),
-                ..
-            } => {
-                for block in blocks {
-                    if let Content::Text(text) = block {
-                        if text == USER_INTERRUPT {
-                            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
-                        }
-                        if let Some(prompt) = tools::delivered_prompt(text) {
-                            entries.push(Entry::prompt(prompt.to_owned(), Vec::new()));
-                        }
-                        entries.extend(peers::replayed(text).flatten());
-                    }
-                    let Content::ToolResult(result) = block else {
-                        continue;
-                    };
-                    let Some(index) = calls.iter().position(|call| call.id == result.tool_use_id)
-                    else {
-                        continue;
-                    };
-                    let mut call = calls.remove(index);
-                    if call.tool == "ToolSearch" && result.content != tools::CANCELLED {
-                        search_error(&result.content, &mut entries);
-                        continue;
-                    }
-                    if call.tool == tools::wakeup::NAME {
-                        continue;
-                    }
-                    if messaging::is_tool(&call.tool) {
-                        let ran = match result.outcome {
-                            Outcome::Ran(_) => Some(true),
-                            Outcome::NotRun if result.content.starts_with("<tool_use_error>") => {
-                                Some(false)
-                            }
-                            _ => None,
-                        };
-                        if let Some(rows) = message_rows(&call.tool, ran, &result.content) {
-                            entries.extend(rows.map(Entry::Refusal));
-                            continue;
-                        }
-                    }
-                    if let Some(titles) = call.workflow() {
-                        let failed = match result.outcome {
-                            Outcome::Ran(failed) => Some(failed == Some(true)),
-                            _ => None,
-                        };
-                        entries.push(workflows::reopened(titles, failed, &result.content));
-                        continue;
-                    }
-                    if call.tool == tools::plan::ENTER.name {
-                        // A separate tool marker follows both No and an ordinary Escape
-                        // before the question. Replacement can leave no tool marker at all.
-                        let entering = match (result.outcome, result.content.as_str()) {
-                            (Outcome::Ran(None | Some(false)), _) => Entering::Entered,
-                            (Outcome::NotRun, REJECTED)
-                                if tool_marker(records, at + 1).is_some() =>
-                            {
-                                Entering::Declined
-                            }
-                            (Outcome::NotRun, REJECTED | tools::CANCELLED) => Entering::Interrupted,
-                            (Outcome::NotRun, _) => {
-                                let report = Report::Refused;
-                                super::plan::error(&report, &result.content, &mut entries);
-                                continue;
-                            }
-                            _ => Entering::Interrupted,
-                        };
-                        entries.push(entry_rows(entering));
-                        continue;
-                    }
-                    // As live, but for a move into or out of a worktree that succeeded: the
-                    // journal keeps no record of where it went.
-                    let own = match result.outcome {
-                        Outcome::Ran(failed) => Some((
-                            Report::Ran {
-                                grant: permission::Grant::Workspace,
-                                shell: None,
-                                change: None,
-                            },
-                            failed == Some(true),
-                        )),
-                        Outcome::NotRun if result.content.starts_with("<tool_use_error>") => {
-                            Some((Report::Refused, false))
-                        }
-                        _ => None,
-                    };
-                    if let Some(entry) = own.and_then(|(report, failed)| {
-                        call.own_entry(&report, &result.content, failed)
-                    }) {
-                        entries.push(entry);
-                        continue;
-                    }
-                    // As live: a refused Skill call says why, and a Task call, or one of a tool a
-                    // rule removed, leaves no row of its own.
-                    if result.outcome == Outcome::NotRun {
-                        let report = match result.content.starts_with("<tool_use_error>") {
-                            true => Report::Refused,
-                            false => Report::Denied,
-                        };
-                        if let Some(entry) = call.refused_skill(&report, &result.content) {
-                            entries.push(entry);
-                            continue;
-                        }
-                        let task = grouped::is_task(&call.tool);
-                        if task && no_such_task(&result.content) {
-                            call.record_run(&mut entries);
-                            continue;
-                        }
-                        if task || call.removed_by_rule(&result.content) {
-                            if let Some(entry) = call_error(&result.content) {
-                                entries.push(entry);
-                                continue;
-                            }
-                        }
-                    }
-                    if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
-                        if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
-                            // The Session's count of changed lines is of what ran since it opened.
-                            let mut uncounted = SessionUsage::new();
-                            entries.push(call.changed(header, &change, &mut uncounted));
-                            continue;
-                        }
-                    }
-                    // A Write or an Edit that was refused, as it showed live. The journal keeps no
-                    // report, so the result's text tells a refusal from a denial or a rejection.
-                    if result.outcome == Outcome::NotRun
-                        && matches!(call.tool.as_str(), "Write" | "Edit")
-                        && tools::refused_change(&call.tool, &result.content)
-                    {
-                        if let Some(header) = call.header() {
-                            entries.push(call.not_changed(header, &result.content));
-                            continue;
-                        }
-                    }
-                    match result.outcome {
-                        Outcome::Ran(failed) => {
-                            call.failed = failed == Some(true);
-                            call.keep_result(&result.content);
-                            call.record_run(&mut entries);
-                        }
-                        Outcome::NotRun if result.content != REJECTED => {
-                            refuse(Entry::Rows(call.not_run()), None, &mut entries);
-                        }
-                        Outcome::NotRun => {
-                            let left = match tool_marker(records, at) {
-                                None => Entry::Rows(call.not_run()),
-                                Some(_) if call.tool == "Read" || call.pattern.is_some() => {
-                                    call.rejected_read()
-                                }
-                                Some(Phase::Running) => {
-                                    Entry::Rows(call.stopped("No result recorded for 1 call"))
-                                }
-                                Some(_) => Entry::Rows(call.stopped("Did not run 1 call")),
-                            };
-                            refuse(left, call.expanded_title(), &mut entries);
-                        }
-                        Outcome::Unknown => {
-                            let left = Entry::Rows(call.stopped("No result recorded for 1 call"));
-                            refuse(left, call.expanded_title(), &mut entries);
-                        }
-                    }
-                }
-            }
-            Record::Command { line, result } => entries.push(Entry::Submitted {
-                line: line.clone(),
-                result: result.clone(),
-            }),
-            Record::PicturesRemoved { notice, .. } => {
-                entries.push(Entry::Notice(notice.clone()));
-            }
-            Record::TurnEnded { elapsed_ms, clock } => {
-                unrecorded(&mut calls, &mut entries);
-                if let Some((start, id)) = turn.take() {
-                    // The journal keeps the completion clock for the whole Turn.
-                    let clock = if clock.len() == 7 && clock.ends_with("M") {
-                        format!("0{clock}")
-                    } else {
-                        clock.clone()
-                    };
-                    for entry in &mut entries[start..] {
-                        if let Entry::Reply { label, .. } = entry {
-                            *label = Some(format!("{clock} {id}"));
-                        }
-                    }
-                }
-                let elapsed = Duration::from_millis(*elapsed_ms);
-                entries.push(Entry::Row(worked_row(elapsed, clock)));
-            }
-            Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
-            | Record::QueuedRefusal
-            | Record::NoResponse
-            | Record::InvalidResultFlags { .. }
-            | Record::Prompt { .. }
-            | Record::Title(_)
-            | Record::AiTitle(_) => {}
-            Record::TurnError { text, status, .. } => {
-                show_error(&mut entries, *status, text.clone())
-            }
-        }
-    }
-    match agent.and_then(|run| run.pending) {
-        Some(pending) => pending.append(&mut calls),
-        None => unrecorded(&mut calls, &mut entries),
-    }
-    entries
-}
-
-/// The row a reopened Session shows for the notification `prompt`, or none for any other prompt.
-fn told_row(prompt: &str) -> Option<Entry> {
-    let ended = workflows::ended_row(prompt).map(Entry::Wrapped);
-    ended.or_else(|| Some(Entry::Row(format!("● {}", bash::summary_of(prompt)?))))
-}
-
 /// A refused key belongs under the prompt (fixtures/terminal/error-401-120x40.json).
 /// Stream errors keep their detail row. Other failures are API notices.
 fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
@@ -879,19 +456,6 @@ fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
     } else {
         entries.push(Entry::Notice(text));
     }
-}
-
-/// Render saved records without installing a journal or restoring history into a live chat.
-pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
-    let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(
-        records,
-        None,
-        &McpTools::new(),
-        &recorder,
-        &mut Vec::new(),
-        None,
-    )
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -958,7 +522,7 @@ enum Event {
     /// What keeps a configured tool hook from running, told once.
     Notice(String),
     /// The read that ran attached these files, named relative to the working directory.
-    Loaded(String, Vec<String>),
+    Loaded(Vec<String>),
     /// A TaskStop call ended a background command; the background commands still running.
     Stopped(Vec<tools::RunningShell>),
     TakePrompts(Handoff),
@@ -1013,27 +577,19 @@ impl Event {
             driver::Event::Answered {
                 id,
                 report,
-                content,
                 failed,
                 hook,
                 called,
+                ..
             } => Event::Answered {
                 id,
-                content: if matches!(report, Report::Ran { .. })
-                    && matches!(
-                        called.call.name.as_str(),
-                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage" | "TaskStop"
-                    ) {
-                    called.result.content
-                } else {
-                    content
-                },
+                content: called.result.content,
                 report,
                 failed,
                 hook,
             },
             driver::Event::Notice(text) => Event::Notice(text),
-            driver::Event::Loaded(id, files) => Event::Loaded(id, files),
+            driver::Event::Loaded(_, files) => Event::Loaded(files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
             // The shell's Actions take up no end within a Turn and tell no start, and only print
             // mode tells a sub-agent's progress.
@@ -2358,14 +1914,9 @@ impl Conversation {
         }
         self.footer.rehydrate(&reopened.history);
         let mut points = Vec::new();
-        let rows = transcript(
-            &reopened.records,
-            self.places.as_ref(),
-            &self.mcp,
-            &recorder,
-            &mut points,
-            None,
-        );
+        let places = self.places.as_ref();
+        let records = Replayed::session(reopened, &recorder, places, &self.mcp, self.flat);
+        let (rows, _) = transcript(records, &mut points);
         resolve_points(&mut points, reopened, &recorder);
         let prompts = recorder.checkpoints().len();
         self.install_recorder(recorder);
@@ -2912,7 +2463,7 @@ impl Conversation {
             || self
                 .running
                 .as_ref()
-                .and_then(|running| running.call.as_ref())
+                .and_then(|running| running.calls.call.as_ref())
                 .is_some_and(|call| call.phase == Phase::Asking)
     }
 
@@ -2963,20 +2514,31 @@ impl Conversation {
             return Vec::new();
         };
         let mut live = Vec::new();
-        let ran = running.call.as_ref().filter(|call| {
+        let ran = running.calls.call.as_ref().filter(|call| {
             call.phase == Phase::Ran && call.tool == "Bash" && call.kind().is_none()
         });
         if let Some(call) = ran {
             let mut entries = Vec::new();
             call.record_run(&mut entries);
+            let files = call.members().into_iter();
+            files
+                .filter(|member| member.kind == grouped::Kind::Loaded)
+                .for_each(|file| running::join(file, &mut entries));
             live.extend(entries.into_iter().map(reader::Live::Ended));
         }
         let group = self.active_group(now, width, previous);
         let grouped = group.is_some();
         live.extend(group.map(|(rows, failed)| reader::Live::Group(rows.rows, failed)));
         // A call with a row of its own is read by its name also while a hook holds it.
-        let held = || running.pending.iter().rev().find(|call| call.own.is_some());
-        let call = (running.call.as_ref().or_else(held))
+        let held = || {
+            running
+                .calls
+                .pending
+                .iter()
+                .rev()
+                .find(|call| call.own.is_some())
+        };
+        let call = (running.calls.call.as_ref().or_else(held))
             .filter(|_| ran.is_none())
             .filter(|call| !(grouped && call.counted().is_some()))
             .filter(|call| !(call.phase == Phase::Streaming && call.tool == "Bash"));
@@ -2999,12 +2561,13 @@ impl Conversation {
             };
             live.extend(state.map(|state| reader::Live::Call(call.reader_name(), state)));
         }
-        for call in running.pending.iter().filter(|call| call.alone()) {
+        for call in running.calls.pending.iter().filter(|call| call.alone()) {
             let state = if waiting { "Waiting…" } else { "Running…" };
             waiting = true;
             live.push(reader::Live::Call(call.reader_name(), state.to_owned()));
         }
-        let moves = (running.call.as_ref()).is_some_and(|c| c.offers_move(now, &running.cancel));
+        let moves =
+            (running.calls.call.as_ref()).is_some_and(|c| c.offers_move(now, &running.cancel));
         if moves {
             live.push(reader::Live::Offer(MOVE_HINT.trim_start()));
         }
@@ -3178,7 +2741,7 @@ impl Conversation {
     pub fn move_drawn(&mut self) -> bool {
         self.running
             .as_mut()
-            .and_then(|r| r.call.as_mut())
+            .and_then(|r| r.calls.call.as_mut())
             .is_some_and(|call| {
                 call.tool == "Bash"
                     && call.phase == Phase::Running
@@ -3191,7 +2754,7 @@ impl Conversation {
         let Some(running) = &mut self.running else {
             return false;
         };
-        let Some(call) = &mut running.call else {
+        let Some(call) = &mut running.calls.call else {
             return false;
         };
         if !std::mem::take(&mut call.move_pending) {
@@ -3400,7 +2963,7 @@ impl Conversation {
         if self.opened() {
             return false;
         }
-        match running.shown_call() {
+        match running.calls.shown_call() {
             Some(call) if call.kind() == Some(grouped::Kind::Unshown) => false,
             // One that asks too (thinking-with-calls-120x40.json, main-asks).
             Some(call) if matches!(call.phase, Phase::Asking | Phase::Running | Phase::Ran) => {
@@ -3408,9 +2971,9 @@ impl Conversation {
             }
             Some(call) => {
                 call.counted().is_some()
-                    && (members.iter().all(Folded::is_thought) || running.begun())
+                    && (members.iter().all(Folded::is_thought) || running.calls.begun())
             }
-            None => running.thinks(last),
+            None => running.calls.thinks(last),
         }
     }
 
@@ -3427,7 +2990,7 @@ impl Conversation {
     pub(super) fn live(&self, now: Instant) -> Option<view::Live> {
         let running = self.running.as_ref()?;
         let shown = now.saturating_duration_since(running.started);
-        let call = running.shown_call().filter(|_| !self.usage_open());
+        let call = running.calls.shown_call().filter(|_| !self.usage_open());
         Some(view::Live {
             blink: bullet(shown, self.reduced_motion),
             call: call.map_or(view::LiveCall::None, Call::live),
@@ -3465,24 +3028,29 @@ impl Conversation {
         }
         let running = self.running.as_ref()?;
         let calls: Vec<&Call> = (running
+            .calls
             .call
             .iter()
-            .chain(&running.pending)
-            .chain(&running.coming))
+            .chain(&running.calls.pending)
+            .chain(&running.calls.coming))
         .filter(|call| call.shows_running())
         .take_while(|call| {
             (call.counted().is_some() || call.alone())
                 && !matches!(call.phase, Phase::Asking | Phase::Declined)
         })
         .collect();
-        if calls.is_empty() && (running.call.is_some() || !running.thinks(previous)) {
+        if calls.is_empty() && (running.calls.call.is_some() || !running.calls.thinks(previous)) {
             return None;
         }
         let open = match previous {
             Some(Entry::Group(members)) if self.folding(previous) => members.clone(),
             _ => Vec::new(),
         };
-        let hint = running.group_hint.clone().filter(|_| !open.is_empty());
+        let hint = running
+            .calls
+            .group_hint
+            .clone()
+            .filter(|_| !open.is_empty());
         let mut parts = vec![Part::Run(open, hint)];
         for call in &calls {
             if call.alone() && !call.rests() {
@@ -3520,16 +3088,19 @@ impl Conversation {
                     let (shown, active) = grouped::classic_active(members, width, blink);
                     let mut shown = Laid::from(shown);
                     failed |= members.iter().any(|member| member.failed);
-                    let thinking = (running.thinking.as_ref())
+                    let thinking = (running.calls.thinking.as_ref())
                         .filter(|_| members.iter().any(Folded::is_thought))
                         .and_then(|thinking| thinking.rows(now, width));
-                    match (thinking, hint) {
-                        _ if !active => {}
-                        (Some(thinking), _) => shown.append(thinking),
-                        (None, Some(hint)) => {
-                            shown.append(running::wrapped(&format!("  ⎿  {hint}"), 5, width));
+                    if let Some(loaded) = active {
+                        match (thinking, hint) {
+                            (Some(thinking), _) => shown.append(thinking),
+                            (None, Some(hint)) => {
+                                let hint = format!("  ⎿  {hint}");
+                                shown.append(running::wrapped(&hint, 5, width));
+                            }
+                            (None, None) => {}
                         }
-                        (None, None) => {}
+                        shown.append(loaded.into());
                     }
                     shown
                 }
@@ -3546,7 +3117,7 @@ impl Conversation {
             }
             rows.append(part);
         }
-        if let Some(call) = &running.call {
+        if let Some(call) = &running.calls.call {
             call.push_after(&mut rows, width);
             if !self.flat && call.offers_move(now, &running.cancel) {
                 rows.push(MOVE_HINT.to_owned());
@@ -3570,15 +3141,23 @@ impl Conversation {
             return self.opened_group(running, now, width);
         }
         let still = self.reduced_motion;
-        let mut counts = running.counts(last);
+        // The files attached so far stand under the group's active row, but in the focus view
+        // (reopened-call-kinds-120x100.json, loaded-full and loaded-focus).
+        let folded = last.filter(|_| self.folding(last));
+        let loaded = || match self.preferences.focus {
+            true => Vec::new(),
+            false => grouped::loaded(running.calls.open(folded)),
+        };
+        let mut counts = running.calls.counts(last);
         // The focus view shows no thinking's text (thinking-with-calls-120x40.json, focus-worded).
         let thought = || {
-            let thinking = running.thinking.as_ref();
+            let thinking = running.calls.thinking.as_ref();
             (thinking.filter(|_| !self.preferences.focus))
                 .and_then(|thinking| thinking.rows(now, width))
         };
-        let Some(call) = running.shown_call() else {
-            let thinking = (running.thinking.as_ref()).filter(|_| running.thinks(last))?;
+        let Some(call) = running.calls.shown_call() else {
+            let thinking =
+                (running.calls.thinking.as_ref()).filter(|_| running.calls.thinks(last))?;
             let since = now.saturating_duration_since(thinking.stopped);
             if running.progress.thinking.going_on() {
                 counts.think(since);
@@ -3586,9 +3165,11 @@ impl Conversation {
             let title = format!("{}{}…", bullet(since, still), counts.words(true));
             let mut rows = Laid::from(vec![title]);
             rows.append(thought().unwrap_or_default());
+            rows.append(loaded().into());
             return Some(rows);
         };
         let mut writes = running
+            .calls
             .pending
             .iter()
             .filter(|c| c.tool == "Write")
@@ -3609,7 +3190,7 @@ impl Conversation {
                 still,
                 hosted: self.hosted,
                 counts,
-                begun: running.begun(),
+                begun: running.calls.begun(),
                 thinking,
             })
         };
@@ -3623,6 +3204,7 @@ impl Conversation {
             }
             rows.rows.extend(hint);
         }
+        rows.append(loaded().into());
         call.push_after(&mut rows, width);
         Some(rows)
     }
@@ -3633,7 +3215,7 @@ impl Conversation {
     fn opened_group(&self, running: &Running, now: Instant, width: usize) -> Option<Laid> {
         let mut parts: Vec<Laid> = Vec::new();
         let mut waiting = false;
-        for call in running.call.iter().chain(&running.pending) {
+        for call in running.calls.call.iter().chain(&running.calls.pending) {
             if call.rests() {
                 let mut entries = Vec::new();
                 call.record_run(&mut entries);
@@ -3664,14 +3246,14 @@ impl Conversation {
                     batch: false,
                     still,
                     hosted: self.hosted,
-                    counts: running.counts(None),
+                    counts: running.calls.counts(None),
                     begun: true,
                     thinking: None,
                 })
             }));
         }
         // The detailed transcript shows no call before its block stopped.
-        if let Some(call) = running.coming.as_ref().filter(|_| !self.detailed) {
+        if let Some(call) = running.calls.coming.as_ref().filter(|_| !self.detailed) {
             parts.push(vec![format!("● {}", call.tool)].into());
         }
         let mut laid = Laid::default();
@@ -3681,7 +3263,8 @@ impl Conversation {
             }
             laid.append(part);
         }
-        if (running.call.as_ref()).is_some_and(|call| call.offers_move(now, &running.cancel)) {
+        if (running.calls.call.as_ref()).is_some_and(|call| call.offers_move(now, &running.cancel))
+        {
             let hint = match self.detailed {
                 true => MOVE_CHORD_HINT,
                 false => MOVE_HINT,

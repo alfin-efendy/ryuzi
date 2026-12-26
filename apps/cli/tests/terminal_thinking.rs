@@ -291,6 +291,7 @@ fn thinking_joins_a_call_that_asks_and_one_that_did_not_run() {
         running,
         ["{blink}Printing the folder asked", "  ⎿  $ mkdir asked"]
     );
-    assert_ended(&probe, &variant, &ended);
+    let times = assert_ended(&probe, &variant, &ended);
+    assert_reopened(&probe, &mock, &variant, "ASKS_THREE.", times);
     mock.finish();
 }

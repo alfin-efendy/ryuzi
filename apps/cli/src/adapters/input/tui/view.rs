@@ -864,7 +864,6 @@ pub enum Entry {
         summary: String,
         title: String,
         result: Vec<String>,
-        loaded: Vec<String>,
     },
     /// A Workflow call (F12 R66): its row, the row the detailed transcript shows in its place,
     /// the Task whose run its result rows follow while that run is listed, and those rows.
@@ -1042,9 +1041,8 @@ impl Entry {
                 summary,
                 title,
                 result,
-                loaded,
             } => {
-                let mut laid = if verbose || (classic && title.starts_with("● Bash(")) {
+                if verbose || (classic && title.starts_with("● Bash(")) {
                     let apart = match alone {
                         Alone::No => false,
                         Alone::Commands => title.starts_with("● Bash("),
@@ -1055,11 +1053,7 @@ impl Entry {
                     vec![format!("{summary} (ctrl+o to expand)")].into()
                 } else {
                     vec![summary.clone()].into()
-                };
-                for file in loaded {
-                    laid.push(format!("  ⎿ \u{a0}Loaded {file}"));
                 }
-                laid
             }
             Entry::Row(row) => vec![row.clone()].into(),
             Entry::Waiting {
@@ -1465,6 +1459,9 @@ fn sum(entry: &Entry, counts: &mut grouped::Counts) -> Option<usize> {
         }
         counts.add(members.iter());
         return Some(1);
+    }
+    if matches!(entry, Entry::Refusal(row) if grouped::is_loaded(row)) {
+        return Some(0);
     }
     if let Some((added, removed)) = changed_lines(entry) {
         counts.edits += 1;
@@ -2871,6 +2868,22 @@ impl Frame<'_> {
                     rendered =
                         Entry::Row(format!("{row} · {hidden} {noun} hidden (/focus to show)"));
                     hidden = 0;
+                    &rendered
+                }
+                // The focus view names no file a read attached (reopened-call-kinds-120x100.json,
+                // loaded-focus).
+                (Entry::Refusal(row), _)
+                    if self.focus && !self.detailed && grouped::is_loaded(row) =>
+                {
+                    continue
+                }
+                (Entry::Group(members), _)
+                    if self.focus
+                        && !self.detailed
+                        && members.iter().any(|m| m.kind == grouped::Kind::Loaded) =>
+                {
+                    let calls = members.iter().filter(|m| m.kind != grouped::Kind::Loaded);
+                    rendered = Entry::Group(calls.cloned().collect());
                     &rendered
                 }
                 (Entry::Folded(folded), _) if self.detailed => folded,
@@ -6094,12 +6107,20 @@ pub(super) mod tests {
     /// call does there (chunk-95501bc6.js, `expandRows`), and wraps under its parenthesis.
     #[test]
     fn a_read_that_loaded_files_wraps_under_its_parenthesis_in_the_detailed_transcript() {
-        let transcript = [Entry::Tool {
-            summary: "  Read 1 file".into(),
-            title: format!("● Read({})", "n".repeat(150)),
-            result: vec!["Read 2 lines".into()],
-            loaded: vec!["AGENTS.md".into()],
-        }];
+        let read = grouped::Folded {
+            id: "r".into(),
+            kind: grouped::Kind::Read,
+            path: None,
+            failed: false,
+            detail: Some((
+                format!("● Read({})", "n".repeat(150)),
+                vec!["Read 2 lines".into()],
+            )),
+        };
+        let transcript = [Entry::Group(vec![
+            read,
+            grouped::Folded::loaded("AGENTS.md"),
+        ])];
         let second_row = |detailed| {
             let frame = Frame {
                 workspace: "w",

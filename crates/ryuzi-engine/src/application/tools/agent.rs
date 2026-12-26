@@ -1886,10 +1886,28 @@ pub(crate) fn tokens(usage: &Usage) -> u64 {
         + usage.output_tokens
 }
 
+/// What the frame of a final message starts with ([`handed_back`]).
+const HANDED_BACK: &str = "[Subagent hand-back]";
+
 /// The frame of a sub-agent's final message `text` handed back within a call.
 fn handed_back(text: &str) -> String {
     let indented = text.replace('\n', "\n  ");
-    format!("[Subagent hand-back] The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}")
+    format!("{HANDED_BACK} The sub-agent has finished. Its final message follows, indented. The user has not seen it.\n  {indented}")
+}
+
+/// The final message in the result `content` of a call whose sub-agent ended ([`handed_back`]);
+/// none in that of a launch.
+pub fn final_message(content: &str) -> Option<String> {
+    let mut lines = (content.strip_prefix(HANDED_BACK)?).split('\n').skip(1);
+    let first = lines.next()?.strip_prefix("  ")?;
+    let rest = lines.map_while(|line| line.strip_prefix("  "));
+    Some(
+        [first]
+            .into_iter()
+            .chain(rest)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
 }
 
 /// The result of a foreground Agent call whose sub-agent `child` ended with `text`: the text
@@ -3721,6 +3739,19 @@ mod tests {
         let long = "x".repeat(51);
         assert_eq!(subtask_description(&long), format!("{}…", "x".repeat(49)));
         assert_eq!(subtask_description(&long[1..]), "x".repeat(50));
+    }
+
+    /// A Session's journal keeps of a sub-agent's end only the text the Model read.
+    #[test]
+    fn a_final_message_comes_back_out_of_its_frame() {
+        for text in ["Done.", "One\n\n  two\n three", ""] {
+            let framed = handed_back(text);
+            assert_eq!(final_message(&framed).as_deref(), Some(text));
+            let whole = format!("{framed}\nagentId: a0123456789abcdef");
+            assert_eq!(final_message(&whole).as_deref(), Some(text));
+        }
+        assert_eq!(final_message("Async agent launched.\n  Later."), None);
+        assert_eq!(final_message(HANDED_BACK), None);
     }
 
     #[test]

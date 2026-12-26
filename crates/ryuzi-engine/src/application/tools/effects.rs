@@ -18,7 +18,7 @@ use crate::domain::action::{Image, ToolResult, ToolUse};
 use crate::domain::context::GitStatus;
 use crate::domain::isolation::Place;
 use crate::domain::journal::PlanFileId;
-use crate::domain::notebook::CellChange;
+use crate::domain::notebook::{CellChange, Operation};
 use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
 use crate::domain::turn::TurnError;
 use crate::domain::worktree;
@@ -716,6 +716,28 @@ impl Change {
             before,
             after,
             cell: None,
+        })
+    }
+
+    /// The cell the NotebookEdit `call` writes or removes, alone, from its input and the text
+    /// `result` it ran with, which names the ID of an inserted cell.
+    pub fn recorded_cell(call: &ToolUse, result: Option<&str>) -> Option<Self> {
+        let edit = super::permission_check::notebook_edit(call)?;
+        let id = match (edit.operation, result) {
+            (Operation::Insert, Some(text)) => CellChange::inserted(text).unwrap_or_default(),
+            _ => edit.cell_id,
+        };
+        Some(Self {
+            path: call.file_path()?.into(),
+            before: None,
+            after: Vec::new(),
+            cell: Some(Box::new(CellChange {
+                operation: edit.operation,
+                id: id.to_owned(),
+                old_source: String::new(),
+                new_source: edit.new_source.to_owned(),
+                old_cell_type: None,
+            })),
         })
     }
 }

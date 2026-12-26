@@ -13,6 +13,9 @@ use crate::domain::turn::duration;
 /// What starts the row under a call.
 const RESULT: &str = "  ⎿ \u{a0}";
 
+/// What starts the row of a file a read attached.
+const LOADED: &str = "Loaded ";
+
 /// What a member of a group counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -26,6 +29,9 @@ pub enum Kind {
     /// A call that did not run, after thinking: its rows end those of the group, which holds no
     /// other call (tests/fixtures/terminal/thinking-with-calls-120x40.json, main-asks).
     NotRun,
+    /// A file a read attached, whose row stands under those of its group
+    /// (tests/fixtures/terminal/reopened-call-kinds-120x100.json, loaded).
+    Loaded,
     /// A Task call that ran: the group counts and draws nothing of it, but the classic renderer's
     /// detailed transcript names it (fixtures/terminal/grouped-other-tools-120x40.json).
     Unshown,
@@ -74,6 +80,15 @@ impl Folded {
         Folded {
             kind: Kind::NotRun,
             detail: Some((opened.unwrap_or_default(), rows)),
+            ..Folded::thought(String::new(), Duration::ZERO)
+        }
+    }
+
+    /// The `file` a read attached.
+    pub fn loaded(file: &str) -> Folded {
+        Folded {
+            kind: Kind::Loaded,
+            detail: Some((format!("{LOADED}{file}"), Vec::new())),
             ..Folded::thought(String::new(), Duration::ZERO)
         }
     }
@@ -229,14 +244,57 @@ fn lowered(text: &str) -> String {
     first.into_iter().flatten().chain(chars).collect()
 }
 
+/// Whether `text`, which stands under a call by itself, names a file a read attached.
+pub fn is_loaded(text: &str) -> bool {
+    text.starts_with(LOADED)
+}
+
+/// The rows of the files the reads of `members` attached.
+pub fn loaded<'a>(members: impl IntoIterator<Item = &'a Folded>) -> Vec<String> {
+    let files = members.into_iter().filter(|m| m.kind == Kind::Loaded);
+    files
+        .filter_map(|m| m.detail.as_ref())
+        .map(|(row, _)| format!("{RESULT}{row}"))
+        .collect()
+}
+
+/// `members` as the classic renderer and the screen reader take them, whose groups a plain command
+/// ends: the files attached come last in each (reopened-call-kinds-120x100.json, loaded-classic and
+/// loaded-reader).
+pub fn runs(members: &[Folded]) -> Vec<Folded> {
+    let mut taken = Vec::new();
+    let mut files = Vec::new();
+    for member in members {
+        match member.kind {
+            Kind::Loaded => files.push(member.clone()),
+            kind => {
+                if kind == Kind::Command {
+                    taken.append(&mut files);
+                }
+                taken.push(member.clone());
+            }
+        }
+    }
+    taken.append(&mut files);
+    taken
+}
+
 /// The classic frame holds completed runs above the active one until the group is printed.
-/// A plain command ends a run and shows its own result (classic c3 and c4). With them, whether
-/// the last row is an active run's.
-pub fn classic_active(members: &[Folded], width: usize, blink: &str) -> (Vec<String>, bool) {
-    let split = members
+/// A plain command ends a run and shows its own result (classic c3 and c4). With them, the rows
+/// of the files attached that go under the last row and its hint, if it is an active run's.
+pub fn classic_active(
+    members: &[Folded],
+    width: usize,
+    blink: &str,
+) -> (Vec<String>, Option<Vec<String>>) {
+    let mut split = members
         .iter()
         .rposition(|m| m.kind == Kind::Command)
         .map_or(0, |i| i + 1);
+    if split > 0 {
+        let after = members[split..].iter();
+        split += after.take_while(|m| m.kind == Kind::Loaded).count();
+    }
     let mut shown = rows(&members[..split], width, false, true);
     let active = split < members.len();
     if active {
@@ -248,7 +306,7 @@ pub fn classic_active(members: &[Folded], width: usize, blink: &str) -> (Vec<Str
         let title = counts.words(true);
         shown.push(format!("{blink}{title}… (ctrl+o to expand)"));
     }
-    (shown, active)
+    (shown, active.then(|| loaded(&members[split..])))
 }
 
 /// The group's rows. The fullscreen renderer draws its one row. The detailed transcript draws each
@@ -283,6 +341,7 @@ pub(super) fn laid(
             rows[0].push_str(&format!(", {}", lowered(title.trim_start())));
             rows.append(&mut left);
         }
+        rows.extend(loaded(members));
         return rows.into();
     }
     let mut parts: Vec<Laid> = Vec::new();
@@ -298,7 +357,8 @@ pub(super) fn laid(
             run.clear();
         }
     };
-    for member in members {
+    let runs = classic.then(|| runs(members));
+    for member in runs.as_deref().unwrap_or(members) {
         if let Some((title, mut rows)) = refused(member) {
             flush(&mut run, &mut parts);
             let last = rows.pop_if(|_| verbose && !title.is_empty());
@@ -308,6 +368,13 @@ pub(super) fn laid(
                     None => rows.into(),
                 },
             );
+            continue;
+        }
+        if member.kind == Kind::Loaded {
+            flush(&mut run, &mut parts);
+            if let Some(call) = parts.last_mut() {
+                call.append(loaded(std::slice::from_ref(member)).into());
+            }
             continue;
         }
         if member.kind == Kind::Unshown {

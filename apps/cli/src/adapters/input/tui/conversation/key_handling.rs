@@ -222,16 +222,13 @@ impl Conversation {
                                 .unwrap()
                                 .lock()
                                 .unwrap_or_else(|p| p.into_inner());
-                            self.points.clear();
-                            *transcript = self::transcript(
-                                &branch.records,
-                                self.places.as_ref(),
-                                &self.mcp,
-                                &journal,
-                                &mut self.points,
-                                None,
-                            );
-                            resolve_points(&mut self.points, branch, &journal);
+                            let mut points = Vec::new();
+                            let (places, mcp) = (self.places.as_ref(), &self.mcp);
+                            let records =
+                                Replayed::session(branch, &journal, places, mcp, self.flat);
+                            (*transcript, _) = self::transcript(records, &mut points);
+                            resolve_points(&mut points, branch, &journal);
+                            self.points = points;
                         } else {
                             transcript.truncate(point_transcript);
                             self.points.truncate(at);
@@ -686,7 +683,7 @@ impl Conversation {
                 }
                 if key == Key::CtrlB {
                     if let Some(running) = &mut self.running {
-                        if let Some(call) = &mut running.call {
+                        if let Some(call) = &mut running.calls.call {
                             call.move_pending = call.move_drawn
                                 && call.phase == Phase::Running
                                 && !running.cancel.is_cancelled()
@@ -712,7 +709,7 @@ impl Conversation {
                         // notified-pair and notified-escape).
                         let handled = running.cancel.escape(self.detailed, replace);
                         if running.waiting.take().is_some() {
-                            if let Some(call) = &mut running.call {
+                            if let Some(call) = &mut running.calls.call {
                                 call.phase = Phase::Stopped;
                             }
                         }
@@ -833,7 +830,7 @@ impl Conversation {
                 answer => answer,
             };
             // Escape can arrive before the worker's Running notification.
-            if let Some(call) = &mut running.call {
+            if let Some(call) = &mut running.calls.call {
                 match given {
                     Answer::PlanEntered => call.phase = Phase::PlanEntered,
                     Answer::Yes | Answer::YesWith(_) | Answer::Granted(..) => {
@@ -843,7 +840,7 @@ impl Conversation {
                 }
             }
             if let Answer::YesWith(words) = given {
-                running.said = Some(words.clone());
+                running.calls.said = Some(words.clone());
             }
         }
         let _ = prompt.reply.send(answer);

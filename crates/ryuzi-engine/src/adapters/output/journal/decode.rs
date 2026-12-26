@@ -4,15 +4,17 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use super::encode::rule_source_from;
 use super::projects::same_folder;
 use super::record::{checked, is_api_error, record_from, recorded_mode};
 use crate::domain::action::Content;
-use crate::domain::journal::{ModeOrigin, Record, SavedMode};
+use crate::domain::journal::{Kept, KeptResults, ModeOrigin, Record, SavedMode};
 use crate::domain::permission::Mode;
 use crate::domain::session::{ContextAnchor, Message};
 
 pub(super) struct Decoded {
     pub(super) records: Vec<Record>,
+    pub(super) results: KeptResults,
     pub(super) context_anchor: ContextAnchor,
     pub(super) recipient: Option<String>,
     pub(super) leaf: Option<String>,
@@ -45,6 +47,7 @@ pub(super) fn decode_through(
     scope: Option<(&str, &Path)>,
 ) -> Decoded {
     let mut records = Vec::new();
+    let mut results = KeptResults::new();
     let mut context_anchor = ContextAnchor::default();
     let mut common = None;
     let mut leaf = None;
@@ -172,6 +175,9 @@ pub(super) fn decode_through(
             }
             _ => {}
         }
+        if let Some(Record::Message(Message::UserBlocks(blocks))) = &record {
+            keep_result(&object, blocks, &mut results);
+        }
         copy(object, last_mode, context_anchor);
         let Some(record) = record else {
             continue;
@@ -187,11 +193,45 @@ pub(super) fn decode_through(
     }
     Decoded {
         records,
+        results,
         context_anchor,
         recipient: common,
         leaf,
         mode,
         last_mode,
+    }
+}
+
+/// Adds what `object`, whose message is `blocks`, keeps of a call's result beside its text.
+fn keep_result(object: &Map<String, Value>, blocks: &[Content], results: &mut KeptResults) {
+    let set = |name: &str| object.get(name) == Some(&Value::Bool(true));
+    if set("holdsPersonsWords") {
+        let id = object.get("sourceToolUseID").and_then(Value::as_str);
+        if let (Some(id), Some(Content::Text(words))) = (id, blocks.first()) {
+            results.entry(id.to_owned()).or_default().words = Some(words.clone());
+        }
+        return;
+    }
+    let Some(Content::ToolResult(result)) = blocks.first() else {
+        return;
+    };
+    let refused = (object.get("permissionDecision")).filter(|d| d["decision"] == "reject");
+    let rejected = set("toolDenialBeforeRun");
+    let kept = Kept {
+        // A command's object and a tool server's blocks say what the text says, and that of a
+        // refused call that it was refused.
+        used: (object.get("toolUseResult"))
+            .filter(|used| !rejected && !used.is_array() && used.get("stdout").is_none())
+            .cloned(),
+        rejected,
+        hook: refused.is_some_and(|decision| decision["source"] == "hook"),
+        redirection: refused
+            .filter(|decision| decision["reasonType"] == "subcommandResults")
+            .and_then(|decision| rule_source_from(decision["ruleSource"].as_str()?)),
+        words: None,
+    };
+    if kept != Kept::default() {
+        results.insert(result.tool_use_id.clone(), kept);
     }
 }
 

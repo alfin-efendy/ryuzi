@@ -38,15 +38,10 @@ pub(super) struct Running {
     pub(super) wait: Option<Wait>,
     /// Ends a running tool call (Esc).
     pub(super) cancel: Cancel,
-    /// The tool call being shown.
-    pub(super) call: Option<Call>,
-    /// The call whose block streams while the group's last call, which ran, keeps its rows
-    /// ([`Running::show_next`]).
-    pub(super) coming: Option<Call>,
+    /// The Turn's calls on their way to its entries.
+    pub(super) calls: Calls,
     /// Release the worker only after the entire console read has been handled.
     pub(super) handoff: Option<Handoff>,
-    /// Complete tool-use blocks waiting for their question, execution or refusal.
-    pub(super) pending: Vec<Call>,
     pub(super) started: Instant,
     #[cfg(test)]
     pub(super) fixed_now: Option<Instant>,
@@ -67,13 +62,6 @@ pub(super) struct Running {
     /// The text of the thinking block being received, and how long the Model came to it.
     pub(super) thought: Option<String>,
     pub(super) took: Duration,
-    /// The latest thinking that says something, until the text block after it stops.
-    pub(super) thinking: Option<Thinking>,
-    /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
-    pub(super) said: Option<String>,
-    /// What the active row of the group ending the transcript shows under its title after the
-    /// calls folded into it: the latest command, file or pattern one of them named.
-    pub(super) group_hint: Option<String>,
     /// Stopped by Esc or Ctrl+C with a draft waiting: the Turn ends with its interruption row and keeps
     /// its prompt even before any reply content (fixtures/terminal/ctrlc-during-turn-120x40.json,
     /// ctrlc-turn-draft).
@@ -84,6 +72,31 @@ pub(super) struct Running {
     pub(super) wake: Option<String>,
     /// The Turn's route, for a background Session to ask about it once it ends.
     pub(super) report: Option<TitleRoute>,
+}
+
+/// The calls of a conversation on their way to its entries, and what the group that ends these
+/// waits for: the running Turn's, as their events come, and those of the records of an agent or of
+/// a reopened Session, in the order of the records. Every entry of a reply and of a result comes
+/// from here.
+#[derive(Default)]
+pub(super) struct Calls {
+    /// The tool call being shown.
+    pub(super) call: Option<Call>,
+    /// The call whose block streams while the group's last call, which ran, keeps its rows
+    /// ([`Call::rests`]).
+    pub(super) coming: Option<Call>,
+    /// Complete tool-use blocks waiting for their question, execution or refusal.
+    pub(super) pending: Vec<Call>,
+    /// The latest thinking that says something, until the text block after it stops.
+    pub(super) thinking: Option<Thinking>,
+    /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
+    pub(super) said: Option<String>,
+    /// The files the calls of the last reply attached, named relative to the working directory,
+    /// until the last of these calls ended.
+    loaded: Vec<String>,
+    /// What the active row of the group ending the transcript shows under its title after the
+    /// calls folded into it: the latest command, file or pattern one of them named.
+    pub(super) group_hint: Option<String>,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -429,24 +442,76 @@ impl McpTool {
 }
 
 pub(super) struct CallContext<'a> {
-    pub(super) model: Option<&'a str>,
+    /// The time and Model an Agent call is stamped with in the detailed view.
+    pub(super) label: &'a dyn Fn() -> String,
     pub(super) places: Option<&'a Places>,
     pub(super) mcp: &'a McpTools,
     /// The screen-reader mode draws the Turn ([`Call::flat`]).
     pub(super) flat: bool,
-    /// The clock the detailed view stamps replies and Agent calls with.
-    pub(super) preferences: &'a Preferences,
 }
 
 impl Running {
     /// The shell has completed this call but has yet to receive its result.
     pub(super) fn entered_plan(&self) -> Option<&str> {
-        self.call
-            .as_ref()
+        (self.calls.call.as_ref())
             .filter(|call| call.phase == Phase::PlanEntered)
             .map(|call| call.id.as_str())
     }
 
+    /// A compaction between the Turn's rounds left `summary` and what `reply` starts. The
+    /// fullscreen renderer keeps every row of the Turn; the classic one's screen starts at its
+    /// `banner` and the last round (fixtures/context/auto-compact-screen-120x40.json, the tool and
+    /// rounds launches). The `points` counted from the history it replaced: the journal restores
+    /// them.
+    pub(super) fn compacted(
+        &mut self,
+        banner: Option<Entry>,
+        summary: String,
+        reply: Option<Message>,
+        transcript: &mut Vec<Entry>,
+        points: &mut Vec<Point>,
+    ) {
+        if let Some(banner) = banner {
+            self.calls.collapse_call(transcript);
+            let end = transcript.len();
+            super::super::rewind::replace_compacted(
+                transcript,
+                points,
+                banner,
+                summary,
+                reply.as_ref(),
+                end,
+            );
+        }
+        for point in points {
+            point.history = None;
+        }
+    }
+
+    pub(super) fn close_log(&self) -> Vec<Message> {
+        let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
+        log.closed = true;
+        journal::history(&log.records)
+    }
+
+    /// The block being received ended, and with it the group before it: it joins the reply and is
+    /// drawn, unless it holds only whitespace.
+    pub(super) fn end_block(
+        &mut self,
+        transcript: &mut Vec<Entry>,
+        model: Option<&str>,
+        preferences: &Preferences,
+    ) {
+        let block = std::mem::take(&mut self.block);
+        let label = model.map(|id| format!("{} {id}", preferences.clock(true)));
+        if !is_blank(&block) {
+            self.reply.push_str(&block);
+        }
+        self.calls.reply(block, label, transcript);
+    }
+}
+
+impl Calls {
     /// The same tool rows are due whether poll or replacement takes the event.
     pub(super) fn tool_event(
         &mut self,
@@ -464,34 +529,17 @@ impl Running {
                 // (fixtures/terminal/thinking-with-calls-120x40.json, main-silent).
                 match self.call.as_ref().is_some_and(Call::rests) && next.counted().is_some() {
                     true => self.coming = Some(next),
-                    false => self.show(next, transcript),
+                    false => {
+                        let before = self.pending.last().and_then(Call::group_hint);
+                        self.show(next, transcript);
+                        if let (Some(call), Some(before)) = (&mut self.call, before) {
+                            call.hint = Some(before);
+                        }
+                    }
                 }
             }
             Event::Delta(Delta::ToolUse(call)) => {
-                let mut shown = self
-                    .coming
-                    .take()
-                    .or_else(|| self.call.take_if(|call| call.phase == Phase::Streaming))
-                    .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
-                if let Some(thinking) = &mut self.thinking {
-                    thinking.called.get_or_insert(now);
-                }
-                shown.describe(&call, context.places);
-                shown.flat = context.flat;
-                if call.name == "Agent" {
-                    let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
-                    let model = context.model.unwrap_or_default();
-                    let label = format!("{} {model}", context.preferences.clock(true));
-                    shown.agent = Some((prompt.into_owned(), label));
-                }
-                // A pending Write can be rejected before it gets a prompt of its own.
-                if call.name == "Write" {
-                    if let Some(path) = call.file_path() {
-                        shown.change = tools::Change::recorded(&call, path.into(), None);
-                    }
-                }
-                shown.phase = Phase::Stopped;
-                self.pending.push(shown);
+                self.asked(&call, now, &context);
             }
             Event::AgentReply(text, calls) => {
                 if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
@@ -515,43 +563,35 @@ impl Running {
                 hook,
             } => self.answered(&id, &report, (&content, hook), failed, transcript, usage),
             Event::Notice(text) => transcript.push(Entry::Notice(text)),
-            Event::Loaded(id, files) => {
-                if let Some(call) = self.select(&id, transcript) {
-                    call.loaded.extend(files);
-                }
-            }
+            Event::Loaded(files) => self.attached(files, transcript),
             _ => {}
         }
     }
 
-    /// A compaction between the Turn's rounds left `summary` and what `reply` starts. The
-    /// fullscreen renderer keeps every row of the Turn; the classic one's screen starts at its
-    /// `banner` and the last round (fixtures/context/auto-compact-screen-120x40.json, the tool and
-    /// rounds launches). The `points` counted from the history it replaced: the journal restores
-    /// them.
-    pub(super) fn compacted(
-        &mut self,
-        banner: Option<Entry>,
-        summary: String,
-        reply: Option<Message>,
-        transcript: &mut Vec<Entry>,
-        points: &mut Vec<Point>,
-    ) {
-        if let Some(banner) = banner {
-            self.collapse_call(transcript);
-            let end = transcript.len();
-            super::super::rewind::replace_compacted(
-                transcript,
-                points,
-                banner,
-                summary,
-                reply.as_ref(),
-                end,
-            );
+    /// Takes the whole of `call`, whose block stopped: it waits for its result.
+    pub(super) fn asked(&mut self, call: &ToolUse, now: Instant, context: &CallContext<'_>) {
+        let mut shown = self
+            .coming
+            .take()
+            .or_else(|| self.call.take_if(|call| call.phase == Phase::Streaming))
+            .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
+        if let Some(thinking) = &mut self.thinking {
+            thinking.called.get_or_insert(now);
         }
-        for point in points {
-            point.history = None;
+        shown.describe(call, context.places);
+        shown.flat = context.flat;
+        if call.name == "Agent" {
+            let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
+            shown.agent = Some((prompt.into_owned(), (context.label)()));
         }
+        // A pending Write can be rejected before it gets a prompt of its own.
+        if call.name == "Write" {
+            if let Some(path) = call.file_path() {
+                shown.change = tools::Change::recorded(call, path.into(), None);
+            }
+        }
+        shown.phase = Phase::Stopped;
+        self.pending.push(shown);
     }
 
     /// The call whose rows the running Turn shows: of a group whose last call ran, the next one
@@ -581,14 +621,23 @@ impl Running {
             && matches!(last, Some(Entry::Group(members)) if members.last().is_some_and(Folded::is_thought))
     }
 
+    /// The members of the group ending the transcript, whose last entry is `last`, and of what
+    /// came after the call that ran last.
+    pub(super) fn open<'a>(
+        &'a self,
+        last: Option<&'a Entry>,
+    ) -> impl Iterator<Item = &'a Folded> + Clone {
+        let after = self.call.iter().flat_map(|call| &call.after);
+        last.into_iter().chain(after).flat_map(|entry| match entry {
+            Entry::Group(members) => members.as_slice(),
+            _ => &[],
+        })
+    }
+
     /// What the group ending the transcript, whose last entry is `last`, comes to with the call
     /// that ran last, what came after that call and the calls that wait, for its active row.
     pub(super) fn counts(&self, last: Option<&Entry>) -> grouped::Counts {
-        let after = self.call.iter().flat_map(|call| &call.after);
-        let folded = last.into_iter().chain(after).flat_map(|entry| match entry {
-            Entry::Group(members) => members.as_slice(),
-            _ => &[],
-        });
+        let folded = self.open(last);
         let calls: Vec<_> = (self.call.iter().chain(&self.pending))
             .filter_map(Call::counted)
             .collect();
@@ -597,9 +646,34 @@ impl Running {
         counts
     }
 
-    /// Takes the end of a thinking block with `text`: it joins the group that is open, after the
-    /// call that ran last, or starts one.
-    pub(super) fn think(&mut self, text: String, now: Instant, transcript: &mut Vec<Entry>) {
+    /// Takes the end of a block of a reply's text, stamped with `label`, and with it the end of the
+    /// group before it. One that holds only whitespace draws nothing.
+    pub(super) fn reply(
+        &mut self,
+        text: String,
+        label: Option<String>,
+        transcript: &mut Vec<Entry>,
+    ) {
+        self.collapse_call(transcript);
+        self.thinking = None;
+        if !is_blank(&text) {
+            transcript.push(Entry::Reply { text, label });
+        }
+    }
+
+    /// Takes the end of a thinking block with `text`, which the Model came to in `took`: it joins
+    /// the group that is open, after the call that ran last, or starts one. Thinking that says
+    /// nothing draws nothing.
+    pub(super) fn think(
+        &mut self,
+        text: String,
+        took: Duration,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        if is_blank(&text) {
+            return;
+        }
         if !self
             .call
             .as_ref()
@@ -612,33 +686,10 @@ impl Running {
             stopped: now,
             called: None,
         });
-        let thought = Folded::thought(text, std::mem::take(&mut self.took));
+        let thought = Folded::thought(text, took);
         match &mut self.call {
             Some(call) => call.after.push(Entry::Group(vec![thought])),
             None => join(thought, transcript),
-        }
-    }
-
-    pub(super) fn close_log(&self) -> Vec<Message> {
-        let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
-        log.closed = true;
-        journal::history(&log.records)
-    }
-
-    /// The block being received ended: it joins the reply and is drawn, unless it holds only
-    /// whitespace.
-    pub(super) fn end_block(
-        &mut self,
-        transcript: &mut Vec<Entry>,
-        model: Option<&str>,
-        preferences: &Preferences,
-    ) {
-        self.thinking = None;
-        let block = std::mem::take(&mut self.block);
-        if !is_blank(&block) {
-            self.reply.push_str(&block);
-            let label = model.map(|id| format!("{} {id}", preferences.clock(true)));
-            transcript.push(Entry::Reply { text: block, label });
         }
     }
 
@@ -652,7 +703,8 @@ impl Running {
             }
         }
         self.collapse_call(transcript);
-        if matches!(transcript.last(), Some(Entry::Group(members)) if !grouped::silent(members)) {
+        let calls = |m: &Folded| m.kind != grouped::Kind::Unshown && !m.is_thought();
+        if matches!(transcript.last(), Some(Entry::Group(members)) if members.iter().any(calls)) {
             next.hint.clone_from(&self.group_hint);
         }
         self.call = Some(next);
@@ -686,9 +738,29 @@ impl Running {
         transcript: &mut Vec<Entry>,
         usage: &mut SessionUsage,
     ) {
-        if self.answered_beside(id, report, content, failed, transcript) {
-            return;
+        if !self.answered_beside(id, report, content, failed, transcript) {
+            self.leave_rows(id, report, (content, hook), failed, transcript, usage);
         }
+        self.leave_loaded(transcript);
+        // The words the user added to its Yes follow the rows it left as a prompt row. They wait
+        // for those of a call that stays ([`Self::collapse_call`]).
+        if self.call.is_none() {
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::prompt(line, Vec::new()));
+            }
+        }
+    }
+
+    /// What [`answered`](Self::answered) adds for the call itself.
+    fn leave_rows(
+        &mut self,
+        id: &str,
+        report: &Report,
+        (content, hook): (&str, bool),
+        failed: bool,
+        transcript: &mut Vec<Entry>,
+        usage: &mut SessionUsage,
+    ) {
         let Some(call) = self.select(id, transcript) else {
             return;
         };
@@ -743,10 +815,6 @@ impl Running {
         if let Some(entry) = call.own_entry(report, content, failed) {
             transcript.push(entry);
             self.call = None;
-            // The words added to its Yes follow its rows as a prompt row, as under a search.
-            if let Some(line) = self.said.take() {
-                transcript.push(Entry::prompt(line, Vec::new()));
-            }
             return;
         }
         if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
@@ -772,16 +840,11 @@ impl Running {
             return;
         }
         // A Workflow call leaves its own rows at once, which then follow its run
-        // (workflow-shell-120x40.json), and the words added to its Yes as a prompt row.
+        // (workflow-shell-120x40.json).
         if let Some(titles) = call.workflow.clone() {
-            if let Some(entry) = super::workflows::entry(titles, report, content) {
-                transcript.push(entry);
-                self.call = None;
-                if let Some(line) = self.said.take() {
-                    transcript.push(Entry::prompt(line, Vec::new()));
-                }
-                return;
-            }
+            transcript.push(super::workflows::entry(titles, report, content, failed));
+            self.call = None;
+            return;
         }
         if call.tool == "AskUserQuestion" {
             super::super::question::error(report, content, transcript);
@@ -861,43 +924,16 @@ impl Running {
                 transcript.push(Entry::SuccessfulCall(rows));
             }
             self.call = None;
-            // The words added to its Yes, where a rule asked, follow its rows as a prompt row, as
-            // under a search.
-            if let Some(line) = self.said.take() {
-                transcript.push(Entry::prompt(line, Vec::new()));
-            }
             return;
         }
-        // A worktree call shows its own rows at once: where it moved the Session, or why not, and
-        // the interruption under a question that got no Yes
-        // (fixtures/background/worktree-shell-120x40.json, tools, rows and discard-no).
-        if let Some(title) = &call.moving {
-            let row = format!("● {title}");
-            let result = match report {
-                Report::Worktree { record, .. } if record.is_object() => {
-                    let mut rows = vec![row];
-                    for (index, shown) in tools::worktree::shown_rows(record).iter().enumerate() {
-                        let lead = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
-                        rows.push(format!("{lead}{}", web_permission_text(shown, false)));
-                    }
-                    transcript.push(Entry::SuccessfulCall(rows));
-                    self.call = None;
-                    // The words added to its Yes follow as a prompt row, as under a search.
-                    if let Some(line) = self.said.take() {
-                        transcript.push(Entry::prompt(line, Vec::new()));
-                    }
-                    return;
-                }
-                Report::Worktree { record, .. } => record.as_str().map(str::to_owned),
-                Report::Refused if !unwrapped(content).starts_with("InputValidationError") => {
-                    Some(format!("Error: {}", unwrapped(content)))
-                }
-                Report::Rejected => Some(INTERRUPTION.to_owned()),
-                _ => None,
-            };
-            if let Some(result) = result {
-                let result = vec![web_permission_text(&result, false).into_owned()];
-                transcript.push(Entry::Answered { row, result });
+        // A worktree call shows the interruption under a question that got no Yes
+        // (fixtures/background/worktree-shell-120x40.json, discard-no).
+        if let (Some(title), Report::Rejected) = (&call.own, report) {
+            if tools::worktree::is_tool(&call.tool) {
+                transcript.push(Entry::Answered {
+                    row: format!("● {title}"),
+                    result: vec![INTERRUPTION.to_owned()],
+                });
                 self.call = None;
                 return;
             }
@@ -1018,11 +1054,6 @@ impl Running {
                     format!("  ⎿ \u{a0}{status}"),
                 ]));
                 self.call = None;
-                // The words added to its Yes follow its rows as a prompt row, as under a call
-                // that collapses ([`Self::collapse_call`]; not measured for a search).
-                if let Some(line) = self.said.take() {
-                    transcript.push(Entry::prompt(line, Vec::new()));
-                }
             }
             Report::Fetched { receipt, .. } => {
                 transcript.push(Entry::SuccessfulCall(vec![
@@ -1140,6 +1171,87 @@ impl Running {
         }
     }
 
+    /// Takes the call `id` out, after the rows of the call before it.
+    fn take(&mut self, id: &str, transcript: &mut Vec<Entry>) -> Option<Call> {
+        if let Some(call) = self.call.take_if(|call| call.id == id) {
+            return Some(call);
+        }
+        let at = self.pending.iter().position(|call| call.id == id)?;
+        self.collapse_call(transcript);
+        Some(self.pending.remove(at))
+    }
+
+    /// The call `id` was not run, since the user refused or stopped one before it, or replaced the
+    /// Turn.
+    pub(super) fn cancelled(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+        let Some(call) = self.take(id, transcript) else {
+            return;
+        };
+        let left = match call.tool.as_str() {
+            tool if tool == tools::wakeup::NAME => return,
+            tool if tool == tools::plan::ENTER.name => entry_rows(Entering::Interrupted),
+            _ => Entry::Rows(call.not_run()),
+        };
+        refuse(left, None, transcript);
+        self.leave_loaded(transcript);
+    }
+
+    /// Takes the `files` a read attached. Their rows follow those of the last call of its reply
+    /// (fixtures/terminal/reopened-call-kinds-120x100.json, loaded).
+    pub(super) fn attached(&mut self, files: Vec<String>, transcript: &mut Vec<Entry>) {
+        self.loaded.extend(files);
+        self.leave_loaded(transcript);
+    }
+
+    fn leave_loaded(&mut self, transcript: &mut Vec<Entry>) {
+        if !self.pending.is_empty() {
+            return;
+        }
+        for file in std::mem::take(&mut self.loaded) {
+            let left = Entry::Group(vec![Folded::loaded(&file)]);
+            match &mut self.call {
+                Some(call) => call.after.push(left),
+                None => leave(left, transcript),
+            }
+        }
+    }
+
+    /// The calls that wait were not run ([`cancelled`](Self::cancelled)).
+    pub(super) fn cancel_pending(&mut self, transcript: &mut Vec<Entry>) {
+        while let Some(next) = self.pending.first() {
+            let id = next.id.clone();
+            self.cancelled(&id, transcript);
+        }
+    }
+
+    /// The Turn ended, or its Session, with no result of the call `id`
+    /// (fixtures/sessions/killed-action-continue-120x40.json).
+    pub(super) fn unrecorded(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+        let Some(call) = self.take(id, transcript) else {
+            return;
+        };
+        let left = match call.tool == tools::plan::ENTER.name {
+            true => entry_rows(Entering::Interrupted),
+            false => Entry::Rows(call.stopped("No result recorded for 1 call")),
+        };
+        refuse(left, call.expanded_title(), transcript);
+        self.leave_loaded(transcript);
+    }
+
+    /// The EnterPlanMode call the user refused leaves its row, which how the Turn went on decides.
+    pub(super) fn stayed_out_of_plan(&mut self, entering: Entering, transcript: &mut Vec<Entry>) {
+        let refused = |call: &mut Call| call.tool == tools::plan::ENTER.name;
+        if self.call.take_if(refused).is_some() {
+            transcript.push(entry_rows(entering));
+            self.leave_loaded(transcript);
+        }
+    }
+
+    /// The call `id`, whose rows its own dialog leaves, takes no others.
+    pub(super) fn withdraw(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+        self.take(id, transcript);
+    }
+
     /// A Task call that ran, or was refused for its input or by a rule, takes no call's place
     /// (fixtures/terminal/grouped-other-tools-120x40.json): the call before it stays as it is
     /// drawn, and what this one leaves goes after that call's rows. False for any other call or
@@ -1205,7 +1317,7 @@ pub(super) struct Active<'a> {
 /// block stopped, how far it got, and when it started, which its row's blinking counts from.
 pub(super) struct Call {
     pub(super) server: Option<String>,
-    result: Option<String>,
+    pub(super) result: Option<String>,
     /// Prompt and time/model label for the detailed transcript.
     agent: Option<(String, String)>,
     agent_calls: Vec<String>,
@@ -1229,8 +1341,6 @@ pub(super) struct Call {
     timeout: Option<String>,
     /// A Cron call's row, as it shows once it ran.
     scheduling: Option<String>,
-    /// An EnterWorktree or ExitWorktree call's row.
-    moving: Option<String>,
     /// A Workflow call's row, compact and as the detailed transcript shows it.
     workflow: Option<(String, String)>,
     /// The row of a call that is named and joins no group ([`own_calls`]).
@@ -1240,10 +1350,8 @@ pub(super) struct Call {
     started: Instant,
     /// The worker starts after streaming and any permission wait. Blinking starts earlier.
     execution_started: Option<Instant>,
-    /// The files the call's read attached, named relative to the working directory.
-    loaded: Vec<String>,
     /// What the Task calls answered while this call is drawn leave after it
-    /// ([`Running::answered_beside`]).
+    /// ([`Calls::answered_beside`]).
     pub(super) after: Vec<Entry>,
     /// The calls of the group refused with the user's words: the first one's target, and how
     /// many.
@@ -1254,8 +1362,8 @@ pub(super) struct Call {
     pub(super) hunks: Vec<Hunk>,
     /// Whether it ran with an error result.
     pub(super) failed: bool,
-    /// The latest hint of the group this call may join, which a Bash search shows under its row
-    /// for want of its own ([`Running::group_hint`]).
+    /// The latest hint of the group this call may join, which it shows under its row for want of
+    /// its own ([`Calls::group_hint`]).
     hint: Option<String>,
     /// The screen-reader mode draws the call, which then groups as the reference groups without
     /// its fullscreen renderer ([`Call::kind`]).
@@ -1364,14 +1472,12 @@ impl Call {
             web_target: None,
             timeout: None,
             scheduling: None,
-            moving: None,
             workflow: None,
             own,
             pattern: None,
             phase: Phase::Streaming,
             started,
             execution_started: None,
-            loaded: Vec::new(),
             after: Vec::new(),
             declined: None,
             change: None,
@@ -1380,11 +1486,6 @@ impl Call {
             hint: None,
             flat: false,
         }
-    }
-
-    /// A Workflow call's titles.
-    pub(super) fn workflow(&self) -> Option<(String, String)> {
-        self.workflow.clone()
     }
 
     pub(super) fn begin_execution(&mut self, now: Instant) {
@@ -1433,10 +1534,6 @@ impl Call {
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
         self.scheduling = tools::cron::is_tool(&call.name).then(|| tools::cron::call_title(call));
-        self.moving = tools::worktree::is_tool(&call.name).then(|| {
-            let title = tools::worktree::call_title(call);
-            web_permission_text(&title, false).into_owned()
-        });
         self.timeout = (call.name == tools::monitor::SPEC.name)
             .then(|| tools::monitor::input(&call.input, Entrypoint::Shell).ok())
             .flatten()
@@ -1524,10 +1621,6 @@ impl Call {
         // Its row alone, while it is reviewed and until it is answered
         // (workflow-shell-120x40.json, r-rich).
         if let Some((title, _)) = &self.workflow {
-            return view::call_rows(blink, title, width);
-        }
-        // So does a worktree call's (worktree-shell-120x40.json, rows, ask).
-        if let Some(title) = &self.moving {
             return view::call_rows(blink, title, width);
         }
         if let Some(server) = &self.server {
@@ -1620,10 +1713,13 @@ impl Call {
         }
         if let Some(thinking) = thinking {
             rows.append(thinking);
-        } else if self.phase != Phase::Streaming {
+        } else {
             // A Bash search that runs or ran names no target and shows the group's hint
-            // (fixtures/terminal/grouped-bash-120x40.json, p2-active and g2-active).
+            // (fixtures/terminal/grouped-bash-120x40.json, p2-active and g2-active), and a call
+            // whose block streams the target of the one before it
+            // (reopened-call-kinds-120x100.json, loaded-full).
             let target = match self.phase {
+                Phase::Streaming => self.hint.clone().filter(|_| counted),
                 Phase::Running | Phase::Ran
                     if self.tool == "Bash" && self.kind() == Some(grouped::Kind::Search) =>
                 {
@@ -1690,8 +1786,7 @@ impl Call {
     }
 
     /// What the call counts as in a group once it ran, if it joins one: a Bash call by what its
-    /// command does, a successful Read, Grep or Glob, or a Read of a missing file. A Read
-    /// that attached files stays separate.
+    /// command does, a successful Read, Grep or Glob, or a Read of a missing file.
     /// In the screen-reader mode, which has no fullscreen renderer, a Bash call that does none of
     /// the others joins no group and a Read, Grep or Glob call that failed joins one
     /// (chunk-xghz0rbr.js, `SCe`: ordinary Bash collapses only under `gm`, and failure is not
@@ -1707,9 +1802,7 @@ impl Call {
                 grouped::Kind::Command if self.flat => None,
                 kind => Some(kind),
             },
-            "Read" if (!failed || self.result.is_some()) && self.loaded.is_empty() => {
-                Some(grouped::Kind::Read)
-            }
+            "Read" if !failed || self.result.is_some() => Some(grouped::Kind::Read),
             _ if self.pattern.is_some() && !failed => Some(grouped::Kind::Search),
             _ => None,
         }
@@ -2117,18 +2210,9 @@ impl Call {
                 summary: self.ran(),
                 title,
                 result,
-                loaded: self.loaded.clone(),
             });
-        } else if self.loaded.is_empty() {
-            transcript.push(Entry::Row(self.ran()));
         } else {
-            let mut rows = vec![self.ran()];
-            rows.extend(
-                self.loaded
-                    .iter()
-                    .map(|file| format!("  ⎿ \u{a0}Loaded {file}")),
-            );
-            transcript.push(Entry::Rows(rows));
+            transcript.push(Entry::Row(self.ran()));
         }
     }
 
@@ -2306,6 +2390,10 @@ pub(super) fn join(member: Folded, transcript: &mut Vec<Entry>) {
                     .is_some_and(|last| last.kind != grouped::Kind::NotRun) =>
         {
             members.push(member)
+        }
+        // Under any other call's rows it stands by itself.
+        _ if member.kind == grouped::Kind::Loaded => {
+            transcript.extend(member.detail.map(|(row, _)| Entry::Refusal(row)));
         }
         _ => transcript.push(Entry::Group(vec![member])),
     }

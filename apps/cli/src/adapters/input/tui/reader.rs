@@ -630,8 +630,12 @@ fn group_lines(members: &[Folded], detailed: bool, verbose: bool) -> Vec<String>
             run.clear();
         }
     };
-    for member in members {
+    for member in &grouped::runs(members) {
         match &member.detail {
+            Some((row, _)) if member.kind == Kind::Loaded => {
+                flush(&mut run, &mut lines);
+                lines.push(row.clone());
+            }
             Some((text, _)) if detailed && member.is_thought() => {
                 flush(&mut run, &mut lines);
                 lines.push(format!("thinking: {text}"));
@@ -1520,7 +1524,6 @@ mod tests {
             summary: summary.into(),
             title: title.into(),
             result: result.iter().map(|row| (*row).to_owned()).collect(),
-            loaded: Vec::new(),
         };
         let code = markdown::Code {
             theme: Some("dark"),
@@ -2229,7 +2232,6 @@ mod tests {
             summary: "  Ran 1 shell command".into(),
             title: "● Bash(echo a\necho b)".into(),
             result: owned(&["a", "b"]),
-            loaded: Vec::new(),
         };
         assert_eq!(
             read(&[call], false),
@@ -2256,7 +2258,6 @@ mod tests {
                 summary: "  Ran 1 shell command".into(),
                 title: title.clone(),
                 result: owned(&["out"]),
-                loaded: Vec::new(),
             },
             Entry::Group(vec![Folded {
                 id: String::new(),
@@ -2300,7 +2301,6 @@ mod tests {
                 summary: "  Ran 1 shell command".into(),
                 title: title.clone(),
                 result: owned(&["out"]),
-                loaded: Vec::new(),
             };
             let grouped = Entry::Group(vec![Folded {
                 id: String::new(),

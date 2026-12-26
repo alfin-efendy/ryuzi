@@ -15,9 +15,9 @@ use crate::domain::permission::Grant;
 
 const FIXTURE: &str =
     include_str!("../../../../../../../tests/fixtures/terminal/thinking-with-calls-120x40.json");
-const RUN: &str = r"R:\run";
+pub(super) const RUN: &str = r"R:\run";
 /// How long a recorded `ping -n 4` runs.
-const PING: u64 = 3_100;
+pub(super) const PING: u64 = 3_100;
 
 pub(super) fn variant(name: &str) -> &'static Value {
     static PARSED: OnceLock<Value> = OnceLock::new();
@@ -63,7 +63,7 @@ fn turn(mut screen: Vec<String>) -> Vec<String> {
 
 /// `rows` without what the replay does not fix: times, the blinking mark, blank rows, the label
 /// above a reply, the row that offers the background and the row of the Turn's end.
-fn plain(rows: Vec<String>) -> Vec<String> {
+pub(super) fn plain(rows: Vec<String>) -> Vec<String> {
     let mut plain = Vec::new();
     for row in rows {
         let row = row.replace('\u{a0}', " ").replace(RUN, "{run}");
@@ -140,6 +140,11 @@ fn result(call: &ToolUse) -> (bool, String) {
 /// How the driver answers `call`.
 pub(super) fn answered(call: &ToolUse) -> Event {
     let (failed, content) = result(call);
+    ran(call, failed, content)
+}
+
+/// The answer of `call`, which ran with the result `content`.
+pub(super) fn ran(call: &ToolUse, failed: bool, content: String) -> Event {
     let is_error = failed.then_some(true);
     Event::Answered {
         id: call.id.clone(),
@@ -161,7 +166,7 @@ pub(super) fn answered(call: &ToolUse) -> Event {
 
 /// What draws the transcript.
 #[derive(Clone, Copy, PartialEq)]
-enum Look {
+pub(super) enum Look {
     Compact,
     Detailed,
     Verbose,
@@ -171,19 +176,21 @@ enum Look {
 }
 
 /// A shell whose Turn takes the recorded events of the test.
-struct Replay<'a> {
-    shell: Shell<'a>,
+pub(super) struct Replay<'a> {
+    pub(super) shell: Shell<'a>,
     look: Look,
     events: Sender<Event>,
-    ended: Option<Event>,
+    pub(super) ended: Option<Event>,
     start: Instant,
-    ms: u64,
+    pub(super) ms: u64,
     /// Each distinct state of the rows and when it came.
-    seen: Vec<State>,
+    pub(super) seen: Vec<State>,
+    /// What the Turn's journal would keep of the events.
+    records: Vec<Record>,
 }
 
 impl<'a> Replay<'a> {
-    fn new(boot: &'a mut Boot, look: Look) -> Self {
+    pub(super) fn new(boot: &'a mut Boot, look: Look) -> Self {
         let places = Places {
             working: vec![PathBuf::from(format!(r"{RUN}\ws"))],
             home: None,
@@ -210,11 +217,12 @@ impl<'a> Replay<'a> {
             start: Instant::now(),
             ms: 0,
             seen: Vec::new(),
+            records: Vec::new(),
         }
     }
 
     /// The rows of the transcript at the replay's time.
-    fn rows(&self) -> Vec<String> {
+    pub(super) fn rows(&self) -> Vec<String> {
         let now = self.start + Duration::from_millis(self.ms);
         let conversation = &self.shell.conversation;
         let (_, frame) = self.shell.frame_at(None, WIDTH, HEIGHT, now);
@@ -230,6 +238,7 @@ impl<'a> Replay<'a> {
                 };
                 reader::lines(&frame, &extra, WIDTH).0
             }
+            Look::Focus => drawn(&frame, WIDTH, HEIGHT),
             look => {
                 let (verbose, classic) = (frame.verbose || frame.detailed, look == Look::Classic);
                 let rows = (frame.transcript.iter())
@@ -253,14 +262,14 @@ impl<'a> Replay<'a> {
     }
 
     /// Looks at the rows until `ms`, as the recording's film does.
-    fn until(&mut self, ms: u64) {
+    pub(super) fn until(&mut self, ms: u64) {
         while self.ms < ms {
             self.ms = (self.ms + 50).min(ms);
             self.look();
         }
     }
 
-    fn take(&mut self, event: Event) {
+    pub(super) fn take(&mut self, event: Event) {
         self.events.send(event).unwrap();
         self.shell.tick(self.start + Duration::from_millis(self.ms));
         self.look();
@@ -309,7 +318,7 @@ const MOMENT: u64 = 200;
 const APART: u64 = 400;
 
 /// A state of the rows and when it came.
-type State = (u64, Vec<String>);
+pub(super) type State = (u64, Vec<String>);
 
 /// `states` without the moments and those that only scrolled in an `opened` transcript.
 fn standing(states: impl IntoIterator<Item = State>, opened: bool) -> Vec<State> {
@@ -353,20 +362,39 @@ fn replayed<'a>(boot: &'a mut Boot, variant: &Value, look: Look) -> (Replay<'a>,
         replay.take(Event::Requesting);
         let mut calls: Vec<(u64, ToolUse)> = Vec::new();
         let (mut open, mut thinking) = (None, false);
+        let (mut blocks, mut written) = (Vec::new(), String::new());
         for event in reply.as_array().unwrap() {
             replay.until(replay.ms + event["waitMs"].as_u64().unwrap());
             sent.push(replay.ms);
             said |= event.get("text").is_some();
+            let mut thought = None;
             if event["event"] == "content_block_stop" {
-                if std::mem::take(&mut thinking) && said {
-                    let took = Duration::from_millis(replay.ms - before);
-                    replay.take(Event::Delta(Delta::Thought(took)));
+                if std::mem::take(&mut thinking) {
+                    let took = said.then(|| Duration::from_millis(replay.ms - before));
+                    thought = Some(took);
+                    if let Some(took) = took {
+                        replay.take(Event::Delta(Delta::Thought(took)));
+                    }
                 }
                 (before, said) = (replay.ms, false);
             }
             if let Some(delta) = delta(event, &mut open, &mut thinking) {
-                if let Delta::ToolUse(call) = &delta {
-                    calls.push((replay.ms, call.clone()));
+                match (&delta, thought) {
+                    (Delta::ToolUse(call), _) => {
+                        calls.push((replay.ms, call.clone()));
+                        blocks.push(Content::ToolUse(call.clone()));
+                    }
+                    (Delta::Thinking(text) | Delta::Text(text), _) => written.push_str(text),
+                    (Delta::BlockEnd, Some(took)) => blocks.push(Content::Thinking {
+                        thinking: std::mem::take(&mut written),
+                        signature: String::new(),
+                        origin: None,
+                        took,
+                    }),
+                    (Delta::BlockEnd, None) => {
+                        blocks.push(Content::Text(std::mem::take(&mut written)));
+                    }
+                    _ => {}
                 }
                 replay.take(Event::Delta(delta));
             }
@@ -374,12 +402,21 @@ fn replayed<'a>(boot: &'a mut Boot, variant: &Value, look: Look) -> (Replay<'a>,
         // The recorded first call starts at its block's stop, a later one after the one before
         // it; Ryuzi starts them once the reply ended.
         let mut free = 0;
+        replay
+            .records
+            .push(Record::Message(Message::AssistantBlocks(blocks)));
         for (stopped, call) in calls {
             replay.take(Event::Running(call.id.clone()));
             let length = if call.name == "Bash" { PING } else { 50 };
             free = (free.max(stopped) + length).max(replay.ms + 1);
             replay.until(free);
-            replay.take(answered(&call));
+            let answered = answered(&call);
+            if let Event::Answered { called, .. } = &answered {
+                let result = Content::ToolResult(called.result.clone());
+                let result = Message::UserBlocks(vec![result]);
+                replay.records.push(Record::Message(result));
+            }
+            replay.take(answered);
             before = replay.ms;
         }
     }
@@ -483,6 +520,31 @@ fn the_classic_renderer_counts_thinking_with_reads_and_draws_commands_apart() {
 #[test]
 fn the_screen_reader_counts_thinking_with_reads_and_reads_commands_apart() {
     main_replays("reader-worded");
+}
+
+/// The records of each recorded script give the entries it left as it ran.
+#[test]
+fn each_recorded_scripts_records_give_its_entries() {
+    use super::one_transcript::compared;
+    for name in [
+        "main-silent",
+        "main-worded",
+        "main-mixed",
+        "main-long",
+        "view-silent",
+        "view-worded",
+        "view-mixed",
+        "mate-worded",
+    ] {
+        let mut boot = Boot::default();
+        let (replay, _) = replayed(&mut boot, variant(name), Look::Compact);
+        let mut live = compared(&replay.shell.transcript);
+        // The prompt, and the row of the Turn's end, which the records of an agent do not hold.
+        live.remove(0);
+        live.pop_if(|entry| matches!(entry, Entry::Row(_)));
+        let made = conversation::preview(&replay.records);
+        assert_eq!(compared(&made), live, "{name}");
+    }
 }
 
 /// The focus view names the calls under its row and none of the thinking.

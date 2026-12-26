@@ -420,16 +420,12 @@ macro_rules! strings {
                 summary,
                 title,
                 result,
-                loaded,
             } => {
                 $each(summary, Source::Output);
                 $each(title, Source::Output);
                 let source = source(result);
                 for row in result {
                     $each(row, source);
-                }
-                for row in loaded {
-                    $each(row, Source::Output);
                 }
             }
             Entry::Workflow {

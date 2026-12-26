@@ -60,6 +60,12 @@ pub struct CellChange {
 }
 
 impl CellChange {
+    /// The ID of the inserted cell the [`result`](Self::result) `text` names.
+    pub fn inserted(text: &str) -> Option<&str> {
+        let (id, _) = text.strip_prefix("Inserted cell ")?.split_once(" with ")?;
+        Some(id)
+    }
+
     pub fn result(&self) -> String {
         match self.operation {
             Operation::Replace => format!("Updated cell {} with {}", self.id, self.new_source),
@@ -624,6 +630,25 @@ mod tests {
 
     fn invalid(text: &str) -> Result<String, Unreadable> {
         Err(Unreadable::Invalid(text.to_owned()))
+    }
+
+    #[test]
+    fn a_result_names_the_cell_it_inserted() {
+        let change = |operation, id: &str| CellChange {
+            operation,
+            id: id.into(),
+            old_source: String::new(),
+            new_source: "x = 1 with y".into(),
+            old_cell_type: None,
+        };
+        let named = |change: CellChange| CellChange::inserted(&change.result()).map(str::to_owned);
+        assert_eq!(
+            named(change(Operation::Insert, "a1b2")),
+            Some("a1b2".into())
+        );
+        assert_eq!(named(change(Operation::Insert, "")), None);
+        assert_eq!(named(change(Operation::Replace, "a1b2")), None);
+        assert_eq!(named(change(Operation::Delete, "a1b2")), None);
     }
 
     /// fixtures/authorization/notebook-edit-print.json, readResult and invalidNotebook. The

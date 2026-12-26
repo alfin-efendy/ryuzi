@@ -7,12 +7,12 @@
 //! reply is closed by one that says none was requested (fixtures/sessions/print-killed-action.json,
 //! print-torn-record.json, esc-interrupt-resume-120x40.json).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::action::{Content, Outcome, ToolResult, ToolUse};
 use super::context::{Attachment, Count, Reading, RestoredSkills};
 use super::image::Removal;
-use super::permission::Mode;
+use super::permission::{Mode, Source};
 use super::session::{ContextAnchor, Message};
 
 /// Volume and full file ID from the open plan handle.
@@ -233,6 +233,25 @@ pub enum Record {
     },
 }
 
+/// What a journal keeps of a call's result beside the text the Model reads: by it the transcript
+/// its records give shows the call as it showed while the Session ran.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// What the tool reported of the call, or the text of the error that kept it from that.
+    pub used: Option<serde_json::Value>,
+    /// The user refused the call before it ran.
+    pub rejected: bool,
+    /// A PreToolUse hook blocked the call.
+    pub hook: bool,
+    /// The source of the rule that denied a file its command redirects.
+    pub redirection: Option<Source>,
+    /// The words the user added to his Yes.
+    pub words: Option<String>,
+}
+
+/// What a journal keeps of the results, by the IDs of their calls.
+pub type KeptResults = BTreeMap<String, Kept>;
+
 /// A Session read back from its journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reopened {
@@ -246,6 +265,8 @@ pub struct Reopened {
     pub id: Option<String>,
     /// The records as they were kept, which the transcript is drawn from.
     pub records: Vec<Record>,
+    /// What the journal keeps of the calls' results beside their records.
+    pub results: KeptResults,
     /// The Conversation History to send: the kept messages, then the repairs'.
     pub history: Vec<Message>,
     pub starts: Starts,
@@ -327,6 +348,7 @@ pub fn reopen_with_renames(records: Vec<Record>, replay: bool) -> Reopened {
         summarized_prefix,
         restored_skills,
         records,
+        results: KeptResults::new(),
         repairs,
         route,
         tasks: Vec::new(),

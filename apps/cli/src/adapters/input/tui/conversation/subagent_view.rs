@@ -9,8 +9,9 @@ use super::super::view::Laid;
 use super::running::{wrapped, Active, Call};
 use super::*;
 use crate::application::driver::launcher::{Follows, Transcript};
-use crate::application::session::Unsaved;
+use crate::application::session::ToolRecord;
 use crate::application::tools::{RecordDetail, Report};
+use crate::domain::journal::KeptResults;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -35,6 +36,8 @@ pub(super) struct Said {
     labels: Vec<String>,
     /// The change each Write or Edit made, by its call's ID.
     changes: HashMap<String, tools::Change>,
+    /// What else came with the results, as the journal of a Session keeps it.
+    results: KeptResults,
     /// When this run of a sub-agent started: at the launch, or at the message that resumed it.
     started: Instant,
     /// When the last record came: a call with no result yet runs since then.
@@ -73,6 +76,7 @@ impl Said {
             mate: false,
             labels: Vec::new(),
             changes: HashMap::new(),
+            results: KeptResults::new(),
             started,
             since: Instant::now(),
             look: spinner::read(root),
@@ -101,18 +105,29 @@ impl Said {
     }
 
     fn push(&mut self, message: &Message, detail: Option<&RecordDetail<'_>>) {
-        if let (
-            Message::UserBlocks(blocks),
-            Some(RecordDetail::Report(Report::Ran {
-                change: Some(change),
-                ..
-            })),
-        ) = (message, detail)
-        {
-            if let Some(Content::ToolResult(result)) = blocks.first() {
+        let first = match message {
+            Message::UserBlocks(blocks) => blocks.first(),
+            _ => None,
+        };
+        match (first, detail) {
+            (
+                Some(Content::ToolResult(result)),
+                Some(RecordDetail::Report(Report::Ran {
+                    change: Some(change),
+                    ..
+                })),
+            ) => {
                 self.changes
                     .insert(result.tool_use_id.clone(), change.clone());
             }
+            (Some(Content::Text(words)), Some(RecordDetail::Tool(ToolRecord::Words(id)))) => {
+                self.results.entry((*id).to_owned()).or_default().words = Some(words.clone());
+            }
+            (Some(Content::ToolResult(result)), Some(RecordDetail::Tool(record))) => {
+                self.results
+                    .insert(result.tool_use_id.clone(), record.kept());
+            }
+            _ => {}
         }
         if let Message::AssistantBlocks(blocks) = message {
             let label = format!("{} {}", self.preferences.clock(true), self.model);
@@ -146,6 +161,7 @@ impl Said {
                     for block in &blocks {
                         if let Content::ToolResult(result) = block {
                             self.changes.remove(&result.tool_use_id);
+                            self.results.remove(&result.tool_use_id);
                         }
                     }
                 }
@@ -213,16 +229,6 @@ impl Transcript for Watched {
     }
 }
 
-/// What the layout of an agent's records takes besides them ([`transcript`]).
-pub(super) struct Run<'a> {
-    /// Whether they are a teammate's, whose prompts are its mail and the lines typed to it.
-    pub(super) mate: bool,
-    pub(super) changes: &'a HashMap<String, tools::Change>,
-    /// Takes the calls with no result yet while the agent works; none once it is at rest, which
-    /// leaves them the rows of calls with no result.
-    pub(super) pending: Option<&'a mut Vec<Call>>,
-}
-
 /// The viewed agent's conversation as laid out, rebuilt when it grows, ends or, a teammate's,
 /// turns idle.
 #[derive(Default)]
@@ -279,20 +285,23 @@ impl Conversation {
         }
         let mut running = Vec::new();
         if let Some(said) = &said {
-            let recorder = Recorder::new(Box::new(Unsaved));
-            let run = Run {
-                mate,
-                changes: &said.changes,
-                pending: (!resting).then_some(&mut running),
+            let source = Replayed {
+                records: &said.records,
+                results: &said.results,
+                places: self.places.as_ref(),
+                mcp: &self.mcp,
+                flat: self.flat,
+                of: Of::Agent {
+                    changes: &said.changes,
+                    mate,
+                    works: !resting,
+                },
             };
-            let mut rows = transcript(
-                &said.records,
-                self.places.as_ref(),
-                &self.mcp,
-                &recorder,
-                &mut Vec::new(),
-                Some(run),
-            );
+            let (mut rows, calls) = transcript(source, &mut Vec::new());
+            running = calls.pending;
+            for call in &mut running {
+                call.phase = Phase::Running;
+            }
             let mut labels = said.labels.iter();
             for entry in &mut rows {
                 if let Entry::Reply { text, label } = entry {
@@ -501,6 +510,7 @@ mod tests {
             mate: true,
             labels: Vec::new(),
             changes: HashMap::new(),
+            results: KeptResults::new(),
             started: Instant::now(),
             since: Instant::now(),
             look: spinner::Look::default(),
