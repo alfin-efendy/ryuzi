@@ -1,10 +1,12 @@
 //! Ownership of the service's Windows objects.
 
-use std::fs::File;
-use std::io;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::Path;
 use std::ptr;
-use windows_sys::Win32::Foundation::{LocalFree, GENERIC_ALL};
+use windows_sys::Win32::Foundation::{LocalFree, GENERIC_ALL, GENERIC_READ, GENERIC_WRITE};
 use windows_sys::Win32::Security::Authorization::{
     GetSecurityInfo, SetSecurityInfo, SE_FILE_OBJECT,
 };
@@ -59,7 +61,7 @@ fn require_user(owner: PSID) -> io::Result<()> {
         } else {
             Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "daemon.lock belongs to another user",
+                "the file belongs to another user",
             ))
         }
     })
@@ -108,10 +110,39 @@ fn with_acl<T>(apply: impl FnOnce(PSID, *mut ACL) -> io::Result<T>) -> io::Resul
     })
 }
 
+/// Opens `path` for writing, made where it is missing, with access for the process user alone.
+/// While it is open, other processes may only do with it what `share` names.
+pub(super) fn open(path: &Path, share: u32) -> io::Result<File> {
+    const WRITE_DAC: u32 = 0x0004_0000;
+    let file = OpenOptions::new()
+        .write(true)
+        .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
+        .create(true)
+        .truncate(false)
+        .share_mode(share)
+        .open(path)?;
+    protect_lock(&file)?;
+    Ok(file)
+}
+
+/// Writes `text` to `path` through a file beside it, which nobody but the process user could open
+/// at any time.
+pub(super) fn write(path: &Path, text: &str) -> io::Result<()> {
+    let stage = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = open(&stage, 0)?;
+    let written = (file.set_len(0)).and_then(|()| file.write_all(text.as_bytes()));
+    drop(file);
+    written
+        .and_then(|()| fs::rename(&stage, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&stage);
+        })
+}
+
 pub(super) fn protect_lock(file: &File) -> io::Result<()> {
     check_owner(file)?;
     with_acl(|_, acl| {
-        // SAFETY: the open lock has WRITE_DAC and the ACL is live through SetSecurityInfo.
+        // SAFETY: the open file has WRITE_DAC and the ACL is live through SetSecurityInfo.
         let error = unsafe {
             SetSecurityInfo(
                 file.as_raw_handle(),

@@ -795,8 +795,8 @@ impl<E: Effects> Actions<E> {
         };
         task.remote = remote;
         task.kept = self.judged().entrypoint() == Entrypoint::Shell;
-        let posted = (self.board).post(board::Kind::Call, &task.description(), task.started);
-        task._posted = Some(posted);
+        let (kind, about) = (board::Kind::Call, task.description());
+        task._posted = Some(self.board.post(kind, &task.id, &about, task.started));
         self.mcp_tasks.register(task);
         text
     }

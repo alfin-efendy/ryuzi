@@ -3,9 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Seek, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -20,8 +19,9 @@ use serde_json::{json, Value};
 use super::pipe::{self, Connection, Listener};
 use super::terminal::{Frames, Terminal, INPUT, RESIZE};
 use super::{
-    fault, read_record, write_json, Accepted, Failure, Holder, Keys, Log, Profile, Unrestarted,
-    ACKNOWLEDGEMENT_WAIT, COLD_WAIT, JOB_VARIABLE, REGISTRATION_LIMIT, REGISTRATION_WAIT,
+    fault, keep_carried, read_record, write_json, Accepted, Failure, Holder, Keys, Log, Profile,
+    Unrestarted, ACKNOWLEDGEMENT_WAIT, COLD_WAIT, JOB_VARIABLE, REGISTRATION_LIMIT,
+    REGISTRATION_WAIT,
 };
 use crate::adapters::output::{journal, process};
 use crate::application::session::is_uuid;
@@ -96,9 +96,9 @@ fn ask(
 pub fn start(profile: &Profile, workspace: &Path, origin: &str) -> Result<(), Failure> {
     #[cfg(feature = "testing")]
     let _sentinel = if fault("handle") {
-        use std::os::windows::io::AsRawHandle;
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
         use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
-        let file = OpenOptions::new()
+        let file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .share_mode(0)
@@ -405,20 +405,8 @@ pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
 /// Opens `path` as the service's lock: for writing, with other processes allowed only to read it.
 /// `None` when another process holds it so.
 fn hold(path: &Path) -> io::Result<Option<File>> {
-    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
-    const WRITE_DAC: u32 = 0x0004_0000;
-    let opened = OpenOptions::new()
-        .write(true)
-        .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
-        .create(true)
-        .truncate(false)
-        .share_mode(FILE_SHARE_READ)
-        .open(path);
-    match opened {
-        Ok(file) => {
-            super::private::protect_lock(&file)?;
-            Ok(Some(file))
-        }
+    match super::private::open(path, FILE_SHARE_READ) {
+        Ok(file) => Ok(Some(file)),
         Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
         Err(error) => Err(error),
     }
@@ -772,6 +760,15 @@ impl Service {
                 };
                 return refuse(&mut connection, "ETAKEN", &error);
             }
+        }
+        // What the person set in the shell is kept nowhere else: not in the job's record, the
+        // roster, the log or the arguments of a process.
+        let kept =
+            (launch.carried.as_ref()).map(|carried| keep_carried(&self.profile, &short, carried));
+        if let Some(Err(error)) = kept {
+            self.give_up_job(&short, earlier.as_ref());
+            let error = format!("its job could not be written: {error}");
+            return refuse(&mut connection, "EJOB", &error);
         }
         let arguments = launch.arguments();
         let arguments = match &earlier {
@@ -2167,6 +2164,7 @@ mod tests {
             source: crate::domain::background::Source::Shell,
             resumed: None,
             handed: None,
+            carried: None,
         }
     }
 

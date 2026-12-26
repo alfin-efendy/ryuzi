@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::super::mcp_task::StoppedByPerson;
-use super::super::monitor;
+use super::super::{left_behind, monitor};
 use super::{Agents, State, Stop};
 
 /// What the Model is told of a run the person stopped from its row, before its element: Ryuzi's
@@ -35,6 +35,10 @@ pub struct Watch {
     pub(super) call: String,
     /// The call that resumes the run, when it keeps a journal.
     pub(super) resume: Option<String>,
+    /// The same as the reference writes it where a Session is told of a run that ended with the
+    /// shell it was moved out of (fixtures/background/slash-background-state-120x40.json,
+    /// `work-stops`).
+    pub(super) resume_elsewhere: Option<String>,
     /// What stops the run's script.
     pub(super) stop: Stop,
     /// Set once the run's outcome is decided: by its script's end, or by a stop before it.
@@ -71,6 +75,7 @@ impl Watch {
             agents: None,
             call: String::new(),
             resume: None,
+            resume_elsewhere: None,
             stop: Stop::default(),
             decided: Arc::new(AtomicBool::new(state != State::Running)),
             exited: Arc::new(AtomicBool::new(state != State::Running)),
@@ -92,9 +97,16 @@ impl Watch {
         self.started
     }
 
-    /// What its meta says it does.
-    pub fn about(&self) -> &str {
-        &self.description
+    /// The run as work that ends with its shell.
+    pub fn work(&self) -> left_behind::Work {
+        left_behind::Work {
+            kind: left_behind::Kind::Workflow {
+                run: self.id.clone(),
+                resume: self.resume_elsewhere.clone(),
+            },
+            id: self.task.clone(),
+            about: self.description.clone(),
+        }
     }
 
     /// When the run ended.

@@ -252,6 +252,11 @@ pub trait Journal: Send {
         Ok(())
     }
 
+    /// Keeps `tasks`, another Session's, as this one's.
+    fn keep_tasks(&mut self, _tasks: &[serde_json::Value]) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Leaves out of a fork's copy, not yet kept, the reply that ended in calls with no result.
     fn forget_unanswered(&mut self) {}
 }
@@ -627,6 +632,11 @@ impl Recorder {
     pub fn resume_unanswered(&mut self) {
         self.journal.forget_unanswered();
         self.owed.clear();
+    }
+
+    /// Keeps the task list a shell handed over with the Session.
+    pub fn keep_tasks(&mut self, tasks: &[serde_json::Value]) -> Result<(), String> {
+        self.journal.keep_tasks(tasks)
     }
 
     /// Keeps a fork's copy now, so that a Session handed over can be opened again before its

@@ -120,12 +120,10 @@ impl Workflows {
         seen
     }
 
-    /// The running workflows, with when each started and what it does.
-    pub(super) fn running(&self) -> impl Iterator<Item = (Instant, &str)> {
-        let running = self.runs.iter().map(|run| &run.watch);
-        running
-            .filter(|watch| watch.state() == State::Running)
-            .map(|watch| (watch.since(), watch.about()))
+    /// The running workflows.
+    pub(super) fn running(&self) -> impl Iterator<Item = &Watch> {
+        let runs = self.runs.iter().map(|run| &run.watch);
+        runs.filter(|watch| watch.state() == State::Running)
     }
 
     /// Takes up the runs launched since it last looked.

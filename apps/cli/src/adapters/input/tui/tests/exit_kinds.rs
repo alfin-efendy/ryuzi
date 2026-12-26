@@ -648,6 +648,12 @@ fn the_second_choice_hands_the_session_over() {
         assert!(resumed.copy && resumed.from == "session");
         assert_eq!(launch.prompt, None);
         assert_eq!(launch.handed.as_ref().unwrap().intent, "Run it.");
+        // slash-background-state-120x40.json, `work-stops`: what is told of the work there.
+        let ended = &launch.carried.as_ref().unwrap().ended;
+        let told: Vec<_> = (ended.iter())
+            .map(|told| (told.texts.len(), told.asks))
+            .collect();
+        assert_eq!(told, [(1, true), (2, false)], "{ended:?}");
         ASKED.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(()))
     }

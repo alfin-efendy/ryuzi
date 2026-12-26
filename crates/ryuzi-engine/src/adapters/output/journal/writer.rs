@@ -813,6 +813,18 @@ impl Writer {
             .cloned()
     }
 
+    /// Writes `tasks` to files of this Session's, taking its lock as its first record would.
+    pub(super) fn copy_tasks(&mut self, tasks: &[Value]) -> io::Result<()> {
+        self.own_new()?;
+        // An ID names a file.
+        let named = |task: &&Value| {
+            let id = task["id"].as_str().unwrap_or_default();
+            !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit())
+        };
+        let mut tasks = tasks.iter().filter(named);
+        tasks.try_for_each(|task| self.save_task(task, false))
+    }
+
     fn save_task(&self, task: &Value, create: bool) -> io::Result<()> {
         let Some(profile) = profile_of(&self.journal) else {
             return Ok(());
@@ -1272,6 +1284,27 @@ mod tests {
         writer.save_task(&task("deleted"), false).unwrap();
         fs::create_dir_all(scratch.0.join("tasks/s1/1.json")).unwrap();
         assert!(writer.save_task(&task("deleted"), false).is_err());
+    }
+
+    /// slash-background-state-120x40.json, `left`: a handed-over list is the new Session's own.
+    #[test]
+    fn a_copied_task_list_is_read_with_the_session_and_names_no_other_file() {
+        let scratch = Scratch::new("task-copy");
+        let mut writer = writer(&scratch);
+        let task = |id: &str| json!({"id": id, "subject": "Write", "status": "in_progress"});
+        writer
+            .copy_tasks(&[task("2"), task("../3"), task(""), json!(4)])
+            .unwrap();
+        let folder = scratch.0.join("tasks/s1");
+        let kept = fs::read_to_string(folder.join("2.json")).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), task("2"));
+        let mut names: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, [".lock", "2.json"]);
+        assert!(!scratch.0.join("tasks/3.json").exists());
     }
 
     /// A line cut in the middle, with or without a garbage tail, is skipped and kept; the next

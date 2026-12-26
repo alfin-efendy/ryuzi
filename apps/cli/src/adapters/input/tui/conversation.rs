@@ -90,6 +90,7 @@ use crate::application::tools::{
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::background::Carried;
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary, SavedMode};
 use crate::domain::model::ModelRef;
@@ -230,6 +231,10 @@ pub struct Conversation {
     job_reports: job::JobReports,
     /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
+    /// The additional folders of the settings, which every Session of the Workspace has.
+    pub(super) settings_folders: Vec<std::path::PathBuf>,
+    /// What the shell that handed this Session over sent along and is not used up.
+    pub(super) carried: Option<Carried>,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -1659,6 +1664,8 @@ impl Conversation {
             },
             job_reports: Default::default(),
             relaunch: Vec::new(),
+            settings_folders: Vec::new(),
+            carried: None,
             chat,
             memory: Default::default(),
             effort: Effort::default(),

@@ -1,4 +1,4 @@
-use super::super::background_exit::{self, Choice, Kind, Work};
+use super::super::background_exit::{self, Choice};
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, worktree_exit, Input};
@@ -11,6 +11,7 @@ use crate::adapters::output::workflow::records;
 use crate::application::driver::launcher::{
     Asked, ChildRequest, Handed, Keep, Nesting, Transcript,
 };
+use crate::application::tools::left_behind::{Kind, Work};
 use crate::application::tools::mcp_task::{is_moved_call, McpRow};
 use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
@@ -69,30 +70,42 @@ impl Conversation {
     /// (exit-dialog-kinds-120x40.json): what runs in the background, not what a call of the
     /// running Turn waits for (agent-front, call-keys).
     pub(super) fn ending_work(&self) -> Vec<Work> {
+        let work = |kind, id: &str, about: &str| Work {
+            kind,
+            id: id.to_owned(),
+            about: about.to_owned(),
+        };
         let posted = self.board.tasks();
         let posted = posted.iter().map(|task| {
             let kind = match task.kind {
-                tools::board::Kind::Command => Kind::Shell,
+                tools::board::Kind::Command => Kind::Command,
                 tools::board::Kind::Monitor => Kind::Monitor,
                 tools::board::Kind::Call => Kind::Call,
             };
-            (task.started, Work::task(kind, &task.description))
+            (task.started, work(kind, &task.id, &task.description))
         });
         let agents = (self.agents.active.iter())
             .filter(|agent| !self.agents.awaited.contains(&agent.task.id))
-            .map(|agent| &agent.shell)
-            .map(|agent| (agent.started, Work::task(Kind::Agent, &agent.description)));
+            .map(|tools::Background { task, shell, .. }| {
+                let agent = work(Kind::Agent, &task.id, &shell.description);
+                (shell.started, agent)
+            });
         // A teammate that waits for mail does no work.
         let mates = self.agents.mates.team.members();
-        let mates = (mates.iter().filter(|mate| !mate.idle))
-            .map(|mate| (mate.started, Work::task(Kind::Teammate, &mate.description)));
+        let mates = (mates.iter().filter(|mate| !mate.idle)).map(|mate| {
+            let member = work(Kind::Teammate, &mate.task, &mate.description);
+            (mate.started, member)
+        });
         let runs = self.workflows.running();
-        let runs = runs.map(|(started, about)| (started, Work::task(Kind::Workflow, about)));
+        let runs = runs.map(|run| (run.since(), run.work()));
         let tasks = posted.chain(agents).chain(mates).chain(runs);
         let zone = &crate::adapters::output::process::local_offset_ms;
         let now = crate::adapters::output::process::now_ms() as i64;
         let jobs = tools::judged(&self.judgement).ending_jobs(now, zone);
-        let jobs = jobs.iter().map(|job| Work::job(&job.schedule, &job.prompt));
+        let jobs = jobs.into_iter().map(|job| {
+            let schedule = job.schedule;
+            work(Kind::Job { schedule }, "", &job.prompt)
+        });
         background_exit::listed(tasks.collect(), jobs.collect())
     }
 
@@ -115,6 +128,7 @@ impl Conversation {
         if work.is_empty() {
             return false;
         }
+        let work = work.iter().map(background_exit::Work::of).collect();
         let dialog = background_exit::Dialog::open(work, asked, typed, self.can_move());
         self.panel = Some(Panel::BackgroundExit(dialog));
         true

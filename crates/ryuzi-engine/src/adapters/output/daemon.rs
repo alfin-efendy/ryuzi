@@ -35,6 +35,7 @@ use serde_json::Value;
 
 use super::{files, history, journal, process};
 use crate::application::tools::messaging::{Own, Peers};
+use crate::domain::background::Carried;
 use crate::domain::cross_session::{self, Inbound, PeerSession};
 use crate::domain::peer::Unsent;
 use crate::domain::permission::Mode;
@@ -886,6 +887,46 @@ pub fn kept_wake_up(job: &str) -> Option<Pending> {
     })
 }
 
+/// The file of a job's folder that holds what the shell that handed its Session over sent along
+/// with the conversation. Only the user has access to it, and it bears the profile's seal: what
+/// another program wrote there grants the Session nothing (ADR 0089).
+const CARRIED: &str = "carried.json";
+/// The most of it that is read. It came as one line of the control pipe, which is shorter.
+const CARRIED_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// What is sealed of `carried` for the job `job`.
+fn carried_seal(keys: &Keys, job: &str, carried: &Value) -> String {
+    keys.seal(job, &format!("carried {carried}"))
+}
+
+/// Keeps `carried` in the folder of the job `job`: the service as it takes the Session, then the
+/// Session's own process without what it has used.
+pub fn keep_carried(profile: &Profile, job: &str, carried: &Carried) -> io::Result<()> {
+    let value = carried.to_json();
+    let seal = carried_seal(&Keys::load(profile)?, job, &value);
+    let record = serde_json::json!({"carried": value, "seal": seal});
+    write_private(&profile.job(job).join(CARRIED), &format!("{record}\n"))
+}
+
+/// What the folder of the job `job` keeps of what a shell sent along.
+pub fn carried(profile: &Profile, job: &str) -> Option<Carried> {
+    let record = read_record(&profile.job(job).join(CARRIED), CARRIED_LIMIT)?;
+    let value = &record["carried"];
+    let seal = carried_seal(&Keys::load(profile).ok()?, job, value);
+    (record["seal"] == seal)
+        .then(|| Carried::from_json(value))
+        .flatten()
+}
+
+#[cfg(windows)]
+use private::write as write_private;
+
+/// There is no background service, and so no job, on this platform.
+#[cfg(not(windows))]
+fn write_private(_: &Path, _: &str) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Rewrites the record of the job `job` of the Session `session_id` as `change` leaves it at
 /// the time it is given, which becomes the time of update. The Session's own process writes
 /// while it runs (ADR 0089, "One writer"). A missing, invalid or unrelated job is left
@@ -1344,6 +1385,39 @@ mod tests {
             nonce: String::new(),
             control: control.into(),
         }
+    }
+
+    /// Only the user may read what a shell handed over, and a record that another program changed,
+    /// or that is another job's, grants nothing.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_shell_handed_over_is_private_and_sealed() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("carried");
+        let profile = Profile::at(&scratch.0);
+        let carried = Carried {
+            folders: vec!["D:\\notes".into()],
+            tasks: vec![serde_json::json!({"id": "1", "order": 1.5})],
+            ..Default::default()
+        };
+        let [file, other] = ["0c12c12c", "1c12c12c"].map(|job| {
+            fs::create_dir_all(profile.job(job)).unwrap();
+            profile.job(job).join(CARRIED)
+        });
+        let read = |job: &str| super::carried(&profile, job);
+        assert_eq!(read("0c12c12c"), None);
+        for carried in [&carried, &Carried::default(), &carried] {
+            keep_carried(&profile, "0c12c12c", carried).unwrap();
+            private::check_private(&fs::File::open(&file).unwrap());
+            assert_eq!(read("0c12c12c").as_ref(), Some(carried));
+        }
+        let files = fs::read_dir(profile.job("0c12c12c")).unwrap();
+        assert_eq!(files.count(), 1, "no staged file is left");
+        fs::copy(&file, &other).unwrap();
+        assert_eq!(read("1c12c12c"), None);
+        let written = fs::read_to_string(&file).unwrap();
+        fs::write(&file, written.replace("notes", "all")).unwrap();
+        assert_eq!(read("0c12c12c"), None);
     }
 
     /// A changed permission mode is the Session's own word only with the seal of this profile for

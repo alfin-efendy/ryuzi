@@ -167,6 +167,7 @@ fn left_waits_for_a_reply_but_not_for_its_words() {
     let launch = asked_for(&mut shell);
     assert_eq!(launch.prompt, None);
     assert!(!asks_again(&launch));
+    assert_eq!(launch.carried.as_ref().unwrap().words, None);
     assert_eq!(named(&launch), ("HELD_PROMPT", Some("The reply.")));
     assert_eq!(provider.requests().len(), 1);
 
@@ -176,12 +177,46 @@ fn left_waits_for_a_reply_but_not_for_its_words() {
     shell.key(Key::Left);
     let launch = asked_for(&mut shell);
     assert!(asks_again(&launch));
+    let words = launch.carried.as_ref().unwrap().words.as_deref();
+    assert_eq!(words, Some("The reply."));
     assert_eq!(named(&launch).0, "TEXT_PROMPT");
     assert_eq!(told(&shell), [waits()], "nothing was waited for");
     // The service refused the Session: its Turn goes on here.
     (0..2).for_each(|_| release.send(()).unwrap());
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(provider.requests().len(), 2);
+}
+
+/// slash-background-state-120x40.json, `rule` and `folder`: the rules and folders of the Session
+/// go along, and those of the settings do not.
+#[test]
+fn what_the_person_set_for_the_session_goes_along() {
+    use permission::Kind;
+    let mut boot = Boot::default();
+    let (mut shell, record, release) = calling(&mut boot);
+    release.store(true, Ordering::SeqCst);
+    shell.prompt("TOOL_PROMPT");
+    let rule = |text: &str| Rule::parse(text).unwrap();
+    let (notes, fetch) = (rule("Read(//d/notes/**)"), rule("WebFetch"));
+    let mut judged = crate::application::tools::judged(&record.judgement);
+    for (kind, rule, source) in [
+        (Kind::Allow, notes.clone(), Source::Session),
+        (Kind::Allow, rule("WebSearch"), Source::Local),
+        (Kind::Deny, fetch.clone(), Source::Session),
+    ] {
+        judged.policy.add(kind, rule, source);
+    }
+    for folder in [r"D:\set", r"D:\added"] {
+        judged.places.add(folder.into());
+    }
+    drop(judged);
+    shell.conversation.settings_folders = vec![r"D:\set".into()];
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    let carried = launch.carried.unwrap();
+    assert_eq!((carried.allow, carried.deny), (vec![notes], vec![fetch]));
+    assert_eq!(carried.folders, [r"D:\added"]);
+    assert_eq!((carried.words, carried.ended), (None, vec![]));
 }
 
 /// `shell-tool` of the first fixture: a running call is waited for, and the shell sends no

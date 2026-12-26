@@ -1264,6 +1264,7 @@ fn dispatch(
         source: Source::View,
         resumed: None,
         handed: None,
+        carried: None,
     };
     let row = Row {
         short: launch.short().to_owned(),

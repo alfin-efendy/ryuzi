@@ -524,7 +524,7 @@ impl<E: Effects> Actions<E> {
                     None => board::Kind::Command,
                 };
                 self.tasks.push(Started {
-                    _posted: self.board.post(kind, description, started),
+                    _posted: self.board.post(kind, &task.id, description, started),
                     shell: RunningShell {
                         id: task.id.clone(),
                         description: description.to_owned(),

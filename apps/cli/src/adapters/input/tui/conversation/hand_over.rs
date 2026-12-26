@@ -8,11 +8,12 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use super::super::background_exit::{not_moved, Asked};
+use super::super::background_exit::{self, not_moved, Asked};
 use super::list_agents::CAVEAT;
 use super::*;
 use crate::adapters::input::cli;
-use crate::adapters::output::daemon;
+use crate::adapters::output::{daemon, workflow::records};
+use crate::application::tools::left_behind;
 use crate::domain::background::{self, Handed, Launch, Resumed, Source, REPLY_ON_RESUME};
 
 /// The handoff's progress row (slash-background-120x40.json, `expected.handoffProgress`).
@@ -44,10 +45,11 @@ enum Asker {
 }
 
 /// A handoff the service has not answered yet: who asked for it, when it began, the id of the
-/// Session it asks for and the service's answer.
+/// Session it asks for, its short id and the service's answer.
 pub(super) struct Backgrounding {
     asker: Asker,
     started: Instant,
+    session: String,
     short: String,
     answer: Receiver<Result<Held, String>>,
 }
@@ -234,7 +236,7 @@ impl Conversation {
     fn hand_over(&mut self, asker: Asker, prompt: &str, session: &str, workspace: &Path) {
         let kept = self.keep_local_commands();
         let launch = self.handed_launch(&asker, prompt, session, workspace);
-        let short = launch.short().to_owned();
+        let (session, short) = (launch.session_id.clone(), launch.short().to_owned());
         let (sender, answer) = mpsc::channel();
         let service = self.service;
         thread::spawn(move || {
@@ -244,6 +246,7 @@ impl Conversation {
         self.panel = Some(Panel::Backgrounding(Backgrounding {
             asker,
             started: Instant::now(),
+            session,
             short,
             answer,
         }));
@@ -262,10 +265,10 @@ impl Conversation {
     }
 
     /// The request that hands the Session `session` in `workspace` over as a copy, or, where it
-    /// holds nothing yet, asks for a new one: the launch's options with the Model or Combo and the
-    /// permission mode the shell has now, during a Turn the request to answer it again, and
-    /// `prompt`. One given with `/background` takes the Turn's place; one that waited for the Turn
-    /// follows it.
+    /// holds nothing yet, asks for a new one: the launch's options with the effort level the
+    /// person chose, the Model or Combo and the permission mode the shell has now, during a Turn
+    /// the request to answer it again, what goes along ([`Self::carried`]) and `prompt`. One given
+    /// with `/background` takes the Turn's place; one that waited for the Turn follows it.
     fn handed_launch(
         &self,
         asker: &Asker,
@@ -274,7 +277,12 @@ impl Conversation {
         workspace: &Path,
     ) -> Launch {
         let given = matches!(asker, Asker::Command(_)) && !prompt.is_empty();
-        let mut options = self.relaunch.clone();
+        let effort =
+            (self.chat.active()).and_then(|model| self.effort.selected(&model.provider, &model.id));
+        let mut options: Vec<String> = (effort.into_iter())
+            .flat_map(|level| ["--effort".to_owned(), level])
+            .chain(self.relaunch.iter().cloned())
+            .collect();
         let model = (self.chat.combo_name().map(str::to_owned))
             .or_else(|| self.chat.active().map(|model| model.qualified()));
         if let Some(model) = model {
@@ -324,6 +332,63 @@ impl Conversation {
                 copy: true,
             }),
             handed,
+            carried: Some(self.carried(matches!(asker, Asker::Left))),
+        }
+    }
+
+    /// What goes along with the conversation: the rules and folders of the Session, and what is
+    /// told of the work that ends here. Only Left takes the task list and the words of a reply
+    /// that had come (slash-background-state-120x40.json, `tasks`, `cut` and `left`;
+    /// agent-view-leaving-120x40.json, `words`).
+    fn carried(&self, left: bool) -> Carried {
+        let ended = left_behind::ended(&self.ending_work());
+        let judged = tools::judged(&self.judgement);
+        let rules = |kind| {
+            (judged.policy.rules(kind).iter())
+                .filter(|(_, source)| *source == permission::Source::Session)
+                .map(|(rule, _)| rule.clone())
+                .collect()
+        };
+        let folders = judged.places.additional().iter();
+        Carried {
+            allow: rules(permission::Kind::Allow),
+            deny: rules(permission::Kind::Deny),
+            // The settings give the Session theirs.
+            folders: (folders.filter(|folder| !self.settings_folders.contains(folder)))
+                .filter_map(|folder| folder.to_str().map(str::to_owned))
+                .collect(),
+            tasks: match left {
+                true => judged.tasks().to_vec(),
+                false => Vec::new(),
+            },
+            words: self.unrecorded_words().filter(|_| left),
+            ended,
+        }
+    }
+
+    /// The words that have come of a reply no record holds yet.
+    fn unrecorded_words(&self) -> Option<String> {
+        let running = self.running.as_ref()?;
+        let log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+        let said = format!("{}{}", running.reply, running.block);
+        left_behind::words(super::submit::unrecorded(
+            &said,
+            &journal::history(&log.records),
+        ))
+    }
+
+    /// Leaves the Session `session` what the agents of the workflow runs among `ended` gave, for
+    /// the call that resumes a run there. The reference links the runs' folders.
+    fn leave_runs(&self, ended: &[left_behind::Work], session: &str) {
+        let Some(journal) = self.journal.as_ref().and_then(transcript_path) else {
+            return;
+        };
+        let (from, to) = (journal.with_extension(""), journal.with_file_name(session));
+        for work in ended {
+            if let left_behind::Kind::Workflow { run, .. } = &work.kind {
+                // A run without its journal cannot be resumed, which the call then says.
+                let _ = records::copy_journal(&from, &to, run);
+            }
         }
     }
 
@@ -363,10 +428,13 @@ impl Conversation {
             }
         };
         // Nothing that runs here goes with the Session. The end of the Turn already stops some.
-        let stopped = not_moved(&self.ending_work());
+        let ended = self.ending_work();
         self.turns.handed_over();
         self.leave_work();
+        self.leave_runs(&ended, &handoff.session);
         drop(held);
+        let ended: Vec<_> = ended.iter().map(background_exit::Work::of).collect();
+        let stopped = not_moved(&ended);
         let block = |stopped: Option<String>| {
             let mut block = cli::background::block(&handoff.short, false, None);
             block.extend(stopped.map(|line| line + "\n"));
@@ -377,6 +445,24 @@ impl Conversation {
             Asker::Command(_) => block(None),
             Asker::Exit(_) => block(stopped),
         })
+    }
+
+    /// Takes `carried` along, what is not used up yet of what the shell that handed this Session
+    /// over sent.
+    pub(in super::super) fn take_along(&mut self, carried: Carried) {
+        self.carried = Some(carried);
+        self.keep_carried();
+    }
+
+    /// Keeps in the job's folder what a restart of this Session takes along too.
+    pub(super) fn keep_carried(&self) {
+        let (Some(job), Some(carried)) = (&self.job, &self.carried) else {
+            return;
+        };
+        if let Some(profile) = daemon::Profile::current() {
+            // A file left as it was gives a restarted Session again what it had.
+            let _ = daemon::keep_carried(&profile, job, carried);
+        }
     }
 
     /// Keeps a handed-over Session's copy of the conversation at once, bound to where its
