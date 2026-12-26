@@ -1,10 +1,18 @@
 //! `/batch <instruction>`, a bundled prompt command only the user starts
-//! (fixtures/background/batch-command-print.json; chunk-q28p4etq.js, `name:"batch"`, with
+//! (fixtures/background/batch-command-print.json, batch-command-120x40.json; chunk-q28p4etq.js, `name:"batch"`, with
 //! `userInvocable` true and `disableModelInvocation` true). Its name, its argument and the facts
 //! of what it asks for are the comparator's; every sentence is Ryuzi's own (ADR 0025, ADR 0079).
 
 /// The command's name.
 pub const NAME: &str = "batch";
+
+/// What the menu and /help say of it (fixtures/background/batch-command-120x40.json).
+pub const DESCRIPTION: &str = "Plan a large change; background agents each open a PR";
+
+/// What a filter of the menu searches, by the words the recorded filters list /batch for
+/// (fixtures/discovery/filter-tie-order-classic-120x40.json); no person reads it.
+pub const SEARCHED: &str = "Research and plan a large change, then execute it in parallel across \
+isolated worktree agents that each open a PR";
 
 /// The fewest and the most units the change is split into (chunk-q28p4etq.js, `Ht` and `Wt`).
 pub const FEWEST: usize = 5;

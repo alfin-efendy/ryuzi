@@ -4,7 +4,8 @@
 //! dismissal and negative paths, user and project commands, the @ list outside and inside git,
 //! and both renderers.
 //!
-//! Ryuzi ships only /debug (terminal/debug-command-120x40.json) and /loop among the bundled skills.
+//! Ryuzi ships only /batch (background/batch-command-120x40.json), /debug
+//! (terminal/debug-command-120x40.json) and /loop among the bundled skills.
 //! Its lists omit the other bundled rows, and its description column follows the fixtures'
 //! rule from its own commands (23 cells,
 //! from /auto-mode-setup and /team-onboarding). Rows that depend on an Active Model are blank
@@ -90,7 +91,7 @@ fn composer_rows(size: (usize, usize), draft: &str) -> Vec<(usize, String)> {
 }
 
 /// Ryuzi's built-in rows as the menu lists them, with their descriptions.
-const BUILT_INS: [(&str, &str); 66] = [
+const BUILT_INS: [(&str, &str); 67] = [
     ("/add-dir", "Add a working directory"),
     ("/auto-mode-setup", "Teach auto mode about your environment"),
     (
@@ -193,6 +194,10 @@ const BUILT_INS: [(&str, &str); 66] = [
     ),
     ("/usage", "Show session cost, plan usage, and activity stats"),
     ("/workflows", "Browse running and completed workflows"),
+    (
+        "/batch",
+        "Plan a large change; background agents each open a PR",
+    ),
     ("/debug", "Turn on debug logging and investigate problems"),
     // The bundled workflow (F12 R79), tagged as the recorded menus tag it.
     (
@@ -2456,8 +2461,11 @@ fn menu_keys(size: (usize, usize)) {
     let all = built_in(&every_built_in());
     let unfiltered = |selected| window(&blocks(&all, selected, COLUMN, width), selected, bottom);
     let armed = vec![(bottom, ending_at(ESC_HINT, width - 2))];
-    // '/h' lists /help, /hooks and /theme first, as the fixture's rows do.
-    let h = entries(&["/help", "/hooks", "/theme"], Some(0), COLUMN);
+    // '/h' lists /help, /hooks and /theme first, as the fixture's rows do; /batch is next, and
+    // the two rows of /deep-research no longer fit.
+    let listed = entries(&["/help", "/hooks", "/theme", "/batch"], Some(0), COLUMN);
+    let mut h = blank(bottom - 4..=bottom - 4);
+    h.extend(from(bottom - 3, &listed));
     let none = vec![(bottom, "  No commands match \"/hello\"".to_string())];
     let script: Vec<(Step, Option<Checked>)> = vec![
         (composer(), None),
@@ -2500,7 +2508,7 @@ fn menu_keys(size: (usize, usize)) {
             text("reopened", "he"),
             Some((with_draft(he(Some(0)), "/he"), 5)),
         ),
-        (keys("h", &["Backspace"]), Some((from(bottom - 4, &h), 4))),
+        (keys("h", &["Backspace"]), Some((h, 4))),
         (
             keys("lone slash", &["Backspace"]),
             Some((with_draft(unfiltered(Some(0)), "/"), 3)),

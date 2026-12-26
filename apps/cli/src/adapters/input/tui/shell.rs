@@ -43,10 +43,13 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{clipboard, commands, daemon, history, process, profile, settings};
+use crate::adapters::output::{
+    clipboard, commands, daemon, files, history, process, profile, settings,
+};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
+use crate::domain::batch;
 use crate::domain::command::Catalog;
 use crate::domain::looping;
 use crate::domain::permission::{self, Mode, Source};
@@ -1687,7 +1690,7 @@ impl Shell<'_> {
                 // The bundled prompt commands, which have no file.
                 Effect::SubmitCommand(invocation) if invocation.command.file.is_none() => {
                     match invocation.command.name.as_str() {
-                        looping::NAME => self.run_loop(invocation, now),
+                        batch::NAME | looping::NAME => self.run_bundled(invocation, now),
                         _ => self.debug(invocation, now),
                     }
                 }
@@ -2027,12 +2030,23 @@ impl Shell<'_> {
     }
 
     /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
-    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json).
-    fn run_loop(&mut self, invocation: Invocation, now: Instant) {
-        let persistent = self.conversation.persistent_loops();
-        let tasks = || self.conversation.loop_tasks();
-        let body = looping::expansion(&invocation.args, persistent, tasks);
-        let metadata = commands::tags(looping::NAME, &invocation.args);
+    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json), and /batch, whose
+    /// prompt depends on whether the folder the Session works in is in a git repository
+    /// (batch-command-120x40.json).
+    fn run_bundled(&mut self, invocation: Invocation, now: Instant) {
+        let body = match invocation.command.name.as_str() {
+            batch::NAME => {
+                let folder = self.conversation.moved_folder();
+                let folder = folder.as_deref().unwrap_or(&self.workspace);
+                batch::expansion(&invocation.args, files::repository_root(folder).is_some())
+            }
+            _ => {
+                let persistent = self.conversation.persistent_loops();
+                let tasks = || self.conversation.loop_tasks();
+                looping::expansion(&invocation.args, persistent, tasks)
+            }
+        };
+        let metadata = commands::tags(&invocation.command.name, &invocation.args);
         self.begin_submission();
         self.conversation
             .submit_command(invocation, metadata, body, now, &mut self.transcript);
@@ -3387,6 +3401,8 @@ impl Shell<'_> {
                 // or treating it as a prompt for the model.
                 Effect::Login { line, .. } if line == "/login" => line.clone(),
                 Effect::Background { line, .. } => line.clone(),
+                // fixtures/background/batch-command-120x40.json, busy.
+                Effect::SubmitCommand(invocation) => invocation.line.clone(),
                 _ => continue,
             };
             queued = true;

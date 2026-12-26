@@ -1382,10 +1382,11 @@ mod tests {
             .collect();
         let config = names.iter().position(|name| *name == "/config").unwrap();
         names.insert(config + 1, "/connect");
-        // The bundled /debug skill, which Ryuzi ships, sorts first among the prompt commands
-        // (fixtures/terminal/debug-command-120x40.json).
+        // The bundled /batch and /debug skills, which Ryuzi ships, sort first among the prompt
+        // commands (fixtures/background/batch-command-120x40.json,
+        // terminal/debug-command-120x40.json).
         let init = names.iter().position(|name| *name == "/init").unwrap();
-        names.insert(init, "/debug");
+        names.splice(init..init, ["/batch", "/debug"]);
         // So does /loop, after /insights (fixtures/discovery/menu-window-and-long-names-120x40.json).
         let statusline = names
             .iter()

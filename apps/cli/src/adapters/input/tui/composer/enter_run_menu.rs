@@ -222,7 +222,9 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
-            _ if command.file.is_some() || matches!(command.name.as_str(), "debug" | "loop") => {
+            _ if command.file.is_some()
+                || matches!(command.name.as_str(), "batch" | "debug" | "loop") =>
+            {
                 Effect::SubmitCommand(Invocation {
                     command: command.clone(),
                     args: args.to_owned(),

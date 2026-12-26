@@ -1,6 +1,7 @@
 //! Fullscreen slash submissions, including the history effects sent to the shell loop.
 use super::*;
 use crate::adapters::output::catalog::Effort;
+use crate::domain::batch;
 use serde_json::{json, Value};
 
 pub(super) fn launch<'a>(boot: &'a mut Boot, provider: &Arc<Recording>) -> Shell<'a> {
@@ -282,4 +283,156 @@ fn slash_args_masking_and_history_120x40() {
         assert_eq!(shell.exit(WIDTH).code, 0);
         assert!(provider.requests().is_empty());
     }
+}
+
+pub(super) fn batch_recording(case: &str) -> Value {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/background/batch-command-120x40.json"
+    ))
+    .unwrap();
+    let case = data["cases"][case].clone();
+    assert!(case.is_object());
+    case
+}
+
+/// A folder as `case` had it: a git repository, or one in none.
+fn batch_folder(name: &str, case: &Value) -> Scratch {
+    let folder = Scratch::new(&format!("batch-{name}"));
+    if case["repository"] == true {
+        std::fs::create_dir_all(folder.0.join(".git")).unwrap();
+    }
+    folder
+}
+
+/// The transcript and the composer of `step`, whose header and start-up rows are Ryuzi's own.
+fn batch_rows(shell: &Shell, step: &Value) {
+    let mut expected = vec![String::new(); HEIGHT];
+    update(&mut expected, &step["rows"]);
+    let screen = shell.screen();
+    for row in (5..35).chain(36..39) {
+        // The running Turn's row moves.
+        if expected[row] != "{spinner}" {
+            assert_eq!(screen[row], expected[row], "{} row {row}", step["label"]);
+        }
+    }
+}
+
+/// The message of a `/batch` the case sent: the recorded tags, and what print mode sends for it.
+fn batch_message(message: &Message, line: &str, tags: &Value, expansion: &str) {
+    assert_eq!(
+        message,
+        &Message::ExpandedPrompt {
+            line: line.into(),
+            metadata: tags.as_str().unwrap().into(),
+            body: expansion.into(),
+        }
+    );
+}
+
+/// Submits the `/batch` of a recorded case: the line, the rows after the reply and the one
+/// request, whose text is `expansion`.
+fn submit_batch(name: &str, expansion: &str) {
+    let case = batch_recording(name);
+    let folder = batch_folder(name, &case);
+    let places = Places {
+        working: vec![folder.0.clone()],
+        home: None,
+    };
+    let mut boot = Boot::default();
+    let turns = vec![text(case["replies"][0].as_str().unwrap())];
+    let (mut shell, record) =
+        tool_shell_in(&mut boot, turns, Policy::default(), None, places, vec![]);
+    let steps = case["launches"][0]["steps"].as_array().unwrap();
+    let mut line = "";
+    for step in &steps[1..] {
+        for input in step["input"].as_array().unwrap() {
+            line = input["text"].as_str().unwrap_or(line);
+            press(&mut shell, input, &mut Vec::new());
+        }
+        batch_rows(&shell, step);
+        if step["label"] == "batch" {
+            break;
+        }
+    }
+    // Enter on the menu's row submits the name in full.
+    let line = if line == "/bat" { "/batch" } else { line };
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 1);
+    batch_message(
+        requests[0].messages.last().unwrap(),
+        line,
+        &case["requests"][0]["promptBlocks"][0],
+        expansion,
+    );
+}
+
+/// batch-command-120x40.json, git: in a repository the shell sends the expansion of print mode.
+#[test]
+fn batch_in_a_repository_sends_the_expansion() {
+    submit_batch("git", &batch::prompt("migrate from react to vue"));
+}
+
+/// batch-command-120x40.json, usage: without an instruction nothing is refused on the screen;
+/// the Model is told to ask for one.
+#[test]
+fn batch_without_an_instruction_sends_the_usage() {
+    submit_batch("usage", batch::USAGE);
+}
+
+/// batch-command-120x40.json, menu-enter: Enter on the menu's row submits the command.
+#[test]
+fn batch_chosen_in_the_menu_is_submitted() {
+    submit_batch("menu-enter", batch::USAGE);
+}
+
+/// batch-command-120x40.json, nogit: outside a repository the Model is told that no worktree can
+/// be made there.
+#[test]
+fn batch_outside_a_repository_sends_the_refusal() {
+    submit_batch("nogit", batch::NO_WORKTREES);
+}
+
+/// batch-command-120x40.json, busy: during a Turn the line waits in the queue and is sent after
+/// it.
+#[test]
+fn batch_waits_for_the_running_turn() {
+    let case = batch_recording("busy");
+    let folder = batch_folder("busy", &case);
+    let places = Places {
+        working: vec![folder.0.clone()],
+        home: None,
+    };
+    let replies = [0, 1].map(|n| text(case["replies"][n].as_str().unwrap()));
+    let mut provider = anthropic().turns(replies.to_vec());
+    let first = provider.hold_prompt("First.");
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        places,
+        vec![],
+        false,
+    );
+    let line = "/batch migrate from react to vue";
+    shell.enter("First.");
+    shell.wait(|_| record.provider.requests().len() == 1);
+    shell.enter(line);
+    let steps = &case["launches"][0]["steps"];
+    batch_rows(&shell, &steps[1]);
+    first.send(replies[0].clone()).unwrap();
+    shell.wait(|shell| record.provider.requests().len() == 2 && !shell.conversation.busy());
+    let rows = steps[2]["rows"].as_object().unwrap();
+    let screen = shell.screen();
+    for row in ["6", "8", "12", "14"] {
+        assert_eq!(screen[row.parse::<usize>().unwrap()], rows[row], "{row}");
+    }
+    let requests = record.provider.requests();
+    batch_message(
+        requests[1].messages.last().unwrap(),
+        line,
+        &case["requests"][1]["promptBlocks"][0],
+        &batch::prompt("migrate from react to vue"),
+    );
 }
