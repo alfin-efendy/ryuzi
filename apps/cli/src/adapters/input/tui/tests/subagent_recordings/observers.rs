@@ -1,8 +1,11 @@
 //! Observer agents in the shell (F12 R64): what an observer is sent, its row under the composer,
-//! its view and what its report draws, replayed from fixtures/background/observer-120x40.json. An
-//! observer's request is the one offered ObserverReport, which the offline Provider holds.
+//! its view and what its report draws, replayed from fixtures/background/observer-120x40.json and
+//! observer-review-120x40.json. An observer's request is the one offered ObserverReport, which the
+//! offline Provider holds.
 
+use super::super::leaving::{asked_for, refused};
 use super::*;
+use crate::adapters::input::tui::conversation::preview;
 use crate::adapters::output::recording::Queued;
 use crate::application::tools::agent::observers::{advice, SPEC};
 use crate::domain::agent::agent;
@@ -18,10 +21,30 @@ struct Watched {
 
 impl Watched {
     fn new(case: &str) -> Self {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../../../../../../tests/fixtures/background/observer-120x40.json"
-        ))
-        .unwrap();
+        Self::of(
+            include_str!("../../../../../../../../tests/fixtures/background/observer-120x40.json"),
+            case,
+        )
+    }
+
+    /// A launch of the review's recording.
+    fn reviewed(case: &str) -> Self {
+        Self::of(
+            include_str!(
+                "../../../../../../../../tests/fixtures/background/observer-review-120x40.json"
+            ),
+            case,
+        )
+    }
+
+    /// The launch that opened this one's Session again.
+    fn again(&self) -> Self {
+        let launch = self.launch["again"].clone();
+        Self { launch }
+    }
+
+    fn of(fixture: &str, case: &str) -> Self {
+        let fixture: Value = serde_json::from_str(fixture).unwrap();
         let launch = (fixture["launches"].as_array().unwrap().iter())
             .find(|launch| launch["case"] == case)
             .unwrap_or_else(|| panic!("no case {case}"))
@@ -109,7 +132,18 @@ fn on() -> Switches {
 /// replies.
 fn watched_shell<'a>(
     boot: &'a mut Boot,
+    provider: Recording,
+    main: Option<&'static str>,
+    switches: Switches,
+) -> (Shell<'a>, ToolRecord, Sender<Queued>) {
+    shell_watched_by(boot, provider, "watcher", main, switches)
+}
+
+/// As [`watched_shell`], with `observers` as the member of the observed types.
+fn shell_watched_by<'a>(
+    boot: &'a mut Boot,
     mut provider: Recording,
+    observers: &str,
     main: Option<&'static str>,
     switches: Switches,
 ) -> (Shell<'a>, ToolRecord, Sender<Queued>) {
@@ -118,12 +152,15 @@ fn watched_shell<'a>(
     let mut lead = agent("lead", "DESC_LEAD");
     let mut worker = agent("worker", "DESC_WORKER");
     for observed in [&mut lead, &mut worker] {
-        observed.definition.observer = Some("watcher".into());
+        observed.definition.observer = Some(observers.into());
     }
+    let watching = observers
+        .split(", ")
+        .map(|kind| agent(kind, "DESC_WATCHER"));
     let setup = Setup {
         policy: Policy::default(),
         switches,
-        agents: vec![lead, worker, agent("watcher", "DESC_WATCHER")],
+        agents: [lead, worker].into_iter().chain(watching).collect(),
         main,
         ..Setup::default()
     };
@@ -154,6 +191,22 @@ fn observing(record: &ToolRecord) -> Vec<Request> {
     let offered = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
     let requests = record.provider.requests().into_iter();
     requests.filter(offered).collect()
+}
+
+/// The requests of the main conversation.
+fn main_requests(record: &ToolRecord) -> Vec<Request> {
+    let offered = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
+    let requests = record.provider.requests().into_iter();
+    requests.filter(|request| !offered(request)).collect()
+}
+
+/// Waits until the observers sent `count` requests in all, the shell taking none of what comes.
+fn arrived(record: &ToolRecord, count: usize) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while observing(record).len() < count {
+        assert!(Instant::now() < until, "{}", observing(record).len());
+        thread::sleep(Duration::from_millis(2));
+    }
 }
 
 fn texts(message: Option<&Message>) -> Vec<String> {
@@ -197,8 +250,10 @@ fn row(shell: &Shell<'_>) -> Option<String> {
     footer.find(|row| row.contains("◯ watcher") || row.contains("● watcher"))
 }
 
-/// Waits until the watcher's row says that nothing runs: its pointer's hint is to clear it.
+/// Answers the observer at work with `reply`, and waits until the shell shows that nothing runs.
 fn answered(shell: &mut Shell, observer: &Sender<Queued>, reply: &str) {
+    // The shell may not have looked since the observer's request.
+    shell.wait(|s| s.conversation.observers_working());
     observer.send(Ok(text(reply))).unwrap();
     shell.wait(|s| !s.conversation.observers_working());
     shell.tick(Instant::now());
@@ -590,17 +645,286 @@ fn an_observers_question_is_asked_in_the_shell() {
     assert!(refused.contains("denied"), "{refused}");
 }
 
-/// /tasks lists the observer at work, and shows what it was sent (tasks).
+/// /tasks shows the observer at work and what it was sent (tasks). `f` there opens its view, with
+/// no pointer on its row, and leaves a row that says so; Escape then stops it (foreground).
 #[test]
-fn the_task_list_names_an_observer_at_work() {
-    let run = Watched::new("tasks");
+fn the_task_list_opens_an_observers_view() {
+    let run = Watched::reviewed("foreground");
     let mut boot = Boot::default();
     let (mut shell, record, _observer) = greeted(&mut boot, &run, 3);
     shell.prompt("Say one.");
     sent(&mut shell, &record, 1);
     shell.conversation.show_tasks(Instant::now());
-    let screen = shell.screen().join("\n");
-    assert!(screen.contains("watcher@lead"), "{screen}");
+    let screen = shell.screen();
+    let has = |row: &str| screen.iter().any(|shown| shown == row);
+    assert!(has("  watcher@lead") && has("  Prompt"), "{screen:#?}");
+    assert!(
+        screen
+            .iter()
+            .any(|row| row.starts_with("  watcher · 0s · ")),
+        "{screen:#?}"
+    );
+    run.compare(&screen, "tasks", [39]);
+    shell.key(Key::Char('f'));
+    let screen = shell.screen();
+    run.compare(&screen, "pressed", [34, 36, 38, 39]);
+    assert!(screen.iter().any(|row| row == "  LEAD_ONE"), "{screen:#?}");
+    shell.key(Key::Esc);
+    shell.tick(Instant::now());
+    let screen = shell.screen();
+    run.compare(&screen, "escape", [36, 38, 39]);
+    assert_eq!(screen[31], "∷ Interrupted · What should Ryuzi do instead?");
+    shell.key(Key::Esc);
+    run.compare(&shell.screen(), "after-exit", 6..=19);
+}
+
+/// /clear retires the observer of the conversation left: what it is doing goes on, with its row,
+/// but the report it makes then is refused and starts no Turn, and the next prompt is the new
+/// conversation's first (clear-report).
+#[test]
+fn a_report_to_a_cleared_conversation_is_refused() {
+    let run = Watched::reviewed("clear-report");
+    let scratch = Scratch::new("observer-clear-report");
+    let mut boot = Boot::default();
+    let (mut shell, record, observer) = greeted(&mut boot, &run, 4);
+    shell.session_data = Some(scratch.0.join("data"));
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    assert!(shell.clear("/clear".into()));
+    shell.tick(Instant::now());
+    run.compare(&shell.screen(), "cleared", [6, 38, 39]);
+    let report = run.reply(Some("OBS_WATCHER"), 0);
+    observer.send(Ok(report)).unwrap();
+    sent(&mut shell, &record, 2);
+    let recorded = &run.launch["requests"][3]["lastUser"][0];
+    let id = recorded["toolResult"].as_str().unwrap();
+    assert_eq!(result(&observing(&record)[1], id), recorded["content"]);
+    assert_eq!(recorded["isError"], true);
+    answered(&mut shell, &observer, "OBS_ONE");
+    for _ in 0..5 {
+        shell.tick(Instant::now());
+    }
+    assert!(!shell.conversation.busy());
+    assert_eq!(main_requests(&record).len(), 2);
+    run.compare(&shell.screen(), "late", [6, 38, 39]);
+    shell.prompt("Say two.");
+    run.compare(&shell.screen(), "second", 6..=12);
+    assert_eq!(main_requests(&record).len(), 3);
+    assert_eq!(observing(&record).len(), 2);
+}
+
+/// What waits for an observer when /clear comes is never sent to it (clear-waiting).
+#[test]
+fn what_waits_at_a_clear_is_never_sent() {
+    let run = Watched::reviewed("clear-waiting");
+    let scratch = Scratch::new("observer-clear-waiting");
+    let mut boot = Boot::default();
+    let (mut shell, record, observer) = greeted(&mut boot, &run, 5);
+    shell.session_data = Some(scratch.0.join("data"));
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    shell.prompt("Say two.");
+    assert!(shell.clear("/clear".into()));
+    answered(&mut shell, &observer, "OBS_ONE");
+    run.compare(&shell.screen(), "late", [6, 38, 39]);
+    shell.prompt("Say three.");
+    run.compare(&shell.screen(), "third", 6..=12);
+    assert_eq!(observing(&record).len(), 1);
+}
+
+/// Two observers that report on every digest cost each a delivery and a report for each prompt,
+/// and one Turn for the two reports, a text each, which neither is told: the Session then sends
+/// nothing however long it idles (two).
+#[test]
+fn observers_that_always_report_come_to_rest() {
+    let run = Watched::reviewed("two");
+    let mut boot = Boot::default();
+    let provider = anthropic().turns(run.main(5));
+    let (mut shell, record, observer) =
+        shell_watched_by(&mut boot, provider, "watcher, second", Some("lead"), on());
+    shell.prompt("Say hello.");
+    for (round, prompt) in ["Say one.", "Say two."].into_iter().enumerate() {
+        let earlier = 4 * round;
+        shell.prompt(prompt);
+        arrived(&record, earlier + 2);
+        for _ in 0..2 {
+            let report = run.reply(Some("OBS_WATCHER"), 2 * round);
+            observer.send(Ok(report)).unwrap();
+        }
+        arrived(&record, earlier + 4);
+        for _ in 0..2 {
+            observer.send(Ok(text("OBS_DONE"))).unwrap();
+        }
+        let turns = 1 + 2 * (round + 1);
+        shell.wait(|s| !s.conversation.busy() && main_requests(&record).len() == turns);
+        shell.wait(|s| !s.conversation.observers_working());
+        let told = main_requests(&record);
+        let told = texts(told[turns - 1].messages.last());
+        assert_eq!(told.len(), 2, "{told:#?}");
+        for kind in ["watcher", "second"] {
+            let from = format!("<agent-message from=\"observer:{kind}\">");
+            assert_eq!(told.iter().filter(|text| text.contains(&from)).count(), 1);
+        }
+    }
+    let quiet = Instant::now() + Duration::from_millis(100);
+    shell.wait(|_| Instant::now() > quiet);
+    let recorded = run.launch["requests"].as_array().unwrap().len();
+    assert_eq!(record.provider.requests().len(), recorded);
+    let screen = shell.screen();
+    run.compare(&screen, "second", [20, 22, 28, 30]);
+    let mut rows = [screen[24].as_str(), screen[26].as_str()];
+    rows.sort_unstable();
+    assert_eq!(
+        rows,
+        [
+            "› Message from @observer-second (ctrl+o to expand)",
+            "› Message from @observer-watcher (ctrl+o to expand)"
+        ]
+    );
+}
+
+/// An observer of the main conversation and one of its sub-agent that report on every digest come
+/// to rest too: the first is told the second's report, and no observer its own (main-and-worker).
+#[test]
+fn observers_of_a_conversation_and_of_its_sub_agent_come_to_rest() {
+    let run = Watched::reviewed("main-and-worker");
+    let mut boot = Boot::default();
+    let task = &run.launch["queue"][1]["queuedToolUse"]["input"]["prompt"];
+    let mut provider = anthropic().turns([run.main(17), vec![vec![]]].concat());
+    let child = provider.hold_prompt(task.as_str().unwrap());
+    child.send(text("CHILD_DONE")).unwrap();
+    let (mut shell, record, observer) = watched_shell(&mut boot, provider, Some("lead"), on());
+    shell.prompt("Say hello.");
+    shell.enter("Delegate it.");
+    let report = run.reply(Some("paired with the agent"), 0);
+    let mut replied = 0;
+    let mut quiet = Instant::now();
+    let until = Instant::now() + Duration::from_secs(20);
+    while quiet.elapsed() < Duration::from_millis(300) {
+        assert!(Instant::now() < until, "{replied} replies");
+        shell.tick(Instant::now());
+        shell.conversation.drawn();
+        let requests = observing(&record);
+        if let Some(asked) = requests.get(replied) {
+            // A digest is reported on, and the report's answer ends the delivery.
+            let reply = match asked.messages.last() {
+                Some(Message::UserBlocks(blocks))
+                    if matches!(blocks.first(), Some(Content::ToolResult(_))) =>
+                {
+                    text("OBS_DONE")
+                }
+                _ => report.clone(),
+            };
+            observer.send(Ok(reply)).unwrap();
+            replied += 1;
+            assert!(replied < 30, "they never rest");
+        }
+        if shell.conversation.busy() || shell.conversation.observers_working() {
+            quiet = Instant::now();
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    let digests: Vec<String> = observing(&record).iter().flat_map(digests).collect();
+    let of_worker = |digest: &&String| digest.starts_with("<general-purpose-activity");
+    assert_eq!(digests.iter().filter(of_worker).count(), 1, "{digests:#?}");
+    let told = |digest: &&String| {
+        digest.contains("source=\"observer\"") && digest.contains("observing worker")
+    };
+    assert_eq!(digests.iter().filter(told).count(), 1, "{digests:#?}");
+    let own =
+        |digest: &String| digest.contains("<agent-message") && !digest.contains("observing worker");
+    assert!(!digests.iter().any(own), "{digests:#?}");
+}
+
+/// Left hands the Session over at once with an observer at work, as for a background sub-agent
+/// (left). When the service refuses the Session, the observer goes on here.
+#[test]
+fn left_does_not_wait_for_an_observer() {
+    let run = Watched::reviewed("left");
+    let mut boot = Boot::default();
+    let provider = anthropic().turns(vec![text("HELLO_DONE"), text("LEAD_ONE")]);
+    let (mut shell, record, observer) = watched_shell(&mut boot, provider, Some("lead"), on());
+    shell.conversation.service = refused;
+    shell.prompt("Say hello.");
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    run.compare(&shell.screen(), "first", [12, 14, 16, 36, 38, 39]);
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    assert!(launch.resumed.is_some());
+    assert!(shell.conversation.observers_working());
+    answered(&mut shell, &observer, "OBS_ONE");
+}
+
+/// A reopened Session shows the row of a report that started a Turn and of one that came during a
+/// Turn, whose text the detailed transcript shows alone (reopened); a prompt that quotes one stays
+/// the user's (quoted).
+#[test]
+fn a_reopened_session_shows_the_rows_of_its_reports() {
+    let element = |report: &str| {
+        format!("<agent-message from=\"observer:watcher\">\n{report}\n</agent-message>")
+    };
+    let say = |text: &str| Record::Message(Message::User(text.into()));
+    let reply = |text: &str| Record::Message(Message::Assistant(text.into()));
+    let idle = advice("observer:watcher", &element("REPORT_IDLE"), false);
+    let within = advice("observer:watcher", &element("REPORT_WITHIN"), true);
+    let records = [
+        say("Say one."),
+        reply("LEAD_ONE"),
+        say(&idle),
+        reply("LEAD_TWO"),
+        say("Read it."),
+        Record::Message(Message::System(within.clone())),
+        reply("LEAD_THREE"),
+    ];
+    let run = Watched::reviewed("reopened").again();
+    let mut boot = Boot::default();
+    let (mut shell, ..) = watched_shell(&mut boot, anthropic(), Some("lead"), on());
+    shell.transcript = preview(&records);
+    let screen = shell.screen();
+    let at = |row: &str| screen.iter().position(|shown| shown == row);
+    let rows = run.launch["steps"][0]["rows"].as_object().unwrap();
+    let message = rows["18"].as_str().unwrap();
+    assert_eq!(rows["28"], message);
+    let shown: Vec<usize> = (0..screen.len())
+        .filter(|&row| screen[row] == message)
+        .collect();
+    assert_eq!(shown.len(), 2, "{screen:#?}");
+    assert!(at("● LEAD_ONE") < Some(shown[0]) && Some(shown[0]) < at("● LEAD_TWO"));
+    assert!(at("❯ Read it.") < Some(shown[1]) && Some(shown[1]) < at("● LEAD_THREE"));
+
+    shell.key(Key::CtrlO);
+    let screen = shell.screen();
+    let expanded = &run.launch["steps"][1]["rows"];
+    let names: Vec<usize> = (0..screen.len())
+        .filter(|&row| screen[row] == expanded["7"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 2, "{screen:#?}");
+    assert_eq!(screen[names[0] + 3], expanded["10"].as_str().unwrap());
+    assert_eq!(
+        [&*screen[names[1] + 1], &*screen[names[1] + 2]],
+        [expanded["31"].as_str().unwrap(), ""],
+        "{screen:#?}"
+    );
+
+    let is_report = |entry: &Entry| matches!(entry, Entry::ObserverReport { .. });
+    for quoting in [
+        format!("{idle}\nWhat does that mean?"),
+        format!("I got this: {within}"),
+        "Your background observer (observer:watcher) sent a report: what does that mean?".into(),
+        within,
+    ] {
+        let entries = preview(&[say(&quoting)]);
+        assert!(!entries.iter().any(is_report), "{quoting}");
+    }
+    // Two that started one Turn have a row each.
+    let blocks = [&idle, &idle.replace("observer:watcher", "observer:second")];
+    let blocks = blocks.map(|text| Content::Text(text.clone())).to_vec();
+    let entries = preview(&[Record::Prompt {
+        message: Message::UserBlocks(blocks),
+        model: String::new(),
+    }]);
+    assert!(entries.len() == 2 && entries.iter().all(is_report));
 }
 
 /// F12 R64, AC4: without the switch, and with the background tasks switched off, no observer is

@@ -14,7 +14,7 @@ use crate::domain::action::Image;
 use crate::domain::background::{Launch, REPLY_ON_RESUME};
 
 /// Stands in for the background service: it refuses the Session and says which it was asked for.
-fn refused(_: &Path, launch: &Launch) -> Result<daemon::Accepted, String> {
+pub(super) fn refused(_: &Path, launch: &Launch) -> Result<daemon::Accepted, String> {
     Err(launch.to_json().to_string())
 }
 
@@ -94,7 +94,7 @@ fn stays(shell: &mut Shell, at: Instant) {
 }
 
 /// The Session that the service is asked for once the shell is left, which it refuses.
-fn asked_for(shell: &mut Shell) -> Launch {
+pub(super) fn asked_for(shell: &mut Shell) -> Launch {
     let until = Instant::now() + Duration::from_secs(10);
     let moving = |shell: &Shell| {
         shell
