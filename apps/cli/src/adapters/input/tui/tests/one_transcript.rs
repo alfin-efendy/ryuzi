@@ -39,7 +39,7 @@ struct Script<'a> {
 }
 
 /// The instructions of the folders below the first.
-struct Nested(PathBuf);
+pub(super) struct Nested(pub(super) PathBuf);
 
 impl crate::application::tools::Attachments for Nested {
     fn clear_session(&mut self) {}
@@ -89,7 +89,7 @@ pub(super) fn compared(entries: &[Entry]) -> Vec<Entry> {
             }
             Entry::Group(members) => {
                 for member in members {
-                    if let grouped::Kind::Thought(took) = &mut member.kind {
+                    if let grouped::Kind::Thought(Some(took)) = &mut member.kind {
                         *took = Duration::from_millis(took.as_millis() as u64);
                     }
                 }
@@ -699,6 +699,22 @@ fn session(
 
 const HELD: &str = "Wait.";
 
+/// `reply` after thinking.
+fn thinking(mut reply: Vec<Content>) -> Vec<Content> {
+    reply.insert(0, thought("Let me see."));
+    reply
+}
+
+/// The thinking `text`, whose time the engine measures.
+pub(super) fn thought(text: &str) -> Content {
+    Content::Thinking {
+        thinking: text.into(),
+        signature: "c".repeat(80),
+        origin: None,
+        took: None,
+    }
+}
+
 /// A Session of typed and queued prompts, commands and compactions reopens with the entries it
 /// showed, and offers the prompts since its last compaction at the same places.
 #[test]
@@ -706,7 +722,7 @@ fn a_session_reopens_with_its_entries_and_its_points() {
     let summary = || text("<summary>Summed.</summary>");
     let read = |id: &str| vec![read_call(id, "one.txt")];
     for renderer in [Renderer::Fullscreen, Renderer::Classic] {
-        let [prompts, automatic, rounds, manual] = [
+        let [prompts, automatic, rounds, thoughts, manual, thought] = [
             session(
                 renderer,
                 "",
@@ -753,20 +769,49 @@ fn a_session_reopens_with_its_entries_and_its_points() {
             ),
             session(
                 renderer,
+                "r1",
+                &[&["First."], &["Second."], &["Third."], &["Fourth."]],
+                vec![
+                    text("One."),
+                    thinking(read("r1")),
+                    thinking(read("r2")),
+                    summary(),
+                    thinking(read("r3")),
+                    thinking(text("Two.")),
+                    text("Three."),
+                    text("Four."),
+                ],
+            ),
+            session(
+                renderer,
                 "",
                 &[&["First."], &["Second."], &["/compact"], &["Third."]],
                 vec![text("One."), text("Two."), summary(), text("Three.")],
             ),
+            session(
+                renderer,
+                "",
+                &[&["First."], &["Second."], &["/compact"], &["Third."]],
+                vec![
+                    text("One."),
+                    thinking(read("r1")),
+                    thinking(text("Two.")),
+                    summary(),
+                    text("Three."),
+                ],
+            ),
         ];
-        let sessions = [(prompts, 5), (automatic, 2), (rounds, 2), (manual, 2)];
+        let sessions = [
+            (prompts, 5),
+            (automatic, 2),
+            (rounds, 2),
+            (thoughts, 2),
+            (manual, 2),
+            (thought, 2),
+        ];
         for ([mut live, reopened], offered) in sessions {
             assert_eq!(reopened.0, live.0, "{renderer:?}");
             live.1.drain(..live.1.len() - offered);
-            for (line, above, _) in &mut live.1 {
-                // A restore there leaves the summary of a reopened Session, which the live one
-                // makes its entries anew for (fixtures/context/compact-resume-120x40.json).
-                *above += usize::from(line == "/compact" && renderer == Renderer::Fullscreen);
-            }
             assert_eq!(reopened.1, live.1, "{renderer:?}");
         }
     }
