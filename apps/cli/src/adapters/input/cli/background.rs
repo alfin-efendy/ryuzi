@@ -7,6 +7,7 @@
 //! attach-120x40.json and logs-piped.json) with Ryuzi's name (ADR 0003); the faults no recording
 //! shows are reported in Ryuzi's words.
 
+mod misread;
 mod rm;
 
 use std::env;
@@ -16,6 +17,7 @@ use std::process::ExitCode;
 use std::thread;
 use std::time::Duration;
 
+pub use misread::Misread;
 pub use rm::rm;
 
 use super::{
@@ -151,6 +153,7 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             resume: None,
             fork: false,
             lacks: None,
+            misread: Vec::new(),
         }));
     }
     // Ryuzi offers no auto mode (ADR 0025), so that word starts nothing.
@@ -172,6 +175,10 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     if operands.len() > 1 && !faulty && lacks.is_none() {
         return Some(Ok(Invocation::Unsupported));
     }
+    let misread = match operands.is_empty() {
+        true => read.misread,
+        false => Vec::new(),
+    };
     let mut options = read.worktree;
     let mode_only = (read.options.chunks(2)).all(|words| words[0] == "--permission-mode");
     if faulty || !mode_only {
@@ -190,6 +197,7 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         resume: read.resume,
         fork: read.fork,
         lacks,
+        misread,
     }))
 }
 
@@ -207,6 +215,8 @@ struct Reading {
     /// is no option as it stands.
     options: Vec<String>,
     operands: Vec<String>,
+    /// What reads as a prompt among the values of an option.
+    misread: Vec<Misread>,
     session_id: bool,
     resume: Option<String>,
     fork: bool,
@@ -239,11 +249,15 @@ impl Reading {
                         read.fault.get_or_insert(error);
                     }
                 }
-                read.options.extend([name, value].map(str::to_owned));
+                let mut values = vec![value];
                 while joined.is_none() && VARIADIC.contains(&name) {
                     let Some(value) = words.next_if(|value| !value.starts_with('-')) else {
                         break;
                     };
+                    values.push(value);
+                }
+                read.misread.extend(Misread::among(name, &values));
+                for value in values {
                     read.options.extend([name, value].map(str::to_owned));
                 }
                 continue;
@@ -603,14 +617,19 @@ fn has_agent(name: &str, words: &[String], workspace: &Path) -> bool {
 /// one, and prints the block once the service has acknowledged it. Nothing reaches stdout without
 /// that acknowledgement. Nobody is at the Session to agree to an added folder or to bypassing
 /// permissions, so both must have been agreed to in a shell before
-/// (bg-launch-options-piped.json, `add-dir-untrusted` and `bypass`).
+/// (bg-launch-options-piped.json, `add-dir-untrusted` and `bypass`). A prompt that an option took
+/// as a value, `misread`, ends a launch that would allow tools by it, and is noted otherwise.
 pub fn launch(
     prompt: Option<String>,
     session_id: bool,
     options: Vec<String>,
+    misread: &[Misread],
     resume: Option<String>,
     fork: bool,
 ) -> ExitCode {
+    if let Some(misread) = misread.iter().find(|misread| misread.grants()) {
+        return refuse(&misread.refusal(), 1);
+    }
     let Ok(mut workspace) = env::current_dir() else {
         return unsupported();
     };
@@ -627,7 +646,13 @@ pub fn launch(
     }
     let options = match resolved(options, &workspace) {
         Ok(options) => options,
-        Err(message) => return refuse(&message, 1),
+        Err(message) => {
+            // Ryuzi takes one file of servers yet, and a prompt after it reads as a second.
+            if let Some(misread) = misread.first() {
+                report(misread.problem());
+            }
+            return refuse(&message, 1);
+        }
     };
     if let Some(folder) = untrusted_folder(&options, &workspace) {
         let message = format!(
@@ -647,6 +672,9 @@ pub fn launch(
     }
     if !daemon::SUPPORTED {
         return refuse(UNSUPPORTED, 1);
+    }
+    if let Some(misread) = misread.first() {
+        report(misread.note());
     }
     if session_id {
         report(SESSION_ID_IGNORED);

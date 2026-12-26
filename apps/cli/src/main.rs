@@ -792,9 +792,10 @@ fn launch() -> ExitCode {
             resume,
             fork,
             lacks,
+            misread,
         }) => match cli::background::refused_launch(spelled, print, lacks.as_deref()) {
             Some(refused) => refused,
-            None => cli::background::launch(prompt, session_id, options, resume, fork),
+            None => cli::background::launch(prompt, session_id, options, &misread, resume, fork),
         },
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)

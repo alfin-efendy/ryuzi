@@ -125,7 +125,8 @@ pub enum Invocation {
     /// `--bg [prompt]`: a new Session handed to the background service, with `session_id` when a
     /// `--session-id` was given and is ignored (ADR 0089), and the Session options it starts
     /// with, as given; or with `--resume <value>`, the conversation it takes, which `fork`
-    /// (`--fork-session`) asks to copy. `lacks` names what it asks for and Ryuzi does not take.
+    /// (`--fork-session`) asks to copy. `lacks` names what it asks for and Ryuzi does not take,
+    /// and `misread` holds the prompts its options took as values when it has none.
     Background {
         /// `--bg` or `--background`, as the launch wrote it.
         spelled: &'static str,
@@ -137,6 +138,7 @@ pub enum Invocation {
         resume: Option<String>,
         fork: bool,
         lacks: Option<String>,
+        misread: Vec<background::Misread>,
     },
     /// `daemon run`: the profile's background service (ADR 0089).
     Service {

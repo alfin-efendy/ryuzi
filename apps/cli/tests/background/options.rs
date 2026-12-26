@@ -538,6 +538,80 @@ fn an_added_folder_that_is_not_trusted_ends_the_launch() {
     owned.end();
 }
 
+/// `sentence-tools-first`, `sentence-tools` and `beside`: a prompt after a list of tools is one of
+/// its values, and what it names would be granted, so the launch ends before anything else of it
+/// is looked at.
+#[test]
+fn a_prompt_taken_for_a_list_of_tools_ends_the_launch() {
+    let recording = recorded(VALUES);
+    let probe = placed();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    for (case, label) in [
+        ("sentence-tools-first", "cold"),
+        ("sentence-tools", "long"),
+        ("sentence-tools", "alias"),
+        ("sentence-tools", "before-bg"),
+        ("beside", "tools-and-bypass"),
+        ("beside", "tools-and-unknown"),
+        ("beside", "tools-and-folder"),
+    ] {
+        let expected = recorded_launch(&recording, case, label);
+        let run = probe.bg(&words(&expected["argv"]), &mock);
+        let said = expected["stderrUtf8"].as_str().unwrap();
+        assert_eq!(run.stderr, said.replace("Claude Code", "Ryuzi"), "{label}");
+        assert_eq!(
+            (run.status.code(), run.stdout.as_str()),
+            (Some(1), ""),
+            "{label}"
+        );
+    }
+    nothing_started(&probe, "a refusal");
+    owned.end();
+}
+
+/// `sentence-other-first` and `sentence-other`: a prompt that `--add-dir` took is named before the
+/// service starts, and the Session waits idle for one. Ryuzi takes one file of servers yet, so
+/// the launch whose `--mcp-config` took the prompt ends, and names it.
+#[test]
+fn a_prompt_taken_for_a_folder_is_named() {
+    let recording = recorded(VALUES);
+    let probe = placed();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    fs::write(
+        probe.dirs.harness().join("mcp.json"),
+        r#"{"mcpServers": {"blocfg": {"command": "blo-none"}}}"#,
+    )
+    .unwrap();
+    let launch = |case: &str, label: &str| {
+        let expected = recorded_launch(&recording, case, label);
+        let argv = placed_words(&probe, &expected["argv"]);
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let said = expected["stderrUtf8"].as_str().unwrap().to_owned();
+        (probe.bg(&argv, &mock), said)
+    };
+    let (run, said) = launch("sentence-other", "mcp-config");
+    let (named, _) = said.split_once(", so the session").unwrap();
+    assert_eq!(
+        run.stderr,
+        format!(
+            "{named} · put a prompt before --mcp-config or after --\n\
+             Error: --mcp-config requires exactly one JSON file path.\n"
+        )
+    );
+    assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
+    nothing_started(&probe, "a refusal");
+
+    let (run, said) = launch("sentence-other-first", "cold");
+    owned.record();
+    assert_eq!(run.stderr, said);
+    let short = short_of(&run.stdout);
+    assert_eq!(run.stdout, block("ryuzi", &short, Some(IDLE)));
+    idle_session(&probe, &short, &[]);
+    owned.end();
+}
+
 /// A recorded usage in Ryuzi's words: its names, and only the options it has.
 fn usage(argv: &[&str], recorded: &Value) -> String {
     let text = ryuzi(recorded).replace("Claude", "Ryuzi");
