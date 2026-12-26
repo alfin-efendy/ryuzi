@@ -7,7 +7,7 @@
 - Deviates from reference: yes: the heading, the `general-purpose` line and the frame after an agent file's body are Ryuzi's own prose, a call with `run_in_background` true is refused, and the shell offers no Agent tool
 - Spec: f12/R13
 - Amends: none
-- Amended by: 0072, 0091, 0094
+- Amended by: 0072, 0091, 0094, 0096
 - Superseded by: none
 
 ## Context
@@ -25,6 +25,8 @@ Project agent files count in an untrusted Workspace, as in the comparator: they 
 **Amended 2026-12-21 — the shell's Agent offer (ADR 0091).** The sentence above that the shell offers no Agent tool no longer holds: the shell offers the Agent tool (`agent::SHELL` in `crates/ryuzi-engine/src/application/tools/agent.rs`), and every call of it launches a background sub-agent, which the engine's launcher (`crates/ryuzi-engine/src/application/driver/launcher.rs`, ticket f12-background-and-delegated-work/38) runs once the Turn has ended. What this record decides about agent files and narrowing applies to it unchanged. Print mode's background sub-agents run from their calls on (ADR 0091), and since 2026-12-22 the shell's do too (ADR 0091's note of that date).
 
 **Amended 2026-12-22 — a type left without a tool (ADR 0094).** The sentences above that refuse a sub-agent whose offer ends empty hold no longer where `disallowedTools` names, without rule content, the tool of every entry of the `tools` list, or where the type has no `tools` list: that sub-agent runs without tools. An unreadable `tools` or `disallowedTools` value refuses as before.
+
+**Amended 2026-12-26 — a file's Model, effort and isolation (ADR 0096).** The sentence above that ignores a file's members no longer holds for `model`, `effort` and `isolation`: they are its type's, as a `--agents` definition's are. The other members it names stay ignored.
 
 ## Options not chosen
 
