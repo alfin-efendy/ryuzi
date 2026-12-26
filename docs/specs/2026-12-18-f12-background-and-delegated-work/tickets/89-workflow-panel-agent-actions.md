@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-Inside a run a person can go to its agents, read one agent's work, restart it and filter the list. Demo path: open a run in `/workflows`, press Right, choose an agent and press Enter to read its prompt and result.
+Inside a run a person can restart an agent and filter the list. Demo path: open a run in `/workflows`, press Right, choose an agent and press `r` to run it again.
 
 ## Why
 
@@ -31,12 +31,12 @@ Consumes (exists at this ticket's base):
 - `the workflow panel stops, pauses and saves a run` (from 88).
 - An agent's journal and the run's record (exist already).
 Produces (exact, because later tickets and the ledger build on it):
-- `the workflow panel opens, restarts and filters agents`
+- `the workflow panel restarts and filters agents`
 
 ## Acceptance criteria
 
-- [ ] AC1 The actions are recorded: Right and Enter from the phases to the agents, Enter on a running, an ended and a failed agent, Escape back, `r` on each, and every step of `f`, with the requests a restart sends. Verify: a new recording `workflow-panel-agents-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 The pointer moves between phases and agents, and Enter shows an agent as recorded. Verify: a unit test beside `workflow_browser.rs` that compares the screens.
+- [ ] AC1 The actions are recorded: `r` on a running, an ended and a failed agent, and every step of `f`, with the requests a restart sends. Verify: a new recording `workflow-panel-agents-120x40.json` in `tests/fixtures/background/`.
+- [ ] AC2 The pointer that chooses the agent for `r` moves as `workflow-browser-120x40.json` records. Verify: a unit test beside `workflow_browser.rs` that compares the screens.
 - [ ] AC3 `r` runs the agent again as AC1 recorded, and the script gets one result for the call. Verify: an engine test that counts the requests and the results of a restarted call.
 - [ ] AC4 `f` filters the agents as recorded and leaves the run as it is. Verify: a unit test for each filter.
 - [ ] AC5 The ledger row of R71 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
@@ -51,7 +51,7 @@ Record first through the measurement harness for 2.1.337. Use loopback only, no 
 
 Owns: workflow-panel-agents.
 Touches shared: the workflow runtime's control of an agent.
-Out of scope: the actions on a run (88); the keys j, k and Space (F02); restarting an agent of an ended run, unless AC1 shows it.
+Out of scope: choosing an agent and opening its view, which the branch `fix/subagents-and-workflows` builds (2026-12-26; where it has not landed yet, build only the pointer that `r` and `f` need); the actions on a run (88); the keys j, k and Space (F02); restarting an agent of an ended run, unless AC1 shows it.
 
 ## Hints (may be stale)
 

@@ -223,6 +223,9 @@ struct Stage {
     envs: Vec<(&'static str, String)>,
 }
 
+/// The variable of print mode's wait ceiling.
+const CEILING: &str = "RYUZI_PRINT_BG_WAIT_CEILING_MS";
+
 /// The running binary, killed should the test fail.
 struct Running(Child);
 
@@ -271,7 +274,11 @@ impl Stage {
         // The comparator's variables under Ryuzi's names (ADR 0004).
         for (name, value) in self.case["env"].as_object().unwrap() {
             let name = name.replacen("CLAUDE_CODE_", "RYUZI_", 1);
-            command.env(name, value.as_str().unwrap());
+            // The recorded wait ceiling is short to stop the first launch. A later one has to end by
+            // itself, which can take longer than that on a loaded machine.
+            if n == 0 || name != CEILING {
+                command.env(name, value.as_str().unwrap());
+            }
         }
         let output = |name: &str| fs::File::create(self.dirs.harness().join(name)).unwrap();
         command

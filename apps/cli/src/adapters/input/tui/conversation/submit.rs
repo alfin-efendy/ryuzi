@@ -326,13 +326,18 @@ impl Conversation {
         if !self.exit_dialog_open() {
             self.panel = None;
         }
-        // A monitor's event and an observer's report end nothing.
-        let over =
-            (batch.iter()).any(|ended| ended.event.is_none() && ended.told != tools::Told::Report);
+        // A monitor's event, an observer's report and a message end nothing.
+        let ends = |told| !matches!(told, tools::Told::Report | tools::Told::Message);
+        let over = (batch.iter()).any(|ended| ended.event.is_none() && ends(ended.told));
         self.shells_changed(transcript, over);
         let at = transcript.len();
         for ended in &batch {
-            transcript.extend(background::told_row(&ended.prompt));
+            // A sub-agent's messages show who sent them
+            // (fixtures/background/sub-agent-messages-120x40.json, t-main-idle).
+            match peers::replayed(&ended.prompt) {
+                Some(rows) => transcript.extend(rows),
+                None => transcript.extend(background::told_row(&ended.prompt)),
+            }
             if ended.workflow {
                 self.workflows.told(&ended.ended.task.id);
             } else if ended.ended.launched.is_some() && self.agents.enabled() {

@@ -493,6 +493,8 @@ enum Event {
     Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
+    /// This message of a sub-agent joined the Turn, as the Model is sent it.
+    Messaged(String),
     /// The sub-agent that ran within a call completed: its row's result.
     AgentDone(String),
     /// A call needs approval; the answer goes back on the sender.
@@ -564,6 +566,7 @@ impl Event {
             }
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
+            driver::Event::AgentMessage(text) => Event::Messaged(text),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),

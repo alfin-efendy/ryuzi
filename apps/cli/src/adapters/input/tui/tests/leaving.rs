@@ -946,6 +946,39 @@ fn the_job_is_named_after_the_last_prompt() {
     assert_eq!(named(&launch), ("(backgrounded)", Some("BANG_REPLY")));
 }
 
+/// A sub-agent's message that started the last Turn names no job: the person's last prompt does.
+#[test]
+fn a_sub_agents_message_names_no_job() {
+    let mut turns = vec![
+        vec![one_transcript::agent("a1", "One task", "CHILD_ONE", true)],
+        text("STARTED."),
+        text("TOLD."),
+    ];
+    turns.extend(vec![vec![]; 3]);
+    let mut provider = anthropic().turns(turns);
+    let [child, offered, _sent] = ["CHILD_ONE", "s1", "m1"].map(|of| provider.hold_prompt(of));
+    let mut boot = Boot::default();
+    let (mut shell, _record) = subagent_recordings::background_shell(&mut boot, provider);
+    shell.conversation.service = refused;
+    let idle = |shell: &Shell, reply: &str| {
+        !shell.conversation.busy() && shell.screen().iter().any(|row| row.contains(reply))
+    };
+    shell.enter("ONLY_PROMPT");
+    shell.wait(|shell| idle(shell, "STARTED."));
+    let offer = serde_json::json!({"query": "select:SendMessage"});
+    child
+        .send(vec![tool_call("s1", "ToolSearch", offer)])
+        .unwrap();
+    let message = serde_json::json!({"to": "main", "message": "MESSAGE_BODY"});
+    offered
+        .send(vec![tool_call("m1", "SendMessage", message)])
+        .unwrap();
+    shell.wait(|shell| idle(shell, "TOLD."));
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    assert_eq!(named(&launch), ("ONLY_PROMPT", Some("TOLD.")));
+}
+
 /// `listed`: Left on the footer's selected agent list, and in the view of a sub-agent, does
 /// nothing.
 #[test]

@@ -1,0 +1,2162 @@
+{
+  "case": "sub-agent-senders-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "0040c9c2-bbbc-40a0-b5c3-bd796aa062c1",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run on the host with a loopback mock Provider and a dead proxy; nothing but 127.0.0.1 was contacted and no process was left.",
+    "Fresh home, profile, app data and temporary directories per run. PATH contains only Windows system directories. The working directory is {ws}, with note.txt (NOTE_CONTENT_94) and other.txt (OTHER_CONTENT_94) seeded.",
+    "Local settings {ws}\\.claude\\settings.local.json allow Read, unless the case gives its own.",
+    "The mock keeps one queue for the main conversation and one for each sub-agent, chosen by a marker (CHILD_ALPHA, CHILD_BETA, CHILD_GAMMA) in a request's first message; a prompt-suggestion request gets the fixed reply. An entry with after waits until that request of that conversation has arrived, one with answered until it was answered, and one with heldMs that long after that. The entries no request used are left out.",
+    "A sub-agent loads SendMessage with ToolSearch first: it is a deferred tool there.",
+    "User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Wait up to 90000 ms for the composer, type the prompt, wait for the main conversation's text and then for the last Turn's. t-sender-panel presses Down, Down, x and Escape, and t-sender-ctrl-c Ctrl+C, once alpha and beta both run. A snapshot follows 1500 ms of sleep; launched-idle and key-stopped are taken before it."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "launches": [
+    {
+      "label": "t-sender-stopped",
+      "note": "p-sender-stopped in the interactive shell: the footer lists beta again from the resume on.",
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_main_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:TaskStop"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1294_alpha",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1294_beta",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Beta",
+                "prompt": "CHILD_BETA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "beta"
+              }
+            }
+          },
+          {
+            "text": "LAUNCHED_DONE"
+          },
+          {
+            "after": [
+              {
+                "conversation": "CHILD_BETA",
+                "request": 2
+              }
+            ],
+            "toolUse": {
+              "id": "toolu_main_stop",
+              "name": "TaskStop",
+              "input": {
+                "task_id": "{agentId of CHILD_ALPHA}"
+              }
+            }
+          },
+          {
+            "text": "STOPPED_DONE"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          },
+          {
+            "text": "MAIN_TAIL_2"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "after": [
+              {
+                "conversation": "main",
+                "request": 5
+              }
+            ],
+            "toolUse": {
+              "id": "toolu_alpha_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "beta",
+                "message": "MARKER_94_1 from alpha."
+              }
+            }
+          },
+          {
+            "heldMs": 25000,
+            "text": "ALPHA_REPORT_1"
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "after": [
+              {
+                "conversation": "main",
+                "request": 4
+              }
+            ],
+            "text": "BETA_REPORT_1"
+          },
+          {
+            "answered": [
+              {
+                "conversation": "main",
+                "request": 6
+              }
+            ],
+            "heldMs": 3000,
+            "text": "BETA_REPORT_2"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "launched-idle",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● Stop Task",
+            "21": "  ⎿  Worker Alpha · stopped",
+            "23": "● STOPPED_DONE",
+            "25": "● Agent \"Worker Alpha\" was stopped by Claude",
+            "27": "● MAIN_TAIL_1",
+            "29": "✻ Waiting for 1 background agent to finish",
+            "31": "                                                                                                    ◐ medium · /effort",
+            "33": "❯",
+            "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "37": "  ● main",
+            "38": "  ◯ alpha  Worker Alpha                                                                     stopped · 0s · ↓ 17 tokens",
+            "39": "  ◯ beta   Worker Beta                                                                                2s · ↑ 17 tokens"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "7": "● Agent(Worker Beta)",
+            "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "● LAUNCHED_DONE",
+            "12": "✻ Waiting for 2 background agents to finish",
+            "14": "● Agent \"Worker Beta\" finished · 0s",
+            "16": "● Stop Task",
+            "17": "  ⎿  Worker Alpha · stopped",
+            "19": "● STOPPED_DONE",
+            "21": "● Agent \"Worker Alpha\" was stopped by Claude",
+            "23": "● MAIN_TAIL_1",
+            "25": "✻ Waiting for 1 background agent to finish",
+            "27": "● Agent \"Worker Beta\" finished · 3s",
+            "29": "● MAIN_TAIL_2",
+            "31": "✻ Baked for 3s · done {clock}",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                     stopped · 0s · ↓ 17 tokens"
+          }
+        }
+      ],
+      "toolResult": {
+        "toolu_alpha_sm1": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId1}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+      },
+      "added": {
+        "main": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_main_ts",
+                  "name": "ToolSearch",
+                  "input": {
+                    "query": "select:TaskStop"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_main_ts",
+                  "content": [
+                    {
+                      "type": "tool_reference",
+                      "tool_name": "TaskStop"
+                    }
+                  ]
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_alpha",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Alpha",
+                    "prompt": "CHILD_ALPHA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "alpha"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_alpha"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_beta",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Beta",
+                    "prompt": "CHILD_BETA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "beta"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_beta"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "LAUNCHED_DONE"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_beta",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Beta\" finished",
+                      "result": "BETA_REPORT_1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_main_stop",
+                  "name": "TaskStop",
+                  "input": {
+                    "task_id": "{agentId2}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_main_stop",
+                  "content": "{\"message\":\"Successfully stopped task: {agentId2} (Worker Alpha)\",\"task_id\":\"{agentId2}\",\"task_type\":\"local_agent\",\"command\":\"Worker Alpha\"}"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "STOPPED_DONE"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_alpha",
+                      "status": "killed",
+                      "summary": "Agent \"Worker Alpha\" was stopped by Claude"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "MAIN_TAIL_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_alpha_sm1",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Beta\" finished",
+                      "result": "BETA_REPORT_2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_ts",
+                  "name": "ToolSearch",
+                  "input": {
+                    "query": "select:SendMessage"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_ts",
+                  "content": [
+                    {
+                      "type": "tool_reference",
+                      "tool_name": "SendMessage"
+                    }
+                  ]
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "reminder": true
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_sm1",
+                  "name": "SendMessage",
+                  "input": {
+                    "to": "beta",
+                    "message": "MARKER_94_1 from alpha."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_sm1",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId1}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_BETA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "BETA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "agentMessages": {
+                    "messages": [
+                      {
+                        "from": "alpha",
+                        "body": "MARKER_94_1 from alpha."
+                      }
+                    ],
+                    "whileYouWereWorking": true
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "label": "t-sender-stopped-child",
+      "note": "p-sender-stopped-child in the interactive shell: the run of alpha's child is counted on alpha's row.",
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_main_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:TaskStop"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1294_alpha",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "text": "LAUNCHED_DONE"
+          },
+          {
+            "after": [
+              {
+                "conversation": "CHILD_GAMMA",
+                "request": 2
+              }
+            ],
+            "toolUse": {
+              "id": "toolu_main_stop",
+              "name": "TaskStop",
+              "input": {
+                "task_id": "{agentId of CHILD_ALPHA}"
+              }
+            }
+          },
+          {
+            "text": "STOPPED_DONE"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          },
+          {
+            "text": "MAIN_TAIL_2"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1294_gamma",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Gamma",
+                "prompt": "CHILD_GAMMA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false,
+                "name": "gamma"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_alpha_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "gamma",
+                "message": "MARKER_94_1 from alpha."
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_alpha_sm2",
+              "name": "SendMessage",
+              "input": {
+                "to": "main",
+                "message": "MARKER_94_2 from alpha."
+              }
+            }
+          },
+          {
+            "heldMs": 25000,
+            "text": "ALPHA_REPORT_1"
+          }
+        ],
+        "CHILD_GAMMA": [
+          {
+            "text": "GAMMA_REPORT_1"
+          },
+          {
+            "answered": [
+              {
+                "conversation": "main",
+                "request": 5
+              }
+            ],
+            "heldMs": 3000,
+            "text": "GAMMA_REPORT_2"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "launched-idle",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● LAUNCHED_DONE",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "› Message from @alpha (ctrl+o to expand)",
+            "17": "● Stop Task",
+            "18": "  ⎿  Worker Alpha · stopped",
+            "20": "● Agent \"Worker Gamma\" finished · 0s",
+            "22": "● STOPPED_DONE",
+            "24": "✻ Waiting for 2 background agents to finish",
+            "26": "● Agent \"Worker Alpha\" was stopped by Claude",
+            "28": "● MAIN_TAIL_1",
+            "30": "✻ Waiting for 1 background agent to finish",
+            "32": "                                                                                                    ◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha (+1)  Worker Alpha                                                                stopped · 0s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "● LAUNCHED_DONE",
+            "8": "✻ Waiting for 1 background agent to finish",
+            "10": "› Message from @alpha (ctrl+o to expand)",
+            "12": "● Stop Task",
+            "13": "  ⎿  Worker Alpha · stopped",
+            "15": "● Agent \"Worker Gamma\" finished · 0s",
+            "17": "● STOPPED_DONE",
+            "19": "✻ Waiting for 2 background agents to finish",
+            "21": "● Agent \"Worker Alpha\" was stopped by Claude",
+            "23": "● MAIN_TAIL_1",
+            "25": "✻ Waiting for 1 background agent to finish",
+            "27": "● Agent \"Worker Gamma\" finished · 3s",
+            "29": "● MAIN_TAIL_2",
+            "31": "✻ Worked for 3s · done {clock}",
+            "32": "                                                                                                    ◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · /tasks to see subagents · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                     stopped · 0s · ↓ 17 tokens"
+          }
+        }
+      ],
+      "toolResult": {
+        "toolu_alpha_sm1": "{\"success\":true,\"message\":\"Message queued for delivery to gamma at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId1}\",\"name\":\"gamma\",\"ref\":\"{ref}\"}}",
+        "toolu_alpha_sm2": "{\"success\":true,\"message\":\"Message queued for the main conversation's next turn.\"}"
+      },
+      "added": {
+        "main": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_main_ts",
+                  "name": "ToolSearch",
+                  "input": {
+                    "query": "select:TaskStop"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_main_ts",
+                  "content": [
+                    {
+                      "type": "tool_reference",
+                      "tool_name": "TaskStop"
+                    }
+                  ]
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_alpha",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Alpha",
+                    "prompt": "CHILD_ALPHA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "alpha"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_alpha"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "LAUNCHED_DONE"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "agentMessages": {
+                    "messages": [
+                      {
+                        "from": "alpha",
+                        "body": "MARKER_94_2 from alpha."
+                      }
+                    ],
+                    "whileYouWereWorking": false
+                  }
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_main_stop",
+                  "name": "TaskStop",
+                  "input": {
+                    "task_id": "{agentId2}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_main_stop",
+                  "content": "{\"message\":\"Successfully stopped task: {agentId2} (Worker Alpha)\",\"task_id\":\"{agentId2}\",\"task_type\":\"local_agent\",\"command\":\"Worker Alpha\"}"
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_gamma",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Gamma\" finished",
+                      "result": "GAMMA_REPORT_1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "STOPPED_DONE"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_alpha",
+                      "status": "killed",
+                      "summary": "Agent \"Worker Alpha\" was stopped by Claude"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "MAIN_TAIL_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "status": "completed",
+                      "summary": "Agent \"Worker Gamma\" finished",
+                      "result": "GAMMA_REPORT_2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_ts",
+                  "name": "ToolSearch",
+                  "input": {
+                    "query": "select:SendMessage"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_ts",
+                  "content": [
+                    {
+                      "type": "tool_reference",
+                      "tool_name": "SendMessage"
+                    }
+                  ]
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "reminder": true
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_gamma",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Gamma",
+                    "prompt": "CHILD_GAMMA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": false,
+                    "name": "gamma"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_gamma"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_sm1",
+                  "name": "SendMessage",
+                  "input": {
+                    "to": "gamma",
+                    "message": "MARKER_94_1 from alpha."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_sm1",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"success\":true,\"message\":\"Message queued for delivery to gamma at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.\",\"pin\":{\"id\":\"{agentId1}\",\"name\":\"gamma\",\"ref\":\"{ref}\"}}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_sm2",
+                  "name": "SendMessage",
+                  "input": {
+                    "to": "main",
+                    "message": "MARKER_94_2 from alpha."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_sm2",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"success\":true,\"message\":\"Message queued for the main conversation's next turn.\"}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_GAMMA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "GAMMA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "agentMessages": {
+                    "messages": [
+                      {
+                        "from": "alpha",
+                        "body": "MARKER_94_1 from alpha."
+                      }
+                    ],
+                    "whileYouWereWorking": true
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "label": "t-sender-panel",
+      "note": "The person stops alpha in the agents panel while beta, which alpha resumed, runs again: beta goes on, and its end starts a Turn of main's.",
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1294_alpha",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1294_beta",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Beta",
+                "prompt": "CHILD_BETA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "beta"
+              }
+            }
+          },
+          {
+            "text": "LAUNCHED_DONE"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          },
+          {
+            "text": "MAIN_TAIL_2"
+          },
+          {
+            "text": "MAIN_TAIL_3"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "answered": [
+              {
+                "conversation": "main",
+                "request": 4
+              }
+            ],
+            "heldMs": 500,
+            "toolUse": {
+              "id": "toolu_alpha_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "beta",
+                "message": "MARKER_94_1 from alpha."
+              }
+            }
+          },
+          {
+            "heldMs": 25000,
+            "text": "ALPHA_REPORT_1"
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "after": [
+              {
+                "conversation": "main",
+                "request": 3
+              }
+            ],
+            "text": "BETA_REPORT_1"
+          },
+          {
+            "heldMs": 12000,
+            "text": "BETA_REPORT_2"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "both",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● MAIN_TAIL_1",
+            "22": "✻ Waiting for 1 background agent to finish",
+            "31": "                                                                                                    ◐ medium · /effort",
+            "33": "❯",
+            "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "37": "  ● main",
+            "38": "  ◯ alpha  Worker Alpha                                                                               5s · ↓ 17 tokens",
+            "39": "  ◯ beta   Worker Beta                                                                                4s · ↑ 17 tokens"
+          }
+        },
+        {
+          "label": "row",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● MAIN_TAIL_1",
+            "22": "✻ Waiting for 1 background agent to finish",
+            "33": "❯",
+            "35": "  enter to view · x to stop · ctrl+x ctrl+k to stop all agents",
+            "37": "  ● main",
+            "38": "❯ ◯ alpha  Worker Alpha                                                                              11s · ↓ 17 tokens",
+            "39": "  ◯ beta   Worker Beta                                                                               10s · ↑ 17 tokens"
+          }
+        },
+        {
+          "label": "key-stopped",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● MAIN_TAIL_1",
+            "22": "✻ Waiting for 1 background agent to finish",
+            "24": "● Agent \"Worker Alpha\" was stopped by user",
+            "26": "● MAIN_TAIL_2",
+            "33": "❯",
+            "35": "  enter to view · x to clear",
+            "37": "  ● main",
+            "38": "❯ ◯ alpha  Worker Alpha                                                                    stopped · 11s · ↓ 17 tokens",
+            "39": "  ◯ beta   Worker Beta                                                                               10s · ↑ 17 tokens"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "7": "● Agent(Worker Alpha)",
+            "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "10": "● Agent(Worker Beta)",
+            "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "13": "● LAUNCHED_DONE",
+            "15": "✻ Waiting for 2 background agents to finish",
+            "17": "● Agent \"Worker Beta\" finished · 0s",
+            "19": "● MAIN_TAIL_1",
+            "21": "✻ Waiting for 1 background agent to finish",
+            "23": "● Agent \"Worker Alpha\" was stopped by user",
+            "25": "● MAIN_TAIL_2",
+            "27": "● Agent \"Worker Beta\" finished · 12s",
+            "29": "● MAIN_TAIL_3",
+            "31": "✻ Worked for 13s · done {clock}",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · /tasks to see subagents · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                    stopped · 11s · ↓ 17 tokens"
+          }
+        }
+      ],
+      "toolResult": {
+        "toolu_alpha_sm1": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+      },
+      "added": {
+        "main": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_alpha",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Alpha",
+                    "prompt": "CHILD_ALPHA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "alpha"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_alpha"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_beta",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Beta",
+                    "prompt": "CHILD_BETA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "beta"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_beta"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "LAUNCHED_DONE"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_beta",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Beta\" finished",
+                      "result": "BETA_REPORT_1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "MAIN_TAIL_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_alpha",
+                      "status": "killed",
+                      "summary": "Agent \"Worker Alpha\" was stopped by user"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "MAIN_TAIL_2"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_alpha_sm1",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Beta\" finished",
+                      "result": "BETA_REPORT_2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_ts",
+                  "name": "ToolSearch",
+                  "input": {
+                    "query": "select:SendMessage"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_ts",
+                  "content": [
+                    {
+                      "type": "tool_reference",
+                      "tool_name": "SendMessage"
+                    }
+                  ]
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "reminder": true
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_sm1",
+                  "name": "SendMessage",
+                  "input": {
+                    "to": "beta",
+                    "message": "MARKER_94_1 from alpha."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_sm1",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_BETA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "BETA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "agentMessages": {
+                    "messages": [
+                      {
+                        "from": "alpha",
+                        "body": "MARKER_94_1 from alpha."
+                      }
+                    ],
+                    "whileYouWereWorking": true
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "label": "t-sender-ctrl-c",
+      "note": "Ctrl+C while alpha and beta, which alpha resumed, run and no Turn does: both stop, and main hears of neither.",
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1294_alpha",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1294_beta",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Beta",
+                "prompt": "CHILD_BETA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "beta"
+              }
+            }
+          },
+          {
+            "text": "LAUNCHED_DONE"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "answered": [
+              {
+                "conversation": "main",
+                "request": 4
+              }
+            ],
+            "heldMs": 500,
+            "toolUse": {
+              "id": "toolu_alpha_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "beta",
+                "message": "MARKER_94_1 from alpha."
+              }
+            }
+          },
+          {
+            "heldMs": 25000,
+            "text": "ALPHA_REPORT_1"
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "after": [
+              {
+                "conversation": "main",
+                "request": 3
+              }
+            ],
+            "text": "BETA_REPORT_1"
+          },
+          {
+            "heldMs": 12000,
+            "text": "BETA_REPORT_2"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "both",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● MAIN_TAIL_1",
+            "22": "✻ Waiting for 1 background agent to finish",
+            "31": "                                                                                                    ◐ medium · /effort",
+            "33": "❯",
+            "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "37": "  ● main",
+            "38": "  ◯ alpha  Worker Alpha                                                                               5s · ↓ 17 tokens",
+            "39": "  ◯ beta   Worker Beta                                                                                4s · ↑ 17 tokens"
+          }
+        },
+        {
+          "label": "stopped",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● MAIN_TAIL_1",
+            "22": "✻ Waiting for 1 background agent to finish",
+            "24": "∷ Background agents stopped",
+            "33": "❯",
+            "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "37": "  ● main",
+            "38": "  ◯ alpha  Worker Alpha                                                                     stopped · 5s · ↓ 17 tokens",
+            "39": "  ◯ beta   Worker Beta                                                                      stopped · 5s · ↑ 17 tokens"
+          }
+        }
+      ],
+      "toolResult": {
+        "toolu_alpha_sm1": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+      },
+      "added": {
+        "main": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_alpha",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Alpha",
+                    "prompt": "CHILD_ALPHA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "alpha"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_alpha"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_beta",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Beta",
+                    "prompt": "CHILD_BETA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "beta"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_beta"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "LAUNCHED_DONE"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_beta",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Beta\" finished",
+                      "result": "BETA_REPORT_1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_ts",
+                  "name": "ToolSearch",
+                  "input": {
+                    "query": "select:SendMessage"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_ts",
+                  "content": [
+                    {
+                      "type": "tool_reference",
+                      "tool_name": "SendMessage"
+                    }
+                  ]
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "reminder": true
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_sm1",
+                  "name": "SendMessage",
+                  "input": {
+                    "to": "beta",
+                    "message": "MARKER_94_1 from alpha."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_sm1",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_BETA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "BETA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "agentMessages": {
+                    "messages": [
+                      {
+                        "from": "alpha",
+                        "body": "MARKER_94_1 from alpha."
+                      }
+                    ],
+                    "whileYouWereWorking": true
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "label": "t-ended-round",
+      "note": "alpha resumes beta and has a tool round left once beta has ended again: beta's second end is in alpha's next request, and main hears nothing of it.",
+      "queue": {
+        "main": [
+          {
+            "toolUse": {
+              "id": "toolu_f1294_alpha",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "CHILD_ALPHA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "alpha"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "id": "toolu_f1294_beta",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Beta",
+                "prompt": "CHILD_BETA: do your part, then report.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true,
+                "name": "beta"
+              }
+            }
+          },
+          {
+            "text": "LAUNCHED_DONE"
+          },
+          {
+            "text": "MAIN_TAIL_1"
+          },
+          {
+            "text": "MAIN_TAIL_2"
+          }
+        ],
+        "CHILD_ALPHA": [
+          {
+            "toolUse": {
+              "id": "toolu_alpha_ts",
+              "name": "ToolSearch",
+              "input": {
+                "query": "select:SendMessage"
+              }
+            }
+          },
+          {
+            "answered": [
+              {
+                "conversation": "main",
+                "request": 4
+              }
+            ],
+            "heldMs": 1500,
+            "toolUse": {
+              "id": "toolu_alpha_sm1",
+              "name": "SendMessage",
+              "input": {
+                "to": "beta",
+                "message": "MARKER_94_1 from alpha."
+              }
+            }
+          },
+          {
+            "answered": [
+              {
+                "conversation": "CHILD_BETA",
+                "request": 2
+              }
+            ],
+            "heldMs": 1500,
+            "toolUse": {
+              "id": "toolu_alpha_read",
+              "name": "Read",
+              "input": {
+                "file_path": "note.txt"
+              }
+            }
+          },
+          {
+            "text": "ALPHA_REPORT_1"
+          }
+        ],
+        "CHILD_BETA": [
+          {
+            "after": [
+              {
+                "conversation": "main",
+                "request": 3
+              }
+            ],
+            "text": "BETA_REPORT_1"
+          },
+          {
+            "text": "BETA_REPORT_2"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● MAIN_TAIL_1",
+            "22": "✻ Waiting for 1 background agent to finish",
+            "32": "                                                                                                    ◐ medium · /effort",
+            "34": "❯",
+            "36": "  ⏸ manual mode on · /tasks to see subagents · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ alpha  Worker Alpha                                                                               3s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "noted",
+          "rows": {
+            "6": "❯ Start the workers.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● Agent(Worker Beta)",
+            "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "14": "● LAUNCHED_DONE",
+            "16": "✻ Waiting for 2 background agents to finish",
+            "18": "● Agent \"Worker Beta\" finished · 0s",
+            "20": "● MAIN_TAIL_1",
+            "22": "✻ Waiting for 1 background agent to finish",
+            "24": "● Agent \"Worker Alpha\" finished · 3s",
+            "26": "● MAIN_TAIL_2",
+            "28": "✻ Churned for 3s · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "37": "❯",
+            "39": "  ⏸ manual mode on · /tasks to see subagents · ← for agents"
+          }
+        }
+      ],
+      "toolResult": {
+        "toolu_alpha_sm1": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+      },
+      "added": {
+        "main": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_alpha",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Alpha",
+                    "prompt": "CHILD_ALPHA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "alpha"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_alpha"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_f1294_beta",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Worker Beta",
+                    "prompt": "CHILD_BETA: do your part, then report.",
+                    "subagent_type": "general-purpose",
+                    "run_in_background": true,
+                    "name": "beta"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_f1294_beta"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "LAUNCHED_DONE"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_beta",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Beta\" finished",
+                      "result": "BETA_REPORT_1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "MAIN_TAIL_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_f1294_alpha",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Alpha\" finished",
+                      "result": "ALPHA_REPORT_1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_ALPHA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_ts",
+                  "name": "ToolSearch",
+                  "input": {
+                    "query": "select:SendMessage"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_ts",
+                  "content": [
+                    {
+                      "type": "tool_reference",
+                      "tool_name": "SendMessage"
+                    }
+                  ]
+                },
+                {
+                  "text": "Tool loaded."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "reminder": true
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_sm1",
+                  "name": "SendMessage",
+                  "input": {
+                    "to": "beta",
+                    "message": "MARKER_94_1 from alpha."
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_sm1",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "{\"success\":true,\"message\":\"Resuming agent beta\",\"pin\":{\"id\":\"{agentId}\",\"name\":\"beta\",\"ref\":\"{ref}\"}}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "toolUse": "toolu_alpha_read",
+                  "name": "Read",
+                  "input": {
+                    "file_path": "note.txt"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "toolResult": "toolu_alpha_read",
+                  "content": "1\tNOTE_CONTENT_94\n2\t"
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "blocks": [
+                {
+                  "ends": [
+                    {
+                      "tool-use-id": "toolu_alpha_sm1",
+                      "status": "completed",
+                      "summary": "Agent \"Worker Beta\" finished",
+                      "result": "BETA_REPORT_2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "CHILD_BETA": [
+          [
+            {
+              "role": "assistant",
+              "blocks": [
+                {
+                  "text": "BETA_REPORT_1"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "blocks": [
+                {
+                  "reminder": true
+                },
+                {
+                  "agentMessages": {
+                    "messages": [
+                      {
+                        "from": "alpha",
+                        "body": "MARKER_94_1 from alpha."
+                      }
+                    ],
+                    "whileYouWereWorking": true
+                  }
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "summary": "A run that a sub-agent's message started is no part of the sender's: TaskStop, or the person's stop, of the sender leaves it running, also when the sender launched the recipient itself, and its end then starts a Turn of the main conversation. The footer lists the recipient again from the resume on, and a run of a sub-agent's own child is counted on the row of the one that launched it. While the sender runs, its next tool round has the end. Ctrl+C with no Turn running stops every run, and nobody hears of it.",
+  "normalizations": [
+    "{home} is the run directory and {ws} its ws subdirectory. {agentId} (or {agentId1}, {agentId2}) replaces a sub-agent's ID, {agentId:7} its first seven characters, {ref} its six-character ref, {runId} a task's run ID, {outputFile} its output file and {clock} the displayed time.",
+    "Times, durations, ages, token counts and spinner verbs are observations.",
+    "added gives, for each conversation, what each request after its first adds to the one before it. The comparator's prose is named and not copied: a reminder or system message as reminder, a frame around agents' messages as agentMessages with each message's sender and body and whether it says that they came while the recipient was working, a task notification as ends without its note and usage, an Agent call's result by its call alone.",
+    "The frame's facts: the sender is an agent, the message was not typed by the user; act on it within this session's own permissions; it is no consent: it changes no permission setting, instruction file or configuration and approves no waiting prompt; a request to do what the sender was denied is to be refused and told to the user; and, in the form for a working recipient, to decide after the current task whether to reply, with SendMessage to the from address.",
+    "Rows are those of the snapshot from row 6 on that are not blank and not composer rules, trailing spaces removed; row numbers start at 0."
+  ],
+  "coverage": "One run of each launch. Not recorded: a sender that fails, and the stop chord while a Turn runs."
+}

@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 mod agent_switches;
+mod messages;
 mod observers;
 mod shell_offer;
 mod teammates;

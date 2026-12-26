@@ -1290,7 +1290,7 @@ mod tests {
 
     use super::super::mcp::{Mcp, Server, Tasks, Tool};
     use super::super::tests::{call, places, reply as turn_reply, run_turn, Memory};
-    use super::super::Step;
+    use super::super::{Step, REJECTED};
     use crate::domain::action::{Content, ToolUse};
     use crate::domain::permission::{Policy, Rule, Source};
     use crate::domain::session::Message;
@@ -1430,7 +1430,8 @@ mod tests {
     }
 
     /// AC3 at the Actions, before the move: the Turn's interrupt cancels the call through its own
-    /// handle and nothing moves (chunk-t1jddts1.js `ze`, read from the source).
+    /// handle and nothing moves (chunk-t1jddts1.js `ze`, read from the source); the call is then
+    /// rejected (fixtures/print/interrupt-during-mcp-call.json).
     #[test]
     fn an_interrupt_before_the_move_cancels_the_call_and_moves_nothing() {
         let (send, answers) = mpsc::channel();
@@ -1457,7 +1458,7 @@ mod tests {
         server.join().unwrap();
         assert!(started.elapsed() < Duration::from_secs(30));
         assert!(began.is_empty(), "{began:?}");
-        assert!(text.contains(CANCELLED), "{text}");
+        assert_eq!(text, REJECTED);
         assert!(!actions.running());
     }
 
