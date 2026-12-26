@@ -3,10 +3,10 @@ id: f11-peer-and-control-protocols/00
 type: epic
 title: "Cut the open work of F11 Peer and control protocols into tickets"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated path-only reapproval under R21)"
-approved_digest: "sha256:56d0f3f586877cca392de4ce4db1f364c8d6192def7b775c75722152e9e855f4"
+approved: "2026-12-25 by alfin-efendy"
+approved_digest: "sha256:cb811c02782485322f5f868304b5c304892496cea7f86d61e9b1e434c1ad5ea9"
 spec: docs/specs/2026-12-18-f11-peer-and-control-protocols/spec.md
-spec_digest: "sha256:7f2eeb85ce7c4ecf6c20491098c54eb4438477f65dae0d9ee00afac022f2334f"
+spec_digest: "sha256:229edde8b488785610b67ae07872e7ddfcd0e3b692acc4582d935aa39b8f2963"
 method: flow
 tracker: local
 tracker_container: ""
@@ -48,7 +48,6 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 | 1 | 05 One dialog asks about several waiting project servers | story | none | S | low | review |
 | 1 | 06 The stdio client fault fixture is compared by a test | story | none | S | low | review |
 | 1 | 12 MCP timeouts, batches, waits and retries follow their variables | story | none | M | medium | review |
-| 1 | 14 A large or image tool result is saved and named | story | none | M | low | review |
 | 1 | 15 Server tools keep the description cap and the discovery variables | story | none | M | medium | review |
 | 1 | 16 Escape during a slow MCP call matches its recording | story | none | S | low | review |
 | 1 | 17 The MCP resource tools list and read a server's resources | story | none | M | low | review |
@@ -58,10 +57,12 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 | 1 | 30 mcp serve runs an MCP server over stdio | story | none | M | medium | review |
 | 1 | 44 A programmatic client names itself in the request headers | story | none | S | low | review |
 | 1 | 45 Hosts, hosted services and further platforms for the peer protocols | story | none | M | low | review |
+| 1 | 48 Every picture in a server's result reaches the Model | bug | none | M | medium | review |
 | 2 | 07 The streamable-http type and the HTTP fixtures match | story | 03 | M | medium | review |
 | 2 | 08 A legacy SSE server is spoken to | story | 03 | M | medium | review |
 | 2 | 09 A WebSocket server is spoken to | story | 03 | M | medium | review |
 | 2 | 13 A server's elicitation is put to the user or the client | story | 02 | M | medium | review |
+| 2 | 14 A large or image tool result is saved and named | story | 48 | M | low | review |
 | 2 | 20 A server that answers 401 gets a registration, a callback and a token | story | 03 | M | high | review |
 | 2 | 29 Managed policy decides which tool servers may run | story | 26 | M | medium | review |
 | 2 | 31 mcp serve over HTTP and its --result-format | story | 30 | S | medium | review |
@@ -89,7 +90,7 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 | 4 | 27 mcp remove takes -s | story | 21 | S | low | review |
 | 4 | 37 The client controls tool servers over the control protocol | story | 02, 21 | M | medium | review |
 
-4 waves; at most 17 tickets to build at the same time.
+4 waves; at most 18 tickets to build at the same time.
 
 ## Coverage
 
@@ -110,7 +111,7 @@ The open work of the family, cut from its approved spec. Spec: f11-peer-and-cont
 | R13 | 01 |
 | R14 | 01 |
 | R15 | 13 |
-| R16 | 14 |
+| R16 | 14, 48 |
 | R17 | 15 |
 | R18 | 16 |
 | R19 | 17 |

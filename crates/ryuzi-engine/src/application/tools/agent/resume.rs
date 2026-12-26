@@ -259,15 +259,16 @@ const RESUMED_WITHIN: &str = "Resumed agent. Its final report follows this JSON.
 
 /// The answer to a send that ran its recipient within itself, which ended with `end`: the report
 /// framed as a foreground Agent call's hand-back, without the ID and usage lines
-/// (agent-resume-print.json, p-nobg), or why there is none (read from source, unmeasured).
-fn answered(call: &ToolUse, end: &Result<Final, String>) -> ToolResult {
+/// (agent-resume-print.json, p-nobg), or why there is none (read from source, unmeasured),
+/// with the `advice` that follows a refusal.
+fn answered(call: &ToolUse, end: &Result<Final, String>, advice: &str) -> ToolResult {
     let text = match end {
         Ok(report) => {
             let first = serde_json::json!({"success": true, "message": RESUMED_WITHIN});
             format!("{first}\n{}", super::handed_back(&report.text))
         }
         Err(reason) => serde_json::json!({"success": false,
-            "message": format!("The resumed agent ended without a final report: {reason}")})
+            "message": format!("The resumed agent ended without a final report: {reason}{advice}")})
         .to_string(),
     };
     ToolResult {
@@ -341,6 +342,10 @@ pub(in super::super) fn run_within<E: Effects>(
         &mut run,
     );
     actions.agents.worktree_root = outer;
+    let advice = match &ended {
+        Ok(super::Ended::Terminated(_, advice)) => *advice,
+        _ => "",
+    };
     let (end, cut) = match ended {
         Ok(super::Ended::Completed(text, tokens, calls)) => {
             let report = Final {
@@ -351,7 +356,7 @@ pub(in super::super) fn run_within<E: Effects>(
             };
             (Some(Ok(report)), None)
         }
-        Ok(super::Ended::Failed(reason) | super::Ended::Terminated(reason)) => {
+        Ok(super::Ended::Failed(reason) | super::Ended::Terminated(reason, _)) => {
             (Some(Err(reason)), None)
         }
         Ok(super::Ended::Stopped) => (None, None),
@@ -400,7 +405,7 @@ pub(in super::super) fn run_within<E: Effects>(
             )),
         };
     };
-    let result = answered(call, &end);
+    let result = answered(call, &end, advice);
     let notification = Notification {
         told: Told::Ended,
         prompt: String::new(),

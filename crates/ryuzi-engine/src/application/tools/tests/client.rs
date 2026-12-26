@@ -109,6 +109,7 @@ fn asked_about_settings_write(actions: &mut Actions<&mut Memory>) -> (Vec<String
                 ..Default::default()
             })
         },
+        &mut 0,
     )
     .unwrap();
     (asked, result.unwrap())
@@ -175,6 +176,7 @@ fn an_ordinary_policy_question_reaches_only_a_client_that_answers_permissions() 
             &Cancel::default(),
             &mut |_, _| Ok(()),
             &mut |_, _, _| None,
+            &mut 0,
         )
         .unwrap();
         assert_eq!(asked, expected, "{capabilities:?}");

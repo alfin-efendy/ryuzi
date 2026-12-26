@@ -40,7 +40,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::orchestration::Switches;
 use crate::domain::permission::Mode;
 use crate::domain::session::{ContextAnchor, Entrypoint, Message};
-use crate::domain::turn::{self, Event as Part, Reply, TurnError, Usage};
+use crate::domain::turn::{self, Event as Part, Reply, TurnError, Unfinished, Usage};
 
 /// The Session's journal, shared between the client's thread and the thread a Turn runs on.
 pub type SharedRecorder = Arc<Mutex<Recorder>>;
@@ -150,6 +150,9 @@ pub enum Event {
     /// The Turn ended with text before its structured output, and goes on with this reminder as
     /// the user's message.
     Reminded(String),
+    /// A reply of the Model with this ID stopped before it was finished, and the Turn goes on
+    /// with the note about it as the user's message.
+    GoingOn(Unfinished, String),
     /// What a hook reported as it ran, as print mode writes it in stream-json.
     Hook(HookProgress),
     /// The helper Model's summary of the batch of calls with these IDs, told after the reply
@@ -359,6 +362,8 @@ pub enum Ending {
     /// A StructuredOutput call was accepted, or the calls failed until the retries ran out
     /// ([`Spent::structured`]).
     StructuredOutput,
+    /// The last reply stopped before it was finished and the Turn could not go on from it.
+    Unfinished(Unfinished),
 }
 
 /// What a Turn spent besides the usage of its replies, and how it ended: the usage of its
@@ -1379,6 +1384,9 @@ fn run<E: Effects>(
                 }
             };
             launching(&outgoing);
+            // A tool server's result is counted on the account that answers the Turn then.
+            let counter = actions.result_counter();
+            *lock(&counter) = outgoing.result_counter();
             // The main conversation's observers, if it runs as an agent that declares any.
             actions.observed_turn_begins(&recorded, by_user);
             let mut messages = outgoing.messages().to_vec();
@@ -1403,6 +1411,8 @@ fn run<E: Effects>(
             let mut helper_error: Option<String> = None;
             // What the sub-agents that calls waited for used on threads of their own.
             let waited = RefCell::new(Usage::default());
+            // The calls of the batch whose summary was asked for last.
+            let mut summarized = None;
             let reminders = outgoing.request.context.reminders.len();
             let limits = Limits {
                 max_turns: options.max_turns,
@@ -1419,14 +1429,7 @@ fn run<E: Effects>(
                 &mut messages,
                 &mut |request| {
                     match request {
-                        TurnRequest::Conversation(
-                            wire,
-                            denials,
-                            ends,
-                            counts,
-                            added,
-                            save_compaction,
-                        ) => {
+                        TurnRequest::Conversation(wire, denials, ends, added, save_compaction) => {
                             // A background reply can exhaust the Session budget between
                             // Turns. The notification still gets its result, with zero
                             // usage and one prevented round (budget-after).
@@ -1439,6 +1442,7 @@ fn run<E: Effects>(
                                         model: outgoing.model().id,
                                         text: String::new(),
                                         stop_reason: None,
+                                        refused: false,
                                         usage: Usage::default(),
                                         timeline: turn::Timeline {
                                             sent: now,
@@ -1458,7 +1462,6 @@ fn run<E: Effects>(
                                     return Err(TurnError::Invalid(exceeded(limit)));
                                 }
                             }
-                            count_saved(&outgoing, counts, &ended);
                             let used = waited.take();
                             if used != Usage::default() {
                                 spent.isolated = std::mem::take(&mut spent.isolated) + used;
@@ -1595,30 +1598,33 @@ fn run<E: Effects>(
                             // The comparator asks for the batch's summary right after the
                             // batch, before the next request, and a failed or empty answer
                             // tells nothing (chunk-7pst6nva.js, emitToolUseSummaries).
-                            let summary = options
+                            let batch = options
                                 .tool_use_summaries
                                 .then(|| summary::last_batch(added))
-                                .flatten()
-                                .and_then(|batch| {
-                                    let helper =
-                                        outgoing.helper_for("tool-use-summary", &batch.prompt)?;
-                                    let reply = helper.send(&ended).ok()?;
-                                    let _ = spending().charge(
-                                        helper.recipient(),
-                                        &reply.model,
-                                        &reply.usage,
-                                    );
-                                    let summary = reply.text.trim();
-                                    (!summary.is_empty()).then(|| Event::ToolUseSummary {
-                                        summary: summary.to_owned(),
-                                        ids: batch.ids,
-                                        model: ModelRef {
-                                            provider: helper.recipient().to_owned(),
-                                            id: reply.model,
-                                        },
-                                        usage: Box::new(reply.usage),
-                                    })
-                                });
+                                .flatten();
+                            // The first request after a Stop hook's block has no batch yet.
+                            let place = batch.as_ref().map(|batch| (batch.at, batch.ids.clone()));
+                            let told = std::mem::replace(&mut summarized, place);
+                            let summary = batch.filter(|_| summarized != told).and_then(|batch| {
+                                let helper =
+                                    outgoing.helper_for("tool-use-summary", &batch.prompt)?;
+                                let reply = helper.send(&ended).ok()?;
+                                let _ = spending().charge(
+                                    helper.recipient(),
+                                    &reply.model,
+                                    &reply.usage,
+                                );
+                                let summary = reply.text.trim();
+                                (!summary.is_empty()).then(|| Event::ToolUseSummary {
+                                    summary: summary.to_owned(),
+                                    ids: batch.ids,
+                                    model: ModelRef {
+                                        provider: helper.recipient().to_owned(),
+                                        id: reply.model,
+                                    },
+                                    usage: Box::new(reply.usage),
+                                })
+                            });
                             sent_main = true;
                             let reply = conversation(
                                 &mut outgoing,
@@ -1627,12 +1633,13 @@ fn run<E: Effects>(
                             )
                             .inspect(|reply| {
                                 let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
-                                if !log.closed && reply.stop_reason.as_deref() == Some("tool_use") {
+                                if !log.closed && goes_on(reply) {
                                     log.completed.push(ReplyUsage::from(reply));
                                 }
                             });
                             let reply = reply?;
                             launching(&outgoing);
+                            *lock(&counter) = outgoing.result_counter();
                             if let Some(event) = summary {
                                 let _ = send.send(event);
                             }
@@ -1645,6 +1652,10 @@ fn run<E: Effects>(
                             if let Some(limit) = charged {
                                 // Keep the reply's blocks, but never run or record a tool result
                                 // for an exhausted round (fixtures/print/max-budget-usd.json).
+                                let mut reply = reply;
+                                if let Some(why) = reply.unfinished() {
+                                    reply.content = why.kept(reply.content);
+                                }
                                 let reply = match partial.take() {
                                     Some(previous) => previous.followed_by(reply),
                                     None => reply,
@@ -1656,7 +1667,7 @@ fn run<E: Effects>(
                             }
                             // Keep the usage and timing of the tool rounds only while a limit can
                             // stop the Turn.
-                            if bounded && reply.stop_reason.as_deref() == Some("tool_use") {
+                            if bounded && goes_on(&reply) {
                                 let mut partial = partial.borrow_mut();
                                 *partial = Some(match partial.take() {
                                     Some(previous) => {
@@ -1813,6 +1824,7 @@ fn run<E: Effects>(
                             waited.replace_with(|before| std::mem::take(before) + used.clone());
                             return;
                         }
+                        Step::GoingOn(why, model) => Event::GoingOn(why, model.to_owned()),
                         Step::TakePrompts(prompts) => {
                             let (reply, waiting) = mpsc::channel();
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
@@ -1896,6 +1908,7 @@ fn run<E: Effects>(
                                 denials,
                                 stopped: false,
                                 plan_rejected: false,
+                                unfinished: None,
                             })
                     }
                 },
@@ -1912,6 +1925,7 @@ fn run<E: Effects>(
                 (_, Ok(Some(turn))) if turn.stopped => "aborted_tools",
                 _ if stop.is_cancelled() || stop.stopped() => "aborted_streaming",
                 (Ending::MaxTurns(_), _) => "max_turns",
+                (Ending::Unfinished(_), _) => "model_error",
                 (_, Ok(_)) => "completed",
                 (_, Err(_)) => "model_error",
             });
@@ -1955,16 +1969,15 @@ fn metered(outgoing: &Outgoing, budget: Option<Usd>) -> bool {
     budget.is_some() && (outgoing.is_combo() || outgoing.recipient() != "opencode-free")
 }
 
+/// Whether a Turn can send another request after `reply`: its calls' results, or the note about
+/// a reply that stopped before it was finished.
+fn goes_on(reply: &Reply) -> bool {
+    reply.stop_reason.as_deref() == Some("tool_use") || reply.unfinished().is_some()
+}
+
 /// The Session's running total and the Turn's budget, behind their lock for one charge.
 fn spend(spending: &Mutex<Spending>) -> MutexGuard<'_, Spending> {
     spending.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// Counts the tokens of the saved tool-server results `counts` on the Turn's responder.
-fn count_saved(outgoing: &Outgoing, counts: Vec<String>, interrupt: &Interrupt) {
-    for text in counts {
-        outgoing.count_mcp_result(text, interrupt);
-    }
 }
 
 /// Sends `messages` on `outgoing` as the Turn driver sends print mode's first request, with
@@ -2089,13 +2102,18 @@ fn tool_rounds<E: Effects>(
     // Drop launches from an unfinished Turn only once, before any Stop continuations.
     actions.agents.discard_launches();
     let mut ending = None;
+    let mut refused = 0;
     loop {
+        let mut gone_on = 0;
         let turn = tools::run_with_hooks(
             actions,
             messages,
             send,
             ask,
-            observe,
+            &mut |step, meta| {
+                gone_on += u64::from(matches!(step, Step::GoingOn(..)));
+                observe(step, meta);
+            },
             cancel,
             record,
             &mut |call, mode, child| {
@@ -2109,14 +2127,25 @@ fn tool_rounds<E: Effects>(
                 }
                 Some(verdict)
             },
+            &mut refused,
         );
         let mut turn = match turn {
             Ok(turn) => turn,
             Err(error) => return Err((error, messages.split_off(prompted))),
         };
-        let tool_round = turn.reply.requests > 1;
+        // A reply the Turn went on from is no tool round: it leaves the blocks consecutive
+        // (fixtures/print/unfinished-reply.json, stop-text-tooluse).
+        let tool_round = turn.reply.requests > 1 + gone_on;
         if let Some(previous) = total.take() {
             turn.reply = previous.followed_by(turn.reply);
+        }
+        // As after a failed request, no reminder and no Stop hook follows.
+        if let Some(why) = turn.unfinished {
+            messages.extend(turn.messages);
+            turn.messages = messages.split_off(prompted);
+            denials.append(&mut turn.denials);
+            turn.denials = denials;
+            return Ok((turn, Some(Ending::Unfinished(why))));
         }
         // A Turn that ends with text before its structured output is reminded once to give it,
         // and goes on (fixtures/print/json-schema-structured-output.json, facts.textReply).

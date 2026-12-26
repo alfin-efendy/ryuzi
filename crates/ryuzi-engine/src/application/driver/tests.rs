@@ -13,6 +13,7 @@ use crate::application::session::Opened;
 use crate::application::tools::agent::{Fork, Switches};
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::{web_fetch, ShellCommand, ShellRun};
+use crate::domain::action::ResultBlock;
 use crate::domain::journal::Reopened;
 use crate::domain::permission::Places;
 use crate::domain::permission::Policy;
@@ -375,6 +376,7 @@ fn name(event: &Event) -> String {
         Event::StopCapped(text) => format!("StopCapped({text})"),
         Event::StopHookError => "StopHookError".into(),
         Event::Reminded(text) => format!("Reminded({text})"),
+        Event::GoingOn(why, model) => format!("GoingOn({why:?}, {model})"),
         Event::Hook(hook) => format!("Hook({})", hook.name),
         Event::ToolUseSummary { summary, .. } => format!("ToolUseSummary({summary})"),
         Event::End { .. } => "End".into(),
@@ -1209,6 +1211,40 @@ fn a_turn_limit_of_one_ends_the_turn_after_one_round() {
             if matches!(blocks.as_slice(), [Content::ToolResult(_), ..]))));
 }
 
+/// A turn limit of 1 with a reply that stopped for a tool call and holds none: the Turn ends
+/// with the limit's end before it asks again, not with a failed request.
+#[test]
+fn a_turn_limit_also_stops_a_turn_that_would_ask_again() {
+    let mut provider = Recording::new(
+        "anthropic",
+        "Anthropic",
+        &["main-model"],
+        Some("main-model"),
+    )
+    .turns(vec![
+        vec![text("Now the report.")],
+        vec![text("Never sent.")],
+    ]);
+    provider.first_stop_reason = Some("tool_use".into());
+    let provider = provider.shared();
+    let mut chat = signed_in(&provider);
+    let mut handle = Handle::new(environment());
+    let options = Options {
+        max_turns: Some(1),
+        ..Options::default()
+    };
+    let (seen, result, spent, _) = limited(
+        &mut handle,
+        &mut chat,
+        "report",
+        print_actions(&Ran::default()),
+        options,
+    );
+    result.unwrap().expect("a Turn with Actions");
+    assert_eq!(spent.ending, Ending::MaxTurns(1), "{seen:?}");
+    assert_eq!(provider.requests().len(), 1);
+}
+
 /// print_budget_charges_a_foreground_sub_agents_reply (tests/tool_loop/budget.rs): the
 /// sub-agent's reply is charged, and the Turn ends before another conversation request with
 /// the budget's end, $0.000296 spent.
@@ -1627,6 +1663,23 @@ impl Provider for Overloaded {
         self.inner.connect(credential)
     }
 
+    fn counts_tokens(&self, key: &Credential) -> bool {
+        self.inner.counts_tokens(key)
+    }
+
+    fn count_tokens(
+        &self,
+        model: &str,
+        messages: &[Message],
+        tools: &[tools::ToolSpec],
+        key: &Credential,
+        stop: &Interrupt,
+        limit: Option<Duration>,
+    ) -> Result<Option<u64>, TurnError> {
+        self.inner
+            .count_tokens(model, messages, tools, key, stop, limit)
+    }
+
     fn stream(
         &self,
         request: &crate::application::chat::Request,
@@ -1960,24 +2013,8 @@ fn a_blocking_stop_hook_is_told_and_capped() {
     );
 }
 
-/// The driver counts each saved tool-server result on the Turn's responder.
-#[test]
-fn saved_tool_server_results_are_counted_only_when_the_session_counts_them() {
-    let provider = provider(Vec::new());
-    let mut chat = signed_in(&provider);
-    let outgoing = chat.submit("hello").unwrap();
-    count_saved(
-        &outgoing,
-        vec!["a long result".into()],
-        &Interrupt::default(),
-    );
-    assert_eq!(provider.counted(), ["a long result"]);
-    count_saved(&outgoing, vec!["another".into()], &Interrupt::default());
-    assert_eq!(provider.counted(), ["a long result", "another"]);
-}
-
-/// A stdio tool server whose single text block reaches the persistence threshold.
-struct LongResult(tools::mcp::Server);
+/// A stdio tool server that answers with one text of so many characters.
+struct LongResult(tools::mcp::Server, usize);
 
 impl tools::mcp::Mcp for LongResult {
     fn servers(&self) -> &[tools::mcp::Server] {
@@ -1990,7 +2027,7 @@ impl tools::mcp::Mcp for LongResult {
 
     fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<tools::mcp::CallResult, String> {
         Ok(tools::mcp::CallResult {
-            content: vec![serde_json::json!({"type": "text", "text": "x".repeat(200_000)})],
+            content: vec![serde_json::json!({"type": "text", "text": "x".repeat(self.1)})],
             is_error: false,
             plain_error: false,
             reconnected_server: None,
@@ -1998,61 +2035,326 @@ impl tools::mcp::Mcp for LongResult {
     }
 }
 
-#[test]
-fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
+/// Actions of the shell or of print mode that may call the tool of a [`LongResult`].
+fn long_result(characters: usize, shell: bool) -> Actions<Ran> {
     use crate::domain::permission::{Rule, Source};
 
-    for shell in [false, true] {
-        let provider = provider(vec![
-            vec![call("long", "mcp__peer__read", serde_json::json!({}))],
-            vec![text("Read.")],
-        ]);
+    let mut policy = Policy::default();
+    policy.allow(Rule::parse("mcp__peer__read").unwrap(), Source::CliArg);
+    let places = Places {
+        working: vec![PathBuf::from("workspace")],
+        home: None,
+    };
+    let actions = Actions::new(policy, places, Ran::default());
+    let mut actions = match shell {
+        true => actions.for_client(ClientCapabilities::all(), Entrypoint::Shell),
+        false => actions.for_client(ClientCapabilities::none(), Entrypoint::Print),
+    };
+    actions.set_session("one", PathBuf::from("one/tool-results"));
+    let server = tools::mcp::Server {
+        name: "peer".into(),
+        source: "dynamic",
+        display_name: Some("Peer".into()),
+        instructions: None,
+        tools: vec![tools::mcp::Tool {
+            name: "read".into(),
+            title: None,
+            description: None,
+            input_schema: serde_json::json!({"type": "object"}),
+        }],
+    };
+    actions.set_mcp(LongResult(server, characters));
+    actions
+}
+
+/// The turns of a Model that calls the tool of a [`LongResult`] as `long`.
+fn long_result_turns() -> Vec<Vec<Content>> {
+    vec![
+        vec![call("long", "mcp__peer__read", serde_json::json!({}))],
+        vec![text("Read.")],
+    ]
+}
+
+/// Whether the Model was told, in its second request, of the file the result was saved in.
+fn told_of_the_file(provider: &Recording) -> bool {
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    requests[1].messages.iter().any(|message| {
+        matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|block| {
+            matches!(block, Content::ToolResult(result) if result.content.contains("long.json"))
+        }))
+    })
+}
+
+/// The driver gives a Turn's Actions what counts a result on the account that answers it: a text
+/// of 90,000 characters is asked about once, kept by its estimate and saved for its length. On a
+/// route without a count request nothing is asked, and a text is saved from 200,000 characters on.
+#[test]
+fn the_handle_follows_both_inputs_when_a_turn_saves_a_tool_server_result() {
+    let cases = [
+        (false, 90_000, true),
+        (true, 199_999, false),
+        (true, 200_000, true),
+    ];
+    let cases = cases.into_iter().flat_map(|c| [(false, c), (true, c)]);
+    for (shell, (uncounted, size, saved)) in cases {
+        let provider = {
+            let models = ["main-model"];
+            let mut provider = Recording::new("anthropic", "Anthropic", &models, Some(models[0]));
+            provider.uncounted = uncounted;
+            provider.turns(long_result_turns()).shared()
+        };
         let mut chat = signed_in(&provider);
         let prompts = Prompts::default();
-        let mut policy = Policy::default();
-        policy.allow(Rule::parse("mcp__peer__read").unwrap(), Source::CliArg);
-        let places = Places {
-            working: vec![PathBuf::from("workspace")],
-            home: None,
-        };
-        let mut actions = Actions::new(policy, places, Ran::default());
-        actions = if shell {
-            actions.for_client(ClientCapabilities::all(), Entrypoint::Shell)
-        } else {
-            actions.for_client(ClientCapabilities::none(), Entrypoint::Print)
-        };
-        actions.set_session("one", PathBuf::from("one/tool-results"));
-        actions.set_mcp(LongResult(tools::mcp::Server {
-            name: "peer".into(),
-            source: "dynamic",
-            display_name: Some("Peer".into()),
-            instructions: None,
-            tools: vec![tools::mcp::Tool {
-                name: "read".into(),
-                title: None,
-                description: None,
-                input_schema: serde_json::json!({"type": "object"}),
-            }],
-        }));
         let mut handle = Handle::new(environment());
         let mut turn = recorded_in(&mut chat, "read", &prompts);
-        turn.actions = Some(Arc::new(Mutex::new(actions)));
+        turn.actions = Some(Arc::new(Mutex::new(long_result(size, shell))));
         let submitted = handle.submit(turn);
         until_end(&submitted.events, &mut |_| Some(Answer::Yes))
             .1
             .unwrap();
-        assert_eq!(provider.requests().len(), 2);
-        let requests = provider.requests();
-        assert!(requests[1].messages.iter().any(|message| matches!(
-            message, Message::UserBlocks(blocks) if blocks.iter().any(|block| matches!(
-                block, Content::ToolResult(result) if result.content.contains("long.json")
-            ))
-        )));
+        assert_eq!(told_of_the_file(&provider), saved, "{size}");
         assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default)]);
         let counted = provider.counted();
-        assert_eq!(counted.len(), 1);
-        assert!(counted[0] == "x".repeat(200_000));
+        assert_eq!(counted.len(), usize::from(!uncounted), "{size}");
+        assert!(counted.iter().all(|text| *text == "x".repeat(size)));
     }
+}
+
+/// A Provider that answers as `inner` does under another Model's name, as a gateway may, and that
+/// counts tokens as `answers` says, in order. A count past them waits for its interrupt.
+struct Counting {
+    inner: Arc<Recording>,
+    answers: Mutex<std::collections::VecDeque<u64>>,
+    /// The Model of each count, told when it is asked.
+    asked: Mutex<Sender<String>>,
+    /// Whether its interrupt ended each count that waited.
+    interrupted: Mutex<Vec<bool>>,
+}
+
+impl Counting {
+    fn new(answers: &[u64]) -> (Arc<Counting>, Receiver<String>) {
+        let (asked, heard) = mpsc::channel();
+        let counting = Counting {
+            inner: provider(long_result_turns()),
+            answers: Mutex::new(answers.iter().copied().collect()),
+            asked: Mutex::new(asked),
+            interrupted: Mutex::default(),
+        };
+        (Arc::new(counting), heard)
+    }
+}
+
+impl Provider for Counting {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn connect(
+        &self,
+        credential: &Credential,
+    ) -> Result<crate::application::chat::Catalog, String> {
+        self.inner.connect(credential)
+    }
+
+    fn counts_tokens(&self, _: &Credential) -> bool {
+        true
+    }
+
+    fn count_tokens(
+        &self,
+        model: &str,
+        _: &[Message],
+        _: &[tools::ToolSpec],
+        _: &Credential,
+        stop: &Interrupt,
+        _: Option<Duration>,
+    ) -> Result<Option<u64>, TurnError> {
+        self.asked.lock().unwrap().send(model.to_owned()).unwrap();
+        if let Some(tokens) = self.answers.lock().unwrap().pop_front() {
+            return Ok(Some(tokens));
+        }
+        let interrupted = stop.sleep_until(Instant::now() + Duration::from_secs(4));
+        self.interrupted.lock().unwrap().push(interrupted);
+        Err(TurnError::Failed("no count".into()))
+    }
+
+    fn stream(
+        &self,
+        request: &crate::application::chat::Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        let reply = self
+            .inner
+            .stream(request, credential, delta, event, interrupt)?;
+        Ok(Reply {
+            model: "served-model".into(),
+            ..reply
+        })
+    }
+}
+
+/// The variables with the saving of a larger result off.
+fn saving_off(name: &str) -> Option<String> {
+    (name == "ENABLE_MCP_LARGE_OUTPUT_FILES").then(|| "false".into())
+}
+
+/// Esc in the shell, a Turn the shell replaces and the interrupt of print mode end the Turn while
+/// a result's tokens are counted: the first count, and the second one, which a result that is cut
+/// asks for. Nothing is asked after it.
+#[test]
+fn an_interrupt_ends_the_turn_while_a_result_is_counted() {
+    // The first count waits, or it says 30,000 tokens and the second waits.
+    for (answers, counts) in [(&[][..], 1), (&[30_000][..], 2)] {
+        for way in ["escape", "replace", "print"] {
+            let (counting, asked) = Counting::new(answers);
+            let mut chat = signed_in_to(counting.clone());
+            // Over the limit by its estimate too, so that a second count would be asked for.
+            let actions = long_result(150_000, way != "print")
+                .with_result_limits(tools::mcp_result::Limits::read(saving_off));
+            let mut turn = turn(&mut chat, "read", None, &Kept::default());
+            turn.actions = Some(Arc::new(Mutex::new(actions)));
+            let interrupt = Interrupt::default();
+            turn.input.interrupt = (way == "print").then(|| interrupt.clone());
+            let mut handle = Handle::new(environment());
+            let submitted = handle.submit(turn);
+            for _ in 0..counts {
+                asked.recv_timeout(WAIT).expect("a count");
+            }
+            match way {
+                // As conversation/key_handling.rs handles the key.
+                "escape" => assert!(submitted.cancel.escape(false, false)),
+                "replace" => {
+                    handle.interrupt();
+                }
+                _ => interrupt.set(),
+            }
+            let (_, ended) = until_end(&submitted.events, &mut |_| None);
+            let case = format!("count {counts}, {way}");
+            assert_eq!(*counting.interrupted.lock().unwrap(), [true], "{case}");
+            assert!(asked.try_recv().is_err(), "{case}: asked again");
+            assert_eq!(counting.inner.requests().len(), 1, "{case}");
+            match (way, ended) {
+                // The call ran, so its result is kept, as after any tool.
+                ("escape", Ok(Some(turn))) => {
+                    assert!(turn.stopped, "{case}");
+                    let ran = turn.messages.iter().any(|message| {
+                        matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|b| {
+                            matches!(b, Content::ToolResult(r) if r.outcome == Outcome::Ran(None))
+                        }))
+                    });
+                    assert!(ran, "{case}: {:?}", turn.messages.len());
+                }
+                ("replace", Err(TurnError::Failed(why))) => assert_eq!(why, "Turn replaced"),
+                ("print", Err(TurnError::Interrupted)) => {}
+                (_, ended) => panic!("{case}: {:?}", ended.map(|turn| turn.is_some())),
+            }
+        }
+    }
+}
+
+/// The count names the Model the request asked for, whatever name the reply gives, as a gateway
+/// that serves an alias knows no other.
+#[test]
+fn a_result_is_counted_on_the_model_the_request_named() {
+    let (counting, asked) = Counting::new(&[12]);
+    let mut chat = signed_in_to(counting.clone());
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.actions = Some(Arc::new(Mutex::new(long_result(90_000, false))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    assert!(told_of_the_file(&counting.inner));
+    assert_eq!(asked.try_iter().collect::<Vec<_>>(), ["main-model"]);
+}
+
+/// After a fallback the Model that answered is asked, not the one the Turn began with.
+#[test]
+fn a_result_is_counted_on_the_fallback_model_that_answered() {
+    let overloaded = Arc::new(Overloaded {
+        inner: provider(long_result_turns()),
+        refused: Mutex::default(),
+    });
+    let mut chat = signed_in_to(overloaded.clone());
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.input.options.fallback = Some("backup".into());
+    turn.actions = Some(Arc::new(Mutex::new(long_result(90_000, false))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    assert_eq!(counted_models(&overloaded.inner), ["backup"]);
+}
+
+/// The Model each token count named.
+fn counted_models(provider: &Recording) -> Vec<String> {
+    provider
+        .counts()
+        .into_iter()
+        .map(|(model, _)| model)
+        .collect()
+}
+
+/// A result over the token limit that no file can hold is cut, so that the Model still gets its
+/// start: a chosen difference from the comparator, which sends an error without the result
+/// (chunk-bh762e2f.js, `persist_failed`).
+#[test]
+fn a_result_no_file_can_hold_is_cut() {
+    let provider = provider(long_result_turns());
+    let mut chat = signed_in(&provider);
+    let limit = |name: &str| (name == "MAX_MCP_OUTPUT_TOKENS").then(|| "11".to_owned());
+    // `Ran` saves no text ([`Effects::save_mcp_text`]).
+    let actions =
+        long_result(1_000, false).with_result_limits(tools::mcp_result::Limits::read(limit));
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.actions = Some(Arc::new(Mutex::new(actions)));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    let requests = provider.requests();
+    let results = requests[1]
+        .messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::UserBlocks(blocks) => blocks.iter().find_map(|block| match block {
+                Content::ToolResult(result) => Some(result),
+                _ => None,
+            }),
+            _ => None,
+        });
+    let results: Vec<_> = results.collect();
+    let [result] = results[..] else {
+        panic!("{} results", results.len())
+    };
+    let [ResultBlock::Text(start), ResultBlock::Text(notice)] = &result.blocks[..] else {
+        panic!("not cut: {:?}", result.blocks)
+    };
+    assert_eq!(*start, "x".repeat(44));
+    assert!(notice.contains("[OUTPUT TRUNCATED - exceeded 11 token limit]"));
+    assert_eq!(result.outcome, Outcome::Ran(None));
+}
+
+/// A Combo's Turn counts a result on the target that answered, which no one knew when the Turn
+/// began.
+#[test]
+fn a_combos_tool_server_result_is_counted_on_the_target_that_answered() {
+    let (mut chat, second) = refusing_combo_to(long_result_turns());
+    let mut turn = turn(&mut chat, "read", None, &Kept::default());
+    turn.actions = Some(Arc::new(Mutex::new(long_result(90_000, false))));
+    let mut handle = Handle::new(environment());
+    let submitted = handle.submit(turn);
+    until_end(&submitted.events, &mut |_| None).1.unwrap();
+    assert!(told_of_the_file(&second));
+    assert_eq!(counted_models(&second), ["two"]);
 }
 
 /// A journal that keeps the mode each prompt's record carries.
@@ -2102,9 +2404,9 @@ fn the_prompt_record_carries_the_mode_only_when_the_session_records_it() {
     );
 }
 
-/// A Session's successive Turns record the mode and count saved tool-server results.
+/// A Session's successive Turns record the mode.
 #[test]
-fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
+fn a_shell_sessions_turns_record_the_mode() {
     let provider = provider(Vec::new());
     let mut chat = signed_in(&provider);
     let prompts = Prompts::default();
@@ -2115,14 +2417,6 @@ fn a_shell_sessions_turns_record_the_mode_and_count_nothing() {
     let submitted = handle.submit(recorded_in(&mut chat, "after", &prompts));
     until_end(&submitted.events, &mut |_| None).1.unwrap();
     assert_eq!(*prompts.0.lock().unwrap(), [Some(Mode::Default); 2]);
-    chat.fail();
-    let outgoing = chat.submit("count").unwrap();
-    count_saved(
-        &outgoing,
-        vec!["a long result".into()],
-        &Interrupt::default(),
-    );
-    assert_eq!(provider.counted(), ["a long result"]);
 }
 
 /// Effects that start every background command as task `b1`, which ends with exit code 0 once
@@ -2541,6 +2835,11 @@ fn the_end_names_the_model_that_answered_after_a_fallback_or_a_combo() {
 }
 
 fn refusing_combo() -> (Chat, Arc<Recording>) {
+    refusing_combo_to(vec![vec![text("From the second.")]])
+}
+
+/// A Combo whose first target refuses the account, and whose second answers with `turns`.
+fn refusing_combo_to(turns: Vec<Vec<Content>>) -> (Chat, Arc<Recording>) {
     let refused = TurnError::Answered(Box::new(crate::domain::turn::Answer {
         status: 403,
         account_refused: true,
@@ -2551,7 +2850,7 @@ fn refusing_combo() -> (Chat, Arc<Recording>) {
         Recording::new("openai", "OpenAI", &["one"], Some("one")).scripted(vec![], Some(refused));
     drop(gate);
     let second = Recording::new("anthropic", "Anthropic", &["two"], Some("two"))
-        .turns(vec![vec![text("From the second.")]])
+        .turns(turns)
         .shared();
     let providers: Vec<Arc<dyn Provider>> = vec![first.shared(), second.clone()];
     let mut chat = Chat::new(providers, Box::new(Memory::default()));
@@ -4143,3 +4442,4 @@ fn a_retry_journal_failure_reaches_the_client_even_when_later_writes_succeed() {
 }
 
 mod launcher;
+mod unfinished;

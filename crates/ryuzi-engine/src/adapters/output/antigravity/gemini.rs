@@ -253,12 +253,12 @@ impl<'a> Functions<'a> {
         if self.ids {
             response["id"] = json!(result.tool_use_id);
         }
-        if let Some(image) = &result.image {
-            let part = image_part(image);
+        let parts: Vec<_> = result.pictures().map(image_part).collect();
+        if !parts.is_empty() {
             if LEGACY_TOOL_MEDIA.is_match(self.model) {
-                media.push(part);
+                media.extend(parts);
             } else {
-                response["parts"] = json!([part]);
+                response["parts"] = json!(parts);
             }
         }
         Ok(json!({"functionResponse":response}))
@@ -315,4 +315,66 @@ fn push_result(contents: &mut Vec<Value>, part: Value) {
         }
     }
     contents.push(json!({"role":"user","parts":[part]}));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::action::{ResultBlock, ToolUse};
+    use crate::domain::context::Context;
+    use std::sync::Arc;
+
+    /// fixtures/protocols/mcp-image-result-blocks-print.json, case c: both pictures of a tool
+    /// server's result go to the Provider, in the server's order.
+    #[test]
+    fn a_result_of_two_pictures_sends_both_in_order() {
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let call = ToolUse {
+            id: "call_2".into(),
+            name: "mcp__probe__two_shots".into(),
+            input: Default::default(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..ToolResult::ran("call_2", "[Image: source: one.png]\nBETWEEN", None)
+        };
+        let request = Request {
+            model: "gemini-3-pro".into(),
+            messages: vec![
+                Message::User("Go.".into()),
+                Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+                Message::UserBlocks(vec![Content::ToolResult(result)]),
+            ],
+            tools: Vec::new(),
+            context: Arc::new(Context::default()),
+        };
+        let contents = contents(&request, "seed", None).unwrap();
+        let data: Vec<_> = contents
+            .iter()
+            .flat_map(|turn| {
+                let mut parts = turn["parts"].as_array().cloned().unwrap_or_default();
+                parts.extend(
+                    turn["parts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|p| p["functionResponse"]["parts"].as_array().cloned())
+                        .flatten(),
+                );
+                parts
+            })
+            .filter_map(|part| part["inlineData"]["data"].as_str().map(str::to_owned))
+            .collect();
+        assert_eq!(data, ["AAA", "BBB"]);
+    }
 }

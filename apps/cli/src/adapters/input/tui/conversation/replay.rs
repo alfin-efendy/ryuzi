@@ -620,8 +620,8 @@ impl<'a> Replay<'a> {
             name if name.starts_with("mcp__") => {
                 return Report::Mcp {
                     grant,
-                    blocks: None,
-                    plain_error: false,
+                    record: None,
+                    blocks: false,
                 };
             }
             _ => {}

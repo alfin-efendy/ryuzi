@@ -591,6 +591,7 @@ impl Provider for Loopback {
             model: request.model.clone(),
             text,
             stop_reason: Some(if tool_use { "tool_use" } else { "end_turn" }.into()),
+            refused: false,
             usage,
             timeline: Timeline {
                 sent,
@@ -1601,4 +1602,89 @@ fn interrupting_a_shell_turn_stops_its_monitor_beside_a_running_sub_agent() {
     let summaries: Vec<&str> = told.iter().map(|n| n.summary.as_str()).collect();
     assert_eq!(summaries, ["Agent \"A\" finished"]);
     assert!(!actions.lock().unwrap().running());
+}
+
+/// A Provider that refuses the replies whose text says so.
+struct Refusing(Arc<Loopback>);
+
+impl Provider for Refusing {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        self.0.connect(key)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let mut reply = self.0.stream(request, key, delta, event, interrupt)?;
+        if reply.text.contains("Refused") {
+            reply.refused = true;
+            reply.stop_reason = Some("refusal".into());
+        }
+        Ok(reply)
+    }
+}
+
+/// A sub-agent that waited for its own sub-agent hears of its end in a new Turn, whose first
+/// refusal it goes on from although the Turn before had one.
+#[test]
+fn a_parked_sub_agents_next_turn_starts_without_a_refusal() {
+    let provider = Arc::new(Loopback::default());
+    let main = provider.conversation("Launch.");
+    let outer = provider.conversation("Outer.");
+    let inner = provider.conversation("Inner.");
+    let mut chat = signed_in_to(Arc::new(Refusing(provider.clone())));
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let says = |sender: &Replies, reply| sender.send((reply, Usage::default())).unwrap();
+    says(&main, vec![agent("outer", "Outer", "Outer.")]);
+    says(&main, vec![text("Launched.")]);
+    let outgoing = queue(&mut handle, &mut chat, "Launch.", &actions);
+    let launcher = handle.launcher(&actions, outgoing);
+    let (ask, _asked) = mpsc::channel();
+    let (child, cancel) =
+        ChildRequest::next(&mut actions.lock().unwrap(), || ran.clone()).expect("the outer one");
+    let child = child.with_nesting(Nesting {
+        effects: Arc::new(move || ran.clone()),
+        main: None,
+        resumed: None,
+        keep: None,
+        ask: None,
+    });
+    let (_, done) = launcher.launch(child, ask, cancel);
+    // The description, which the notice of its end repeats, names the conversation it goes to.
+    let launch = call(
+        "inner",
+        "Agent",
+        serde_json::json!({
+            "description": "For Outer.", "prompt": "Inner.", "run_in_background": true
+        }),
+    );
+    says(&outer, vec![launch]);
+    says(&outer, vec![text("Refused once.")]);
+    says(&outer, vec![text("Waiting.")]);
+    until(|| provider.sent("Outer.") == 3);
+    says(&inner, vec![text("Report.")]);
+    says(&outer, vec![text("Refused again.")]);
+    says(&outer, vec![text("Final.")]);
+    let end = done.recv_timeout(WAIT).expect("the outer sub-agent's end");
+    assert!(
+        matches!(&end.outcome, Outcome::Completed(report) if report.text == "Final."),
+        "{:?}",
+        end.outcome
+    );
+    assert_eq!(provider.sent("Outer."), 5);
 }

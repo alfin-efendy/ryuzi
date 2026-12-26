@@ -2,7 +2,9 @@
 
 use super::super::session::ToolRecord;
 use super::*;
+use crate::domain::journal::push_message;
 use crate::domain::observer::Item;
+use crate::domain::turn::{self, Unfinished};
 use crate::domain::worktree::resuming::Stay;
 
 /// What a running Turn reports about its calls.
@@ -47,6 +49,8 @@ pub enum Step<'a> {
     Messaged(&'a str),
     /// Such a sub-agent ended within its call, having used this in all.
     AgentSpent(&'a crate::domain::turn::Usage),
+    /// The Turn goes on from a reply of this Model that stopped before it was finished.
+    GoingOn(Unfinished, &'a str),
     /// The interactive Turn is ready to send its results. Take submitted
     /// prompts only here, after all the calls have been decided.
     TakePrompts(&'a mut Result<Vec<WaitingPrompt>, String>),
@@ -64,6 +68,12 @@ pub struct WaitingPrompt {
 const REFUSED: &str = "Permission for this tool use was denied. The user refused this call, so \
                        it changed nothing. Try another way to do your task, or say in your final \
                        message what you could not do.";
+
+/// The result of a whole call in a reply the Provider's safety check stopped. The comparator had
+/// started such a call; Ryuzi starts none before its reply ends (fixtures/print/
+/// unfinished-reply.json, main-refusal-text-call-1).
+const REFUSED_CALL: &str = "Not run: the response that made this tool call was stopped by a \
+                            safety classifier.";
 
 // fixtures/sessions/waiting-prompts-120x40.json. The journal keeps the same
 // UserBlocks as the request. Only the transcript removes the wrapper.
@@ -120,6 +130,9 @@ pub struct Turn {
     /// message then holds the rejection.
     pub stopped: bool,
     pub plan_rejected: bool,
+    /// Why the last reply stopped before it was finished, once the Turn could not go on from it:
+    /// the Turn failed.
+    pub unfinished: Option<Unfinished>,
 }
 
 /// What takes up the background commands' ends while a request is out ([`Actions::ended_now`]).
@@ -129,13 +142,11 @@ pub type SaveCompaction<'a> =
 
 pub enum TurnRequest<'a> {
     /// History to send, denials to retain if a limit stops this round, and what takes up the
-    /// background commands' ends while the request is out, followed by the full text
-    /// of newly persisted MCP results to count before the next print request.
+    /// background commands' ends while the request is out.
     Conversation(
         &'a [Message],
         &'a [ToolUse],
         &'a mut EndsNow<'a>,
-        Vec<String>,
         &'a [Message],
         &'a mut SaveCompaction<'a>,
     ),
@@ -184,6 +195,7 @@ pub fn run_turn<E: Effects>(
         cancel,
         record,
         &mut |_, _, _| None,
+        &mut 0,
     )
 }
 
@@ -230,6 +242,11 @@ pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks
 /// stopped for another reason ends the Turn with [`MISSING`] for each, except for a complete
 /// interactive Write at the output limit in acceptEdits mode.
 ///
+/// A reply that stopped before it was finished ([`Unfinished`]) never ends the Turn as a finished
+/// one: the Turn sends the note about it with the next request, and fails once its tries are
+/// spent (fixtures/print/unfinished-reply.json). `refused` counts the refused replies of the
+/// whole Turn, which a Stop hook's block or a reminder continues with another call of this.
+///
 /// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
 /// reply's blocks before any of its calls runs, which records each call's start, and each call's
 /// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
@@ -244,6 +261,7 @@ pub fn run_with_hooks<E: Effects>(
     cancel: &Cancel,
     record: &mut RecordMessage<'_>,
     before: &mut BeforeTool<'_>,
+    refused: &mut usize,
 ) -> Result<Turn, TurnError> {
     use super::super::session::{MessageDetail, Refused, SkillDecision};
     use crate::domain::journal::PlanDecision;
@@ -302,8 +320,8 @@ pub fn run_with_hooks<E: Effects>(
     }
     let mut added = Vec::new();
     let mut denials = Vec::new();
-    let mut count_results = Vec::new();
     let mut total: Option<Reply> = None;
+    let mut without_call = 0;
     loop {
         // tVi scans before the submitted prompt, even when a files-only
         // rewind put a disk-change note after it. After tools it sees both.
@@ -340,6 +358,7 @@ pub fn run_with_hooks<E: Effects>(
                 denials,
                 stopped: true,
                 plan_rejected: false,
+                unfinished: None,
             });
         }
         // What came since the last request is told to the conversation's observers.
@@ -355,11 +374,10 @@ pub fn run_with_hooks<E: Effects>(
             compacted = Some(summary);
             Ok(())
         };
-        let reply = send(TurnRequest::Conversation(
+        let mut reply = send(TurnRequest::Conversation(
             &wire,
             &denials,
             &mut || actions.ended_now(),
-            std::mem::take(&mut count_results),
             &added,
             &mut save_compaction,
         ))?;
@@ -368,6 +386,10 @@ pub fn run_with_hooks<E: Effects>(
             added.push(Message::Summary(summary));
         }
         let model = reply.model.clone();
+        let unfinished = reply.unfinished();
+        if let Some(why) = unfinished {
+            reply.content = why.kept(reply.content);
+        }
         let mut calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -406,6 +428,47 @@ pub fn run_with_hooks<E: Effects>(
         if let (Some(tap), Some(Message::AssistantBlocks(content))) = (&mut actions.tap, &blocks) {
             tap.reply(content);
         }
+        if let Some(why) = unfinished {
+            let tries = match why {
+                Unfinished::Refused => &mut *refused,
+                Unfinished::NoCall => &mut without_call,
+            };
+            *tries += 1;
+            let goes_on = *tries <= why.tries();
+            let not_run = |call: &ToolUse| ToolResult::not_run(&call.id, REFUSED_CALL);
+            let mut answers: Vec<_> = calls
+                .iter()
+                .map(|call| Content::ToolResult(not_run(call)))
+                .collect();
+            if goes_on {
+                answers.push(Content::Text(turn::reminder(why.note())));
+            }
+            wire.extend(blocks);
+            if !answers.is_empty() {
+                let answers = Message::UserBlocks(answers);
+                record(&answers, None)?;
+                push_message(&mut added, answers.clone());
+                push_message(&mut wire, answers);
+            }
+            for call in &calls {
+                let answer = Step::Answered(call, &not_run(call), &Report::Refused);
+                observe(answer, Meta::Ordinary);
+            }
+            if !goes_on {
+                return Ok(Turn {
+                    reply: turn,
+                    messages: added,
+                    denials,
+                    stopped: false,
+                    plan_rejected: false,
+                    unfinished,
+                });
+            }
+            observe(Step::GoingOn(why, &model), Meta::Ordinary);
+            total = Some(turn);
+            continue;
+        }
+        without_call = 0;
         if calls.is_empty() || !tool_use {
             if !calls.is_empty() {
                 let missing = calls
@@ -422,6 +485,7 @@ pub fn run_with_hooks<E: Effects>(
                 denials,
                 stopped: false,
                 plan_rejected: false,
+                unfinished: None,
             });
         }
         total = Some(turn);
@@ -935,14 +999,7 @@ pub fn run_with_hooks<E: Effects>(
                     tool_record = actions.agents.totals.take().map(ToolRecord::Used);
                     outcome
                 } else if call.name.starts_with("mcp__") {
-                    actions.run_mcp(
-                        call,
-                        grant,
-                        &model,
-                        &mut announcements,
-                        &mut count_results,
-                        cancel,
-                    )
+                    actions.run_mcp(call, grant, &model, &mut announcements, cancel)
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);
@@ -1023,11 +1080,12 @@ pub fn run_with_hooks<E: Effects>(
                 };
                 if call.name.starts_with("mcp__") {
                     tool_record = match &report {
-                        Report::Mcp { grant, blocks, .. } => Some(ToolRecord::Mcp(
-                            Some(*grant),
-                            blocks.clone().map(Value::Array),
-                        )),
-                        Report::Denied => Some(ToolRecord::Mcp(None, None)),
+                        Report::Mcp {
+                            grant,
+                            record,
+                            blocks,
+                        } => Some(ToolRecord::Mcp(Some(*grant), record.clone(), *blocks)),
+                        Report::Denied => Some(ToolRecord::Mcp(None, None, false)),
                         _ => None,
                     };
                 }
@@ -1272,6 +1330,7 @@ pub fn run_with_hooks<E: Effects>(
                 denials,
                 stopped: true,
                 plan_rejected,
+                unfinished: None,
             });
         }
         wire.extend(messages);
@@ -1340,6 +1399,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         assert_eq!(recorded.len(), 1, "{command}");
