@@ -98,6 +98,11 @@ fn configured(
     scripts: impl Fn(&Path) -> Vec<String>,
 ) -> ToolRun {
     let argv = [&ARGS[..], args].concat();
+    ToolRun::new(&argv, &setup(user, types), scripts)
+}
+
+/// What a run with the definitions `types` and the user's settings `user` starts from.
+fn setup(user: Value, types: &Value) -> Setup {
     // The skills of the recording, which a type has only where its definition names them.
     let recording = recording();
     let skills = recording["skills"]["files"].as_object().unwrap().iter();
@@ -106,7 +111,7 @@ fn configured(
         (file, text.as_str().unwrap().into())
     });
     let types = ("ws/agents.json".to_owned(), types.to_string().into_bytes());
-    let setup = Setup {
+    Setup {
         settings: vec![
             ("local", recording["skills"]["localSettings"].to_string()),
             ("user", user.to_string()),
@@ -114,8 +119,7 @@ fn configured(
         contents: skills.chain([types]).collect(),
         folders: vec!["root/outside"],
         ..Setup::default()
-    };
-    ToolRun::new(&argv, &setup, scripts)
+    }
 }
 
 /// The same for a run that succeeds.
@@ -409,6 +413,164 @@ fn a_resumed_sub_agent_has_its_mode_and_its_skill_again() {
         let written = recorded["write"] == "written";
         assert_eq!(*within == "written", written, "{mode}");
         assert_writes(&run, mode, std::slice::from_ref(within));
+    }
+}
+
+/// Runs the recorded case `case`, in which a message resumes beta, and asserts what the Writes of
+/// its resumed run came to. The definition of beta's type names the mode `own`, that of alpha's
+/// `other`: alpha sends the message, or started beta where the main conversation does.
+fn resumed(case: &Value) {
+    let member = |name: &str| case[name].as_str().unwrap();
+    let (by, how) = member("by").split_once(", ").unwrap_or((member("by"), ""));
+    let types = ["other", "own"].map(|kind| {
+        let mut definition = types([member(kind)].into_iter())[member(kind)].take();
+        definition.as_object_mut().unwrap().remove("tools");
+        definition["prompt"] = json!(prompt(kind));
+        (kind.to_owned(), definition)
+    });
+    let types = Value::Object(types.into_iter().collect());
+    // A reply that is held until `gate`, if it names one ([`agent_gates`]).
+    let reply = |gate: &str, script: String| match gate {
+        "" => format!("\n{script}"),
+        gate => format!("@hold {{gates}}/{gate}\n\n{script}"),
+    };
+    let says = |gate: &str, id: &str| reply(gate, text_script(&format!("msg_{id}"), "SAID"));
+    let uses = |gate: &str, id: &str, tool: &str, input: Value| {
+        let script = tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string());
+        reply(gate, script)
+    };
+    let launch = |name: &str, kind: &str, background: bool| {
+        let input = json!({"name": name, "description": "Work", "prompt": "Look.",
+            "subagent_type": kind, "run_in_background": background});
+        uses("", name, "Agent", input)
+    };
+    let load = || {
+        let search = json!({"query": "select:SendMessage"});
+        uses("", "load", "ToolSearch", search)
+    };
+    let send = |gate: &str, id: &str| {
+        let message = json!({"to": "beta", "message": "Write it."});
+        uses(gate, id, "SendMessage", message)
+    };
+    // A message that is to wait is sent once beta's first reply is held, which is let go once the
+    // sender's next request shows that it was sent.
+    let waits = how == "waiting";
+    let (asked, sent) = match waits {
+        true => ("both", "read-request"),
+        false => ("", ""),
+    };
+    let mut own = vec![says(sent, "beta_1")];
+    let (main, other): (Vec<String>, Vec<String>) = match by {
+        "sibling" => {
+            let apart = how.is_empty() || waits;
+            let asked = if how.is_empty() { "one-end" } else { asked };
+            let launches = [("beta", "own"), ("alpha", "other")];
+            let launches = launches.map(|(name, kind)| launch(name, kind, apart));
+            (
+                launches.into_iter().chain([says("", "main")]).collect(),
+                vec![load(), send(asked, "send"), says(sent, "alpha_1")],
+            )
+        }
+        "starter" => (
+            vec![launch("alpha", "other", false), says("", "main")],
+            vec![
+                launch("beta", "own", false),
+                load(),
+                send("", "send"),
+                says("", "alpha_1"),
+            ],
+        ),
+        _ => {
+            let launches = [load(), launch("alpha", "other", false)];
+            let sends = [send(asked, "send"), says(sent, "main")];
+            let mut main: Vec<String> = launches.into_iter().chain(sends).collect();
+            if by == "main twice" {
+                own.push(says("waiting", "beta_2"));
+                main.extend([send("", "again"), says("", "main_2")]);
+            }
+            (
+                main,
+                vec![launch("beta", "own", waits), says("", "alpha_1")],
+            )
+        }
+    };
+    let recorded = case["writes"].as_array().unwrap();
+    let mut setup = setup(json!({}), &types);
+    if how == "no background" {
+        let off = ("RYUZI_DISABLE_BACKGROUND_TASKS", "1".to_owned());
+        setup.env.push(off);
+    }
+    let argv = [&ARGS[..], &["--permission-mode", member("session")]].concat();
+    let run = ToolRun::new(&argv, &setup, |workspace| {
+        let mut writes = writes(workspace, "own", "\n");
+        writes.drain(recorded.len()..2);
+        let routed = |route: String, replies: &[String]| -> Vec<String> {
+            replies
+                .iter()
+                .map(|script| format!("{route}{script}"))
+                .collect()
+        };
+        [
+            routed("@unless PROMPT_\n".to_owned(), &main),
+            routed(route("other"), &other),
+            routed(route("own"), &own),
+            routed(route("own"), &writes),
+        ]
+        .concat()
+    });
+    assert_eq!(run.code(), Some(0), "{case}: {}", run.stderr());
+    // What a refusal says is what it says within the call that starts one ([`background`] above).
+    let expected = recorded.iter().map(|end| match end.as_str().unwrap() {
+        "denied" if case["plans"] == true => json!("planning"),
+        "denied" => json!("ungranted"),
+        end => json!(end),
+    });
+    println!("{case}");
+    assert_writes(&run, "own", &expected.collect::<Vec<_>>());
+}
+
+/// The recorded cases of a sub-agent that `by` resumes.
+fn resumed_by(by: &str) {
+    let recording = recording();
+    let cases = recording["resumers"]["cases"].as_array().unwrap().iter();
+    let cases: Vec<&Value> = cases.filter(|case| case["by"] == by).collect();
+    assert!(!cases.is_empty(), "{by}");
+    cases.into_iter().for_each(resumed);
+}
+
+/// Ticket 76: one that the main conversation resumes goes on in the Session's mode and its
+/// definition's, also where a sub-agent in another mode started it.
+#[test]
+fn a_sub_agent_the_main_conversation_resumes_is_in_no_mode_of_the_one_that_started_it() {
+    for by in ["main", "main twice", "main, no background"] {
+        resumed_by(by);
+    }
+}
+
+/// One that goes on by itself with a message that waited for its run to end does so too, whoever
+/// sent the message.
+#[test]
+fn a_sub_agent_that_goes_on_with_a_message_is_in_no_mode_of_its_sender() {
+    for by in ["main, waiting", "sibling, waiting"] {
+        resumed_by(by);
+    }
+}
+
+/// One that another sub-agent resumes goes on in the mode of that one: in all of it where that one
+/// started it, and else where it allows no more than the Session's.
+#[test]
+fn a_sub_agent_another_one_resumes_builds_its_mode_on_that_ones() {
+    for by in ["starter", "sibling"] {
+        resumed_by(by);
+    }
+}
+
+/// The same for a sender that runs within its call, which print mode judges apart from the
+/// Session, and for a run within the send, with background tasks off.
+#[test]
+fn a_sub_agent_that_one_within_its_call_resumes_builds_its_mode_on_that_ones() {
+    for by in ["sibling, within calls", "sibling, no background"] {
+        resumed_by(by);
     }
 }
 

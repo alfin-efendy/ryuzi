@@ -25,7 +25,7 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
-use crate::domain::permission::{parsed_entry, Mode, Policy};
+use crate::domain::permission::{parsed_entry, DeclaredMode, Mode, Policy};
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Unfinished, Usage};
@@ -627,6 +627,9 @@ pub struct Runner {
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
+    /// The Session's judgement while a sub-agent runs on these Actions, which print mode judges
+    /// apart from it ([`Actions::session_judgement`]).
+    session: Option<SharedJudgement>,
     /// Whether the task list is that of `live`: a sub-agent of the shell whose call waits for it.
     pub(super) shares_tasks: bool,
     /// The ID of the sub-agent whose Turn these Actions run and the inbox it takes messages from.
@@ -959,6 +962,12 @@ impl<E: Effects> Actions<E> {
         (arrived.then)();
     }
 
+    /// What the Session's calls are judged against, also while a sub-agent runs on these Actions.
+    fn session_judgement(&self) -> SharedJudgement {
+        let session = self.agents.live.as_ref().or(self.agents.session.as_ref());
+        session.cloned().unwrap_or_else(|| self.judgement())
+    }
+
     /// Actions of their own for the sub-agent of `child`, on `effects`, which `cancel` stops.
     fn worker(&mut self, effects: E, child: &Child, cancel: &Cancel) -> Self {
         let mut worker = Self::new(Default::default(), self.places(), effects);
@@ -973,12 +982,14 @@ impl<E: Effects> Actions<E> {
         }
         let inbox = child.inbox.clone();
         worker.agents.mail = Some((child.turn.id.clone(), inbox));
-        // A resumed one works where its first run did, not where the sender does.
-        if child.resumed.is_some() {
-            worker.agents.worktree_root = child.folder.clone().map(Arc::new);
-        }
         // A nested sub-agent's calls are judged against the Session's live policy too.
         worker.agents.live = Some(self.agents.live.clone().unwrap_or_else(|| self.judgement()));
+        // A resumed one works where its first run did, not where the sender does, and takes over
+        // no more of the sender's judgement than [`Actions::resumption`] gave it.
+        if child.resumed.is_some() {
+            worker.agents.worktree_root = child.folder.clone().map(Arc::new);
+            worker.agents.live = Some(self.session_judgement());
+        }
         worker.session.clone_from(&self.session);
         worker.timeouts = self.timeouts;
         worker.expand_skill = self.expand_skill;
@@ -1233,6 +1244,8 @@ struct Child {
     resumable: bool,
     /// Whether what the Model is told of it names SendMessage ([`continuable`]).
     continuable: bool,
+    /// The permission mode its type's `--agents` definition names.
+    mode: Option<DeclaredMode>,
     /// What this run goes on from, when a message resumed it.
     resumed: Option<Box<resume::Resumed>>,
     /// The checkout of the sub-agent that launched it, when it works in that one.
@@ -2632,6 +2645,7 @@ fn prepare<E: Effects>(
         inbox: Default::default(),
         resumable: resumable(actions),
         continuable: continuable(actions),
+        mode: own_mode,
         resumed: None,
         folder: shared_folder(actions, isolated),
         awaited: None,
@@ -2832,6 +2846,7 @@ impl Template {
             inbox: Default::default(),
             resumable: false,
             continuable: false,
+            mode: None,
             resumed: None,
             folder: None,
             awaited: None,
@@ -2904,6 +2919,7 @@ fn fork_child<E: Effects>(
         inbox: Default::default(),
         resumable: false,
         continuable: false,
+        mode: None,
         resumed: None,
         folder: None,
         awaited: None,
@@ -3281,6 +3297,8 @@ fn drive<E: Effects>(
     let prior = child.resumed.as_ref().map_or(0, |resumed| resumed.calls);
     let mut uses = prior;
     let parent = actions.judgement();
+    let session = actions.session_judgement();
+    let outer = actions.agents.session.replace(session);
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     } else {
@@ -3575,6 +3593,7 @@ fn drive<E: Effects>(
         actions.agents.shares_tasks = false;
         judged(&parent).active_agent = shown;
     }
+    actions.agents.session = outer;
     actions.judgement = parent;
     let own_reads = std::mem::replace(&mut actions.read, reads);
     actions.plan_profile = profile;

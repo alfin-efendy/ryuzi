@@ -100,6 +100,26 @@ fn tags(name: &str) -> String {
     )
 }
 
+impl<E: Effects> Actions<E> {
+    /// What this conversation hands on to a sub-agent that a message of it resumes: the modes that
+    /// one goes through from the Session's before its own. All of its own where it `started` that
+    /// one, and else the mode it runs in, unless that allows more than the Session's
+    /// (agent-modes-print.json, resumers; chunk-r8434nwf.js, `UBr`).
+    pub(in super::super) fn modes_handed_on(&self, started: bool) -> Vec<DeclaredMode> {
+        let modes = self.judged().declared_modes.clone();
+        if started {
+            return modes;
+        }
+        let modes = modes.iter();
+        match modes.fold(Mode::Default, |mode, named| named.within(mode)) {
+            mode @ (Mode::Plan | Mode::DontAsk) => vec![DeclaredMode::Mode(mode)],
+            // One that accepts edits allows more than a Session its mode counts in, and a Session
+            // in dontAsk holds over one in default.
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// Whether the sub-agent of `judgement`, or one that started it, runs in a mode a definition
 /// names, so that it cannot run on the Session's own judgement.
 pub(super) fn has_own_mode(judgement: &SharedJudgement) -> bool {
@@ -112,6 +132,22 @@ impl Judgement {
     pub(super) fn declare_mode(&mut self, declared: DeclaredMode) {
         self.declared_modes.push(declared);
         self.enter(declared);
+    }
+
+    /// Puts this sub-agent, which a message resumes, in the mode `own` its definition names, after
+    /// the `modes` of the one that resumes it ([`Actions::modes_handed_on`]), under the policy the
+    /// `session` has now.
+    pub(super) fn resume_in(
+        &mut self,
+        session: &Judgement,
+        modes: Vec<DeclaredMode>,
+        own: Option<DeclaredMode>,
+    ) {
+        self.policy.clone_from(&session.policy);
+        self.plan.clone_from(&session.plan);
+        self.declared_modes = modes;
+        self.declared_modes.extend(own);
+        self.enter_declared_modes();
     }
 
     /// Puts this sub-agent back in its own mode, from the one the Session is in now: the modes
@@ -152,8 +188,8 @@ impl Judgement {
 mod tests {
     use super::super::super::permission::{Kind, Places, Policy, Rule, Source};
     use super::super::super::tests::{call, places, reply, Memory};
-    use super::super::super::{Check, ClientCapabilities, Grant, Report};
-    use super::super::{prepare, run, run_with_questions};
+    use super::super::super::{run_turn, Check, ClientCapabilities, Grant, Report};
+    use super::super::{prepare, run, run_with_questions, Owner};
     use super::super::{Answer, Cancel, Child, Scope, ToolUse, TurnRequest};
     use super::*;
     use crate::domain::agent::agent;
@@ -393,6 +429,219 @@ mod tests {
                     _ => actions.set_mode(Mode::BypassPermissions),
                 }
                 assert_eq!(nested.mode(), Mode::BypassPermissions, "{what}");
+            }
+        }
+    }
+
+    /// What `act` gives while the Turn of the sub-agent `from`, or of the main conversation, runs
+    /// on `actions`.
+    fn during<'a, R>(
+        actions: &mut Actions<&'a mut Memory>,
+        from: Option<&str>,
+        act: impl FnOnce(&mut Actions<&'a mut Memory>) -> R,
+    ) -> R {
+        let owner = from.map(|id| Owner {
+            id: id.to_owned(),
+            foreground: false,
+            depth: 1,
+        });
+        let outer = std::mem::replace(&mut actions.agent_owner, owner);
+        let acted = act(actions);
+        actions.agent_owner = outer;
+        acted
+    }
+
+    /// The Agent call for a sub-agent `name` of the type `kind`.
+    fn named(name: &str, kind: &str, background: bool) -> ToolUse {
+        let input = serde_json::json!({"name": name, "description": "Work", "prompt": "Look.",
+            "subagent_type": kind, "run_in_background": background});
+        call(name, "Agent", &input.to_string())
+    }
+
+    fn to_beta() -> ToolUse {
+        let input = r#"{"to":"beta","message":"Write it."}"#;
+        call("s", "SendMessage", input)
+    }
+
+    /// The sub-agent `name` of the type `kind`, which `from` starts in the background: its ID, its
+    /// own Actions on `memory` and what stops it.
+    fn begun<'a>(
+        actions: &mut Actions<&'a mut Memory>,
+        from: Option<&str>,
+        (name, kind): (&str, &str),
+        memory: &'a mut Memory,
+    ) -> (String, Actions<&'a mut Memory>, Cancel) {
+        during(actions, from, |actions| {
+            run(
+                actions,
+                &named(name, kind, true),
+                Grant::Mode,
+                &mut |_| panic!("the launch only queues work"),
+                &Cancel::default(),
+                &mut Vec::new(),
+                &mut |_, _, _| None,
+            )
+            .unwrap();
+        });
+        let (worker, cancel) = actions.next_agent(|| memory).unwrap();
+        let (id, _) = worker.agents.mail.clone().unwrap();
+        (id, worker, cancel)
+    }
+
+    /// The mode of a sub-agent that a message resumes builds on that of who sent it, not of the
+    /// sub-agent that started it: on the Session's where the main conversation did, also after a
+    /// message that waited for its run to end, on that of the one that started it, and on that of
+    /// any other sub-agent where it allows no more than the Session's
+    /// (fixtures/background/agent-modes-print.json, resumers). A mode the person changes to since
+    /// counts as in any other sub-agent.
+    #[test]
+    fn a_resumed_sub_agents_mode_builds_on_that_of_who_resumes_it() {
+        #[derive(Debug, Clone, Copy, PartialEq)]
+        enum By {
+            Main,
+            Starter,
+            Sibling,
+        }
+        use By::{Main, Sibling, Starter};
+        use Mode::{AcceptEdits, Default as Ask, DontAsk, Plan};
+        for entrypoint in CLIENTS {
+            // Who sends beta the message, and whether it waits; the mode of the Session, those
+            // that the types of alpha and of beta name, and the one beta goes on in. Alpha is the
+            // sub-agent that sends it or that started beta.
+            for (by, waits, now, other, own, mode) in [
+                (Main, false, Ask, "acceptEdits", "plain", Ask),
+                (Main, false, Ask, "dontAsk", "plain", Ask),
+                (Main, false, Ask, "plan", "acceptEdits", AcceptEdits),
+                (Main, true, Ask, "acceptEdits", "plain", Ask),
+                (Starter, false, Ask, "acceptEdits", "plain", AcceptEdits),
+                (Starter, false, Ask, "plan", "acceptEdits", Plan),
+                (Sibling, false, Ask, "plain", "plain", Ask),
+                (Sibling, false, Ask, "acceptEdits", "plain", Ask),
+                (Sibling, false, Ask, "dontAsk", "plain", DontAsk),
+                (Sibling, false, Ask, "plan", "plain", Plan),
+                (Sibling, false, Ask, "plan", "acceptEdits", Plan),
+                (Sibling, false, Ask, "dontAsk", "acceptEdits", AcceptEdits),
+                (Sibling, false, Ask, "plain", "acceptEdits", AcceptEdits),
+                (Sibling, false, DontAsk, "default", "plain", DontAsk),
+                (Sibling, false, DontAsk, "acceptEdits", "plain", DontAsk),
+                (Sibling, false, DontAsk, "plan", "acceptEdits", Plan),
+                (Sibling, true, Ask, "acceptEdits", "plain", Ask),
+                (Sibling, true, Ask, "plan", "acceptEdits", AcceptEdits),
+                (Sibling, true, Ask, "dontAsk", "plain", Ask),
+            ] {
+                let what = format!("{entrypoint:?}, {now:?}: {by:?}, {waits}, {other}, {own}");
+                let mut memories = [(); 4].map(|()| Memory::default());
+                let [memory, first, second, third] = &mut memories;
+                let mut main = session(entrypoint, now, memory);
+                let (alpha, mut one, _cancel) = begun(&mut main, None, ("alpha", other), first);
+                // Alpha's own run, which goes on for as long as beta does.
+                let _run = one.agents.queued.pop_front();
+                let nested = by != Sibling;
+                let (starter, from) = match nested {
+                    true => (&mut one, Some(alpha.as_str())),
+                    false => (&mut main, None),
+                };
+                let (beta, mut two, cancel) = begun(starter, from, ("beta", own), second);
+                let send = |main: &mut Actions<_>, one: &mut Actions<_>| {
+                    let (sender, from) = match by {
+                        Main => (main, None),
+                        Starter | Sibling => (one, Some(alpha.as_str())),
+                    };
+                    let (sent, ..) = during(sender, from, |sender| {
+                        sender.run_messaging(&to_beta(), Grant::Mode)
+                    });
+                    let answer = sent.content;
+                    assert!(answer.contains(r#""success":true"#), "{what}: {answer}");
+                };
+                let told = two.run_agent(
+                    &cancel,
+                    &mut |_, _, _| {
+                        if waits {
+                            send(&mut main, &mut one);
+                        }
+                        Ok(reply(vec![Content::Text("Report.".into())], "end_turn"))
+                    },
+                    &mut |_, _| Ok(()),
+                    &mut |_, _| Answer::No,
+                    &mut |_, _, _| None,
+                );
+                let starter = if nested { &mut one } else { &mut main };
+                starter.finish_agent(&beta, told);
+                if !waits {
+                    send(&mut main, &mut one);
+                }
+                let holder = match (waits, by) {
+                    (true, _) if nested => &mut one,
+                    (true, _) | (false, Main) => &mut main,
+                    (false, _) => &mut one,
+                };
+                let (mut worker, _) = holder.next_agent(|| third).expect(&what);
+                worker.judged().agents = Scope::Child(vec!["Write", "Bash"]);
+                assert_eq!(worker.mode(), mode, "{what}");
+                let outcome = outcome(&mut worker, "a.txt");
+                assert_eq!(outcome, expected(entrypoint, mode), "{what}");
+                match entrypoint {
+                    Entrypoint::Shell => main.set_shell_mode(Mode::BypassPermissions),
+                    _ => main.set_mode(Mode::BypassPermissions),
+                }
+                assert_eq!(worker.mode(), Mode::BypassPermissions, "{what}");
+            }
+        }
+    }
+
+    /// With background tasks off the run a message starts is within the send, in the same mode
+    /// (fixtures/background/agent-modes-print.json, resumers, no background).
+    #[test]
+    fn a_sub_agent_resumed_within_a_send_is_in_the_mode_of_who_resumes_it() {
+        let uses = |call: ToolUse| reply(vec![Content::ToolUse(call)], "tool_use");
+        let done = || reply(vec![Content::Text("Done.".into())], "end_turn");
+        let load = || call("t", "ToolSearch", r#"{"query":"select:SendMessage"}"#);
+        for entrypoint in CLIENTS {
+            // Whether alpha started beta and the main conversation resumes it, or alpha does.
+            for (nested, other, own, mode) in [
+                (true, "acceptEdits", "plain", Mode::Default),
+                (true, "plan", "acceptEdits", Mode::AcceptEdits),
+                (false, "acceptEdits", "plain", Mode::Default),
+                (false, "plan", "acceptEdits", Mode::Plan),
+                (false, "dontAsk", "plain", Mode::DontAsk),
+                (false, "plain", "acceptEdits", Mode::AcceptEdits),
+            ] {
+                let what = format!("{entrypoint:?}: {nested}, {other}, {own}");
+                let mut memory = Memory::default();
+                let mut actions = session(entrypoint, Mode::Default, &mut memory);
+                actions.agents.foreground = true;
+                let (alpha, beta) = (named("alpha", other, false), named("beta", own, false));
+                let (launches, ends) = match nested {
+                    true => (vec![uses(alpha), uses(beta), done(), done()], 1),
+                    false => (vec![uses(beta), done(), uses(alpha)], 2),
+                };
+                let resumed = [uses(load()), uses(to_beta()), uses(write("a.txt")), done()];
+                let ends = (0..ends).map(|_| done());
+                let mut replies = launches.into_iter().chain(resumed).chain(ends);
+                let mut asked = 0;
+                run_turn(
+                    &mut actions,
+                    &[],
+                    &mut |_| Ok(replies.next().expect(&what)),
+                    &mut |_, _| {
+                        asked += 1;
+                        Answer::Yes
+                    },
+                    &mut |_| {},
+                    &Cancel::default(),
+                    &mut |_, _| Ok(()),
+                )
+                .unwrap();
+                assert_eq!(replies.count(), 0, "{what}");
+                assert_eq!(actions.mode(), Mode::Default, "{what}");
+                drop(actions);
+                let written = memory.files.contains_key(Path::new(r"D:\p\ws\a.txt"));
+                let outcome = match (written, asked) {
+                    (true, 0) => "runs",
+                    (true, _) => "asks",
+                    (false, _) => "refused by the mode",
+                };
+                assert_eq!(outcome, expected(entrypoint, mode), "{what}");
             }
         }
     }
