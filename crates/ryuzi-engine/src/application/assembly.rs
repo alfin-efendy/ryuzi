@@ -580,6 +580,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     if let Some(attachments) = attachments {
         actions.attach_with(attachments);
     }
+    actions.set_plugins(plugins.roots());
     let mut user = ports.agents.user();
     user.extend(plugins.agents());
     let agents = agent::merged(user, ports.agents.project(&workspace));

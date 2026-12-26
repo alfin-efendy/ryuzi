@@ -572,7 +572,7 @@ fn a_script_run_by_name_with_agents_launches_a_named_child() {
             definition("child", "return await agent('Answer with the word ECHO.');"),
         ]],
     };
-    let catalog = super::super::catalog(found, runner.as_ref());
+    let catalog = super::super::catalog(found, Vec::new(), runner.as_ref());
     let tool = super::super::super::tests::call("toolu_wf45", "Workflow", r#"{"name":"flow"}"#);
     let mut runs = super::super::Runs::default();
     let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
@@ -626,7 +626,7 @@ fn a_named_childs_agents_choose_their_model_as_the_runs_own_do() {
             ),
         ]],
     };
-    let catalog = super::super::catalog(found, runner.as_ref());
+    let catalog = super::super::catalog(found, Vec::new(), runner.as_ref());
     let tool = super::super::super::tests::call("toolu_wf48", "Workflow", r#"{"name":"flow"}"#);
     let mut runs = super::super::Runs::default();
     let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));

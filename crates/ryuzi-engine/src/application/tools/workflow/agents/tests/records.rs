@@ -745,7 +745,7 @@ return 1;
             None,
             Some(agents),
             |_| Ok("output".into()),
-            catalog(found, &QuickJs::default()),
+            catalog(found, Vec::new(), &QuickJs::default()),
         )
         .unwrap();
         let deadline = std::time::Instant::now() + WAIT;

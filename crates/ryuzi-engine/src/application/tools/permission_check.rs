@@ -980,7 +980,8 @@ impl<E: Effects> Actions<E> {
             };
             let print = judged.entrypoint == Entrypoint::Print;
             let found = self.effects.workflows(&self.cwd(), print);
-            let catalog = workflow::catalog(found, runner.as_ref());
+            let plugins = self.effects.plugin_workflows(&self.plugins);
+            let catalog = workflow::catalog(found, plugins, runner.as_ref());
             let reader = self.script_reader(&judged);
             let unresumable = (input.resume.as_deref()).and_then(|run| self.resumable(run).err());
             let valid = workflow::validate(

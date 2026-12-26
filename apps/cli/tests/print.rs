@@ -109,6 +109,8 @@ mod workflow_names;
 #[cfg(windows)]
 #[path = "print/workflow_paths.rs"]
 mod workflow_paths;
+#[path = "print/workflow_plugins.rs"]
+mod workflow_plugins;
 #[cfg(windows)]
 #[path = "print/workflow_resume.rs"]
 mod workflow_resume;
