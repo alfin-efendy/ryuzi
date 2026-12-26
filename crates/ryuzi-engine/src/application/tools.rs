@@ -4146,6 +4146,10 @@ mod tests {
         impl Attachments for Nested {
             fn clear_session(&mut self) {}
 
+            fn for_sub_agent(&self) -> Box<dyn Attachments + Send> {
+                Box::new(Nested)
+            }
+
             fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
                 vec![(
                     path.with_file_name("AGENTS.md"),
@@ -4566,9 +4570,11 @@ mod tests {
                     Step::Running(_) => "run".to_owned(),
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
-                    Step::AgentStarted(_) | Step::AgentAnswered(..) => {
-                        unreachable!("no sub-agent")
-                    }
+                    Step::AgentStarted(_)
+                    | Step::AgentAnswered(..)
+                    | Step::AgentPart(_)
+                    | Step::AgentReply(..)
+                    | Step::AgentSpent(_) => unreachable!("no sub-agent"),
                     Step::Stopped(_) => "stopped".to_owned(),
                     Step::Began(_) => "began".to_owned(),
                     Step::Ended(_) => "ended".to_owned(),

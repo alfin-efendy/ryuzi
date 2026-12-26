@@ -1,8 +1,10 @@
 //! Session judgement, tool inventory, and the state retained from file reads.
 
 use super::*;
+use crate::domain::isolation;
 use crate::domain::orchestration::Switches;
 use crate::domain::proactivity;
+use crate::domain::worktree;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The text of the system message that announces working directories added to the Session, as
@@ -54,9 +56,9 @@ pub struct Judgement {
     pub(super) agent_spec: Option<ToolSpec>,
     /// Workflow with the guidance the sub-agent variables give its agent() options.
     pub(super) workflow_spec: Option<ToolSpec>,
-    /// With RYUZI_DISABLE_BACKGROUND_TASKS in print mode: Bash is offered without
-    /// run_in_background, and a Bash call that names it is refused
-    /// (fixtures/background/bg-switch-disable-print.json, disable).
+    /// With RYUZI_DISABLE_BACKGROUND_TASKS: Bash is offered without run_in_background, and a Bash
+    /// call that names it is refused (fixtures/background/bg-switch-disable-print.json, disable;
+    /// agent-switches-120x40.json, offer-disable and disable-bash-bg).
     pub(super) no_background: bool,
     /// The tools the agent file of this sub-agent declares, in declared order: it has no other
     /// (fixtures/background/subagent-custom-print.json, request 2).
@@ -141,6 +143,11 @@ pub struct Judgement {
     /// The worktree EnterWorktree put the Session in, or the launch with `-w`, until ExitWorktree
     /// takes it out. The shell asks about it when it ends (F12 R58).
     pub worktree: Option<crate::domain::worktree::Session>,
+    /// The last worktree that was the Session's own in this process, which the command that
+    /// resumes it names (fixtures/background/worktree-resume-120x40.json).
+    pub own_worktree: Option<PathBuf>,
+    /// The environment update a resumed Session's next prompt carries.
+    pub(crate) moved: Option<String>,
     /// In a background Session's own process, what holds its writes (F12 R54). Sub-agents share
     /// it.
     pub(super) background: Option<crate::domain::isolation::Isolation>,
@@ -169,6 +176,13 @@ impl Judgement {
 
     pub fn plan_path(&self) -> Option<&Path> {
         self.plan.file()
+    }
+
+    /// Whether a running command can move to the background: not with
+    /// RYUZI_DISABLE_BACKGROUND_TASKS (fixtures/background/agent-switches-120x40.json,
+    /// disable-bash-key).
+    pub fn moves_commands(&self) -> bool {
+        !self.no_background
     }
 
     pub fn shell_mode(&self) -> Mode {
@@ -795,6 +809,8 @@ impl<E: Effects> Actions<E> {
                 persistent_loops: false,
                 proactivity: None,
                 worktree: None,
+                own_worktree: None,
+                moved: None,
                 background: None,
             })),
             effects,
@@ -910,10 +926,15 @@ impl<E: Effects> Actions<E> {
         judged.launch_model = model.filter(|model| !model.is_empty()).map(str::to_owned);
     }
 
-    /// A non-planning launch closes any planning instructions still in history.
-    pub fn reopen_tools(&self, reopened: &crate::domain::journal::Reopened) {
+    /// A non-planning launch closes any planning instructions still in history. The next prompt
+    /// tells where the Session works when the history says elsewhere.
+    pub fn reopen_tools(&mut self, reopened: &crate::domain::journal::Reopened) {
         self.restore_tools(&reopened.records);
+        let entered = self.judged().worktree.clone();
+        let told = &reopened.history;
+        let moved = worktree::resuming::update(told, &self.cwd(), entered.as_ref());
         let mut judged = self.judged();
+        judged.moved = moved;
         judged.task_list = tasks::List::from_saved(reopened.tasks.clone());
         judged.plan.exit_pending =
             judged.shell_mode() != Mode::Plan && plan::reminders(&reopened.history).count > 0;
@@ -1002,6 +1023,15 @@ impl<E: Effects> Actions<E> {
         child
     }
 
+    /// The judgement whose task list the calls of these Actions work on: the Session's for a
+    /// sub-agent that shares it.
+    pub(super) fn task_judgement(&self) -> MutexGuard<'_, Judgement> {
+        match &self.agents.live {
+            Some(live) if self.agents.shares_tasks => judged(live),
+            _ => self.judged(),
+        }
+    }
+
     /// Attaches what `attachments` finds after each read that runs.
     pub fn attach_with(&mut self, attachments: Box<dyn Attachments + Send>) {
         self.attachments = Some(attachments);
@@ -1029,8 +1059,8 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Replace grants in place so the policy editor and tool inventory see the
-    /// same launch settings as the next Turn. `places` begin in the folder of the launch, so
-    /// the Session is in a worktree only when the launch made it with `-w`.
+    /// same launch settings as the next Turn. `places` begin in the folder of the launch: the
+    /// Session is in no worktree.
     pub fn restore_permissions(
         &mut self,
         policy: Policy,
@@ -1040,8 +1070,11 @@ impl<E: Effects> Actions<E> {
         self.proposed = None;
         self.moved = None;
         let mut judged = self.judged();
-        let entered = judged.worktree.take();
-        judged.worktree = entered.filter(|entered| entered.launched_from.is_some());
+        judged.worktree = None;
+        if let (Some(background), Some(root)) = (&mut judged.background, places.root()) {
+            let held = (background.fence.take()).map(|(tree, _)| self.effects.place(&tree));
+            background.fence = isolation::launched_in(&self.effects.place(root), held.as_ref());
+        }
         judged.policy = policy;
         judged.places = places;
         judged.web_search = service;
@@ -1079,6 +1112,7 @@ impl<E: Effects> Actions<E> {
         }
         self.judged().task_list = Default::default();
         self.judged().plan.clear();
+        self.judged().moved = None;
         if let Some((catalog, _)) = &mut self.judged().skills {
             Arc::make_mut(catalog).clear_discovered();
         }

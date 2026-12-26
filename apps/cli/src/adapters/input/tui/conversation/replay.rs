@@ -24,13 +24,15 @@ pub(super) struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    /// The records of `reopened`, whose journal is `recorder`.
+    /// The records of `reopened`, whose journal is `recorder`, drawn by the `classic` renderer or
+    /// the other.
     pub(super) fn session(
         reopened: &'a Reopened,
         recorder: &'a Recorder,
         places: Option<&'a Places>,
         mcp: &'a McpTools,
         flat: bool,
+        classic: bool,
     ) -> Self {
         Self {
             records: &reopened.records,
@@ -38,7 +40,7 @@ impl<'a> Source<'a> {
             places,
             mcp,
             flat,
-            of: Of::Session(recorder),
+            of: Of::Session { recorder, classic },
         }
     }
 }
@@ -46,8 +48,13 @@ impl<'a> Source<'a> {
 /// Whose records they are, which tells what a call changed in a file.
 #[derive(Clone, Copy)]
 pub(super) enum Of<'a> {
-    /// A Session's, whose journal has the files as they were at its checkpoints.
-    Session(&'a Recorder),
+    /// A Session's, whose journal has the files as they were at its checkpoints. With `classic`,
+    /// the transcript starts at the last compaction, as the classic renderer's screen does after
+    /// one (fixtures/context/compact-resume-120x40.json).
+    Session {
+        recorder: &'a Recorder,
+        classic: bool,
+    },
     /// An agent's, with the change each call made, by the call's ID.
     Agent {
         changes: &'a HashMap<String, tools::Change>,
@@ -72,7 +79,10 @@ struct Replay<'a> {
     plan: Option<&'a str>,
     /// A call of the last reply was refused or stopped, whose rows tell of the interruption.
     refused: bool,
-    /// What the files the Turn's calls changed held after the last of these.
+    /// The last checkpoint, one of /rewind's points or not: the changes since then are kept under
+    /// it.
+    checkpoint: Option<usize>,
+    /// What the files the calls changed since that checkpoint held after the last of these.
     changed: HashMap<PathBuf, Vec<u8>>,
     /// Where the Turn's entries start, and its Model.
     turn: Option<(usize, &'a str)>,
@@ -96,6 +106,7 @@ pub(super) fn transcript(source: Source<'_>, points: &mut Vec<Point>) -> (Vec<En
         asked: HashMap::new(),
         plan: None,
         refused: false,
+        checkpoint: None,
         changed: HashMap::new(),
         turn: None,
         launched: Vec::new(),
@@ -119,9 +130,41 @@ pub(in super::super) fn previewed(records: &[Record], results: &KeptResults) -> 
         places: None,
         mcp: &McpTools::new(),
         flat: false,
-        of: Of::Session(&recorder),
+        of: Of::Session {
+            recorder: &recorder,
+            classic: false,
+        },
     };
     transcript(source, &mut Vec::new()).0
+}
+
+/// The record of the last compaction in `records`, by command or automatic.
+pub(super) fn last_compaction(records: &[Record]) -> Option<usize> {
+    let summary = |record: &Record| matches!(record, Record::Message(Message::Summary(_)));
+    records.iter().rposition(summary)
+}
+
+/// Whether `records` end with the results of a round of calls, whose Turn goes on: a compaction
+/// there draws nothing in the fullscreen renderer, and the group its reads are in goes on
+/// (fixtures/context/compact-reopen-edges-120x40.json, fullscreen-rounds).
+fn ends_a_round(records: &[Record]) -> bool {
+    let Some(Record::Message(Message::UserBlocks(blocks))) = records.last() else {
+        return false;
+    };
+    blocks.iter().any(|b| matches!(b, Content::ToolResult(_)))
+        && !(blocks.iter()).any(|b| matches!(b, Content::Text(text) if text == USER_INTERRUPT))
+}
+
+/// The `/compact` command that left the summary `records` hold `at` that place: its checkpoint is
+/// the summary's. An automatic compaction's summary is no point: the prompt after it has its own.
+fn compact_command(records: &[Record], at: usize) -> Option<&Record> {
+    let Record::Message(Message::Summary(_)) = records[at] else {
+        return None;
+    };
+    records.get(at + 1).filter(|next| {
+        matches!(next, Record::Command { line, .. }
+            if line.split_whitespace().next() == Some("/compact"))
+    })
 }
 
 /// The line `record` holds that a restore can go back to.
@@ -155,9 +198,12 @@ fn restorable(record: &Record) -> Option<String> {
 impl<'a> Replay<'a> {
     fn run(&mut self, points: &mut Vec<Point>) {
         let records = self.source.records;
-        let recorder = match self.source.of {
-            Of::Session(recorder) => Some(recorder),
-            Of::Agent { .. } => None,
+        let (recorder, starts_at) = match self.source.of {
+            Of::Session { recorder, classic } => {
+                let starts_at = last_compaction(records).filter(|_| classic);
+                (Some(recorder), starts_at)
+            }
+            Of::Agent { .. } => (None, None),
         };
         let checkpoints: &[usize] = recorder.map_or(&[], |recorder| recorder.checkpoints());
         let mut ahead = checkpoints.iter().copied().enumerate().peekable();
@@ -168,15 +214,22 @@ impl<'a> Replay<'a> {
             if let Record::Prompt { model, .. } = record {
                 self.turn = Some((self.entries.len(), super::super::resume::model_id(model)));
             }
-            if let Some((index, _)) = ahead.next_if(|&(_, position)| position == at) {
-                // /compact checkpoints its summary immediately before the command.
-                let named = match record {
-                    Record::Message(Message::Summary(_)) => records.get(at + 1),
-                    _ => None,
-                };
-                if let Some(line) = restorable(named.unwrap_or(record)) {
+            let checkpoint = ahead.next_if(|&(_, position)| position == at);
+            if let Some((index, _)) = checkpoint {
+                self.checkpoint = Some(index);
+                self.changed.clear();
+            }
+            let command = compact_command(records, at);
+            if let Record::Message(Message::Summary(summary)) = record {
+                if starts_at == Some(at) {
+                    self.starts_compacted(at, summary, command.and(self.checkpoint), points);
+                } else if recorder.is_none() || !ends_a_round(&records[..at]) {
+                    self.push(Entry::Summary(summary.clone()));
+                }
+            }
+            if let Some((index, _)) = checkpoint {
+                if let Some(line) = restorable(command.unwrap_or(record)) {
                     self.calls.collapse_call(&mut self.entries);
-                    self.changed.clear();
                     points.push(Point {
                         line,
                         sent: Instant::now(),
@@ -198,7 +251,7 @@ impl<'a> Replay<'a> {
                         self.places.as_ref().and_then(|p| p.home.as_deref()),
                     );
                 }
-                record => self.take(at, record, points.last().map(|point| point.index)),
+                record => self.take(at, record),
             }
         }
         if !matches!(self.source.of, Of::Agent { works: true, .. }) {
@@ -207,13 +260,40 @@ impl<'a> Replay<'a> {
         self.calls.collapse_call(&mut self.entries);
     }
 
-    /// Adds what `record`, the one `at` that place, leaves in the Turn that started at checkpoint
-    /// `point`.
-    fn take(&mut self, at: usize, record: &'a Record, point: Option<usize>) {
+    /// The classic renderer's screen starts at the compaction whose `summary` is the record `at`
+    /// that place, with the last reply before it. `command` is the point of the `/compact` that
+    /// asked for it.
+    fn starts_compacted(
+        &mut self,
+        at: usize,
+        summary: &str,
+        command: Option<usize>,
+        points: &mut Vec<Point>,
+    ) {
+        self.calls.collapse_call(&mut self.entries);
+        let path = match self.source.of {
+            Of::Session { recorder, .. } => recorder.transcript_path(),
+            Of::Agent { .. } => None,
+        };
+        let history = journal::history(&self.source.records[..at]);
+        let end = self.entries.len();
+        let start = super::super::rewind::replace_compacted(
+            &mut self.entries,
+            points,
+            compacted_entry(path, self.places.as_ref(), command),
+            summary.to_owned(),
+            journal::shown_reply(&history),
+            end,
+        );
+        // The Turn that a compaction between its rounds belongs to goes on.
+        if let Some((from, _)) = &mut self.turn {
+            *from = (*from).max(start) - start + super::super::rewind::COMPACTED_HEAD;
+        }
+    }
+
+    /// Adds what `record`, the one `at` that place, leaves.
+    fn take(&mut self, at: usize, record: &'a Record) {
         match record {
-            Record::Message(Message::Summary(summary)) => {
-                self.push(Entry::Summary(summary.clone()));
-            }
             // A command's record holds its expansion beside its line, a prompt's only itself.
             Record::Message(Message::User(prompt))
             | Record::Prompt {
@@ -234,7 +314,7 @@ impl<'a> Replay<'a> {
             }
             Record::Message(Message::AssistantBlocks(blocks)) => {
                 self.refused = false;
-                blocks.iter().for_each(|block| self.reply(block, point));
+                blocks.iter().for_each(|block| self.reply(block));
             }
             Record::PlanResult {
                 message: Message::UserBlocks(blocks),
@@ -273,7 +353,7 @@ impl<'a> Replay<'a> {
                 line: line.clone(),
                 result: result.clone(),
             }),
-            Record::PicturesRemoved { notice, .. } => {
+            Record::PicturesRemoved { notice, .. } | Record::Notice(notice) => {
                 self.entries.push(Entry::Notice(notice.clone()));
             }
             Record::TurnEnded { elapsed_ms, clock } => self.turn_ended(*elapsed_ms, clock),
@@ -286,7 +366,7 @@ impl<'a> Replay<'a> {
             | Record::PlanExit { .. }
             | Record::PlanResult { .. }
             | Record::PermissionMode { .. }
-            | Record::Message(Message::System(_) | Message::Attached(_))
+            | Record::Message(Message::System(_) | Message::Attached(_) | Message::Summary(_))
             | Record::QueuedRefusal
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
@@ -393,8 +473,8 @@ impl<'a> Replay<'a> {
         }
     }
 
-    /// Adds `block` of a reply in the Turn that started at checkpoint `point`.
-    fn reply(&mut self, block: &'a Content, point: Option<usize>) {
+    /// Adds `block` of a reply.
+    fn reply(&mut self, block: &'a Content) {
         match block {
             Content::Text(text) => self.calls.reply(text.clone(), None, &mut self.entries),
             Content::Thinking {
@@ -410,7 +490,7 @@ impl<'a> Replay<'a> {
                     flat: self.source.flat,
                 };
                 self.calls.asked(call, Instant::now(), &context);
-                self.asked.insert(&call.id, (call, point));
+                self.asked.insert(&call.id, (call, self.checkpoint));
             }
             _ => {}
         }
@@ -559,7 +639,7 @@ impl<'a> Replay<'a> {
     ) -> Option<tools::Change> {
         let recorder = match self.source.of {
             Of::Agent { changes, .. } => return changes.get(&call.id).cloned(),
-            Of::Session(recorder) => recorder,
+            Of::Session { recorder, .. } => recorder,
         };
         if call.name == "NotebookEdit" {
             return tools::Change::recorded_cell(call, Some(content));
@@ -591,7 +671,7 @@ impl<'a> Replay<'a> {
         let change = match (self.source.of, call.name.as_str()) {
             (_, "NotebookEdit") => tools::Change::recorded_cell(call, None),
             // What the Edit would have made of the file, which it left as it is.
-            (Of::Session(recorder), "Edit") => point
+            (Of::Session { recorder, .. }, "Edit") => point
                 .and_then(|point| recorder.file_now(point, call))
                 .and_then(|(path, now)| {
                     let before = self.changed.get(&path).cloned().or(now);
@@ -634,7 +714,7 @@ impl<'a> Replay<'a> {
     fn agent(&mut self, call: &ToolUse, content: &str) {
         let said = tools::agent::final_message(content);
         // An agent's view lists none of the agents it launched to manage.
-        let lists = matches!(self.source.of, Of::Session(_));
+        let lists = matches!(self.source.of, Of::Session { .. });
         if lists && said.is_none() && !content.starts_with(tools::team::SPAWNED) {
             let description = call.text("description").unwrap_or_default();
             let title = web_permission_text(description, false).into_owned();

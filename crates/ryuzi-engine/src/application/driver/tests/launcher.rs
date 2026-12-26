@@ -322,6 +322,52 @@ fn the_watchdog_defers_while_a_foreground_agent_tool_runs() {
     assert_eq!(counted(&actions), (2, 2, 1));
 }
 
+/// The watchdog is a background sub-agent's: one on a thread of its own that its call waits for
+/// may be silent for longer.
+#[test]
+fn the_watchdog_leaves_a_sub_agent_that_its_call_waits_for() {
+    let provider = Arc::new(Loopback::default());
+    let main = provider.conversation("Launch.");
+    let waits = provider.conversation("Waits.");
+    let mut chat = signed_in_to(provider.clone());
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = print_actions(&ran);
+    {
+        let mut actions = actions.lock().unwrap();
+        let switches = tools::agent::Switches {
+            auto_background: true,
+            ..Default::default()
+        };
+        actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
+        actions.set_subagent_limits(tools::agent::Limits {
+            stall: Some(Duration::from_millis(100)),
+            ..Default::default()
+        });
+    }
+    handle.actions = Some(actions.clone());
+    handle.start_agents_at_launch(move || ran.clone(), || {});
+    let input = serde_json::json!({"description": "Waits", "prompt": "Waits.",
+        "run_in_background": false});
+    main.send((vec![call("waits", "Agent", input)], Usage::default()))
+        .unwrap();
+    main.send((vec![text("Done.")], Usage::default())).unwrap();
+    let submitted = handle.submit(turn(
+        &mut chat,
+        "Launch.",
+        Some((actions, None)),
+        &Kept::default(),
+    ));
+    until(|| provider.sent("Waits.") == 1);
+    std::thread::sleep(Duration::from_millis(500));
+    waits
+        .send((vec![text("Waited.")], Usage::default()))
+        .unwrap();
+    let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    let messages = format!("{:?}", result.unwrap().unwrap().messages);
+    assert!(messages.contains("Waited."), "{messages}");
+}
+
 #[test]
 fn interrupting_print_mode_releases_the_isolated_workers_lock_once() {
     held_print_request(Stop::IsolatedInterrupt);

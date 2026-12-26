@@ -160,9 +160,11 @@ impl Conversation {
             match event {
                 Event::Compacted(summary, reply) => {
                     let banner = self.classic.then(|| {
-                        super::compacted_entry(self.journal.as_ref(), self.places.as_ref(), None)
+                        let path = self.journal.as_ref().and_then(transcript_path);
+                        super::compacted_entry(path, self.places.as_ref(), None)
                     });
                     self.reprint |= banner.is_some();
+                    self.prompts += 1;
                     running.compacted(banner, summary, reply, transcript, &mut self.points);
                 }
                 Event::Delta(Delta::BlockStart { thinking: true }) => {
@@ -281,7 +283,12 @@ impl Conversation {
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
-                Event::TakePrompts(reply) if input_pending => {
+                // A Session being left sends no further request here.
+                Event::TakePrompts(reply)
+                    if input_pending
+                        || self.departure.is_some()
+                        || matches!(self.panel, Some(Panel::Backgrounding(_))) =>
+                {
                     running.handoff = Some(reply);
                     return true;
                 }
@@ -430,6 +437,13 @@ impl Conversation {
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
         let stopped = matches!(&ended, Ok(Some(turn)) if turn.stopped);
+        if let Some(departure) = self
+            .departure
+            .as_mut()
+            .filter(|_| stopped || ended.is_err())
+        {
+            departure.stopped = true;
+        }
         if let Ok(Some(turn)) = &ended {
             self.usage.add(ReplyUsage::from(&turn.reply));
             self.usage.cached = self

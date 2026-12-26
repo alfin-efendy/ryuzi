@@ -222,6 +222,7 @@ impl Runner {
             built_ins: self.built_ins.clone(),
             fork: self.fork,
             apart: self.apart,
+            foreground: self.foreground,
             max_turns: self.max_turns,
             defaults: self.defaults.clone(),
             models: self.models.clone(),

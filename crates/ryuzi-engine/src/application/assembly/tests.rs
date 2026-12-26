@@ -10,6 +10,7 @@ use crate::application::combo::{parse_combos, Combo};
 use crate::application::hooks::{self, Blocked, Input, Progress, Responses, Verdict};
 use crate::application::model::{ModelSources, Origin};
 use crate::application::retry::Interrupt;
+use crate::application::session::{Recorder, Unsaved};
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::{
     judged, question, run_with_hooks, unanswered_text, Answer, Cancel, Inquiry, ShellCommand,
@@ -648,7 +649,7 @@ fn recorded(log: &Arc<Mutex<Log>>) -> Opened {
     Opened {
         id: "s1".into(),
         reopened: Default::default(),
-        recorder: crate::application::session::Recorder::new(Box::new(Recording(log.clone()))),
+        recorder: Recorder::new(Box::new(Recording(log.clone()))),
     }
 }
 
@@ -700,18 +701,34 @@ fn binding_the_recorder_masks_the_chats_credentials_and_binds_the_recipient() {
         drop(log);
         assert!(Arc::ptr_eq(&journal, session.journal.as_ref().unwrap()));
         let actions = session.actions.lock().unwrap();
-        assert_eq!(
-            actions.kept_tool_results(),
-            Some(Path::new(r"D:\journal\tool-results"))
-        );
-        assert_eq!(
-            actions.session_results(),
-            Some((
-                "s1",
-                Path::new(WORKSPACE).join("results").join("s1").as_path()
-            ))
-        );
+        let beside = Path::new(r"D:\journal\tool-results");
+        assert_eq!(actions.kept_tool_results(), Some(beside));
+        assert_eq!(actions.session_results(), Some(("s1", beside)));
     }
+}
+
+/// A Session without a journal saves a command's long output for its Workspace.
+#[test]
+fn long_output_without_a_journal_goes_to_the_workspaces_folder() {
+    let files = Files::default();
+    let plugins = Inventory::default();
+    let (mut session, _) = open(
+        print_inputs(true, &plugins),
+        ClientCapabilities::none(),
+        Bare,
+        &mut files.ports(&mut Servers::default()),
+    )
+    .unwrap();
+    let journal = Opened {
+        id: "s1".into(),
+        reopened: Default::default(),
+        recorder: Recorder::new(Box::new(Unsaved)),
+    };
+    session.bind_recorder(Some(journal), false, None, &files);
+    let actions = session.actions.lock().unwrap();
+    let folder = Path::new(WORKSPACE).join("results").join("s1");
+    assert_eq!(actions.kept_tool_results(), None);
+    assert_eq!(actions.session_results(), Some(("s1", folder.as_path())));
 }
 
 /// The journal `-c` or `--resume` reopened is held from the opening, and the step binds it.

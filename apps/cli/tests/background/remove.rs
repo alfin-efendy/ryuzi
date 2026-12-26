@@ -11,6 +11,8 @@ use ryuzi_engine::domain::removal::{Consent, Removed};
 
 #[path = "remove/settled.rs"]
 mod settled;
+#[path = "remove/view.rs"]
+mod view;
 
 const REMOVED: &str = include_str!("../../../../tests/fixtures/background/rm-piped.json");
 const PERMISSION: &str =
@@ -533,7 +535,7 @@ fn rm_keeps_unpushed_work_until_the_discard_it_offered() {
             &wt,
             [
                 &format!(
-                    "{count} unpushed commits on worktree-work: {} {subject} and {more} more. \
+                    "{count} unpushed commits on “worktree-work”: {} “{subject}” and {more} more. \
                      They exist on no remote, so deleting the worktree would lose them.",
                     &head[..7]
                 ),

@@ -23,6 +23,7 @@ use crate::domain::image;
 use crate::domain::model::{self, ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
+use crate::domain::worktree::resuming;
 
 pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
 
@@ -932,6 +933,19 @@ fn fitting(
 }
 
 impl Outgoing {
+    /// The environment update of a resumed Session, which its next prompt carries.
+    pub(super) fn moved(&self) -> Option<Message> {
+        let judgement = &self.inventory.as_ref()?.judgement;
+        tools::judged(judgement).moved.clone().map(Message::System)
+    }
+
+    /// The journal has that update: no other prompt carries it.
+    pub(super) fn told_of_the_move(&self) {
+        if let Some(inventory) = &self.inventory {
+            tools::judged(&inventory.judgement).moved = None;
+        }
+    }
+
     /// Count a saved result only on the account and model that made the call.
     pub fn count_mcp_result(&self, text: String, interrupt: &Interrupt) {
         if let Some((provider, credential, model)) = self.responder() {
@@ -2772,6 +2786,16 @@ impl Chat {
     /// The running Turn ended without a reply.
     pub fn fail(&mut self) {
         self.session.fail();
+    }
+
+    /// The running Turn's prompt was taken back before its reply, with what `told` the Model
+    /// beside it: the next prompt carries the environment update among that.
+    pub fn take_back(&mut self, told: Vec<Message>) {
+        self.fail();
+        let update = told.into_iter().find(resuming::is_update);
+        if let (Some(inventory), Some(Message::System(update))) = (&self.inventory, update) {
+            tools::judged(&inventory.judgement).moved = Some(update);
+        }
     }
 
     pub fn protect_transfer(&mut self) {

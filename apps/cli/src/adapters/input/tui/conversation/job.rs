@@ -42,6 +42,10 @@ pub(super) struct JobReports {
     /// The job's name, which its Session shows until the user names it or goes on to another
     /// conversation.
     name: Option<String>,
+    /// The job says what the running Turn was asked, so it is to say what came of it.
+    asked: bool,
+    /// The person replied from the agent view, so the next Turn's prompt goes on the job.
+    replied: bool,
 }
 
 impl JobReports {
@@ -65,18 +69,25 @@ impl JobReports {
     }
 
     /// The request of `running`, a Turn of the job `job`, is being sent: the job works again,
-    /// when its Session will be asked where it stands or has been before.
+    /// when its Session will be asked where it stands or has been before. One that waited for a
+    /// prompt, or was replied to in the agent view, says that prompt until the Turn ends
+    /// (agent-view-actions-120x40.json).
     pub(super) fn turn_sent(&mut self, job: Option<&str>, running: &Running) {
         let (Some(job), Some(route)) = (job, &running.report) else {
             return;
         };
-        let prompt = running.prompt.as_ref().map(Draft::request);
-        self.reports.turn_started(&prompt.unwrap_or_default());
-        let stands = || {
-            let record = daemon::Profile::current().and_then(|it| daemon::job(&it, job));
-            record.is_some_and(|record| job_report::stands(&record))
-        };
-        if route.may_help() || stands() {
+        let prompt = running
+            .prompt
+            .as_ref()
+            .map(Draft::request)
+            .unwrap_or_default();
+        self.reports.turn_started(&prompt);
+        let record = daemon::Profile::current().and_then(|it| daemon::job(&it, job));
+        let is = |of: fn(&Value) -> bool| record.as_ref().is_some_and(of);
+        self.asked = std::mem::take(&mut self.replied) || is(background::awaits_prompt);
+        if self.asked {
+            self.write(job, |record, _| job_report::prompted(record, &prompt));
+        } else if route.may_help() || is(job_report::stands) {
             self.write(job, |record, _| job_report::resumed(record));
         }
     }
@@ -224,6 +235,11 @@ impl Conversation {
         let (Some(job), Some(route)) = (&self.job, route) else {
             return;
         };
+        if std::mem::take(&mut self.job_reports.asked) && !route.may_help() {
+            let reply = job_report::unread(&turn.reply.text);
+            let said = |record: &mut Value, now| job_report::assessed(record, &reply, now);
+            self.job_reports.write(job, said);
+        }
         let profile = daemon::Profile::current();
         let Some(record) = profile.and_then(|profile| daemon::job(&profile, job)) else {
             return;
@@ -276,6 +292,21 @@ impl Conversation {
             }
         }
         took
+    }
+
+    /// The oldest line the person replied from the agent view. The job says it at once, also while
+    /// a Turn runs (agent-view-actions-120x40.json, `busy-sent`) and when it is a command
+    /// (agent-view-leaving-120x40.json, `commands-idle`).
+    pub(in super::super) fn take_reply(&mut self) -> Option<String> {
+        let reply = self.peers.as_ref()?.take_reply()?;
+        if let Some(job) = &self.job {
+            self.job_reports.replied = true;
+            self.job_reports.asked |= self.running.is_some();
+            if !self.asking() {
+                (self.job_reports).write(job, |record, _| job_report::prompted(record, &reply));
+            }
+        }
+        Some(reply)
     }
 
     /// The name the job was given since the last call.

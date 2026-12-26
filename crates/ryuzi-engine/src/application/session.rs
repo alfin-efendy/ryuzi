@@ -16,6 +16,7 @@ use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::retry::Retrying;
 use crate::domain::session::{Entrypoint, Message};
 use crate::domain::turn::TurnError;
+use crate::domain::worktree::resuming::Stay;
 
 /// A new approval and a subsequent use of its saved rule have different journal fields.
 pub enum SkillDecision {
@@ -204,6 +205,12 @@ pub trait Journal: Send {
         _change: &super::tools::Change,
         _mask: &CredentialMask,
     ) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Records the worktree the Session is in from now on, or that it is in none, for the resume
+    /// that goes back to it.
+    fn worktree(&mut self, _stay: Option<&Stay>) -> Result<(), String> {
         Ok(())
     }
 
@@ -568,6 +575,16 @@ impl Recorder {
 
     pub fn mark_resumed(&mut self) {
         self.journal.mark_resumed();
+    }
+
+    /// The worktree the Session is in from now on, or none.
+    pub fn worktree(&mut self, stay: Option<&Stay>) -> Result<(), String> {
+        self.journal.worktree(stay)
+    }
+
+    /// What the shell said to the person outside a Turn, for the transcript of a later resume.
+    pub fn notice(&mut self, text: &str) -> Result<(), String> {
+        self.append(Record::Notice(text.to_owned()))
     }
 
     pub fn transcript_path(&self) -> Option<PathBuf> {
@@ -946,7 +963,7 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
             redact(&mut boundary.context);
             return redact(&mut boundary.summary);
         }
-        Record::Title(title) | Record::AiTitle(title) => return redact(title),
+        Record::Title(text) | Record::AiTitle(text) | Record::Notice(text) => return redact(text),
         Record::PicturesRemoved { notice, removal } => {
             redact(notice);
             return redact(&mut removal.reason);

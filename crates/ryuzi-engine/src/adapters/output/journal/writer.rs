@@ -13,7 +13,7 @@ use super::encode::{encode_review, encode_tool};
 use super::owner_lock::{acquire, owner, LOCK_FILLING, NOT_OWNER};
 use super::projects::{backups_of, profile_of};
 use super::record::{blocks_json, record_from, with_checksum, API_ERROR};
-use super::{backups, session_of, Entrypoint, OpenError};
+use super::{backups, session_of, stays, Entrypoint, OpenError};
 use crate::application::session::{MessageDetail, ToolRecord};
 use crate::domain::action::Content;
 use crate::domain::context::{Count, Reading};
@@ -24,6 +24,7 @@ use crate::domain::permission::Mode;
 use crate::domain::retry::Retrying;
 use crate::domain::session::{ContextAnchor, Message};
 use crate::domain::turn::{Connection, TurnError};
+use crate::domain::worktree::resuming::Stay;
 
 /// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
 /// does.
@@ -115,6 +116,9 @@ pub struct Writer {
     fork: Option<Fork>,
     /// The forking invocation's prompt ID, shared by copied user records and the first prompt.
     prompt_id: Option<String>,
+    /// The worktree the Session is in, and the one the journal says it is in.
+    pub(super) stay: Option<Stay>,
+    kept_stay: Option<Stay>,
 }
 
 struct Fork {
@@ -160,6 +164,8 @@ impl Writer {
             open_line: false,
             fork: None,
             prompt_id: None,
+            stay: None,
+            kept_stay: None,
         }
     }
 
@@ -214,6 +220,8 @@ impl Writer {
         writer.recipient = decoded.recipient;
         writer.leaf = decoded.leaf;
         writer.open_line = bytes.last().is_some_and(|byte| *byte != b'\n');
+        writer.stay = stays::last(&bytes, &session);
+        writer.kept_stay.clone_from(&writer.stay);
         Ok((writer, decoded.records))
     }
 
@@ -653,6 +661,14 @@ impl Writer {
                     ),
                 ],
             ),
+            Record::Notice(text) => (
+                "system",
+                vec![
+                    ("subtype", json!("informational")),
+                    ("content", json!(text)),
+                    ("level", json!("warning")),
+                ],
+            ),
             // A subtype of its own: a build that does not know it passes over the row.
             Record::PicturesRemoved { notice, removal } => {
                 let pictures = removal.pictures.iter();
@@ -916,11 +932,16 @@ impl Writer {
         if let Some(value) = snapshot {
             metadata(&mut bytes, value);
         }
+        // A Session launched into a worktree says so once the journal keeps something of it.
+        if self.stay != self.kept_stay {
+            metadata(&mut bytes, stays::row(&self.session, self.stay.as_ref()));
+        }
         if let Err(error) = self.append_bytes(&bytes) {
             // The prompt was not recorded, so its snapshot is not one to go back to.
             self.backups.rewind(self.prompt_parents.len());
             return Err(error);
         }
+        self.kept_stay.clone_from(&self.stay);
         if prompt || checkpoint {
             self.checkpoints.push(self.ids.len());
             self.prompt_parents.push(self.turn_parent());
@@ -943,6 +964,24 @@ impl Writer {
         if matches!(record, Record::Prompt { .. }) {
             self.prompt_id = None;
         }
+        Ok(())
+    }
+
+    /// The Session is in the worktree of `stay` from now on, or in none. A journal that keeps
+    /// nothing yet says so with its first record.
+    pub(super) fn write_stay(&mut self, stay: Option<&Stay>) -> io::Result<()> {
+        self.stay = stay.cloned();
+        if !self.owned || self.fork.is_some() || self.stay == self.kept_stay {
+            return Ok(());
+        }
+        self.own_new()?;
+        let mut bytes = Vec::new();
+        if self.open_line {
+            bytes.push(b'\n');
+        }
+        metadata(&mut bytes, stays::row(&self.session, stay));
+        self.append_bytes(&bytes)?;
+        self.kept_stay.clone_from(&self.stay);
         Ok(())
     }
 

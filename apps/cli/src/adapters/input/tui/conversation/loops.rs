@@ -173,10 +173,12 @@ impl Conversation {
         }
     }
 
-    /// The row of the last tick, if it is the entry `from`, is now the entry `to`.
+    /// The row of the last tick, if it is the entry `from`, is now the entry `to`, and its prompt
+    /// is the next one: a compaction came before it.
     pub(super) fn move_tick(&mut self, from: usize, to: usize) {
         if let Some(tick) = self.tick.as_mut().filter(|tick| tick.at == from) {
             tick.at = to;
+            tick.point = self.prompts;
         }
     }
 

@@ -22,8 +22,14 @@ pub(super) struct AtWork<'a> {
 /// Whose calls they are.
 #[derive(Clone, Copy)]
 pub(super) enum Whose<'a> {
-    /// The running Turn's, whose shell command `cancel` holds; `hosted`, a background Session's.
-    Turn { cancel: &'a Cancel, hosted: bool },
+    /// The running Turn's, whose shell command `cancel` holds; `hosted`, a background Session's;
+    /// `moves`, one whose commands can move to the background
+    /// ([`Conversation::moves_commands`]).
+    Turn {
+        cancel: &'a Cancel,
+        hosted: bool,
+        moves: bool,
+    },
     /// An agent's in its view, all of whose calls without a result run, the first since the
     /// agent's last record came.
     Agent { since: Instant },
@@ -40,12 +46,17 @@ impl AtWork<'_> {
         }
     }
 
-    /// Whether a running command can be moved to the background, which a row then offers, and a
-    /// call behind another says that it waits: both in the main conversation alone
-    /// (fixtures/terminal/thinking-with-calls-120x40.json, main-worded and main-worded-detail
-    /// against view-worded and view-worded-detail).
+    /// Whether a call behind another says that it waits: in the main conversation alone
+    /// (fixtures/terminal/thinking-with-calls-120x40.json, main-worded-detail against
+    /// view-worded-detail).
     fn queues(&self) -> bool {
         matches!(self.whose, Whose::Turn { .. })
+    }
+
+    /// Whether a running command can be moved to the background, which a row then offers: there
+    /// alone too (main-worded against view-worded).
+    fn moves(&self) -> bool {
+        matches!(self.whose, Whose::Turn { moves: true, .. })
     }
 
     /// The call whose rows show what runs. A view names the latest command of the group
@@ -147,7 +158,7 @@ impl AtWork<'_> {
                 now,
                 width,
                 time: self.time(call, now),
-                moves: self.queues(),
+                moves: self.moves(),
                 batch,
                 still: self.still,
                 counted: self.counted(),
@@ -206,7 +217,7 @@ impl AtWork<'_> {
                     now,
                     width,
                     time,
-                    moves: self.queues(),
+                    moves: self.moves(),
                     batch: false,
                     still: self.still,
                     counted: self.counted(),
@@ -226,7 +237,12 @@ impl AtWork<'_> {
             }
             laid.append(part);
         }
-        if let Whose::Turn { cancel, .. } = self.whose {
+        if let Whose::Turn {
+            cancel,
+            moves: true,
+            ..
+        } = self.whose
+        {
             if (self.calls.call.as_ref()).is_some_and(|call| call.offers_move(now, cancel)) {
                 let hint = match detailed {
                     true => MOVE_CHORD_HINT,

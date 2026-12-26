@@ -31,6 +31,8 @@ use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Usage};
 use crate::domain::worktree;
 
+mod awaited;
+pub use awaited::Awaited;
 mod denied;
 mod narrowed;
 mod nesting;
@@ -170,9 +172,10 @@ pub(super) const WITHIN: ToolSpec = ToolSpec {
     ..APART
 };
 /// With RYUZI_DISABLE_BACKGROUND_TASKS set: no run_in_background, and every sub-agent runs in
-/// the foreground (bg-switch-disable-print.json, disable, disable-agent and disable-agent-bg),
-/// with a general-purpose type and the fork type, with the first alone, without a
-/// general-purpose type and with the fork type, and with neither.
+/// the foreground (bg-switch-disable-print.json, disable, disable-agent and disable-agent-bg;
+/// agent-switches-120x40.json, the same cases of the shell), with a general-purpose type and the
+/// fork type, with the first alone, without a general-purpose type and with the fork type, and
+/// with neither.
 const FOREGROUND: [ToolSpec; 4] = [
     ToolSpec {
         description: concat!(intro!(), general!(), alone!(), fork!()),
@@ -354,9 +357,12 @@ pub struct Switches {
     /// `RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS`: no built-in type outside the shell.
     pub no_built_in: bool,
     pub fork: Fork,
-    /// `RYUZI_DISABLE_BACKGROUND_TASKS`: in print mode no command and no sub-agent runs in the
-    /// background.
+    /// `RYUZI_DISABLE_BACKGROUND_TASKS`: no command and no sub-agent runs in the background.
     pub no_background: bool,
+    /// `RYUZI_AUTO_BACKGROUND_TASKS`, without the switch above: a sub-agent whose call has waited
+    /// for it for two minutes goes on in the background (fixtures/background/
+    /// agent-switches-print.json, p-auto, p-base and p-both).
+    pub auto_background: bool,
     /// `RYUZI_EXPERIMENTAL_AGENT_TEAMS`: the Agent tool takes a name, and in the shell a named
     /// call starts a teammate ([`team`]).
     pub teams: bool,
@@ -380,11 +386,13 @@ impl Switches {
             Some("0" | "false" | "no" | "off") => Fork::Off,
             _ => Fork::Offered,
         };
+        let no_background = truthy("RYUZI_DISABLE_BACKGROUND_TASKS");
         Switches {
             no_explore_plan: truthy("RYUZI_DISABLE_EXPLORE_PLAN_AGENTS"),
             no_built_in: truthy("RYUZI_AGENT_SDK_DISABLE_BUILTIN_AGENTS"),
             fork,
-            no_background: truthy("RYUZI_DISABLE_BACKGROUND_TASKS"),
+            no_background,
+            auto_background: !no_background && truthy("RYUZI_AUTO_BACKGROUND_TASKS"),
             teams: truthy("RYUZI_EXPERIMENTAL_AGENT_TEAMS"),
             observers: truthy("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS"),
             coordinator: false,
@@ -555,9 +563,11 @@ pub struct Runner {
     /// Whether every sub-agent of the main conversation runs in the background, whatever its call
     /// asks: the fork switch set to [`Fork::Apart`], as the shell takes it when it is unset.
     apart: bool,
-    /// Whether every sub-agent runs in the foreground: RYUZI_DISABLE_BACKGROUND_TASKS in print
-    /// mode.
+    /// Whether every sub-agent runs in the foreground: RYUZI_DISABLE_BACKGROUND_TASKS.
     pub(super) foreground: bool,
+    /// The time by which a call of the main conversation waits for its sub-agent, when that then
+    /// goes on in the background ([`Switches::auto_background`]).
+    moving: Option<Arc<dyn Pace>>,
     max_turns: Option<usize>,
     pub stats: Stats,
     /// The sub-agents the main conversation's running Turn launched in the background, in launch
@@ -591,6 +601,8 @@ pub struct Runner {
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
+    /// Whether the task list is that of `live`: a sub-agent of the shell whose call waits for it.
+    pub(super) shares_tasks: bool,
     /// A worker's sub-agent ID and the inbox it takes messages from.
     pub(super) mail: Option<(String, Inbox)>,
     /// The sub-agent's commands that a message moved to the background and whose ends it still
@@ -834,6 +846,13 @@ impl<E: Effects> Actions<E> {
         let mut worker = Self::new(Default::default(), self.places(), effects);
         worker.judgement = child.judgement.clone();
         worker.agents = self.agents.for_worker();
+        if child.awaited.is_some() {
+            // A foreground sub-agent has no progress summaries, its reads bring it what a read
+            // brings, and in the shell its tasks are the Session's.
+            worker.agents.summaries = None;
+            worker.attachments = (self.attachments.as_ref()).map(|own| own.for_sub_agent());
+            worker.agents.shares_tasks = self.judged().entrypoint == Entrypoint::Shell;
+        }
         let inbox = child.inbox.clone();
         worker.agents.mail = Some((child.turn.id.clone(), inbox));
         // A nested sub-agent's calls are judged against the Session's live policy too.
@@ -993,6 +1012,8 @@ impl<E: Effects> Actions<E> {
         let mut denials = Vec::new();
         let mut progress = Vec::new();
         let summaries = self.agents.summaries();
+        let queued = self.agents.queued.front();
+        let awaited = queued.and_then(|queued| queued.child.awaited.clone());
         run_launched(
             self,
             &mut |request| match request {
@@ -1002,13 +1023,16 @@ impl<E: Effects> Actions<E> {
             cancel,
             &mut denials,
             before,
-            &mut |step, _| {
-                if let Step::Progress(step) = step {
-                    match &summaries {
-                        Some(on) => on.tell(step.clone()),
-                        None => progress.push(step.clone()),
-                    }
+            &mut |step, meta| match (step, &awaited) {
+                (Step::Progress(step), Some(call)) if call.progress(step) => {}
+                (Step::Progress(step), _) => match &summaries {
+                    Some(on) => on.tell(step.clone()),
+                    None => progress.push(step.clone()),
+                },
+                (Step::AgentAnswered(tool, result, report), Some(call)) => {
+                    call.answered(tool, result, report, meta);
                 }
+                _ => {}
             },
             ask,
             record,
@@ -1080,6 +1104,8 @@ struct Child {
     continuable: bool,
     /// What this run goes on from, when a message resumed it.
     resumed: Option<Box<resume::Resumed>>,
+    /// The wait of its call, when that waits for it on a thread of its own.
+    awaited: Option<Awaited>,
     /// An observer's conversation so far with what it is sent now, in the place of the prompt.
     opening: Vec<Message>,
     /// What watches its conversation.
@@ -1133,6 +1159,16 @@ pub struct Launched {
     pub resumed: Option<Vec<Message>>,
     /// Once it ended: the task of the run that goes on at once with a message still waiting.
     pub continued: Option<Box<Background>>,
+    /// The wait of its call, when that waits for it on a thread of its own, from where it may go
+    /// on in the background.
+    pub awaited: Option<Awaited>,
+}
+
+impl Launched {
+    /// Whether it began in the foreground and went on in the background.
+    pub fn moved(&self) -> bool {
+        self.awaited.as_ref().is_some_and(Awaited::moved)
+    }
 }
 
 /// A completed sub-agent's report: its final message as written, and the usage its notification
@@ -1150,7 +1186,8 @@ pub struct Final {
 /// started it, its type, the tokens of the reply that asked for the call, the sub-agent's tool
 /// uses so far, this one included, the milliseconds since its call started it, and the call. Or
 /// a background sub-agent's progress summary, its label in place of the call, the tokens of its
-/// last reply then and its tool uses so far ([`Progress::summary`]).
+/// last reply then and its tool uses so far ([`Progress::summary`]). Or, with neither, what a
+/// sub-agent that ended within a call of the shell came to, which its row then shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
     pub task: String,
@@ -1164,6 +1201,20 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// What the sub-agent `task` of the Agent call `call` came to, which ended within it as `end`.
+    fn done(task: &str, call: &str, end: &Final) -> Self {
+        Progress {
+            task: task.to_owned(),
+            call: call.to_owned(),
+            kind: String::new(),
+            tokens: end.tokens,
+            tool_uses: end.tool_uses,
+            duration_ms: end.duration_ms,
+            tool: None,
+            summary: None,
+        }
+    }
+
     /// The progress summary `label` of the background sub-agent `task`, launched by the Agent
     /// call `call` of type `kind` at `started` (fixtures/background/agent-progress-print.json,
     /// enabled, taskProgress[1]).
@@ -1195,7 +1246,8 @@ pub struct Subagent {
 
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
 /// number of its answered calls; without one, for this reason; ended by a failed request, with
-/// the comparator's reason ([`TERMINATED`]); or stopped by a refused call or an interrupt.
+/// the comparator's reason ([`TERMINATED`]), or not started, with Ryuzi's; or stopped by a
+/// refused call or an interrupt.
 enum Ended {
     Completed(String, u64, usize),
     Failed(String),
@@ -1265,9 +1317,21 @@ impl Child {
                     .as_ref()
                     .map(|resumed| resumed.appended.clone()),
                 continued: None,
+                awaited: self.awaited.clone(),
             }),
             owner: None,
             mcp: None,
+        }
+    }
+
+    /// The sub-agent as the records of its conversation name it.
+    fn subagent(&self) -> Subagent {
+        Subagent {
+            id: self.turn.id.clone(),
+            call: self.call.clone(),
+            kind: self.kind.clone(),
+            description: self.description.clone(),
+            prompt: self.prompt.clone(),
         }
     }
 
@@ -1332,7 +1396,7 @@ impl<E: Effects> Actions<E> {
             true => Fork::Off,
             false => fork,
         };
-        let foreground = switches.no_background && !shell;
+        let foreground = switches.no_background;
         // An observer is a background sub-agent: none where nothing runs in the background.
         let observers_on = switches.observers && !shell && !switches.no_background;
         {
@@ -1382,6 +1446,7 @@ impl<E: Effects> Actions<E> {
             fork,
             apart,
             foreground,
+            moving: switches.auto_background.then(awaited::pace),
             max_turns,
             stats: Stats::default(),
             // Print mode has no team (team-in-process-print.json, on).
@@ -1389,6 +1454,12 @@ impl<E: Effects> Actions<E> {
             observers_on,
             ..Runner::default()
         };
+    }
+
+    /// The calls that wait for their sub-agents wait by the time of `pace`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn pace_agent_moves(&mut self, pace: Arc<dyn Pace>) {
+        self.agents.moving = self.agents.moving.take().map(|_| pace);
     }
 
     /// A named call of the main conversation runs its teammate as `mode` says: within this
@@ -2311,6 +2382,7 @@ fn prepare<E: Effects>(
         resumable: actions.agent_owner.is_none(),
         continuable: continuable(actions),
         resumed: None,
+        awaited: None,
         opening: Vec::new(),
         tap: watched,
     })
@@ -2519,6 +2591,7 @@ impl Template {
             resumable: false,
             continuable: false,
             resumed: None,
+            awaited: None,
             opening: Vec::new(),
             tap: None,
         };
@@ -2589,6 +2662,7 @@ fn fork_child<E: Effects>(
         resumable: false,
         continuable: false,
         resumed: None,
+        awaited: None,
         opening: Vec::new(),
         tap: None,
     }
@@ -2970,14 +3044,7 @@ fn drive<E: Effects>(
     }
     let inventory = actions.judgement();
     if !apart {
-        let started = Subagent {
-            id: child.turn.id.clone(),
-            call: child.call.clone(),
-            kind: child.kind.clone(),
-            description: child.description.clone(),
-            prompt: child.prompt.clone(),
-        };
-        (observe.borrow_mut())(Step::AgentStarted(&started), Meta::Ordinary);
+        (observe.borrow_mut())(Step::AgentStarted(&child.subagent()), Meta::Ordinary);
     }
     // Preserve the stale-write checks, but a file in the parent's context must
     // still be read in full here. Child reads cannot authorize a later parent write.
@@ -3119,9 +3186,7 @@ fn drive<E: Effects>(
                     if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                         denials.push(tool.clone());
                     }
-                    if !apart {
-                        (observe.borrow_mut())(Step::AgentAnswered(tool, result, report), meta);
-                    }
+                    (observe.borrow_mut())(Step::AgentAnswered(tool, result, report), meta);
                 }
                 _ => {}
             },
@@ -3320,13 +3385,24 @@ fn launch<E: Effects>(
     let session = actions.session.as_ref().map(|(id, _)| id.clone());
     let cwd = actions.cwd();
     let id = &child.turn.id;
-    let file = (actions.effects).agent_output(id, &cwd, session.as_deref().unwrap_or_default());
-    let file = file.map_err(|error| {
-        actions.agents.stats.failed += 1;
-        format!("The sub-agent could not be launched: {error}")
-    })?;
+    let session = session.as_deref().unwrap_or_default();
+    let file = match actions.effects.agent_output(id, &cwd, session) {
+        Ok(file) => file,
+        // One that its call waits for runs without the file, as within the Turn ([`delegated`]).
+        Err(_) if child.awaited.is_some() => actions
+            .effects
+            .agent_output_path(id, &cwd, session)
+            .unwrap_or_default(),
+        Err(error) => {
+            actions.agents.stats.failed += 1;
+            return Err(format!("The sub-agent could not be launched: {error}"));
+        }
+    };
     let text = launch_text(id, &file, child.continuable);
-    actions.agents.stats.launched += 1;
+    // One whose call waits for it counts once it goes on in the background.
+    if child.awaited.is_none() {
+        actions.agents.stats.launched += 1;
+    }
     actions.agents.queued.push_back(Queued {
         description: description.to_owned(),
         call: call.to_owned(),
@@ -3368,8 +3444,9 @@ pub(super) fn run<E: Effects>(
 /// member, it is launched in the background and the call answers at once (run-1 there;
 /// chunk-g998fret.js, `dr`), as every call is while RYUZI_FORK_SUBAGENT is set
 /// (subagent-types-print.json, fork-set), and in the shell while it is unset too
-/// (agent-shell-offer-120x40.json, foreground-unset and foreground-false-running). `history` is
-/// the conversation of the call so far, which a fork carries.
+/// (agent-shell-offer-120x40.json, foreground-unset and foreground-false-running). With
+/// RYUZI_DISABLE_BACKGROUND_TASKS set each runs within its call. `history` is the conversation of
+/// the call so far, which a fork carries.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_with_questions<E: Effects>(
     actions: &mut Actions<E>,
@@ -3469,6 +3546,36 @@ pub(super) fn run_with_questions<E: Effects>(
             }
         };
     }
+    // One the main conversation starts in the shell runs on a thread of its own, for the footer
+    // lists it while its call waits (agent-switches-120x40.json, disable-agent `running`), and
+    // with the automatic switch in print mode too, so that it can go on in the background.
+    let moving = actions.agents.moving.clone();
+    let beside = moving.is_some() || actions.judged().entrypoint == Entrypoint::Shell;
+    if beside && !by_teammate && actions.agent_owner.is_none() && actions.starts_agents() {
+        let id = listed.id.clone();
+        let answered = awaited::run(
+            actions,
+            call,
+            child,
+            listed,
+            moving.as_deref(),
+            cancel,
+            denials,
+            observe,
+        );
+        return match answered {
+            Ok(Some(result)) => Ok((result, ran)),
+            Ok(None) => Ok((
+                ToolResult::not_run(&call.id, super::REJECTED),
+                Report::Rejected,
+            )),
+            Err(TurnError::Invalid(text)) => {
+                names.remove(&id);
+                refused(text)
+            }
+            Err(interrupted) => Err(interrupted),
+        };
+    }
     let apart = resume::apart(child.isolated, &child.context, &child.judgement);
     let outer = actions.agents.worktree_root.clone();
     let made = match isolate(actions, &mut child, cancel) {
@@ -3526,23 +3633,11 @@ pub(super) fn run_with_questions<E: Effects>(
         }
         observe(Step::Delegated(&task), Meta::Ordinary);
     }
-    let result = match ended {
-        Ended::Stopped => {
-            return Ok((
-                ToolResult::not_run(&call.id, super::REJECTED),
-                Report::Rejected,
-            ))
-        }
-        Ended::Completed(text, tokens, calls) => {
-            let text = hand_back(&text, &child, tokens, calls, kept.as_ref());
-            ToolResult::ran(&call.id, text, None)
-        }
-        Ended::Failed(reason) => ToolResult::ran(
-            &call.id,
-            format!("The sub-agent ended without a final message: {reason}"),
-            Some(true),
-        ),
-        Ended::Terminated(reason) => ToolResult::ran(&call.id, reason, Some(true)),
+    let Some(result) = answer(&call.id, &child, &ended, kept.as_ref()) else {
+        return Ok((
+            ToolResult::not_run(&call.id, super::REJECTED),
+            Report::Rejected,
+        ));
     };
     // Kept for a message to resume it, hidden from the listings until then
     // (agent-resume-print.json, p-fg).
@@ -3558,6 +3653,28 @@ pub(super) fn run_with_questions<E: Effects>(
         resume::keep(child, left, apart);
     }
     Ok((result, ran))
+}
+
+/// What answers the Agent call `call` that waited for `child`, which `ended` and left the
+/// worktree `kept`: nothing when it was stopped.
+fn answer(
+    call: &str,
+    child: &Child,
+    ended: &Ended,
+    kept: Option<&(PathBuf, String)>,
+) -> Option<ToolResult> {
+    let (text, error) = match ended {
+        Ended::Stopped => return None,
+        Ended::Completed(text, tokens, calls) => {
+            (hand_back(text, child, *tokens, *calls, kept), None)
+        }
+        Ended::Failed(reason) => (
+            format!("The sub-agent ended without a final message: {reason}"),
+            Some(true),
+        ),
+        Ended::Terminated(reason) => (reason.clone(), Some(true)),
+    };
+    Some(ToolResult::ran(call, text, error))
 }
 
 /// Under print mode's entrypoint, the sub-agent `child` that the foreground Agent `call` starts,
@@ -3642,10 +3759,15 @@ fn run_launched<E: Effects>(
             Err(reason) => {
                 actions.agents.stats.failed += 1;
                 let reason = format!("The sub-agent was not started: {reason}");
-                (Ok(Ended::Failed(reason)), None)
+                (Ok(Ended::Terminated(reason)), None)
             }
         };
         let child = &queued.child;
+        // Whether its call waited for it to its end, which that call then tells.
+        let within = child.awaited.as_ref().is_some_and(|awaited| {
+            let ended = ended.as_ref().ok();
+            awaited.end(ended.and_then(|ended| answer(&queued.call, child, ended, kept.as_ref())))
+        });
         let end = match ended {
             Ok(Ended::Completed(text, tokens, calls)) => Ok(Final {
                 text,
@@ -3655,8 +3777,9 @@ fn run_launched<E: Effects>(
             }),
             Ok(Ended::Failed(reason) | Ended::Terminated(reason)) => Err(reason),
             Ok(Ended::Stopped) | Err(_) => {
-                // Stopped, it is kept too (agent-resume-print.json, p-stopped).
-                retain(queued, run, true, kept, apart);
+                // Stopped, it is kept too (agent-resume-print.json, p-stopped), unless it was
+                // stopped within its call.
+                retain(queued, run.filter(|_| !within), (true, false), kept, apart);
                 actions.agents.queued.clear();
                 return;
             }
@@ -3690,16 +3813,17 @@ fn run_launched<E: Effects>(
         };
         observe(Step::Ended(&notification), Meta::Ordinary);
         actions.taken.push_back(notification);
-        retain(queued, run, false, kept, apart);
+        retain(queued, run, (false, within), kept, apart);
     }
 }
 
 /// Keeps the background sub-agent of `queued` for a message to resume it, as its `run` left it,
-/// unless it is one no message resumes, which leaves no run.
+/// unless it is one no message resumes, which leaves no run. It says whether that run was
+/// interrupted, and whether it ended within its call.
 fn retain(
     queued: Queued,
     run: Option<resume::Ran>,
-    interrupted: bool,
+    (interrupted, foreground): (bool, bool),
     worktree: Option<(PathBuf, String)>,
     apart: resume::Apart,
 ) {
@@ -3709,7 +3833,7 @@ fn retain(
     let left = resume::Left {
         ran,
         interrupted,
-        foreground: false,
+        foreground,
         file: Some(queued.file),
         worktree,
     };

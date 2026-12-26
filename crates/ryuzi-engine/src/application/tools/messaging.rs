@@ -230,6 +230,11 @@ impl Inbox {
         self.mail().kept = Some(kept);
     }
 
+    /// Whether the last run left something for a message to go on from.
+    pub(super) fn keeps(&self) -> bool {
+        self.mail().kept.is_some()
+    }
+
     /// What the last run left, once it has ended: a stopped run is waited for, at most `wait`.
     pub(super) fn take_kept(&self, wait: Duration) -> Option<Box<Kept>> {
         let ended = (self.0.ended).wait_timeout_while(self.mail(), wait, |mail| !mail.closed);

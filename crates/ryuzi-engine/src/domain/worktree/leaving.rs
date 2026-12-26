@@ -82,7 +82,7 @@ pub struct Question {
 /// What becomes of the worktree of `session`, which holds what `see` finds, when the person
 /// leaves the Session, whose name is `named`.
 pub fn leaving(session: &Session, see: impl FnOnce() -> Seen, named: Option<&str>) -> Leaving {
-    if session.started_at().is_none() {
+    if !session.owned() {
         return Leaving::Left;
     }
     let told = match see() {
@@ -298,7 +298,6 @@ mod tests {
             repository: PathBuf::from("/r/ws"),
             lock: Some("lock".into()),
             made_from: Some("base".into()),
-            launched_from: None,
         }
     }
 
@@ -467,8 +466,7 @@ mod tests {
         assert_eq!(leaving(&session, || Seen::Gone, None), Leaving::Gone);
     }
 
-    /// A worktree the Session entered by `path` is not looked at; one of a launch with `-w` is the
-    /// person's to have removed here, though not ExitWorktree's to remove.
+    /// A worktree the Session entered by `path` is not looked at.
     #[test]
     fn only_a_worktree_the_session_made_is_asked_about() {
         let entered = Session {
@@ -477,13 +475,6 @@ mod tests {
         };
         let see = || panic!("looked at");
         assert_eq!(leaving(&entered, see, Some("name")), Leaving::Left);
-        let launched = Session {
-            launched_from: Some("base".into()),
-            ..entered
-        };
-        let dirty = || Seen::Holds(holds(1, 0, 0));
-        assert!(matches!(leaving(&launched, dirty, None), Leaving::Ask(_)));
-        assert!(!launched.owned());
     }
 
     #[test]

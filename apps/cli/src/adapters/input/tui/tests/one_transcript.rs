@@ -39,6 +39,10 @@ struct Nested(PathBuf);
 impl crate::application::tools::Attachments for Nested {
     fn clear_session(&mut self) {}
 
+    fn for_sub_agent(&self) -> Box<dyn crate::application::tools::Attachments + Send> {
+        Box::new(Nested(self.0.clone()))
+    }
+
     fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
         let below = path.parent().filter(|folder| **folder != self.0);
         let file = below.map(|folder| folder.join("AGENTS.md"));

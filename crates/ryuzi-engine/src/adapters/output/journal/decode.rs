@@ -184,7 +184,8 @@ pub(super) fn decode_through(
         };
         if records.is_empty() {
             common = recipient;
-        } else if common != recipient {
+        } else if common != recipient && !matches!(record, Record::Notice(_)) {
+            // A notice is written before the shell knows whom the conversation goes to.
             common = one_recipient(common, recipient);
         }
         positions.insert(uuid.clone(), records.len());

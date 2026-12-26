@@ -11,11 +11,12 @@ use serde_json::Value;
 
 use super::decode::{checked_object, decode_records, decode_through, preview_record};
 use super::record::checked;
-use super::{OpenError, Writer};
+use super::{stays, OpenError, Writer};
 use crate::application::session::{
     Choice, Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
 };
 use crate::domain::journal::{self, Record, Reopened};
+use crate::domain::worktree::resuming::Stay;
 
 /// The longest a project key keeps of its path before the hash is added.
 const KEY_LIMIT: usize = 200;
@@ -80,7 +81,8 @@ pub fn tool_results(data: &Path, workspace: &Path, session: &str) -> PathBuf {
     results_of(&path(data, workspace, session))
 }
 
-pub(super) fn results_of(journal: &Path) -> PathBuf {
+/// The same folder of the Session that keeps `journal`, beside it.
+pub fn results_of(journal: &Path) -> PathBuf {
     journal.with_extension("").join("tool-results")
 }
 
@@ -116,11 +118,18 @@ fn list_project(project: &Path) -> Vec<Saved> {
 }
 
 /// The journal of `workspace`'s project modified last, among the Sessions `only` wrote when it is
-/// given; only then is a journal read, up to its first valid record.
+/// given. A Session in a worktree elsewhere is no Session of `workspace`
+/// (fixtures/background/worktree-resume-print.json, print-continue).
 pub fn latest(data: &Path, workspace: &Path, only: Option<Entrypoint>) -> Option<Saved> {
-    list(data, workspace)
-        .into_iter()
-        .find(|saved| only.is_none_or(|only| entrypoint(&saved.location) == Some(only)))
+    list(data, workspace).into_iter().find(|saved| {
+        only.is_none_or(|only| entrypoint(&saved.location) == Some(only))
+            && worktree(saved).is_none_or(|stay| stay.path == workspace)
+    })
+}
+
+/// The worktree the Session `saved` was last in, by its journal.
+fn worktree(saved: &Saved) -> Option<Stay> {
+    stays::last(&fs::read(&saved.location).ok()?, &saved.id)
 }
 
 /// What the store says of the journal at `journal`, from its metadata alone; `None` when it is no
@@ -359,6 +368,7 @@ impl Store for Projects {
                 reopened.results = std::mem::take(&mut writer.saved_results);
                 reopened.recipient = writer.recipient.take();
                 reopened.id = Some(saved.id.clone());
+                reopened.worktree.clone_from(&writer.stay);
                 if let Some(profile) = profile_of(&saved.location) {
                     reopened.tasks = read_tasks(profile, &saved.id);
                 }
@@ -380,6 +390,7 @@ impl Store for Projects {
         reopened.results = decoded.results;
         reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
+        reopened.worktree = stays::last(&bytes, &saved.id);
         reopened
     }
 

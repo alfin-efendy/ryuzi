@@ -73,7 +73,7 @@ pub enum Key {
     /// Keep the modifiers through binding lookup, even when an editor ignores them.
     Modified(Decoded),
     /// A decoded key that none of the others is, such as Ctrl+X, Ctrl+S or Cmd+K. Only the
-    /// action table reads it; a handler never sees it.
+    /// action table and the agent view read it; no other handler sees it.
     Other(Decoded),
 }
 

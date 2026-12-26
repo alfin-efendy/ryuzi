@@ -3,186 +3,15 @@
 //! fixtures/background/worktree-shell-120x40.json typed, with the mock answering as recorded, and
 //! compares the screens and what git and the folder say after the program ended (F12 R58).
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
 use serde_json::Value;
 
-use super::common::mock::{text_script, tool_use_script, MockProvider};
-use super::common::shell::{
-    keys, keys_apart, row, text, wait_exit, wait_for, wait_gone, Capture, Probe, Step, PRODUCT,
-    VERSION,
-};
-use super::{composer, SIZE};
+use super::common::shell::{keys, text, wait_exit, wait_for, wait_gone, Step, PRODUCT, VERSION};
+use super::common::worktree::{in_run, input, Bench, RUNNING};
+use super::composer;
 
-const MODEL: &str = "claude-opus-5-5";
-/// The last row of a running command.
-const RUNNING: &str = "(ctrl+b to run in background)";
-
-fn git_folder() -> PathBuf {
-    let path = std::env::var_os("PATH").expect("PATH");
-    std::env::split_paths(&path)
-        .find(|folder| folder.join("git.exe").is_file())
-        .expect("git on PATH")
-}
-
-/// One recorded case, in a run root as long as the recording's: a git repository with one commit
-/// and the mock with the case's replies.
-struct Bench {
-    probe: Probe,
-    run: PathBuf,
-    ws: PathBuf,
-    mock: MockProvider,
-    case: Value,
-}
+const CASES: &str = "worktree-shell-120x40.json";
 
 impl Bench {
-    fn new(name: &str) -> Bench {
-        let path = "../../tests/fixtures/background/worktree-shell-120x40.json";
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-        let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let case = fixture["cases"][name].clone();
-        let probe = Probe::new();
-        let run = probe.dir_of_length(case["runPathCells"].as_u64().unwrap() as usize);
-        let ws = run.join("ws");
-        std::fs::create_dir(&ws).unwrap();
-        probe.seed_profile(&[&ws]);
-        if let Some(settings) = case.get("userSettings") {
-            probe.write_settings(&settings.to_string());
-        }
-        let root = probe.dir("mock");
-        let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
-        let queue = case["queue"].as_array().unwrap().iter().enumerate();
-        for (n, reply) in queue {
-            let message = format!("msg_{n}");
-            let script = match reply.get("toolUse") {
-                Some(call) => {
-                    let input = in_run(call["input"].clone(), &run).to_string();
-                    let [id, name] = ["id", "name"].map(|key| call[key].as_str().unwrap());
-                    tool_use_script(&message, id, name, &input)
-                }
-                None => text_script(&message, reply["text"].as_str().unwrap()),
-            };
-            let path = root.join(format!("queue-{n}.sse"));
-            std::fs::write(&path, script).unwrap();
-            args.extend(["--queue-events".to_owned(), path.display().to_string()]);
-        }
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let mock = MockProvider::start_with(&root, &args);
-        let bench = Bench {
-            probe,
-            run,
-            ws,
-            mock,
-            case,
-        };
-        bench.git(&["init", "-q", "-b", "main"]);
-        bench.git(&["config", "user.name", "Probe"]);
-        bench.git(&["config", "user.email", "probe@example.invalid"]);
-        std::fs::write(bench.ws.join("README.md"), "probe\n").unwrap();
-        bench.git(&["add", "README.md"]);
-        bench.git(&["commit", "-q", "-m", "first"]);
-        bench
-    }
-
-    /// git on the PATH behind the recording's egress guard: file remotes only, no prompt, an ssh
-    /// command that fails, and no machine-wide settings.
-    fn environment(&self) -> Vec<(&'static str, String)> {
-        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        let path = format!(r"{system}\System32;{system};{}", git_folder().display());
-        vec![
-            ("PATH", path),
-            ("GIT_ALLOW_PROTOCOL", "file".into()),
-            ("GIT_TERMINAL_PROMPT", "0".into()),
-            ("GIT_SSH_COMMAND", "false".into()),
-            ("GIT_CONFIG_NOSYSTEM", "1".into()),
-        ]
-    }
-
-    fn git_in(&self, dir: &Path, args: &[&str]) -> String {
-        let output = Command::new(git_folder().join("git.exe"))
-            .args(args)
-            .current_dir(dir)
-            .envs(self.environment())
-            .env("HOME", &self.probe.home)
-            .env("USERPROFILE", &self.probe.home)
-            .output()
-            .unwrap();
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "git {args:?}: {error}");
-        String::from_utf8(output.stdout).unwrap()
-    }
-
-    fn git(&self, args: &[&str]) -> String {
-        self.git_in(&self.ws, args)
-    }
-
-    fn launch(&self, steps: &[Step]) -> Capture {
-        let argv = self.case["argv"].as_array().unwrap().iter();
-        let mut args: Vec<&str> = argv.map(|arg| arg.as_str().unwrap()).collect();
-        args.extend(["--model", MODEL]);
-        let mut extra = self.environment();
-        extra.push(("ANTHROPIC_BASE_URL", self.mock.base_url()));
-        self.probe.launch_with(&args, &self.ws, SIZE, steps, &extra)
-    }
-
-    /// What the recording's `after` asks: the registered worktrees without their commits, the
-    /// branches with their last commit's subject, and what each worktree's folder holds.
-    fn assert_after(&self, context: &str) {
-        let after = in_run(self.case["after"].clone(), &self.run);
-        let lines = |text: &str| -> Vec<Value> {
-            let lines = text.lines().map(str::trim_end);
-            lines.map(Value::from).collect()
-        };
-        let named = |list: &[Value]| -> Vec<Value> {
-            let list = list.iter();
-            list.filter(|line| !line.as_str().unwrap().starts_with("HEAD "))
-                .cloned()
-                .collect()
-        };
-        let list = lines(&self.git(&["worktree", "list", "--porcelain"]));
-        let recorded = after["worktreeList"].as_array().unwrap();
-        assert_eq!(
-            named(&list),
-            named(recorded),
-            "{context}: git worktree list"
-        );
-        let format = "--format=%(refname:short) %(contents:subject)";
-        let branches = lines(&self.git(&["for-each-ref", format, "refs/heads"]));
-        assert_eq!(Value::from(branches), after["branches"], "{context}");
-
-        let mut folders = serde_json::Map::new();
-        let mut status = serde_json::Map::new();
-        let managed = std::fs::read_dir(self.ws.join(r".ryuzi\worktrees"));
-        for folder in managed.into_iter().flatten().map(Result::unwrap) {
-            let entries = std::fs::read_dir(folder.path()).unwrap();
-            let entries = entries.map(|entry| entry.unwrap().file_name());
-            let mut entries: Vec<String> =
-                entries.map(|name| name.into_string().unwrap()).collect();
-            // In the recording's order, with the comparator's folder name.
-            entries.sort_by_key(|name| name.replace(".ryuzi", ".claude"));
-            let name = folder.file_name().into_string().unwrap();
-            folders.insert(name.clone(), entries.into());
-            let changes = self.git_in(&folder.path(), &["status", "--porcelain"]);
-            status.insert(name, lines(&changes).into());
-        }
-        assert_eq!(Value::from(folders), after["folders"], "{context}: folders");
-        assert_eq!(Value::from(status), after["status"], "{context}: changes");
-    }
-
-    /// The recorded rows of `step` in Ryuzi's words and with this run's paths.
-    fn rows(&self, step: &Value) -> Vec<String> {
-        let recorded = step["rows"].as_object().expect("rows of its own");
-        let height = recorded.keys().map(|at| at.parse::<usize>().unwrap() + 1);
-        let mut rows = vec![String::new(); height.max().unwrap()];
-        for (at, row) in recorded {
-            rows[at.parse::<usize>().unwrap()] = row.as_str().unwrap().to_owned();
-        }
-        let rows = joined(rows).into_iter();
-        rows.map(|row| in_run(row.into(), &self.run).as_str().unwrap().to_owned())
-            .collect()
-    }
-
     /// Types what the case's steps typed, compares every step, and then what is left.
     fn replay(&self, context: &str) {
         let steps = self.case["steps"].as_array().unwrap();
@@ -198,153 +27,19 @@ impl Bench {
             typed.extend(waits(label, &before, &rows, !step["cursor"].is_null()));
             before = rows;
         }
-        let capture = self.launch(&typed);
+        let capture = self.launch(&self.argv(&self.case), &typed);
         assert_eq!(capture.exit_code(), 0, "{context}");
         for step in steps {
             let label = step["label"].as_str().unwrap();
-            let context = format!("{context}, {label}");
-            let screen = capture.screen(label);
-            let shown = (0..SIZE.1).map(|index| row(screen, index)).collect();
-            let shown = comparable(joined(shown));
-            let mut recorded = self.rows(step);
-            if label == "status" {
-                // The other rows of /status are another test's.
-                let folder = |rows: &[String]| -> Vec<String> {
-                    let start = rows.iter().position(|row| row.starts_with("  cwd:"));
-                    rows[start.expect("the folder")..][..1].to_vec()
-                };
-                assert_eq!(folder(&shown), folder(&recorded), "{context}");
-                continue;
-            }
-            // The rows of a running command are another test's, and so is a question with the
-            // choice of auto mode, which Ryuzi leaves out.
-            let others = [RUNNING, "Yes, and switch to auto mode"];
-            if (recorded.iter()).any(|row| others.iter().any(|text| row.contains(text))) {
-                continue;
-            }
-            for row in &mut recorded {
-                // Ryuzi's hint names no worktree yet.
-                *row = row.replace("claude --worktree \"c12wt\"", "claude");
-                *row = row.replace("claude --resume", "ryuzi --resume");
-            }
-            assert_eq!(shown, comparable(recorded), "{context}");
+            self.compare(
+                &capture,
+                step,
+                &self.rows(step),
+                &format!("{context}, {label}"),
+            );
         }
-        self.assert_after(context);
+        self.assert_after(&self.case["after"], context);
     }
-}
-
-/// `value` with the recording's run root as this run's, and Ryuzi's names of the folder and the
-/// profile's variable.
-fn in_run(value: Value, run: &Path) -> Value {
-    let run = run.to_str().unwrap();
-    let slashes = run.replace('\\', "/");
-    let (drive, rest) = slashes.split_once(':').unwrap();
-    let posix = format!("/{}{rest}", drive.to_lowercase());
-    match value {
-        Value::String(text) => text
-            .replace("{run1}{run2}", run)
-            .replace("{run}", run)
-            .replace("{runSlash}", &slashes)
-            .replace("{runPosix}", &posix)
-            .replace(".claude", ".ryuzi")
-            .replace("$CLAUDE_CONFIG_DIR", "$RYUZI_CONFIG_DIR")
-            .into(),
-        Value::Array(list) => list
-            .into_iter()
-            .map(|item| in_run(item, &run_path(run)))
-            .collect(),
-        Value::Object(members) => members
-            .into_iter()
-            .map(|(name, item)| (name, in_run(item, &run_path(run))))
-            .collect(),
-        other => other,
-    }
-}
-
-fn run_path(run: &str) -> PathBuf {
-    PathBuf::from(run)
-}
-
-/// The rows with a path that the terminal's width broke in one: the dialog's, /status's and those
-/// printed after the end. Ryuzi's folder name is a letter shorter, so it breaks elsewhere.
-fn joined(rows: Vec<String>) -> Vec<String> {
-    let mut whole: Vec<String> = Vec::new();
-    for row in rows {
-        let text = row.trim_start();
-        let indent = row.len() - text.len();
-        let broken = whole.last().is_some_and(|last: &String| {
-            !text.is_empty()
-                && match indent {
-                    24 => last.contains("Stays at "),
-                    30 => last.starts_with("  cwd:"),
-                    0 => ["Worktree kept. ", "Couldn't remove ", "Returned to "]
-                        .iter()
-                        .any(|start| last.starts_with(start)),
-                    _ => false,
-                }
-        });
-        match whole.last_mut().filter(|_| broken) {
-            Some(last) => last.push_str(text),
-            None => whole.push(row),
-        }
-    }
-    whole
-}
-
-/// The rows without what differs by run or by the second it was read: the header, which other
-/// tests compare, the time of a completed Turn, the effort notice and the footer's hints.
-fn comparable(rows: Vec<String>) -> Vec<String> {
-    let mut rows: Vec<String> = rows
-        .into_iter()
-        .map(|row| row.replace('\u{a0}', " ").trim_end().to_owned())
-        .map(|row| {
-            let resumed = "ryuzi --resume ";
-            if let Some(id) = row.strip_prefix(resumed) {
-                assert!(id == "{sessionId}" || id.len() == 36, "{row}");
-                return resumed.to_owned();
-            }
-            if row.starts_with("  ⏸ manual mode on") {
-                return "  ⏸ manual mode on".to_owned();
-            }
-            if row.trim_start() == "◐ medium · /effort" {
-                return String::new();
-            }
-            match row.strip_prefix("✻ ").and_then(|row| row.split_once(" · ")) {
-                Some((_, rest)) => match rest.split_once(" · ") {
-                    Some((_, more)) => format!("✻ {more}"),
-                    None => "✻".to_owned(),
-                },
-                None => row,
-            }
-        })
-        .collect();
-    let model = |row: &String| row.ends_with("· API Usage Billing");
-    if let Some(model) = rows.iter().take(4).position(model) {
-        rows.drain(..=model + 1);
-    }
-    while rows.last().is_some_and(String::is_empty) {
-        rows.pop();
-    }
-    rows
-}
-
-/// A recorded step's typing.
-fn input(label: &str, input: &Value) -> Vec<Step> {
-    let parts = input.as_array().unwrap();
-    if parts.len() == 2 && parts[0] == parts[1] {
-        let key = parts[0]["keys"][0].as_str().unwrap();
-        return vec![keys_apart(&format!("{label}-keys"), &[key, key], 300)];
-    }
-    let parts = parts.iter().enumerate();
-    let step = |(n, part): (usize, &Value)| match part.get("text") {
-        Some(typed) => text(&format!("{label}-text-{n}"), typed.as_str().unwrap()),
-        None => {
-            let key = part["keys"][0].as_str().unwrap();
-            let key = if key == "Escape" { "Esc" } else { key };
-            keys(&format!("{label}-key-{n}"), &[key])
-        }
-    };
-    parts.map(step).collect()
 }
 
 /// The wait for what the step's rows show and the rows `before` did not; its screen is `label`'s.
@@ -388,7 +83,29 @@ fn waits(label: &str, before: &[String], rows: &[String], ended: bool) -> Vec<St
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn both_worktree_tools_move_the_shell() {
-    Bench::new("tools").replay("tools");
+    Bench::new(CASES, "tools").replay("tools");
+}
+
+/// The hooks of the shell run where the Session works, and the project's folder is the launch's
+/// (measured on the pinned 2.1.337 on 2026-12-26).
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn the_hooks_run_in_the_worktree() {
+    let bench = Bench::new(CASES, "tools");
+    let slashes = |path: &std::path::Path| path.to_string_lossy().replace(char::from(92), "/");
+    let seen = bench.run.join("seen");
+    let command = format!(
+        "echo \"$(pwd -W) $RYUZI_PROJECT_DIR\" >> '{}'",
+        slashes(&seen)
+    );
+    let hook = serde_json::json!({"hooks": [{"type": "command", "command": command}]});
+    let settings = serde_json::json!({"hooks": {"UserPromptSubmit": [hook]}});
+    bench.probe.write_settings(&settings.to_string());
+    bench.replay("tools");
+    let ws = slashes(&bench.ws);
+    let tree = format!("{ws}/.ryuzi/worktrees/c12wt");
+    let ran = [&ws, &tree, &tree].map(|folder| format!("{folder} {ws}\n"));
+    assert_eq!(std::fs::read_to_string(seen).unwrap(), ran.concat());
 }
 
 /// mention-one and mention-list: in the worktree `@` offers its files, and a prompt that names one
@@ -397,7 +114,7 @@ fn both_worktree_tools_move_the_shell() {
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_mention_reads_the_file_of_the_worktree() {
     for case in ["mention-one", "mention-list"] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
 }
 
@@ -405,7 +122,7 @@ fn a_mention_reads_the_file_of_the_worktree() {
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn an_export_is_written_in_the_worktree() {
-    Bench::new("export").replay("export");
+    Bench::new(CASES, "export").replay("export");
 }
 
 /// rule: the rule that a question's second choice saves goes into the settings of the worktree, and
@@ -413,7 +130,7 @@ fn an_export_is_written_in_the_worktree() {
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_rule_is_saved_in_the_worktree() {
-    Bench::new("rule").replay("rule");
+    Bench::new(CASES, "rule").replay("rule");
 }
 
 /// registration: the folder the other Sessions list for the shell is the worktree from
@@ -421,7 +138,7 @@ fn a_rule_is_saved_in_the_worktree() {
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn the_other_sessions_list_the_worktree() {
-    let bench = Bench::new("registration");
+    let bench = Bench::new(CASES, "registration");
     bench.replay("registration");
     let mut printed = serde_json::Map::new();
     let requests = bench.mock.log().into_iter();
@@ -456,7 +173,7 @@ fn keep_leaves_the_folder_and_the_branch() {
         "folder-keep",
         "classic-dirty-keep",
     ] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
 }
 
@@ -470,7 +187,7 @@ fn remove_deletes_the_folder_and_the_branch() {
         "both-remove",
         "classic-dirty-remove",
     ] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
 }
 
@@ -479,7 +196,7 @@ fn remove_deletes_the_folder_and_the_branch() {
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn remove_deletes_only_the_branch_the_session_made() {
     for case in ["other-branch", "detached"] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
 }
 
@@ -489,7 +206,7 @@ fn remove_deletes_only_the_branch_the_session_made() {
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn escape_goes_on_in_the_worktree() {
     for case in ["dirty-escape", "commit-escape"] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
 }
 
@@ -497,7 +214,7 @@ fn escape_goes_on_in_the_worktree() {
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn clear_goes_on_in_the_worktree() {
-    Bench::new("clear-stay").replay("clear-stay");
+    Bench::new(CASES, "clear-stay").replay("clear-stay");
 }
 
 /// A worktree with nothing to lose goes without a question, unless the Session has a name; a file
@@ -506,14 +223,14 @@ fn clear_goes_on_in_the_worktree() {
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_worktree_with_nothing_to_lose_goes_unasked() {
     for case in ["clean", "clean-ctrlc", "named-clean"] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
-    let bench = Bench::new("ignored");
+    let bench = Bench::new(CASES, "ignored");
     std::fs::write(bench.ws.join(".gitignore"), "secret.env\n").unwrap();
     bench.git(&["add", ".gitignore"]);
     bench.git(&["commit", "-q", "-m", "ignore"]);
     bench.replay("ignored");
-    let bench = Bench::new("path-dirty");
+    let bench = Bench::new(CASES, "path-dirty");
     let other = [
         "worktree",
         "add",
@@ -538,7 +255,7 @@ fn a_worktree_of_the_launch_is_asked_about_too() {
         "w-dirty-escape",
         "classic-w-clean",
     ] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
 }
 
@@ -547,7 +264,40 @@ fn a_worktree_of_the_launch_is_asked_about_too() {
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_worktree_another_owner_holds_stays() {
-    Bench::new("locked-remove").replay("locked-remove");
+    Bench::new(CASES, "locked-remove").replay("locked-remove");
+}
+
+/// Another Session works in the worktree, which it entered with `path` and so without a lock: the
+/// end of the Session that made it leaves it there (not recorded).
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn a_worktree_another_session_works_in_stays() {
+    let bench = Bench::new(CASES, "clean");
+    // The mock's process stands in for the other shell.
+    let pid = bench.mock.pid();
+    let tree = bench.ws.join(r".ryuzi\worktrees\c12wt");
+    let record = serde_json::json!({
+        "pid": pid, "sessionId": "0c12c12c-0000-4000-8000-000000000081", "cwd": tree,
+        "startedAt": 1, "kind": "interactive",
+    });
+    let sessions = bench.probe.profile.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(sessions.join(format!("{pid}.json")), record.to_string()).unwrap();
+    let mut steps = vec![composer()];
+    steps.extend(input("work", &bench.case["steps"][0]["input"]));
+    steps.extend([
+        wait_for("reply", "-DONE"),
+        wait_gone("work", "esc to interrupt"),
+        text("exit-text", "/exit"),
+        keys("exit-key", &["Enter"]),
+        wait_exit("ended"),
+    ]);
+    let capture = bench.launch(&bench.argv(&bench.case), &steps);
+    let last = capture.transcript().join("");
+    assert!(last.contains("Couldn't remove worktree. Kept at"), "{last}");
+    assert!(tree.join("README.md").is_file());
+    let branches = bench.git(&["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "main\nworktree-c12wt\n");
 }
 
 /// A command of the running Turn, or one typed in shell mode, works in the worktree as the person
@@ -556,7 +306,7 @@ fn a_worktree_another_owner_holds_stays() {
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_running_command_does_not_hold_the_worktree() {
     for case in ["command-clean", "command-remove", "shell-remove"] {
-        Bench::new(case).replay(case);
+        Bench::new(CASES, case).replay(case);
     }
 }
 
@@ -566,8 +316,8 @@ fn a_running_command_does_not_hold_the_worktree() {
 #[test]
 #[ignore = "needs the Windows console host; run with --ignored"]
 fn a_background_shell_does_not_hold_the_worktree() {
-    Bench::new("background-dirty").replay("background-dirty");
-    let bench = Bench::new("background-dirty");
+    Bench::new(CASES, "background-dirty").replay("background-dirty");
+    let bench = Bench::new(CASES, "background-dirty");
     let work = input("work", &bench.case["steps"][0]["input"]);
     let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
     steps.extend(work);
@@ -581,7 +331,7 @@ fn a_background_shell_does_not_hold_the_worktree() {
         keys("confirm", &["Enter"]),
         wait_exit("ended"),
     ]);
-    let capture = bench.launch(&steps);
+    let capture = bench.launch(&bench.argv(&bench.case), &steps);
     let last = capture.transcript().pop().unwrap();
     let removed = "Worktree removed. Uncommitted changes were discarded.";
     assert_eq!(last.trim_end(), removed);

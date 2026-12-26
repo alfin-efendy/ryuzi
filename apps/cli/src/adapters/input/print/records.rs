@@ -910,6 +910,12 @@ impl Records {
             self.moved(began);
             return;
         }
+        // The start of a sub-agent whose call waited for it was told as it started
+        // (fixtures/background/agent-switches-print.json, p-auto).
+        if began.launched.as_ref().is_some_and(agent::Launched::moved) {
+            self.moves(began);
+            return;
+        }
         self.tasks_changed(&began.running, process::now_ms());
         let task = &began.task.id;
         let mut record = json!({"type":"system","subtype":"task_started","task_id":task,
@@ -953,6 +959,14 @@ impl Records {
         record["is_backgrounded"] = json!(false);
         record["task_type"] = json!("local_bash");
         system(record, &self.session);
+        self.moves(began);
+    }
+
+    /// Writes the records of the move of a task whose start is told: the background tasks
+    /// running with it, then that it runs there.
+    fn moves(&self, began: &Background) {
+        let task = &began.task.id;
+        let run = self.run_id(task);
         self.tasks_changed(&began.running, process::now_ms());
         let record = json!({"type":"system","subtype":"task_updated","task_id":task,
             "run_id":run,"patch":{"is_backgrounded":true}});
@@ -2060,9 +2074,10 @@ fn counted(estimate: f64, delta: f64) -> (f64, Option<Count>) {
     (estimate, Some(Count { estimate, delta }))
 }
 
-/// Startup fails before system/init or any Turn (print/session-open-refusals.json).
-pub(super) fn missing_resume(id: &str, message: &str) {
-    write(&object(&[
+/// Startup fails before system/init or any Turn (print/session-open-refusals.json); only a
+/// Session that is not there has a `reason` (background/worktree-resume-print.json, print-plain).
+pub(super) fn failed_resume(id: &str, message: &str, reason: Option<&str>) {
+    let mut members = vec![
         ("type", string("result")),
         ("subtype", string("error_during_execution")),
         ("duration_ms", "0".into()),
@@ -2077,9 +2092,10 @@ pub(super) fn missing_resume(id: &str, message: &str) {
         ("permission_denials", "[]".into()),
         ("uuid", string(&uuid_v4())),
         ("errors", format!("[{}]", string(message))),
-        ("startup_failure_reason", string("resume_target_not_found")),
-        ("result_index", "0".into()),
-    ]));
+    ];
+    members.extend(reason.map(|reason| ("startup_failure_reason", string(reason))));
+    members.push(("result_index", "0".into()));
+    write(&object(&members));
 }
 
 /// What a sub-agent's tool use does, as its task_progress record describes it: the measured

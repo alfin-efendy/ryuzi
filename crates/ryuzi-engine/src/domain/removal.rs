@@ -21,8 +21,8 @@ pub struct Consent {
     /// `--force-remove-worktree <worktree-id>`.
     pub force: Option<String>,
     /// The removal the agent view's second Ctrl+X confirms, which discards uncommitted changes
-    /// (remove-dirty-sibling-120x40.json; chunk-yw9syv6a.js `uMe`, `force`). The view's keys
-    /// are F02's.
+    /// (remove-dirty-sibling-120x40.json; agent-view-actions-120x40.json, `changes-stopped`;
+    /// chunk-yw9syv6a.js `uMe`, `force`).
     pub confirmed: bool,
 }
 
@@ -64,24 +64,39 @@ pub struct Unpushed {
 }
 
 impl Unpushed {
-    /// `2 unpushed commits on topic: 0123456 subject and 1 more.` (`u0l`).
-    fn said(&self) -> String {
-        let plus = if self.count >= COUNTED { "+" } else { "" };
+    fn plus(&self) -> &'static str {
+        if self.count >= COUNTED {
+            "+"
+        } else {
+            ""
+        }
+    }
+
+    /// `2 unpushed commits on “topic”` (`Iqi`; agent-view-actions-120x40.json, `commits`).
+    fn counted(&self) -> String {
         let commits = if self.count == 1 { "commit" } else { "commits" };
-        let branch = self.branch.as_deref().unwrap_or("detached HEAD");
+        let branch = self.branch.as_deref().map(quoted);
+        format!(
+            "{}{} unpushed {commits} on {}",
+            self.count,
+            self.plus(),
+            branch.as_deref().unwrap_or("detached HEAD")
+        )
+    }
+
+    /// `2 unpushed commits on “topic”: 0123456 “subject” and 1 more.` (`u0l`).
+    fn said(&self) -> String {
         let short = self.head.get(..7).unwrap_or(&self.head);
         let more = match self.count {
             0 | 1 => String::new(),
-            count => format!(" and {}{plus} more", count - 1),
+            count => format!(" and {}{} more", count - 1, self.plus()),
         };
-        format!(
-            "{}{plus} unpushed {commits} on {branch}: {short} {}{more}.",
-            self.count, self.subject
-        )
+        let subject = quoted(&self.subject);
+        format!("{}: {short} {subject}{more}.", self.counted())
     }
 }
 
-/// Why `rm` keeps a job and its worktree.
+/// Why `rm`, or the agent view, keeps a job and its worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kept {
     /// Uncommitted changes.
@@ -136,165 +151,307 @@ pub enum Next {
     ByHand,
 }
 
+/// What is said of a job that was kept: in its row of the agent view, what is so and why that keeps
+/// it, and what to do in the view and on the command line.
+struct Told {
+    row: String,
+    what: String,
+    why: String,
+    view: String,
+    cli: String,
+}
+
 impl Kept {
-    /// The two lines under `kept <id> — …`: what is so, and what to do.
-    fn lines(&self, id: &str) -> [String; 2] {
+    fn told(&self, id: &str) -> Told {
         let again = format!("run 'ryuzi rm {id}' again");
-        let stays = "The session stays until the directory is gone.";
+        let told = |row: &str, what: &str, why: &str, view: &str, cli: String| Told {
+            row: row.to_owned(),
+            what: what.to_owned(),
+            why: why.to_owned(),
+            view: view.to_owned(),
+            cli,
+        };
         match self {
-            Kept::Dirty => [
-                "The worktree has uncommitted changes. Deleting it would lose them.".into(),
+            Kept::Dirty => told(
+                "worktree has uncommitted changes — ctrl+x again discards them",
+                "The worktree has uncommitted changes.",
+                "Deleting it would lose them.",
+                "Press ctrl+x again to discard them.",
                 format!(
                     "commit or stash them and {again}, or remove the session from 'ryuzi agents' \
                      (ctrl+x twice) to discard them"
                 ),
-            ],
-            Kept::Unpushed { unpushed, offer } => {
+            ),
+            Kept::Unpushed { unpushed, .. } | Kept::UnpushedShared(unpushed) => {
                 let count = unpushed.as_ref().map_or(2, |unpushed| unpushed.count);
                 let (they, them, exist) = match count {
                     1 => ("it", "it", "It exists"),
                     _ => ("they", "them", "They exist"),
                 };
-                let said = unpushed
+                let row = unpushed.as_deref().map_or_else(
+                    || "unpushed commits in the worktree".to_owned(),
+                    Unpushed::counted,
+                );
+                let what = unpushed
                     .as_deref()
                     .map_or("The worktree has unpushed commits.".into(), Unpushed::said);
-                let lose = if count == 1 { they } else { them };
-                let next = match offer {
-                    Some(pin) => format!(
-                        "push {them} and {again}, or discard the worktree and its commits: ryuzi \
-                         rm {id} --discard-unpushed {}@{}",
-                        pin.head, pin.worktree
-                    ),
-                    None => format!("push {them}, then {again}"),
+                let offer = match self {
+                    Kept::Unpushed { offer, .. } => offer.as_ref(),
+                    _ => {
+                        return Told {
+                            row: format!(
+                                "{row}; another session also records this worktree — push {them} \
+                                 first"
+                            ),
+                            what,
+                            why: format!(
+                                "{exist} on no remote, and another finished session also records \
+                                 this worktree, so {they} may be that session's work."
+                            ),
+                            view: format!("Push {them} first, then press ctrl+x again."),
+                            cli: format!("push {them} first, then {again}"),
+                        }
+                    }
                 };
-                [
-                    format!(
-                        "{said} {exist} on no remote, so deleting the worktree would lose {lose}."
+                let why =
+                    format!("{exist} on no remote, so deleting the worktree would lose {them}.");
+                let (row, view, cli) = match offer {
+                    Some(pin) => (
+                        format!("{row} — ctrl+x again discards {them}"),
+                        format!("Push {them}, or press ctrl+x again to discard {them}."),
+                        format!(
+                            "push {them} and {again}, or discard the worktree and its commits: \
+                             ryuzi rm {id} --discard-unpushed {}@{}",
+                            pin.head, pin.worktree
+                        ),
                     ),
-                    next,
-                ]
-            }
-            Kept::UnpushedShared(unpushed) => {
-                let count = unpushed.as_ref().map_or(2, |unpushed| unpushed.count);
-                let (they, them, exist) = match count {
-                    1 => ("it", "it", "It exists"),
-                    _ => ("they", "them", "They exist"),
+                    None => (
+                        format!("{row} — push {them} first"),
+                        format!("Push {them}, then press ctrl+x again."),
+                        format!("push {them}, then {again}"),
+                    ),
                 };
-                let said = unpushed
-                    .as_deref()
-                    .map_or("The worktree has unpushed commits.".into(), Unpushed::said);
-                [
-                    format!(
-                        "{said} {exist} on no remote, and another finished session also records \
-                         this worktree, so {they} may be that session's work."
-                    ),
-                    format!("push {them} first, then {again}"),
-                ]
+                Told {
+                    row,
+                    what,
+                    why,
+                    view,
+                    cli,
+                }
             }
-            Kept::InUse(job) => [
-                format!(
+            Kept::InUse(job) => told(
+                &format!(
+                    "worktree claimed by running session {job} — stop or remove that session first"
+                ),
+                &format!(
                     "Another running background session ({job}) claims this worktree, so it isn't \
                      this session's to remove."
                 ),
-                format!("stop that session ('ryuzi stop {job}') or wait for it to finish, then {again}"),
-            ],
-            Kept::Shared => [
-                "Another session's record also names this directory. The files in it may be that \
-                 session's only output, so they aren't deleted on this session's behalf."
-                    .into(),
-                format!("if you don't need what's in it, remove the directory yourself, then {again}"),
-            ],
-            Kept::Unreadable => [
-                "Couldn't verify that no other session's record names this directory (a session \
-                 record, or the directory itself, couldn't be read)."
-                    .into(),
+                "",
+                "Stop or remove that session first, then press ctrl+x again.",
                 format!(
-                    "{again}; if it keeps failing, check that ~/.ryuzi/jobs and the worktree's \
-                     parent are readable"
+                    "stop that session ('ryuzi stop {job}') or wait for it to finish, then {again}"
                 ),
-            ],
-            Kept::LiveLock(Some(pid)) => [
+            ),
+            Kept::Shared => told(
+                "worktree also recorded by another session — remove it yourself if you don't need \
+                 it",
+                "Another session's record also names this directory.",
+                "The files in it may be that session's only output, so they aren't deleted on this \
+                 session's behalf.",
+                "If you don't need what's in it, remove the directory yourself, then press ctrl+x \
+                 again.",
                 format!(
-                    "A Ryuzi lock on the worktree names a process that is still running (pid {pid})."
+                    "if you don't need what's in it, remove the directory yourself, then {again}"
                 ),
-                format!(
-                    "exit that session, or run 'git worktree unlock' on the worktree if the \
-                     process is unrelated, then {again}"
-                ),
-            ],
-            Kept::LiveLock(None) => [
-                "The worktree is locked with 'git worktree lock' by something other than Ryuzi."
-                    .into(),
-                format!("if the lock is stale, run 'git worktree unlock' on it, then {again}"),
-            ],
-            Kept::Occupied(session) => [
-                format!(
-                    "A live Ryuzi session ({session}) is using the worktree as its working \
-                     directory."
-                ),
-                format!(
-                    "exit that session ('ryuzi stop <id>' if it runs in the background), then \
-                     {again}"
-                ),
-            ],
-            Kept::Failed { why, next } => {
-                let mut why = why.clone();
-                if let Some(first) = why.get_mut(..1) {
-                    first.make_ascii_uppercase();
-                }
-                match next {
-                    Next::Force {
-                        worktree,
-                        discard,
-                        retry,
-                    } => {
-                        let discard = discard.as_ref().map_or_else(String::new, |pin| {
-                            format!(" --discard-unpushed {}@{}", pin.head, pin.worktree)
-                        });
-                        let first = match retry {
-                            true => {
-                                "close anything using the directory or fix its permissions, then \
-                                 retry"
-                            }
-                            false => {
-                                "close anything still using the directory, then delete it anyway"
-                            }
-                        };
-                        [
-                            format!("Worktree not removed. {why}. {stays}"),
-                            format!(
-                                "{first}: ryuzi rm {id} --force-remove-worktree {worktree}{discard}"
-                            ),
-                        ]
-                    }
-                    Next::Tracked => [
-                        format!(
-                            "Worktree not removed. {why}. It also has uncommitted changes to \
-                             tracked files, so Ryuzi won't delete the directory by force. {stays}"
-                        ),
-                        format!(
-                            "commit or stash its uncommitted changes (or remove the directory \
-                             yourself), then {again}"
-                        ),
-                    ],
-                    Next::Shared => [
-                        format!(
-                            "Worktree not removed. {why}. Another session's record names the same \
-                             worktree, so Ryuzi won't delete the directory by force. {stays}"
-                        ),
-                        format!(
-                            "remove the directory yourself once neither session needs it, then \
-                             {again}"
-                        ),
-                    ],
-                    Next::ByHand => [
-                        format!("Worktree not removed. {why}. {stays}"),
-                        format!(
-                            "remove the directory yourself if you don't need it, then {again}"
-                        ),
-                    ],
-                }
+            ),
+            Kept::Unreadable => {
+                let check = "if it keeps failing, check that ~/.ryuzi/jobs and the worktree's \
+                             parent are readable";
+                told(
+                    "couldn't verify no other session owns the worktree — ctrl+x again retries",
+                    "Couldn't verify that no other session's record names this directory (a session \
+                     record, or the directory itself, couldn't be read).",
+                    "",
+                    &format!("Press ctrl+x again to retry; {check}."),
+                    format!("{again}; {check}"),
+                )
             }
+            Kept::LiveLock(Some(pid)) => {
+                let end = "xit that session, or run 'git worktree unlock' on the worktree if the \
+                           process is unrelated, then";
+                told(
+                    &format!(
+                        "worktree holds a Ryuzi lock for a running process (pid {pid}) — exit it \
+                         or unlock first"
+                    ),
+                    &format!(
+                        "A Ryuzi lock on the worktree names a process that is still running (pid \
+                         {pid})."
+                    ),
+                    "",
+                    &format!("E{end} press ctrl+x again."),
+                    format!("e{end} {again}"),
+                )
+            }
+            Kept::LiveLock(None) => {
+                let unlock = "f the lock is stale, run 'git worktree unlock' on it, then";
+                told(
+                    "worktree locked with 'git worktree lock' — unlock it first",
+                    "The worktree is locked with 'git worktree lock' by something other than Ryuzi.",
+                    "",
+                    &format!("I{unlock} press ctrl+x again."),
+                    format!("i{unlock} {again}"),
+                )
+            }
+            Kept::Occupied(session) => {
+                let end = "xit that session ('ryuzi stop <id>' if it runs in the background), then";
+                told(
+                    &format!(
+                        "worktree is the working directory of a live session ({session}) — exit it \
+                         first"
+                    ),
+                    &format!(
+                        "A live Ryuzi session ({session}) is using the worktree as its working \
+                         directory."
+                    ),
+                    "",
+                    &format!("E{end} press ctrl+x again."),
+                    format!("e{end} {again}"),
+                )
+            }
+            Kept::Failed { why, next } => next.told(id, why, &again),
+        }
+    }
+
+    /// The two lines under `kept <id> — …`: what is so, and what to do.
+    fn lines(&self, id: &str) -> [String; 2] {
+        let told = self.told(id);
+        let mut first = told.what;
+        if !told.why.is_empty() {
+            first = format!("{first} {}", told.why);
+        }
+        [first, told.cli]
+    }
+
+    /// What the row of the kept job says in the agent view (agent-view-actions-120x40.json,
+    /// `commits`).
+    pub fn row(&self) -> String {
+        format!("not removed · {}", self.told("").row)
+    }
+
+    /// What the agent view's footer says of the kept job with the worktree at `path`.
+    pub fn footer(&self, path: &str) -> String {
+        let told = self.told("");
+        let place = format!("Worktree: {}", quoted(path));
+        let parts = [told.what, told.view, told.why, place];
+        let parts: Vec<String> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+        parts.join(" ")
+    }
+
+    /// The consents the agent view's next removal of the same job gives: its own, and what this
+    /// refusal offered.
+    pub fn offered(&self) -> Consent {
+        let (discard, force) = match self {
+            Kept::Unpushed { offer, .. } => (offer.clone(), None),
+            Kept::Failed {
+                next: Next::Force {
+                    worktree, discard, ..
+                },
+                ..
+            } => (discard.clone(), Some(worktree.clone())),
+            _ => (None, None),
+        };
+        Consent {
+            discard,
+            force,
+            confirmed: true,
+        }
+    }
+}
+
+impl Next {
+    /// What is said of a removal that failed for `why`.
+    fn told(&self, id: &str, why: &str, again: &str) -> Told {
+        let cause = why;
+        let mut why = why.to_owned();
+        if let Some(first) = why.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        let stays = "The session stays until the directory is gone.";
+        let (row, why, view, cli) = match self {
+            Next::Force {
+                worktree,
+                discard,
+                retry,
+            } => {
+                let discard = discard.as_ref().map_or_else(String::new, |pin| {
+                    format!(" --discard-unpushed {}@{}", pin.head, pin.worktree)
+                });
+                let force = format!("ryuzi rm {id} --force-remove-worktree {worktree}{discard}");
+                let (row, view, cli) = match retry {
+                    true => (
+                        "couldn't delete the worktree directory — ctrl+x again retries",
+                        "Close anything using the directory or fix its permissions, then press \
+                         ctrl+x again to retry.",
+                        "close anything using the directory or fix its permissions, then retry",
+                    ),
+                    false => (
+                        "git couldn't remove the worktree — ctrl+x again deletes it anyway",
+                        "Close anything still using the directory, then press ctrl+x again to \
+                         delete it anyway.",
+                        "close anything still using the directory, then delete it anyway",
+                    ),
+                };
+                (
+                    row.to_owned(),
+                    format!("{why}. {stays}"),
+                    view,
+                    format!("{cli}: {force}"),
+                )
+            }
+            Next::Tracked => (
+                "worktree not removed, and it has uncommitted changes — commit or stash them, then \
+                 ctrl+x again"
+                    .to_owned(),
+                format!(
+                    "{why}. It also has uncommitted changes to tracked files, so Ryuzi won't \
+                     delete the directory by force. {stays}"
+                ),
+                "Commit or stash its uncommitted changes (or remove the directory yourself), then \
+                 press ctrl+x again.",
+                format!(
+                    "commit or stash its uncommitted changes (or remove the directory yourself), \
+                     then {again}"
+                ),
+            ),
+            Next::Shared => (
+                "worktree not removed, and another session's record names it too — remove the \
+                 directory yourself once neither needs it, then ctrl+x again"
+                    .to_owned(),
+                format!(
+                    "{why}. Another session's record names the same worktree, so Ryuzi won't \
+                     delete the directory by force. {stays}"
+                ),
+                "Remove the directory yourself once neither session needs it, then press ctrl+x \
+                 again.",
+                format!(
+                    "remove the directory yourself once neither session needs it, then {again}"
+                ),
+            ),
+            Next::ByHand => (
+                format!("worktree not removed — {cause}"),
+                format!("{why}. {stays}"),
+                "Remove the directory yourself if you don't need it, then press ctrl+x again.",
+                format!("remove the directory yourself if you don't need it, then {again}"),
+            ),
+        };
+        Told {
+            row,
+            what: "Worktree not removed.".to_owned(),
+            why,
+            view: view.to_owned(),
+            cli,
         }
     }
 }
@@ -322,6 +479,37 @@ pub enum Removed {
         path: String,
         branch: Option<String>,
     },
+}
+
+impl Removed {
+    /// What the agent view's footer says of a removal with the consents `consent`, when it says
+    /// anything (chunk-d49htyb6.js `vf`; agent-view-actions-120x40.json, `commits-discarded`).
+    pub fn footer(&self, consent: &Consent) -> Option<String> {
+        match self {
+            Removed::LeftInPlace(path) => Some(format!(
+                "Worktree directory left at {} — git no longer recognized it; the session was \
+                 removed",
+                quoted(path)
+            )),
+            Removed::Forced { path, branch } => {
+                let left = branch.as_ref().map_or_else(String::new, |branch| {
+                    format!(" (branch {} was left in the repository)", quoted(branch))
+                });
+                Some(format!(
+                    "Session removed and its worktree directory deleted by force: {}{left}",
+                    quoted(path)
+                ))
+            }
+            Removed::Worktree(path) if consent.discard.is_some() => Some(format!(
+                "Session removed and its worktree deleted: {}",
+                quoted(path)
+            )),
+            _ if consent.discard.is_some() || consent.force.is_some() => {
+                Some("Session removed".to_owned())
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What `rm` prints on stdout once the job `id` is removed.
@@ -391,7 +579,7 @@ mod tests {
         assert_eq!(
             lines(&unpushed, Some(pin)),
             [
-                "2 unpushed commits on worktree-w: 89abcde add work and 1 more. They exist on no remote, so deleting the worktree would lose them.".to_owned(),
+                "2 unpushed commits on “worktree-w”: 89abcde “add work” and 1 more. They exist on no remote, so deleting the worktree would lose them.".to_owned(),
                 format!("push them and run 'ryuzi rm 0c12c12c' again, or discard the worktree and its commits: ryuzi rm 0c12c12c --discard-unpushed {HEAD}@{DIGEST}"),
             ]
         );
@@ -400,12 +588,61 @@ mod tests {
         assert_eq!(
             lines(&unpushed, None),
             [
-                "1 unpushed commit on detached HEAD: 89abcde add work. It exists on no remote, so deleting the worktree would lose it.".to_owned(),
+                "1 unpushed commit on detached HEAD: 89abcde “add work”. It exists on no remote, so deleting the worktree would lose it.".to_owned(),
                 "push it, then run 'ryuzi rm 0c12c12c' again".to_owned(),
             ]
         );
         unpushed.count = COUNTED;
         assert!(lines(&unpushed, None)[0].starts_with("1000+ unpushed commits"));
+    }
+
+    /// agent-view-actions-120x40.json, `commits` and `commits-discarded`: what the row and the
+    /// footer of the agent view say of commits that were kept, what its next removal gives, and
+    /// what the footer says once they are discarded. The uncut end of the footer is by static
+    /// reading (chunk-06334fgv.js `DFs`).
+    #[test]
+    fn the_view_names_the_commits_it_keeps_and_offers_to_discard_them() {
+        let pin = Pin {
+            head: HEAD.into(),
+            worktree: DIGEST.into(),
+        };
+        let kept = Kept::Unpushed {
+            unpushed: Some(Box::new(Unpushed {
+                count: 2,
+                branch: Some("worktree-commits".into()),
+                head: "7f71e95aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                subject: "add work".into(),
+            })),
+            offer: Some(pin.clone()),
+        };
+        let recorded =
+            include_str!("../../../../tests/fixtures/background/agent-view-actions-120x40.json");
+        assert!(recorded.contains(&kept.row()), "{}", kept.row());
+        let footer = kept.footer("D:/r/w");
+        let shown: String = footer.chars().take(117).collect();
+        assert!(recorded.contains(&format!("\"  {shown}…\"")), "{footer}");
+        assert!(
+            footer.ends_with(
+                "discard them. They exist on no remote, so deleting the worktree would lose them. \
+                 Worktree: “D:/r/w”"
+            ),
+            "{footer}"
+        );
+        let consent = kept.offered();
+        assert_eq!(
+            consent,
+            Consent {
+                discard: Some(pin),
+                force: None,
+                confirmed: true
+            }
+        );
+        let removed = Removed::Worktree("{ws}/.c".into());
+        let said = removed.footer(&consent).unwrap();
+        let said = said.trim_end_matches("/.c”");
+        assert!(recorded.contains(&format!("\"  {said}")), "{said}");
+        // A removal that discarded no commits says nothing.
+        assert_eq!(removed.footer(&Kept::Dirty.offered()), None);
     }
 
     /// chunk-06334fgv.js `DFs`, `remove_failed`: the forced removal with the discard already
@@ -467,7 +704,7 @@ mod tests {
         assert_eq!(
             Kept::UnpushedShared(Some(Box::new(unpushed))).lines("0c12c12c"),
             [
-                "1 unpushed commit on worktree-w: 89abcde add work. It exists on no remote, and another finished session also records this worktree, so it may be that session's work.",
+                "1 unpushed commit on “worktree-w”: 89abcde “add work”. It exists on no remote, and another finished session also records this worktree, so it may be that session's work.",
                 "push it first, then run 'ryuzi rm 0c12c12c' again",
             ]
         );
