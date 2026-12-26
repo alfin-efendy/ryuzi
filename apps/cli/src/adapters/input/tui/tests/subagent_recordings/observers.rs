@@ -9,6 +9,8 @@ use crate::adapters::input::tui::conversation::preview;
 use crate::adapters::output::recording::Queued;
 use crate::application::tools::agent::observers::{advice, SPEC};
 use crate::domain::agent::agent;
+use serde_json::json;
+use std::sync::mpsc;
 
 /// The report the recorded observers send, as the Model reads it.
 const REPORT: &str =
@@ -142,7 +144,19 @@ fn watched_shell<'a>(
 /// As [`watched_shell`], with `observers` as the member of the observed types.
 fn shell_watched_by<'a>(
     boot: &'a mut Boot,
+    provider: Recording,
+    observers: &str,
+    main: Option<&'static str>,
+    switches: Switches,
+) -> (Shell<'a>, ToolRecord, Sender<Queued>) {
+    shell_with(boot, provider, Some(observers), observers, main, switches)
+}
+
+/// A shell with the types lead and worker, which declare `declared`, and those `observers` names.
+fn shell_with<'a>(
+    boot: &'a mut Boot,
     mut provider: Recording,
+    declared: Option<&str>,
     observers: &str,
     main: Option<&'static str>,
     switches: Switches,
@@ -152,7 +166,7 @@ fn shell_watched_by<'a>(
     let mut lead = agent("lead", "DESC_LEAD");
     let mut worker = agent("worker", "DESC_WORKER");
     for observed in [&mut lead, &mut worker] {
-        observed.definition.observer = Some(observers.into());
+        observed.definition.observer = declared.map(str::to_owned);
     }
     let watching = observers
         .split(", ")
@@ -771,7 +785,8 @@ fn observers_that_always_report_come_to_rest() {
     let recorded = run.launch["requests"].as_array().unwrap().len();
     assert_eq!(record.provider.requests().len(), recorded);
     let screen = shell.screen();
-    run.compare(&screen, "second", [20, 22, 28, 30]);
+    // The last completion row counts an observer that has not answered yet, if there is one.
+    run.compare(&screen, "second", [20, 22, 28]);
     let mut rows = [screen[24].as_str(), screen[26].as_str()];
     rows.sort_unstable();
     assert_eq!(
@@ -1090,4 +1105,91 @@ fn a_cleared_conversation_is_observed_anew() {
     assert_eq!(digests(&requests[1]), run.digests(1));
     answered(&mut shell, &observer, "OBS_TWO");
     run.compare(&shell.screen(), "third", [37, 38, 39]);
+}
+
+/// Neither the look at the observers nor a drawing waits for the Actions, which a Turn's thread
+/// holds for as long as its tools take.
+#[test]
+fn the_screen_does_not_wait_for_the_actions() {
+    let run = Watched::new("main-silent");
+    let mut boot = Boot::default();
+    let (mut shell, record, observer) = greeted(&mut boot, &run, 3);
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    let actions = shell.conversation.shared_actions();
+    let (release, released) = mpsc::channel::<()>();
+    let (holds, holding) = mpsc::channel();
+    let holder = thread::spawn(move || {
+        let _actions = actions.lock().unwrap();
+        holds.send(()).unwrap();
+        let _ = released.recv_timeout(Duration::from_secs(5));
+    });
+    holding.recv().unwrap();
+    let held = Instant::now();
+    answered(&mut shell, &observer, "OBS_ONE");
+    run.compare(&shell.screen(), "late", [38, 39]);
+    assert!(
+        held.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        held.elapsed()
+    );
+    release.send(()).unwrap();
+    holder.join().unwrap();
+}
+
+/// F12 R64, AC1: with the switch on and no type that declares an observer, and with such a type
+/// and the switch off, a Session with a sub-agent sends what it sends without either.
+#[test]
+fn a_session_without_observers_sends_the_same_requests() {
+    let requests = |observer: Option<&str>, switches: Switches| -> Vec<String> {
+        let read = |id: &str| vec![tool_call(id, "Read", json!({"file_path": "note.txt"}))];
+        let input = json!({"description": "Side task", "prompt": "Look at the note.",
+            "subagent_type": "worker", "run_in_background": true});
+        let mut provider = anthropic().turns(vec![
+            text("HELLO_DONE"),
+            read("toolu_read"),
+            vec![tool_call("toolu_agent", "Agent", input)],
+            text("LEAD_ONE"),
+            vec![],
+            vec![],
+            text("LEAD_TOLD"),
+            text("LEAD_TWO"),
+        ]);
+        let worker = provider.hold_prompt("Look at the note.");
+        let ends = provider.hold_prompt("toolu_worker");
+        let mut boot = Boot::default();
+        let (mut shell, record, _observer) = shell_with(
+            &mut boot,
+            provider,
+            observer,
+            "watcher",
+            Some("lead"),
+            switches,
+        );
+        shell.prompt("Say hello.");
+        shell.prompt("Delegate it.");
+        worker.send(read("toolu_worker")).unwrap();
+        ends.send(text("WORKER_DONE")).unwrap();
+        shell.wait(|s| !s.conversation.busy() && shows(s, "LEAD_TOLD"));
+        shell.prompt("Say two.");
+        assert!(shows(&shell, "LEAD_TWO") && row(&shell).is_none());
+        let changing = regex::Regex::new(r"\ba[0-9a-f]{16}\b|<duration_ms>\d+").unwrap();
+        let requests = record.provider.requests();
+        assert_eq!(requests.len(), 8);
+        (requests.iter())
+            .map(|request| {
+                changing
+                    .replace_all(&format!("{request:#?}"), "")
+                    .into_owned()
+            })
+            .collect()
+    };
+    let neither = requests(None, Switches::default());
+    for (observer, switches) in [(None, on()), (Some("watcher"), Switches::default())] {
+        for (sent, plain) in requests(observer, switches).iter().zip(&neither) {
+            let mut lines = sent.lines().zip(plain.lines());
+            assert_eq!(lines.find(|(sent, plain)| sent != plain), None);
+            assert_eq!(sent.len(), plain.len());
+        }
+    }
 }

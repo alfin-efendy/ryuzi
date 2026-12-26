@@ -234,6 +234,12 @@ impl Conversation {
         self.agents.observers = Observers::new(observing, kept);
     }
 
+    /// The Actions, for a test to hold as a Turn's thread does.
+    #[cfg(test)]
+    pub(in super::super) fn shared_actions(&self) -> super::SharedActions {
+        self.actions.as_ref().expect("the Actions").0.clone()
+    }
+
     /// Whether an observer works.
     #[cfg(test)]
     pub(in super::super) fn observers_working(&self) -> bool {
