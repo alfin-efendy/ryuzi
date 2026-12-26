@@ -51,6 +51,8 @@ pub struct Recording {
     held: Mutex<std::collections::HashMap<String, Receiver<Vec<Content>>>>,
     /// The tool whose requests wait for these replies ([`Recording::hold_tool`]).
     offered: Option<(&'static str, Mutex<Receiver<Queued>>)>,
+    /// The numbers of the requests that wait for them, in the order they came.
+    waiting: Mutex<std::collections::VecDeque<usize>>,
     /// What the request with each prompt fails with ([`Recording::fail_prompt`]).
     failing: Mutex<std::collections::HashMap<String, TurnError>>,
     requests: Mutex<Vec<Request>>,
@@ -92,6 +94,7 @@ impl Recording {
             gate: Mutex::new(None),
             held: Mutex::default(),
             offered: None,
+            waiting: Mutex::default(),
             failing: Mutex::default(),
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
@@ -159,7 +162,7 @@ impl Recording {
     }
 
     /// Hold each request that is offered the tool `tool`, whatever its prompt, until the returned
-    /// sender gives its reply, one for each in order: it takes no turn.
+    /// sender gives its reply, one for each in the order they came: it takes no turn.
     pub fn hold_tool(&mut self, tool: &'static str) -> Sender<Queued> {
         let (send, replies) = mpsc::channel();
         self.offered = Some((tool, Mutex::new(replies)));
@@ -257,13 +260,16 @@ impl Provider for Recording {
             .lock()
             .unwrap()
             .push(credential.secret().to_owned());
+        let offered = (self.offered.as_ref())
+            .filter(|(tool, _)| request.tools.iter().any(|offered| offered.name == *tool));
         let count = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(request.clone());
+            if offered.is_some() {
+                self.waiting.lock().unwrap().push_back(requests.len());
+            }
             requests.len()
         };
-        let offered = (self.offered.as_ref())
-            .filter(|(tool, _)| request.tools.iter().any(|offered| offered.name == *tool));
         let asked = match request.messages.last() {
             Some(
                 crate::domain::session::Message::User(prompt)
@@ -308,8 +314,16 @@ impl Provider for Recording {
         });
         let held = match (offered, held) {
             (Some((_, replies)), _) => {
-                let replies = replies.lock().unwrap_or_else(|p| p.into_inner());
-                released(&replies, interrupt)?.transpose()?
+                let first = || self.waiting.lock().unwrap().front() == Some(&count);
+                while !first() && !interrupt.is_set() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                let reply = match first() {
+                    true => released(&replies.lock().unwrap(), interrupt),
+                    false => Err(TurnError::Interrupted),
+                };
+                self.waiting.lock().unwrap().retain(|other| *other != count);
+                reply?.transpose()?
             }
             (None, Some(receiver)) => released(&receiver, interrupt)?,
             (None, None) => None,
