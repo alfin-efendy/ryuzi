@@ -442,6 +442,47 @@ fn moved_tail(row: &str) -> Option<usize> {
         .then_some(at)
 }
 
+/// The row of what the notification `prompt` tells, when it comes and in a reopened Session
+/// (fixtures/terminal/reopened-call-kinds-120x100.json, told), or none for any other prompt: the
+/// summary of the end of a command, a monitor or a call, a workflow's failure with its lines
+/// joined (fixtures/background/workflow-shell-120x40.json, t-inline and t-throw), with how long an
+/// agent or a workflow took; a monitor's event, or the notice of its stop, as one row cut at the
+/// screen's edge, its lines joined by spaces (not measured), before the monitor's description
+/// (fixtures/background/bg-monitor-tty-120x40.json, MON_END: '● Monitor event: MON_1 · m';
+/// bg-monitor-persistent-120x40.json, PER_END: the expiry notice), and in the detailed transcript
+/// as its lines under the monitor's name.
+pub(super) fn told_row(prompt: &str) -> Option<Entry> {
+    let summary = tools::monitor::unescape(bash::summary_of(prompt)?);
+    if let Some(event) = bash::event_of(prompt) {
+        let event = tools::monitor::unescape(event);
+        let named = summary.strip_prefix("Monitor event: \"");
+        let description = named.and_then(|named| named.strip_suffix('"'));
+        let shown = |text: &str| web_permission_text(text, false).into_owned();
+        let mut whole = format!("● {}", shown(&summary));
+        for line in event.lines() {
+            whole.push('\n');
+            whole += &shown(line);
+        }
+        let row = format!(
+            "● Monitor event: {} · {}",
+            shown(&event.replace('\n', " ")),
+            shown(description.unwrap_or(&summary))
+        );
+        return Some(Entry::Event { row, whole });
+    }
+    let notice = prompt.strip_prefix("<system-reminder>\n")?;
+    let row = match notice.starts_with(tools::workflow::NOTICE) {
+        true => super::workflows::end_row(&summary),
+        false => format!("● {}", web_permission_text(&summary, false)),
+    };
+    let took = (prompt.rsplit_once("<duration_ms>"))
+        .and_then(|(_, rest)| rest.split_once('<')?.0.parse().ok());
+    Some(Entry::Wrapped(match took {
+        Some(took) => format!("{row} · {}", duration(Duration::from_millis(took))),
+        None => row,
+    }))
+}
+
 /// The row of a call the person stopped, as the transcript shows it: its server named the tool,
 /// so a control character stays visible.
 fn stop_row(row: &str) -> Entry {
@@ -1150,6 +1191,40 @@ fn decoration(content: &str, room: usize) -> String {
     cut
 }
 
+/// Says how to manage the background agents a Turn launched, whose rows end `transcript`, each named
+/// by one of the `titles`: a run of more than one becomes one row that names them all.
+pub(super) fn launches(titles: Vec<String>, transcript: &mut Vec<Entry>) {
+    let mut remaining = titles.len();
+    let mut end = transcript.len();
+    while remaining > 0 && end > 0 {
+        let mut start = end;
+        while start > 0 && end - start < remaining {
+            match &mut transcript[start - 1] {
+                Entry::Agent {
+                    managed,
+                    result: None,
+                    ..
+                } if !*managed => *managed = true,
+                _ => break,
+            }
+            start -= 1;
+        }
+        let count = end - start;
+        if count > 1 {
+            let mut rows = vec![format!(
+                "● {count} background agents launched (↓ to manage)"
+            )];
+            for (index, title) in titles[remaining - count..remaining].iter().enumerate() {
+                let branch = if index + 1 == count { "└" } else { "├" };
+                rows.push(format!("   {branch} {title}"));
+            }
+            transcript.splice(start..end, [Entry::Rows(rows)]);
+        }
+        remaining -= count;
+        end = start.saturating_sub(1);
+    }
+}
+
 impl Conversation {
     /// The background agents `subagentStatusLine` reads, in launch order.
     pub(in super::super) fn agent_tasks(&self) -> &[AgentTask] {
@@ -1635,36 +1710,7 @@ impl Conversation {
     /// one becomes one row that names them all.
     pub(super) fn draw_launches(&mut self, transcript: &mut Vec<Entry>) {
         self.agents.settle_awaited();
-        let titles = std::mem::take(&mut self.agents.launched);
-        let mut remaining = titles.len();
-        let mut end = transcript.len();
-        while remaining > 0 && end > 0 {
-            let mut start = end;
-            while start > 0 && end - start < remaining {
-                match &mut transcript[start - 1] {
-                    Entry::Agent {
-                        managed,
-                        result: None,
-                        ..
-                    } if !*managed => *managed = true,
-                    _ => break,
-                }
-                start -= 1;
-            }
-            let count = end - start;
-            if count > 1 {
-                let mut rows = vec![format!(
-                    "● {count} background agents launched (↓ to manage)"
-                )];
-                for (index, title) in titles[remaining - count..remaining].iter().enumerate() {
-                    let branch = if index + 1 == count { "└" } else { "├" };
-                    rows.push(format!("   {branch} {title}"));
-                }
-                transcript.splice(start..end, [Entry::Rows(rows)]);
-            }
-            remaining -= count;
-            end = start.saturating_sub(1);
-        }
+        launches(std::mem::take(&mut self.agents.launched), transcript);
     }
 
     /// Closes the question of a worker that is gone.
@@ -1957,6 +2003,62 @@ impl Transcript for AgentJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// fixtures/terminal/reopened-call-kinds-120x100.json, told: what a notification holds as
+    /// entities reads as it was written, and the detailed transcript has a monitor's event under
+    /// the monitor's name.
+    #[test]
+    fn a_notification_reads_as_the_row_of_what_it_tells() {
+        use tools::monitor::{escape, event_summary};
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../../tests/fixtures/terminal/reopened-call-kinds-120x100.json"
+        ))
+        .unwrap();
+        let mut cases = fixture["cases"].as_array().unwrap().iter();
+        let told = cases.find(|case| case["case"] == "told").unwrap();
+        let recorded = |view: &str| -> Vec<&str> {
+            let rows = told[view].as_array().unwrap().iter();
+            rows.map(|row| row.as_str().unwrap())
+                .skip_while(|row| !row.starts_with("● Monitor event: "))
+                .take_while(|row| !row.is_empty())
+                .collect()
+        };
+        let event = |said: &str| {
+            let named = event_summary("watch <b> & c");
+            let event = bash::event_notice("m1", &named, &escape(said));
+            told_row(&bash::notification(&event)).unwrap()
+        };
+        let one = event("MON_1 & <x>");
+        assert_eq!(one.transcript_rows(120, false, false), recorded("ended"));
+        assert_eq!(one.transcript_rows(120, true, false), recorded("detail"));
+        let two = event("MON_1\nMON_2");
+        assert_eq!(
+            two.transcript_rows(120, false, false),
+            ["● Monitor event: MON_1 MON_2 · watch <b> & c"]
+        );
+        assert_eq!(
+            two.transcript_rows(120, true, false),
+            [recorded("detail")[0], "  MON_1", "  MON_2"]
+        );
+        let ended = |summary: &str, after: &str| {
+            let (file, after) = (Path::new("a1.output"), [after.to_owned()]);
+            let notice = bash::notice(bash::NOTICE, "a1", "", file, "completed", summary, &after);
+            told_row(&bash::notification(&notice))
+        };
+        let took = "<usage><duration_ms>65000</duration_ms></usage>";
+        let summary = "Agent \"Later &lt;task&gt; &amp; more\" finished";
+        assert_eq!(
+            ended(summary, took),
+            Some(Entry::Wrapped(
+                "● Agent \"Later <task> & more\" finished · 1m 5s".into()
+            ))
+        );
+        assert_eq!(
+            ended("Monitor \"m\" stream ended", "<event>last</event>"),
+            Some(Entry::Wrapped("● Monitor \"m\" stream ended".into()))
+        );
+        assert_eq!(told_row("Monitor event: typed"), None);
+    }
 
     #[test]
     fn a_decoration_holds_no_sequence_and_no_direction_mark() {

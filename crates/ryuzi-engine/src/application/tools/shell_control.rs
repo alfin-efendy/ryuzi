@@ -659,8 +659,11 @@ impl<E: Effects> Actions<E> {
                     (summary, shown, body)
                 }
                 None => {
+                    // Written with entities too (fixtures/terminal/
+                    // reopened-call-kinds-120x100.json, told).
                     let summary = bash::summary(&self.tasks[at].shell.description, code);
-                    (summary.clone(), summary, None)
+                    let shown = monitor::escape(&summary);
+                    (summary, shown, None)
                 }
             };
             let started = self.tasks.remove(at);

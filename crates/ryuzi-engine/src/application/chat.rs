@@ -12,6 +12,7 @@ use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use super::retry::{Bounds, Interrupt, RequestTurn, Retrying};
 use super::session::{MessageDetail, Recorder};
@@ -358,6 +359,9 @@ pub enum Delta {
     Text(String),
     /// Text of a thinking block.
     Thinking(String),
+    /// How long the Model came to the thinking block that ends next, which has text
+    /// ([`Content::Thinking`]).
+    Thought(Duration),
     /// The text or thinking block is complete.
     BlockEnd,
     /// The request failed before any response content and is sent again after this wait.
@@ -763,6 +767,63 @@ fn retain_reasoning(messages: &mut Vec<Message>, keep: impl Fn(&[String; 2]) -> 
     });
 }
 
+/// The longest time one thinking block counts for (chunk-xghz0rbr.js `Uqs`).
+const LONGEST_THOUGHT: Duration = Duration::from_secs(600);
+
+/// How long the Model came to each thinking block of a reply
+/// (fixtures/terminal/thinking-with-calls-120x40.json, `rules.time`).
+struct Thoughts {
+    /// When what came before the open block ended.
+    since: Instant,
+    /// The open thinking block: whether it has text so far.
+    open: Option<bool>,
+    /// The time of each ended thinking block that has text.
+    took: Vec<Duration>,
+}
+
+impl Thoughts {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            open: None,
+            took: Vec::new(),
+        }
+    }
+
+    /// Passes `part` on to `delta`, the end of a thinking block with its time before it.
+    fn pass(&mut self, part: Delta, delta: &mut dyn FnMut(Delta)) {
+        match &part {
+            Delta::BlockStart { thinking: true } => self.open = Some(false),
+            Delta::Thinking(text) => {
+                self.open = self.open.map(|says| says || !text.trim().is_empty());
+            }
+            Delta::BlockEnd | Delta::ToolUse(_) => {
+                let took = std::mem::replace(&mut self.since, Instant::now()).elapsed();
+                if self.open.take() == Some(true) {
+                    let took = took.min(LONGEST_THOUGHT);
+                    self.took.push(took);
+                    delta(Delta::Thought(took));
+                }
+            }
+            _ => {}
+        }
+        delta(part);
+    }
+
+    /// Gives each thinking block of a reply's `content` that has text its time. One without can be
+    /// in the reply and not in its stream, as a reasoning item with no summary.
+    fn give(self, content: &mut [Content]) {
+        let mut times = self.took.into_iter();
+        for block in content {
+            if let Content::Thinking { thinking, took, .. } = block {
+                if !thinking.trim().is_empty() {
+                    *took = times.next();
+                }
+            }
+        }
+    }
+}
+
 /// The prompt's route may differ from the responder after fallback. Each block keeps its origin
 /// through tool rounds, rewinds and journal replay, and goes only back to it. The pictures are
 /// sent as [`fitting`] sends them.
@@ -778,7 +839,12 @@ fn dispatch(
     let origin = reasoning_origin(provider, key, &request.model);
     retain_reasoning(&mut request.messages, |source| source == &origin);
     let limits = provider.model_limits(&request.model, key);
-    let mut reply = match fitting(provider, key, request, removed, delta, event, interrupt) {
+    let mut thoughts = Thoughts::new();
+    let mut timed = |part: Delta| thoughts.pass(part, delta);
+    let sent = fitting(
+        provider, key, request, removed, &mut timed, event, interrupt,
+    );
+    let mut reply = match sent {
         Ok(reply) => reply,
         Err(mut error) => {
             if let TurnError::Dropped { usage, .. } | TurnError::Stalled { usage, .. } = &mut error
@@ -794,6 +860,7 @@ fn dispatch(
             *source = Some(origin.clone());
         }
     }
+    thoughts.give(&mut reply.content);
     Ok(reply)
 }
 

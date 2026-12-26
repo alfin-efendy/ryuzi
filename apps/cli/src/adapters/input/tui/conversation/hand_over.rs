@@ -178,7 +178,7 @@ impl Conversation {
     /// How many sub-agents of the running Turn it waits for.
     pub(in super::super) fn running_agents(&self) -> usize {
         self.running.as_ref().map_or(0, |running| {
-            let calls = running.call.iter().chain(&running.pending);
+            let calls = running.calls.call.iter().chain(&running.calls.pending);
             calls
                 .filter(|call| call.tool == "Agent" && call.phase == Phase::Running)
                 .count()

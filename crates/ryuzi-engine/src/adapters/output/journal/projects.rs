@@ -181,7 +181,9 @@ impl Projects {
     pub fn preview(&self, saved: &Saved) -> io::Result<Reopened> {
         let bytes = fs::read(&saved.location)?;
         let decoded = decode_through(&bytes, None, |_, _, _| {}, preview_record, None);
-        Ok(journal::reopen(decoded.records))
+        let mut reopened = journal::reopen(decoded.records);
+        reopened.results = decoded.results;
+        Ok(reopened)
     }
 
     /// Gdo and C0n (chunk-apeq4vjx.js) count visible Sessions, not files visited.
@@ -363,6 +365,7 @@ impl Store for Projects {
                     journal::reopen_with_renames(records, self.entrypoint == Entrypoint::Shell);
                 reopened.saved_mode = writer.saved_mode;
                 reopened.context_anchor = writer.saved_context;
+                reopened.results = std::mem::take(&mut writer.saved_results);
                 reopened.recipient = writer.recipient.take();
                 reopened.id = Some(saved.id.clone());
                 reopened.worktree.clone_from(&writer.stay);
@@ -384,6 +387,7 @@ impl Store for Projects {
             journal::reopen_with_renames(decoded.records, self.entrypoint == Entrypoint::Shell);
         reopened.saved_mode = decoded.mode;
         reopened.context_anchor = decoded.context_anchor;
+        reopened.results = decoded.results;
         reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
         reopened.worktree = stays::last(&bytes, &saved.id);
@@ -421,6 +425,7 @@ impl Store for Projects {
         let mut reopened = journal::reopen(decoded.records);
         reopened.saved_mode = decoded.mode;
         reopened.context_anchor = decoded.context_anchor;
+        reopened.results = decoded.results;
         reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
         let recorder = if persist {

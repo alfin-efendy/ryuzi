@@ -1203,3 +1203,58 @@ fn respond_to_bash_commands_false_keeps_the_output_for_the_next_prompt() {
     assert!(texts(&requests[0]["messages"][1])[0].starts_with("# Environment"));
     assert_eq!(run.history(), ["!echo bang-one", "What did I run?"]);
 }
+
+/// thinking-with-calls-120x40.json, shellMode: a reopened Session draws each command typed in shell
+/// mode, and what it printed, as they showed.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reopened_session_draws_its_shell_commands() {
+    let recorded = common::fixture("terminal/thinking-with-calls-120x40.json")["shellMode"].clone();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let mut args = ["--target-model", MODEL, "--reply", "ok"]
+        .map(str::to_owned)
+        .to_vec();
+    let replies = ["BANG_ONE", "BANG_TWO", "BANG_THREE", "ALL_DONE"];
+    for reply in replies {
+        let path = root.join(format!("{reply}.sse"));
+        fs::write(&path, text_script(reply, reply)).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &args);
+    let launch = |args: &[&str], mut steps: Vec<Step>| {
+        steps.extend(exit_by_ctrl_c_twice());
+        let set = [
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ];
+        probe.launch_with(args, &ws, (120, 40), &steps, &set)
+    };
+
+    let mut steps = vec![composer()];
+    for (command, reply) in recorded["commands"].array().iter().zip(replies) {
+        steps.push(text(&format!("bang-{reply}"), "!"));
+        steps.push(text(&format!("type-{reply}"), command.str()));
+        steps.push(keys(&format!("submit-{reply}"), &["Enter"]));
+        steps.push(wait_for(reply, &format!("● {reply}")));
+        steps.push(wait_gone(&format!("after-{reply}"), "esc to interrupt"));
+    }
+    steps.push(text("type-prompt", "Say done."));
+    steps.push(keys("submit-prompt", &["Enter"]));
+    steps.push(wait_for("ended", "● ALL_DONE"));
+    let ended = launch(&[], steps);
+    let reopened = launch(&["--continue"], vec![wait_for("reopened", "● ALL_DONE")]);
+    mock.finish();
+    let mut rows = recorded["reopened"].clone();
+    let Json::Object(kept) = &mut rows else {
+        panic!("rows is not an object");
+    };
+    // The header is the product's own, and the last Turn's end may come after its reply.
+    kept.retain(|(index, _)| !["1", "2", "3", "33"].contains(&index.as_str()));
+    let spaced = |text: &str| text.replace('\u{a0}', " ");
+    check_rows(ended.screen("ended"), &rows, &spaced, "ended");
+    check_rows(reopened.screen("reopened"), &rows, &spaced, "reopened");
+}
