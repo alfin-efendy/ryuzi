@@ -20,9 +20,10 @@
   "The person types 'Delegate it.', the main conversation starts the sub-agent (description 'Review it', prompt 'Review CHILD_TASK.', run_in_background false), and that writes one.txt and then two.txt, in the workspace or, where outside is true, in {run}\\outside. The keys follow. Then the person types 'Write it.' and Enter, and the main conversation writes main.txt in the same folder; where the sub-agent still asks, those keys go to its dialog instead, whose Enter is a Yes. A question open after that gets an Escape.",
   "The names of the cases say where the sub-agent ran: fg within its call, with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, and bg in the background, as the shell runs it.",
   "views: a background sub-agent of a type whose skills are probe-skill and second, or none, in a Session in acceptEdits; its second reply is held for 9 s, and the person opens its view from the footer, presses Ctrl+O twice there, and leaves with Escape.",
+  "nested: a Session in default. The main conversation starts a sub-agent of the type outer, which has every tool; that one starts, within its call, one of the type inner, whose tools are Read and Write, and then writes two.txt; the inner one writes one.txt. outer and inner give the permissionMode of each definition (null: without the member). The person presses 1 in each dialog. In the background the outer one goes on while the inner one asks.",
   "agentsPath: the shell started with the path of a file that holds the type, in place of the JSON."
  ],
- "summary": "A sub-agent is asked about its Writes in the mode it runs in, but the second choice of its dialog changes the Session and is offered by the Session's own mode: the switch to accept edits in a Session in default, and in one that plans unless it came there from accept edits, whatever the sub-agent's mode; none in a Session in dontAsk; and the folder of a Write outside the working directories in both. 2 and shift+tab choose it: the Session is in accept edits then, has the folder, and the sub-agent's next Write and the main conversation's run without a question. 1 lets one Write run. Escape denies the Write, and the sub-agent goes on. A mode the person changes to while the sub-agent works counts from its next call on. In a Session that plans, one whose definition names dontAsk asks nobody. The view of a sub-agent with skills shows the prompt alone, as that of one without. The shell takes the definitions as JSON alone: a path ends the launch.",
+ "summary": "A sub-agent is asked about its Writes in the mode it runs in, but the second choice of its dialog changes the Session and is offered by the Session's own mode: the switch to accept edits in a Session in default, and in one that plans unless it came there from accept edits, whatever the sub-agent's mode; none in a Session in dontAsk; and the folder of a Write outside the working directories in both. 2 and shift+tab choose it: the Session is in accept edits then, has the folder, and the sub-agent's next Write and the main conversation's run without a question. 1 lets one Write run. Escape denies the Write, and the sub-agent goes on. A mode the person changes to while the sub-agent works counts from its next call on. In a Session that plans, one whose definition names dontAsk asks nobody. A dialog names the type of the sub-agent that asks, also of one that another one started. The view of a sub-agent with skills shows the prompt alone, as that of one without. The shell takes the definitions as JSON alone: a path ends the launch.",
  "launches": [
   {
    "case": "fg-default-none-2",
@@ -2021,6 +2022,603 @@
       "36": "  ⏵⏵ accept edits on (shift+tab to cycle) · ↓ to manage",
       "38": "  ◯ main",
       "39": "  ● reviewer  Review it                                                                               9s · ↓ 17 tokens"
+     }
+    }
+   ]
+  }
+ ],
+ "nested": [
+  {
+   "case": "nested-fg-none",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "outer": null,
+   "inner": null,
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "steps": [
+    {
+     "label": "inner",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "27": " Create file · from the inner agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "inner-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 7s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Worked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "case": "nested-fg-default",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "outer": "default",
+   "inner": null,
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "steps": [
+    {
+     "label": "inner",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "27": " Create file · from the inner agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "inner-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 7s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cooked for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "case": "nested-fg-plan",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "outer": "plan",
+   "inner": null,
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "steps": [
+    {
+     "label": "inner",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "27": " Create file · from the inner agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "inner-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 6s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Cogitated for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  {
+   "case": "nested-bg-none",
+   "env": {},
+   "outer": null,
+   "inner": null,
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "steps": [
+    {
+     "label": "inner",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the outer agent                                                                              1 of 2",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "inner-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the inner agent                                                                              2 of 2",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 36s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Worked for 36s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "nested-bg-default",
+   "env": {},
+   "outer": "default",
+   "inner": null,
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "steps": [
+    {
+     "label": "inner",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the outer agent                                                                              1 of 2",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "inner-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the inner agent                                                                              2 of 2",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 36s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Baked for 36s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "nested-bg-plan",
+   "env": {},
+   "outer": "plan",
+   "inner": null,
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "steps": [
+    {
+     "label": "inner",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the outer agent                                                                              1 of 2",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "inner-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": " Create file · from the inner agent                                                                              2 of 2",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Review it\" finished · 36s",
+      "17": "● MAIN_NOTED",
+      "19": "✻ Worked for 36s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  {
+   "case": "nested-fg-none-plan",
+   "env": {
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "outer": null,
+   "inner": "plan",
+   "childWrites": [
+    "written",
+    "written"
+   ],
+   "steps": [
+    {
+     "label": "inner",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "27": " Create file · from the inner agent",
+      "28": " one.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create one.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "inner-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "  outer(Review it)",
+      "9": "  ⎿  inner(Review it)",
+      "10": "     Initializing…",
+      "11": "     Write(two.txt)",
+      "27": " Create file · from the outer agent",
+      "28": " two.txt",
+      "31": "  1 TEXT",
+      "34": " Do you want to create two.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     },
+     "choices": [
+      "1. Yes",
+      "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "3. No"
+     ]
+    },
+    {
+     "label": "outer-yes",
+     "rows": {
+      "6": "❯ Delegate it.",
+      "8": "● outer(Review it)",
+      "9": "  ⎿  Done (2 tool uses · 17 tokens · 6s)",
+      "12": "● MAIN_ONE",
+      "14": "✻ Brewed for 0s · done {clock}",
+      "37": "❯",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
      }
     }
    ]
