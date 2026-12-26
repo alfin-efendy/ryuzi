@@ -34,15 +34,15 @@ pub struct Agent {
     pub tools: Tools,
     pub disallowed_tools: Vec<String>,
     pub source: Source,
-    /// The members only a `--agents` definition carries, boxed to keep an agent small.
+    /// What it sets besides its prompt and tools, boxed to keep an agent small.
     pub definition: Box<Definition>,
 }
 
-/// What a definition sets besides its prompt and tools. The observer members are an agent
-/// file's and a `--agents` definition's (fixtures/background/observer-print.json). The others
-/// only a `--agents` definition carries: its Model and effort, kept as written, and the
-/// isolation and background members a call of its type takes as its own
-/// (fixtures/background/agent-options-print.json, m-isolation and m-background).
+/// What a definition sets besides its prompt and tools. An agent file's and a `--agents`
+/// definition's are the Model and the effort, kept as written, the isolation a call of its type
+/// takes as its own, and the observer members (fixtures/background/observer-print.json). The
+/// others only a `--agents` definition carries, among them `background`, which a call takes as
+/// its own too (fixtures/background/agent-options-print.json, m-isolation and m-background).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Definition {
     pub model: Option<String>,

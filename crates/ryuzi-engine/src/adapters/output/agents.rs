@@ -77,6 +77,12 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
             .map(str::to_owned)
     };
     let off = |key| field(key) == Some("false");
+    // Its type's own Model, effort and isolation, a plugin's agent's too.
+    let own = |key| {
+        let value = field(key).map(str::trim).filter(|value| !value.is_empty());
+        value.map(str::to_owned)
+    };
+    let known = |isolation: &String| matches!(isolation.as_str(), "worktree" | "remote");
     Some(Agent {
         name: field("name")?.to_owned(),
         description: field("description")?.to_owned(),
@@ -85,6 +91,9 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         disallowed_tools,
         source,
         definition: Box::new(Definition {
+            model: own("model"),
+            effort: own("effort"),
+            isolation: own("isolation").filter(known),
             observer: text("observer"),
             observer_message: text("observerMessage"),
             skips_subagents: source != Source::Plugin && off("observeSubagents"),
@@ -385,6 +394,53 @@ mod tests {
         assert_eq!(agents[0].source, Source::Project);
         assert_eq!(agents[0].instructions, "Project copy.");
         assert_eq!(agents[0].tools, Tools::Only(vec!["Read".to_owned()]));
+    }
+
+    /// The Model, the effort and the isolation an agent file names are its type's (F12 R12 and
+    /// R61); an isolation Ryuzi does not know is none.
+    #[test]
+    fn a_file_names_its_types_model_effort_and_isolation() {
+        let file = |front: &str| {
+            let text = format!(
+                "---
+name: helper
+description: Help
+{front}---
+Help out.
+"
+            );
+            *agent(&text).unwrap().definition
+        };
+        let chosen =
+            |definition: Definition| (definition.model, definition.effort, definition.isolation);
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            chosen(file(
+                "model: haiku
+effort: low
+isolation: worktree
+"
+            )),
+            (some("haiku"), some("low"), some("worktree"))
+        );
+        assert_eq!(
+            chosen(file(
+                "model: 
+effort: 3
+isolation: elsewhere
+"
+            )),
+            (None, some("3"), None)
+        );
+        assert_eq!(
+            chosen(file(
+                "isolation: remote
+"
+            ))
+            .2,
+            some("remote")
+        );
+        assert_eq!(file(""), Definition::default());
     }
 
     #[test]
