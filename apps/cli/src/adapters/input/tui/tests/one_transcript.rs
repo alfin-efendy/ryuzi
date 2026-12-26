@@ -821,6 +821,16 @@ fn a_call_that_asked_reopens_as_it_showed() {
             json!({"file_path": path, "content": content}),
         )]
     };
+    let plan = |key: Key| Script {
+        plan: Some(PLAN),
+        turns: vec![
+            vec![write_call("w", PLAN, "one line")],
+            vec![tool_call("x", "ExitPlanMode", json!({}))],
+            text("Done."),
+        ],
+        keys: vec![vec![key]],
+        ..Default::default()
+    };
     assert_one(vec![
         (
             "a command refused",
@@ -1030,6 +1040,8 @@ fn a_call_that_asked_reopens_as_it_showed() {
             }),
         ),
         ("a question declined", one(question(), vec![Key::Esc])),
+        ("a plan approved", plan(Key::Enter)),
+        ("a plan refused", plan(Key::Esc)),
     ]);
 }
 
