@@ -725,7 +725,9 @@ impl<E: Effects> Actions<E> {
             Ok(Called::Answered(reply, fitted)) => Ok((reply, fitted)),
             Err(error) => Err(error),
         };
-        if cancel.stopped() && reply.is_err() {
+        // The person stopped the shell's Turn, or print mode's was interrupted
+        // (fixtures/print/interrupt-during-mcp-call.json).
+        if (cancel.stopped() || cancel.is_cancelled()) && reply.is_err() {
             return (
                 ToolResult::not_run(&call.id, super::REJECTED),
                 Report::Rejected,

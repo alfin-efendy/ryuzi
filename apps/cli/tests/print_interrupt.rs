@@ -1,9 +1,12 @@
-//! Print mode's console interrupts (ADR 0040): Ctrl+C before the reply's first event and
-//! during a wait before a retry, and Ctrl+Break, raised as console control events on the packaged
-//! binary's own hidden console while the loopback mock holds the stream (seams S1 and S3).
+//! Print mode's console interrupts (ADR 0040): Ctrl+C before the reply's first event, during a
+//! wait before a retry and during a tool server's call, and Ctrl+Break, raised as console control
+//! events on the packaged binary's own hidden console while the loopback mock holds the stream or
+//! the server its answer (seams S1 and S3).
 #![cfg(windows)]
 
 mod common;
+#[path = "common/mcp_peer.rs"]
+mod mcp_peer;
 
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -16,6 +19,7 @@ use std::time::{Duration, Instant};
 use common::json::Json;
 use common::mock::MockProvider;
 use common::FreshDirs;
+use serde_json::json;
 
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
 const MODEL: &str = "claude-opus-5-5";
@@ -166,7 +170,16 @@ struct Running {
 impl Running {
     /// Starts `argv`, with stdin at EOF, against the mock started with `mock`.
     fn start(argv: &[&str], mock: &[&str]) -> Running {
-        let dirs = FreshDirs::new();
+        Self::start_in(FreshDirs::new(), argv, mock, &[])
+    }
+
+    /// As [`Running::start`], in `dirs` and with the variables `env` besides.
+    fn start_in(
+        dirs: FreshDirs,
+        argv: &[&str],
+        mock: &[&str],
+        env: &[(String, String)],
+    ) -> Running {
         let mut args = vec!["--target-model", MODEL];
         args.extend(mock);
         let provider = MockProvider::start_with(dirs.harness(), &args);
@@ -176,6 +189,7 @@ impl Running {
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_MODEL", MODEL)
             .env("ANTHROPIC_BASE_URL", provider.base_url())
+            .envs(env.iter().cloned())
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -673,4 +687,138 @@ fn ctrl_c_marks_only_the_received_stream_json_text_aborted() {
         log.iter().filter(|r| r["type"].str() == "request").count(),
         1
     );
+}
+
+/// A tool server that listens on loopback, stopped when dropped.
+struct Listening(Child);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Runs the recorded `case` of print/interrupt-during-mcp-call.json and raises `event` once its
+/// server has got the call, which it never answers: stdout's records, the mock's log and the
+/// server's. stderr is empty and the exit code 0.
+fn interrupted_call(case: &Json, event: u32) -> (Vec<Json>, Vec<Json>, Vec<Json>) {
+    let (dirs, scripts) = (FreshDirs::new(), FreshDirs::new());
+    let log = scripts.harness().join("peer.jsonl");
+    let mut args = vec!["--log", log.to_str().unwrap(), "--name", "peer-server"];
+    args.extend(["--list-names", "hold", "--fault", "1=hang"]);
+    let mut _listening = None;
+    let server = if case["server"].str() == "stdio" {
+        json!({"command": mcp_peer::peer(), "args": args})
+    } else {
+        let mut child = Command::new(mcp_peer::peer())
+            .args(["--listen", "127.0.0.1:0"])
+            .args(&args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut banner = String::new();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        stdout.read_line(&mut banner).unwrap();
+        _listening = Some(Listening(child));
+        let address = banner.trim().strip_prefix("listening ").unwrap();
+        json!({"type": "http", "url": format!("{address}/mcp")})
+    };
+    let config = json!({"mcpServers": {"peer": server}}).to_string();
+    std::fs::write(dirs.workspace.join("mcp.json"), config).unwrap();
+    let call = &case["queue"][0]["queuedToolUse"];
+    let (id, name) = (call["id"].str(), call["name"].str());
+    let script = common::mock::tool_use_script("msg_hold", id, name, &call["input"].to_text());
+    let queue = scripts.harness().join("call.sse");
+    std::fs::write(&queue, script).unwrap();
+    let Json::Object(env) = &case["env"] else {
+        panic!("env");
+    };
+    // Ryuzi reads the recording's variables under names of its own (ADR 0004).
+    let env = env.iter().map(|(name, value)| {
+        let name = name.strip_prefix("CLAUDE_").unwrap();
+        (format!("RYUZI_{name}"), value.str().to_owned())
+    });
+    let argv = case["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mock = ["--queue-events", queue.to_str().unwrap()];
+    let running = Running::start_in(dirs, &argv, &mock, &env.collect::<Vec<_>>());
+    let peer_log = || std::fs::read_to_string(&log).unwrap_or_default();
+    let until = Instant::now() + Duration::from_secs(20);
+    while !peer_log().contains("tools/call") {
+        assert!(Instant::now() < until, "the server got no call");
+        thread::sleep(Duration::from_millis(10));
+    }
+    raise(&running.child, event);
+    let (stdout, stderr, code, mock) = running.finish();
+    assert_eq!((stderr.as_str(), code), ("", Some(0)), "{stdout}");
+    (records(&stdout), mock, records(&peer_log()))
+}
+
+/// The messages of `method` that a tool server logged.
+fn received<'a>(peer: &'a [Json], method: &str) -> Vec<&'a Json> {
+    let messages = peer.iter().filter_map(|entry| entry.get("msg"));
+    let named = |message: &&Json| message.get("method").is_some_and(|m| m.str() == method);
+    messages.filter(named).collect()
+}
+
+/// print/interrupt-during-mcp-call.json: Ctrl+C while a tool server's call waits ends the call
+/// and the Turn as it does for a command (print/interrupt-during-tool-call.json): the rejection,
+/// the interruption and the result, with nothing more sent to the Provider, whichever transport
+/// the server has and whether its calls may move. The server is told that the call is cancelled;
+/// the recorded one over HTTP sees only the end of its connection.
+#[test]
+fn ctrl_c_during_a_servers_call_rejects_it_and_stops_the_turn() {
+    if !ctrl_c_delivered() {
+        eprintln!(
+            "skipping: synthetic Ctrl+C is not delivered to spawned children in this session"
+        );
+        return;
+    }
+    let command = common::fixture("print/interrupt-during-tool-call.json");
+    let command = command["expected"]["records"].array();
+    let recording = common::fixture("print/interrupt-during-mcp-call.json");
+    for case in recording["cases"].array() {
+        let name = case["name"].str();
+        let (records, mock, peer) = interrupted_call(case, CTRL_C_EVENT);
+        let expected = &case["expect"]["stdout"];
+        assert_eq!(kinds(&records), expected["sequence"].strings(), "{name}");
+        // The recorded texts but for the call's ID.
+        let id = case["queue"][0]["queuedToolUse"]["id"].str();
+        let of_call = |json: &Json| Json::parse(&json.to_text().replace("toolu_c05w3_000001", id));
+        assert_eq!(records[2]["message"], of_call(&command[2]["message"]));
+        for field in ["tool_use_result", "tool_result_meta"] {
+            let recorded = of_call(&command[2]["fields"][field]);
+            assert_eq!(records[2][field], recorded, "{name}: {field}");
+        }
+        assert_eq!(records[3]["message"], command[3]["message"], "{name}");
+        let Json::Object(fields) = &expected["result"] else {
+            panic!("result");
+        };
+        for (field, value) in fields {
+            assert_eq!(&records[4][field.as_str()], value, "{name}: {field}");
+        }
+        let requests = mock.iter().filter(|r| r["type"].str() == "request");
+        assert_eq!(requests.count(), 1, "{name}: the tool result was sent");
+        let call = received(&peer, "tools/call")[0]["id"].integer();
+        let told = received(&peer, "notifications/cancelled");
+        assert_eq!(told.len(), 1, "{name}: {told:?}");
+        let told = &told[0]["params"];
+        assert_eq!(told["requestId"].integer(), call, "{name}");
+        assert_eq!(told["reason"].str(), "AbortError: user-cancel", "{name}");
+    }
+}
+
+/// Ctrl+Break while a tool server's call waits ends Ryuzi at once with status 0 and no further
+/// record, as it does during a command
+/// (`tool_loop.rs::print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record`); not
+/// recorded for a server's call.
+#[test]
+fn ctrl_break_during_a_servers_call_ends_the_process_with_no_final_record() {
+    let recording = common::fixture("print/interrupt-during-mcp-call.json");
+    for case in recording["cases"].array() {
+        let (records, _, _) = interrupted_call(case, CTRL_BREAK_EVENT);
+        assert_eq!(kinds(&records), ["system/init", "assistant"]);
+    }
 }
