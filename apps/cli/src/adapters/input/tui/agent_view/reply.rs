@@ -212,7 +212,7 @@ impl AgentView {
             draft.insert(&text);
         }
         if self.replying().is_none_or(|row| row.short != short) {
-            self.notice = Notice::Said(why.clone());
+            self.say(why.clone());
         }
         self.replies.failed = Some((short.to_owned(), why));
     }

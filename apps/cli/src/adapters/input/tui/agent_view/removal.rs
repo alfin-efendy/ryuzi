@@ -228,7 +228,7 @@ impl AgentView {
                 .stopped
                 .filter(|_| !armed.jobs.iter().any(|job| job == short));
         }
-        self.notice = Notice::Said(format!("Couldn't stop — {why}"));
+        self.say(format!("Couldn't stop — {why}"));
     }
 
     /// Takes the answer to [`Asked::Remove`]: a Session that was kept comes back with why.
@@ -240,7 +240,7 @@ impl AgentView {
             Rm::NoMatch => return,
             Rm::Removed(_, what) => {
                 if let Some(said) = what.footer(consent) {
-                    self.notice = Notice::Said(said);
+                    self.say(said);
                 }
                 return;
             }
@@ -258,7 +258,7 @@ impl AgentView {
                 format!("Couldn't remove — couldn't remove the session's state directory ({why})")
             }
         };
-        self.notice = Notice::Said(said);
+        self.say(said);
         let left = self.removals.left.take_if(|(left, _)| left == short);
         if left.is_some_and(|(_, since)| since == self.selected) {
             self.selected = Some(Selected::Job(short.to_owned()));
