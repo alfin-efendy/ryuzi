@@ -1195,10 +1195,7 @@ mod tests {
             actions.observed_turn_begins(&Message::User(text), false);
             actions.observed_turn_ends("completed");
             let digest = digest(&deliveries.recv().unwrap(), &observing).unwrap();
-            assert!(
-                digest.contains(&format!("source=\"{source}\"")),
-                "{digest}"
-            );
+            assert!(digest.contains(&format!("source=\"{source}\"")), "{digest}");
         }
     }
 

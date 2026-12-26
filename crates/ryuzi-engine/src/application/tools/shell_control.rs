@@ -1000,10 +1000,15 @@ impl<E: Effects> Actions<E> {
     /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
     /// told later, however soon it ended: no recorded request carries both a launch's result and
     /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
-    /// (interactive.json, narrowed.interactiveNotificationTurn). A sub-agent of print mode gets
-    /// the ends of the runs its messages started (sub-agent-messages-print.json, p-ended-round).
+    /// (interactive.json, narrowed.interactiveNotificationTurn). A sub-agent gets the ends of the
+    /// runs its messages started (sub-agent-messages-print.json, p-ended-round), a foreground one
+    /// those that arrived on these Actions since (sub-agent-senders-print.json, p-sender-fg).
     pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
         if !self.takes_up_ends() {
+            if self.inbox().is_none() {
+                return Vec::new();
+            }
+            self.take_up_agents();
             return self.inbox().map(Inbox::take_ends).unwrap_or_default();
         }
         let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
@@ -1034,7 +1039,7 @@ impl<E: Effects> Actions<E> {
     }
 
     /// A start reported in print mode: the main conversation's command or launched
-    /// Agent, or a foreground Agent's own command. In the interactive shell, the main
+    /// Agent, or a foreground Agent's own command or send. In the interactive shell, the main
     /// conversation's monitor, whose start the journal keeps
     /// (fixtures/background/bg-monitor-tty-120x40.json, expected.journal.toolUseResults[1]).
     pub(super) fn began(&self, call: &str) -> Option<Background> {
@@ -1051,10 +1056,18 @@ impl<E: Effects> Actions<E> {
         {
             return None;
         }
-        if self.agent_owner.is_none() {
-            if let Some(launched) = self.agents.began(call, self.running_tasks()) {
-                return Some(launched);
-            }
+        // Of a sub-agent's own calls, a send that resumed another (sub-agent-senders-print.json,
+        // p-sender-fg): the start of one it launched is not told yet (R6).
+        let main = self.agent_owner.is_none();
+        let resumed = |task: &Background| {
+            let launched = task.launched.as_ref();
+            launched.is_some_and(|launched| launched.resumed.is_some())
+        };
+        let launched = self.agents.began(call, self.running_tasks());
+        if let Some(launched) = launched.filter(|task| main || resumed(task)) {
+            return Some(launched);
+        }
+        if main {
             if let Some(moved) = self.mcp_began(call) {
                 return Some(moved);
             }

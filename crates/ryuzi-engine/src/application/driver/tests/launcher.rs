@@ -988,6 +988,95 @@ fn two_sub_agents_that_answer_each_other_go_on_until_one_is_stopped() {
     assert_eq!(provider.sent("Say A."), MESSAGES + 2);
 }
 
+/// f12-background-and-delegated-work/94 AC3 (sub-agent-senders-print.json, p-sender-stopped and
+/// p-sender-stopped-child): a run that a sub-agent's message started is the main conversation's.
+/// TaskStop of the sender leaves it running, and its end is told there, also when the sender
+/// launched the recipient itself.
+#[test]
+fn a_run_that_a_message_started_outlives_its_sender() {
+    for own_child in [false, true] {
+        let provider = Arc::new(Loopback::default());
+        let main = provider.conversation("Launch.");
+        let alpha = provider.conversation("Say A.");
+        let beta = provider.conversation("Say B.");
+        let again = provider.conversation("MARKER-94");
+        let launch = |name: &str, prompt: &str| {
+            let input = serde_json::json!({"name": name, "description": name, "prompt": prompt,
+                "run_in_background": true});
+            call(&format!("call-{name}"), "Agent", input)
+        };
+        let mut launches = vec![launch("alpha", "Say A.")];
+        match own_child {
+            true => alpha.send((vec![launch("beta", "Say B.")], Usage::default())),
+            false => {
+                launches.push(launch("beta", "Say B."));
+                Ok(())
+            }
+        }
+        .unwrap();
+        main.send((launches, Usage::default())).unwrap();
+        main.send((vec![text("Done.")], Usage::default())).unwrap();
+        beta.send((vec![text("B done.")], Usage::default()))
+            .unwrap();
+        let mut chat = signed_in_to(provider.clone());
+        let mut handle = Handle::new(environment());
+        let ran = Ran::default();
+        let actions = print_actions(&ran);
+        handle.actions = Some(actions.clone());
+        handle.start_agents_at_launch(move || ran.clone(), || {});
+        let (_, result, _, _) = limited(
+            &mut handle,
+            &mut chat,
+            "Launch.",
+            actions.clone(),
+            Options::default(),
+        );
+        result.unwrap();
+        let mut told = Vec::new();
+        let mut ends = |count: usize| {
+            until(|| {
+                told.extend(actions.lock().unwrap().notification_batch());
+                told.len() >= count
+            });
+            (told.iter())
+                .map(|told| (told.summary.clone(), told.ended.call.clone()))
+                .collect::<Vec<_>>()
+        };
+        let first = ("Agent \"beta\" finished".to_owned(), "call-beta".to_owned());
+        assert_eq!(ends(1), std::slice::from_ref(&first), "child: {own_child}");
+
+        let search = serde_json::json!({"query": "select:SendMessage"});
+        let sent = serde_json::json!({"to": "beta", "message": "MARKER-94"});
+        for reply in [
+            call("find", "ToolSearch", search),
+            call("send", "SendMessage", sent),
+        ] {
+            alpha.send((vec![reply], Usage::default())).unwrap();
+        }
+        until(|| provider.sent("MARKER-94") == 1);
+        let running = || -> Vec<Option<String>> {
+            let mut actions = actions.lock().unwrap();
+            let listed = actions.listed_agents();
+            let running = listed.into_iter().filter(|a| a.status == Status::Running);
+            running.map(|agent| agent.name).collect()
+        };
+        assert_eq!(running(), [Some("alpha".into()), Some("beta".into())]);
+        {
+            let mut actions = actions.lock().unwrap();
+            let listed = actions.listed_agents();
+            let alpha = listed.iter().find(|a| a.name.as_deref() == Some("alpha"));
+            actions.agents.stop(&alpha.unwrap().id.clone()).unwrap();
+        }
+        assert_eq!(running(), [Some("beta".into())], "child: {own_child}");
+        again
+            .send((vec![text("B again.")], Usage::default()))
+            .unwrap();
+        let second = ("Agent \"beta\" finished".to_owned(), "send".to_owned());
+        assert_eq!(ends(2), [first, second], "child: {own_child}");
+        assert!(!actions.lock().unwrap().running());
+    }
+}
+
 /// The Session's sub-agent statistics in `actions`: launched, completed and failed.
 fn counted(actions: &SharedActions<Ran>) -> (usize, usize, usize) {
     let stats = &actions.lock().unwrap().agents.stats;

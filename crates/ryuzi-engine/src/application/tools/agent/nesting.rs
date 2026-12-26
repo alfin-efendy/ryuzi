@@ -358,10 +358,11 @@ pub(super) fn waits<E: Effects>(actions: &Actions<E>) -> bool {
     actions.judged().entrypoint == Entrypoint::Shell
 }
 
-/// The ends of the sub-agents that `actions`, a background sub-agent's, launched, and of its
-/// commands that a message moved to the background (send-message-delivery-120x40.json, t-ping):
-/// those that arrived, or else, while one still runs, the next ones to arrive. None once none
-/// runs or `cancel` stopped the sub-agent. No lock is held while it waits.
+/// The ends of the sub-agents that `actions`, a background sub-agent's, launched, of the runs its
+/// messages started (sub-agent-messages-120x40.json, t-ended), and of its commands that a message
+/// moved to the background (send-message-delivery-120x40.json, t-ping): those that arrived, or
+/// else, while one still runs, the next ones to arrive. None once none runs or `cancel` stopped
+/// the sub-agent. No lock is held while it waits.
 pub(super) fn ends<E: Effects>(
     actions: &mut Actions<E>,
     cancel: &Cancel,
@@ -377,6 +378,9 @@ pub(super) fn ends<E: Effects>(
                 told.ended.launched.is_some() || forwarded.contains(&told.ended.task.id)
             });
         actions.taken.extend(rest);
+        let mut own = actions.inbox().map(Inbox::take_ends).unwrap_or_default();
+        own.extend(ends);
+        let ends = own;
         if !ends.is_empty() {
             let forwarded = &mut actions.agents.forwarded;
             forwarded.retain(|id| !ends.iter().any(|told| &told.ended.task.id == id));

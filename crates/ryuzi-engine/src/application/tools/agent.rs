@@ -745,6 +745,17 @@ impl Runner {
         Some(active)
     }
 
+    /// The sub-agents whose stop stops the run of `child`, which these Actions start: none for a
+    /// run that a message started, which goes on without its sender, and without the sub-agent
+    /// that launched it (sub-agent-senders-print.json, p-sender-stopped and
+    /// p-sender-stopped-child).
+    fn above(&self, child: &Child) -> Vec<(String, Cancel)> {
+        match child.resumed {
+            Some(_) => Vec::new(),
+            None => self.ancestors.clone(),
+        }
+    }
+
     /// Whether the end of a run waits for the sub-agent whose message started it.
     pub(super) fn has_lent(&self) -> bool {
         self.lent.iter().any(Inbox::holds_ends)
@@ -809,6 +820,16 @@ impl<E: Effects> Actions<E> {
         self.take_back();
     }
 
+    /// Takes up the ends that arrived ([`Actions::take_arrivals`]), which print mode's records tell
+    /// wherever they are taken up.
+    pub(super) fn take_up_agents(&mut self) {
+        let pending = self.taken.len();
+        self.take_arrivals();
+        if self.judged().entrypoint == Entrypoint::Print {
+            self.untold.extend(self.taken.range(pending..).cloned());
+        }
+    }
+
     /// Takes up the ends that the sub-agents whose messages started the runs left as they ended
     /// themselves (sub-agent-messages-print.json, p-ended).
     fn take_back(&mut self) {
@@ -822,17 +843,14 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Leaves the `end` of a run that a sub-agent's message started to that sub-agent, whose next
-    /// tool round takes it while it runs (sub-agent-messages-print.json, p-ended-round); its
-    /// records are told now. Whether it did. The shell's sub-agent holds that run itself, and
-    /// hears of the end once its Turn has ended (sub-agent-messages-120x40.json, t-ended).
+    /// tool round takes it while it runs, in the foreground too (sub-agent-messages-print.json,
+    /// p-ended-round; sub-agent-senders-print.json, p-sender-fg), or in the shell, once its Turn
+    /// has ended, a Turn of its own ([`nesting::ends`]); its records are told now. Whether it did.
     fn lend(&mut self, end: &mut Notification) -> bool {
         let launched = end.ended.launched.as_ref();
         let Some(resumer) = launched.and_then(|launched| launched.resumer.as_deref()) else {
             return false;
         };
-        if (self.agent_owner.as_ref()).is_some_and(|own| own.id == resumer) {
-            return false;
-        }
         let Some(inbox) = self.agents.known.inbox(resumer) else {
             return false;
         };
@@ -933,7 +951,7 @@ impl<E: Effects> Actions<E> {
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
         worker.board = self.board.of(cancel);
-        worker.agents.ancestors.clone_from(&self.agents.ancestors);
+        worker.agents.ancestors = self.agents.above(child);
         worker
             .agents
             .ancestors
@@ -952,7 +970,7 @@ impl<E: Effects> Actions<E> {
         }
         self.agents.active.push(Active {
             task,
-            ancestors: self.agents.ancestors.clone(),
+            ancestors: self.agents.above(&queued.child),
             cancel: Some(cancel.clone()),
             over: false,
         });
@@ -3767,6 +3785,11 @@ pub(super) fn run_with_questions<E: Effects>(
         actions.agents.totals = Some(end.totals());
     }
     if let (Some(mut task), Some(end)) = (delegated, end) {
+        // The ends taken up while it ran came before its own (sub-agent-senders-print.json,
+        // p-sender-fg, taskRecords).
+        for ended in std::mem::take(&mut actions.untold) {
+            observe(Step::Ended(&ended), Meta::Ordinary);
+        }
         if let Some(launched) = &mut task.launched {
             launched.end = Some(end);
         }

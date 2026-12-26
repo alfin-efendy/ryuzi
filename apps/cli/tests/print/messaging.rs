@@ -354,8 +354,8 @@ fn print_mode_moves_no_running_command_for_a_message() {
     assert!(ran.contains("Reply from 127.0.0.1"), "{ran}");
 }
 
-/// A run of a case of sub-agent-messages-print.json: the recorded case, the run's records and the
-/// requests of each of its conversations, in arrival order.
+/// A run of a case of sub-agent-messages-print.json or sub-agent-senders-print.json: the recorded
+/// case, the run's records and the requests of each of its conversations, in arrival order.
 struct Talk {
     recorded: Value,
     ran: Ran,
@@ -374,15 +374,20 @@ fn conversation(body: &str) -> &'static str {
 }
 
 /// When a reply of a case is sent: once this request of this conversation came, or was answered,
-/// or once the main conversation left a resumed sub-agent's end to the one that resumed it.
+/// or once the main conversation left a resumed sub-agent's end to the one that resumed it, or
+/// once this many background sub-agents have ended.
 enum When {
     Came(&'static str, usize),
     Answered(String, usize),
     Lent,
+    Ended(usize),
 }
 
 /// The main conversation left the end of a run to the sub-agent whose message started it.
 const LENT: &str = "[engine] the end of a resumed sub-agent waits for its sender";
+
+/// The end of a background sub-agent waits for the main conversation's Actions to take it up.
+const ENDED: &str = "[engine] background sub-agent ended";
 
 /// What the reply `n` of `conversation` waits for in the case `name` in place of the recorded gate
 /// and its time: the request that time let through, or, for a sub-agent that is to hear of the end
@@ -399,19 +404,23 @@ fn waits(name: &str, conversation: &str, n: usize) -> Option<When> {
         ("p-child-ended", "CHILD_ALPHA", 4) => When::Lent,
         ("p-parent", "CHILD_GAMMA", 4) => When::Came(MAIN, 4),
         ("p-consent", "CHILD_BETA", 3) => When::Came(MAIN, 4),
+        // The sender is stopped by then.
+        ("p-sender-stopped-child", "CHILD_ALPHA", 5) => When::Came(MAIN, 6),
+        ("p-sender-fg", "CHILD_ALPHA", 3) => When::Ended(2),
         _ => return None,
     })
 }
 
-/// Runs the case `name` of sub-agent-messages-print.json, each reply held until what the recording
-/// held it for.
+/// Runs the case `name` of sub-agent-messages-print.json or sub-agent-senders-print.json, each
+/// reply held until what the recording held it for.
 fn talk(name: &str) -> Talk {
-    let recording: Value = serde_json::from_str(include_str!(
-        "../../../../tests/fixtures/background/sub-agent-messages-print.json"
-    ))
-    .unwrap();
-    let cases = recording["cases"].as_array().unwrap();
-    let recorded = cases.iter().find(|case| case["name"] == name).unwrap();
+    let recordings = [
+        include_str!("../../../../tests/fixtures/background/sub-agent-messages-print.json"),
+        include_str!("../../../../tests/fixtures/background/sub-agent-senders-print.json"),
+    ];
+    let recordings = recordings.map(|text| serde_json::from_str::<Value>(text).unwrap());
+    let mut cases = (recordings.iter()).flat_map(|of| of["cases"].as_array().unwrap());
+    let recorded = cases.find(|case| case["name"] == name).unwrap();
     let dirs = FreshDirs::new();
     fs::write(dirs.workspace.join("note.txt"), "NOTE_CONTENT_94\n").unwrap();
     let (mut queue, mut gates) = (Vec::new(), Vec::new());
@@ -451,6 +460,8 @@ fn talk(name: &str) -> Talk {
                 Some(uses) => super::concurrency::calls(&id, &uses),
                 None => text_script(&id, entry["text"].as_str().unwrap()),
             };
+            // The one sub-agent that the main conversation launched.
+            let script = script.replace("{agentId of CHILD_ALPHA}", "{{agent_id}}");
             queue.push(format!("{}\n\n{script}", rules.join("\n")));
         }
     }
@@ -473,6 +484,7 @@ fn talk(name: &str) -> Talk {
                     seq.is_some_and(|seq| case.at("response", seq).is_some())
                 }
                 When::Lent => case.has_logged(LENT, 1),
+                When::Ended(count) => case.has_logged(ENDED, *count),
             };
             let open = gates.iter().filter(|(_, when)| when.iter().all(ready));
             open.map(|(gate, _)| case.open(gate)).count() > 0
@@ -619,21 +631,29 @@ impl Talk {
         serde_json::from_str(&text).unwrap()
     }
 
+    /// What each recorded request of the conversation `of` after its first adds.
+    fn expected(&self, of: &str) -> Vec<Vec<Value>> {
+        (self.recorded["expect"]["added"][of].as_array())
+            .map(|requests| requests.iter().map(outlined).collect())
+            .unwrap_or_default()
+    }
+
+    /// What each request of the conversation `of` after its first added.
+    fn asked(&self, of: &str) -> Vec<Vec<Value>> {
+        let (_, bodies) = self.requests.iter().find(|(known, _)| known == of).unwrap();
+        (bodies.windows(2))
+            .map(|pair| added(&pair[0], &pair[1]))
+            .collect()
+    }
+
     /// Each conversation's requests add what the recorded ones do, in the same order.
     fn check_requests(&self, conversations: &[&str]) {
         assert_eq!(self.ran.code, Some(0), "{}", self.ran.stderr);
         assert_eq!(self.ran.stderr, "");
         for of in conversations {
-            let recorded: Vec<Vec<Value>> = (self.recorded["expect"]["added"][of].as_array())
-                .map(|requests| requests.iter().map(outlined).collect())
-                .unwrap_or_default();
-            let (_, bodies) = self.requests.iter().find(|(known, _)| known == of).unwrap();
-            let mine: Vec<Vec<Value>> = (bodies.windows(2))
-                .map(|pair| added(&pair[0], &pair[1]))
-                .collect();
-            let case = &self.recorded["name"];
-            let (mine, recorded) = (self.normal(&json!(mine)), self.normal(&json!(recorded)));
-            assert_eq!(mine, recorded, "{of} of {case}");
+            let mine = self.normal(&json!(self.asked(of)));
+            let recorded = self.normal(&json!(self.expected(of)));
+            assert_eq!(mine, recorded, "{of} of {}", self.recorded["name"]);
         }
     }
 
@@ -765,6 +785,34 @@ fn a_sub_agents_message_resumes_its_ended_sibling() {
         talk.check();
         talk.check_tasks();
     }
+}
+
+/// f12-background-and-delegated-work/94 AC3: a sub-agent that the message of the one that launched
+/// it resumed runs on when TaskStop stops the sender, and its end starts a Turn of the main
+/// conversation. The comparator starts one for the stop too, before that (R6), so that the main
+/// conversation's last request alone is compared.
+#[test]
+fn a_resumed_sub_agent_outlives_the_sender_of_its_message() {
+    let talk = talk("p-sender-stopped-child");
+    talk.check_requests(&["CHILD_ALPHA", "CHILD_GAMMA"]);
+    talk.check_answers();
+    let last = |requests: Vec<Vec<Value>>| -> Value {
+        let last = requests.last().unwrap().last().unwrap();
+        talk.normal(&last["blocks"])
+    };
+    let recorded = last(talk.expected(MAIN));
+    assert_eq!(recorded[0]["ends"][0]["tool-use-id"], "toolu_alpha_sm1");
+    assert_eq!(last(talk.asked(MAIN)), recorded);
+}
+
+/// f12-background-and-delegated-work/94 AC3: the end of a run that a foreground sub-agent's message
+/// started is in that sub-agent's next request after a tool round, and the main conversation hears
+/// nothing of it.
+#[test]
+fn a_foreground_sub_agent_hears_of_the_end_of_the_run_it_resumed() {
+    let talk = talk("p-sender-fg");
+    talk.check();
+    talk.check_tasks();
 }
 
 /// A sub-agent's messages to the one it started, running or ended, to the one that started it, to

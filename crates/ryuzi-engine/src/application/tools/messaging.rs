@@ -1171,12 +1171,8 @@ impl<E: Effects> Actions<E> {
     /// taken up first, so that each state is current.
     pub fn listed_agents(&mut self) -> Vec<Listed> {
         // Only drain the agent channel. Polling unrelated commands here could join a
-        // command thread under the Actions lock. Preserve print mode's end records.
-        let pending = self.taken.len();
-        self.take_arrivals();
-        if self.taken.len() > pending && self.judged().entrypoint == Entrypoint::Print {
-            self.untold.extend(self.taken.range(pending..).cloned());
-        }
+        // command thread under the Actions lock.
+        self.take_up_agents();
         self.listed_agents_at(Instant::now())
     }
 
