@@ -25,7 +25,7 @@ use super::{
 };
 use crate::adapters::output::{journal, process};
 use crate::application::session::is_uuid;
-use crate::domain::background::{self, After, Ended, Ending, Launch, Respawn, Restarting};
+use crate::domain::background::{self, After, Carried, Ended, Ending, Launch, Respawn, Restarting};
 use crate::identity::VERSION;
 
 /// A worker has no console of its own and so no window: the pseudo-console it makes is the only
@@ -35,6 +35,9 @@ const FILE_SHARE_READ: u32 = 0x0000_0001;
 const ERROR_SHARING_VIOLATION: i32 = 32;
 /// How long either end waits for the other's line on a control connection.
 const LINE_WAIT: Duration = Duration::from_secs(5);
+/// How long the service waits until a shell has left the Session it hands over: the shell gives its
+/// Turn five seconds to stop, and its commands five more.
+const LEAVING_WAIT: Duration = Duration::from_secs(15);
 /// A request for a Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";
 /// A launch that is longer than the service reads.
@@ -181,8 +184,18 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
     let worker = accepted(launch, &answer)?;
     Ok(Accepted {
         worker,
-        _held: connection,
+        held: connection,
     })
+}
+
+impl Accepted {
+    /// Lets the Session start that this shell handed over and has left, with `carried`, what goes
+    /// along with it now. Where that does not reach the service, what the launch said goes along.
+    pub fn leave(mut self, carried: &Carried) {
+        let left = format!("{}\n", json!({"carried": carried.to_json()}));
+        let deadline = Instant::now() + LINE_WAIT;
+        let _ = (self.held).write_while(left.as_bytes(), || Instant::now() < deadline);
+    }
 }
 
 /// The process id of the worker of `launch`, when `answer` acknowledges it.
@@ -862,6 +875,13 @@ impl Service {
             return;
         }
         self.activity().had_client = true;
+        if launch.source.hands_over() {
+            if let Err(error) = self.left(&mut connection, &short) {
+                self.log.line(&format!(
+                    "bg {short} starts with what its launch said: {error}"
+                ));
+            }
+        }
         // A `--bg` Client closes the pipe before it prints the block. Wait for its actual exit
         // unless a stop has already ended the suspended worker; the agent view stays open.
         if let (Ok(client), true) = (client, launch.waits_for_client()) {
@@ -876,15 +896,20 @@ impl Service {
                 )
             };
         }
-        // A shell that becomes the agent view does not exit: it closes the pipe once its Turn
-        // writes no more to the conversation the Session takes.
-        if launch.source == background::Source::Left {
-            let _ = connection.receive(Instant::now() + LINE_WAIT);
-        }
         drop(connection);
         #[cfg(feature = "testing")]
         self.hold_back(&short, &mut child);
         self.run(&launch, child);
+    }
+
+    /// Waits until the shell that hands the Session of the job `short` over has left it, and so
+    /// writes no more to the conversation the Session takes. What the shell then says goes along,
+    /// in place of what its launch said: its Turn went on until then.
+    fn left(&self, connection: &mut Connection, short: &str) -> io::Result<()> {
+        let left = connection.receive(Instant::now() + LEAVING_WAIT)?;
+        let left: Value = serde_json::from_str(&left)?;
+        let carried = Carried::from_json(&left["carried"]).ok_or(io::ErrorKind::InvalidData)?;
+        keep_carried(&self.profile, short, &carried)
     }
 
     /// A test keeps the Session's process suspended while `hold-<short>` exists, its worker runs

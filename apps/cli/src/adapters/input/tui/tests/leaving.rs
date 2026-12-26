@@ -10,8 +10,9 @@ use serde_json::Value;
 use super::super::conversation::Held;
 use super::*;
 use crate::adapters::input::tui::draft::PastedImage;
+use crate::application::driver::Event;
 use crate::domain::action::Image;
-use crate::domain::background::{Launch, REPLY_ON_RESUME};
+use crate::domain::background::{Carried, Launch, REPLY_ON_RESUME};
 
 /// Stands in for the background service: it refuses the Session and says which it was asked for.
 pub(super) fn refused(_: &Path, launch: &Launch) -> Result<Held, String> {
@@ -222,6 +223,107 @@ fn what_the_person_set_for_the_session_goes_along() {
     assert_eq!((carried.rules, carried.dropped), (rules, dropped));
     assert_eq!(carried.folders, [r"D:\added"]);
     assert_eq!((carried.words, carried.ended), (None, vec![]));
+}
+
+/// The Turn goes on while the service takes the Session, so what goes along is what stands as the
+/// shell is left: a reply that ended meanwhile is not told of as cut off, and what else came
+/// meanwhile is not lost.
+#[test]
+fn what_stands_as_the_shell_is_left_goes_along() {
+    static TAKES: AtomicBool = AtomicBool::new(false);
+    static LEFT: Mutex<Option<Carried>> = Mutex::new(None);
+    fn takes(_: &Path, _: &Launch) -> Result<Held, String> {
+        while !TAKES.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        Ok(Box::new(|carried: &Carried| {
+            *LEFT.lock().unwrap() = Some(carried.clone());
+        }))
+    }
+    let left = |shell: &mut Shell| {
+        TAKES.store(true, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(10);
+        while shell.departed(Instant::now()).is_none() {
+            assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
+            thread::sleep(Duration::from_millis(2));
+        }
+        TAKES.store(false, Ordering::SeqCst);
+        LEFT.lock().unwrap().take().unwrap()
+    };
+
+    // More words come.
+    let mut boot = Boot::default();
+    let mut provider = anthropic().turns(vec![vec![]]);
+    let _reply = provider.hold_prompt("TEXT_PROMPT");
+    let mut shell = shell(&mut boot, talk(chat(&[provider.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.conversation.service = takes;
+    shell.enter("TEXT_PROMPT");
+    let events = shell.conversation.feed();
+    let says = |words: &str| {
+        let words = Delta::Text(words.to_owned());
+        events.send(Event::Delta(words)).unwrap();
+    };
+    says("It had ");
+    shell.wait(|shell| shell.conversation.replying());
+    shell.key(Key::Left);
+    says("begun.");
+    shell.tick(Instant::now());
+    assert_eq!(left(&mut shell).words.as_deref(), Some("It had begun."));
+
+    // The reply ends.
+    let mut boot = Boot::default();
+    let (mut shell, _provider, release) = released(&mut boot);
+    shell.conversation.service = takes;
+    shell.enter("TEXT_PROMPT");
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.conversation.replying());
+    shell.key(Key::Left);
+    (0..2).for_each(|_| release.send(()).unwrap());
+    shell.wait(|shell| !shell.conversation.turn_running());
+    assert_eq!(left(&mut shell).words, None);
+
+    // The copy leaves out a reply while its call has no result.
+    for ended in [false, true] {
+        let mut boot = Boot::default();
+        let release = Arc::new(AtomicBool::new(false));
+        let call = [text("I look."), vec![bash_call("a", "wait", "Wait")]].concat();
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            anthropic().turns(vec![call, text("Done.")]).shared(),
+            allow_bash(),
+            Some(("wait", release.clone())),
+            read_places(),
+            Vec::new(),
+            true,
+        );
+        shell.conversation.service = takes;
+        shell.enter("TOOL_PROMPT");
+        shell.wait(|_| record.ran() == ["wait"]);
+        // Its words came before the call ran.
+        shell.tick(Instant::now());
+        let start = Instant::now();
+        shell.leave_for_agents(start);
+        shell.leave_for_agents(start + Duration::from_secs(1));
+        assert!(shell.conversation.modal());
+        if ended {
+            release.store(true, Ordering::SeqCst);
+            shell.wait(|shell| !shell.conversation.works());
+            let rule = Rule::parse("WebFetch").unwrap();
+            crate::application::tools::judged(&record.judgement)
+                .policy
+                .add(permission::Kind::Allow, rule, Source::Session);
+            exit_kinds::plant(
+                &record,
+                exit_kinds::job("*/7 * * * *", "Say the tick word."),
+            );
+        }
+        let carried = left(&mut shell);
+        assert_eq!(carried.words.as_deref(), (!ended).then_some("I look."));
+        let came = usize::from(ended);
+        assert_eq!((carried.rules.len(), carried.ended.len()), (came, came));
+        assert_eq!(record.provider.requests().len(), 1);
+    }
 }
 
 /// `shell-tool` of the first fixture: a running call is waited for, and the shell sends no

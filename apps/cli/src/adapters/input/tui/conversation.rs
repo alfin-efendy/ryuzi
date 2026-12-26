@@ -1692,7 +1692,7 @@ impl Conversation {
             departure: None,
             service: |workspace, launch| {
                 let held = super::agent_view::hand_over(workspace, launch)?;
-                Ok(Box::new(held))
+                Ok(Box::new(move |carried: &Carried| held.leave(carried)))
             },
             job_reports: Default::default(),
             relaunch: Vec::new(),

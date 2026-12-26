@@ -1131,17 +1131,24 @@ fn a_backgrounded_sessions_permission_mode_survives_a_stop_and_a_wake() {
 
 /// A mock whose target Model calls Bash with `command`, then answers with `replies`.
 fn calling(command: &str, replies: &[&str], extra: &[&str]) -> Bench {
-    calling_after(None, command, replies, extra)
+    calling_after(None, bash(command), replies, extra)
 }
 
-/// [`calling`] with a Model that says `announced` before the call, when given.
+/// The call of Bash with `command`.
+fn bash(command: &str) -> (&'static str, Value) {
+    let input = json!({"command": command, "description": "Wait and print"});
+    ("Bash", input)
+}
+
+/// A mock whose target Model says `announced`, when given, before it calls `tool` with `input`,
+/// then answers with `replies`.
 fn calling_after(
     announced: Option<&str>,
-    command: &str,
+    (tool, input): (&'static str, Value),
     replies: &[&str],
     extra: &[&str],
 ) -> Bench {
-    let call = json!({"command": command, "description": "Wait and print"}).to_string();
+    let input = input.to_string();
     let replies: Vec<String> = replies.iter().map(|reply| (*reply).to_owned()).collect();
     let extra: Vec<String> = extra.iter().map(|arg| (*arg).to_owned()).collect();
     Bench::with(move |_, folder| {
@@ -1149,7 +1156,7 @@ fn calling_after(
             .map(str::to_owned)
             .into();
         args.extend(extra);
-        let mut call = common::mock::tool_use_script("msg_call", "toolu_slash", "Bash", &call);
+        let mut call = common::mock::tool_use_script("msg_call", "toolu_slash", tool, &input);
         if let Some(text) = announced {
             // The text is the reply's first block: its three events come before the call's.
             let said = common::mock::text_script("msg_call", text);
@@ -1228,7 +1235,8 @@ fn background_while_a_call_runs_leaves_the_call_behind() {
 #[test]
 fn background_while_an_announced_call_runs_asks_again() {
     let command = "ping -n 60 127.0.0.1";
-    let bench = calling_after(Some("I will run it."), command, &["AFTER-TOOL"], &[]);
+    let announced = Some("I will run it.");
+    let bench = calling_after(announced, bash(command), &["AFTER-TOOL"], &[]);
     let mut steps = vec![
         ready(),
         text("run-type", "Run it."),
@@ -1506,9 +1514,25 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
 fn left_for_the_view(
     bench: &Bench,
     args: &[&str],
-    mut steps: Vec<Step>,
+    steps: Vec<Step>,
     more: Vec<Step>,
     mut check: impl FnMut(),
+) -> (Capture, Owned) {
+    left_for_the_view_at(bench, args, steps, more, |label| match label {
+        "waits" => fs::write(bench.workspace.join("release"), "").unwrap(),
+        "view" => check(),
+        _ => {}
+    })
+}
+
+/// [`left_for_the_view`], which gives `at` the label of each step taken, `view` once the view
+/// shows.
+fn left_for_the_view_at(
+    bench: &Bench,
+    args: &[&str],
+    mut steps: Vec<Step>,
+    more: Vec<Step>,
+    mut at: impl FnMut(&str),
 ) -> (Capture, Owned) {
     steps.push(shell::quick(keys("left-key", &["Left"])));
     steps.extend(more);
@@ -1525,14 +1549,14 @@ fn left_for_the_view(
         SIZE,
         &steps,
         &bench.extra(),
-        |record| match record["label"].str() {
-            "waits" => fs::write(bench.workspace.join("release"), "").unwrap(),
-            "view" => {
-                owned.record();
-                check();
-                owned.record();
+        |record| {
+            let label = record["label"].str();
+            if label != "view" {
+                return at(label);
             }
-            _ => {}
+            owned.record();
+            at(label);
+            owned.record();
         },
     );
     assert_eq!(capture.exit_code(), 0);
@@ -2516,5 +2540,48 @@ fn left_takes_a_long_task_list_along() {
     let kept = kept.expect("the check ran");
     assert_eq!(kept["status"], "in_progress");
     assert!(kept["description"] == about.as_str(), "the description");
+    owned.end();
+}
+
+/// Left while the words of a reply come in: when that reply and its call end before the service
+/// has taken the Session, the copy holds both, and the Model is not told that the words are lost.
+#[test]
+fn a_reply_that_ended_before_the_shell_was_left_is_not_told_of_as_lost() {
+    let (replies, extra) = (["SECOND-DONE"], ["--manual-ticks"]);
+    // A call that starts no process: the shell waits only some seconds for the service's word.
+    let call = ("ToolSearch", json!({"query": "select:Monitor"}));
+    let mut bench = calling_after(Some("FIRST-WORDS"), call, &replies, &extra);
+    bench.more = vec![("RYUZI_TEST_DAEMON_FAULT", "before-ack".into())];
+    let mut steps = vec![ready()];
+    steps.extend(words_come(&bench));
+    let more = vec![checkpoint(wait_for("moving", "Moving to the background…"))];
+    let mut done = false;
+    let (_, owned) = left_for_the_view_at(&bench, &[], steps, more, |label| match label {
+        "moving" => {
+            wait_for_value(Duration::from_secs(20), "the call's result", || {
+                bench.mock.tick(6);
+                let result = |text: &String| text.contains(r#""tool_result""#);
+                other_journals(&bench, "").iter().any(result).then_some(())
+            });
+            fs::write(bench.term.profile.join("release"), "").unwrap();
+        }
+        "view" => {
+            let session = idle_or_working(&bench)["sessionId"].clone();
+            wait_for_value(Duration::from_secs(60), "the background reply", || {
+                bench.mock.tick(6);
+                let (_, text) = bench.journal(session.as_str().unwrap())?;
+                text.contains("SECOND-DONE").then_some(())
+            });
+            done = true;
+        }
+        _ => {}
+    });
+    assert!(done);
+    let requests = main_requests(&bench.mock);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(tool_blocks(&requests[1]), ["tool_use", "tool_result"]);
+    let messages = requests[1]["messages"].to_string();
+    assert_eq!(messages.matches("FIRST-WORDS").count(), 1, "{messages}");
+    assert!(!messages.contains("partial-reply"), "{messages}");
     owned.end();
 }

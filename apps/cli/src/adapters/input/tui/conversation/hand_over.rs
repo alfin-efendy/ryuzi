@@ -27,9 +27,9 @@ pub(super) const NO_CONTENT: &str = "(no content)";
 /// What names the job of a conversation without a prompt.
 const UNNAMED: &str = "(backgrounded)";
 
-/// What keeps the Session the service holds from starting until it is dropped
-/// ([`daemon::Accepted`]).
-pub(in super::super) type Held = Box<dyn Send>;
+/// Lets the Session the service holds start once the shell has left it, with what goes along
+/// then ([`daemon::Accepted::leave`]).
+pub(in super::super) type Held = Box<dyn FnOnce(&Carried) + Send>;
 
 /// How the service is asked for the Session of a launch in a workspace; why it is not there.
 pub(in super::super) type Service = fn(&Path, &Launch) -> Result<Held, String>;
@@ -332,23 +332,29 @@ impl Conversation {
                 copy: true,
             }),
             handed,
-            carried: Some(self.carried(matches!(asker, Asker::Left))),
+            carried: Some(self.carried(asker, self.unrecorded_words(), &self.ending_work())),
         }
     }
 
-    /// What goes along with the conversation: the rules and folders of the Session, and what is
-    /// told of the work that ends here. Only Left takes the task list and the words of a reply
-    /// that had come (slash-background-state-120x40.json, `tasks`, `cut` and `left`;
+    /// What goes along with the conversation as it is now: the rules and folders of the Session,
+    /// and what is told of the work that `ended`. Only Left takes the task list and the `words` of
+    /// a reply that had come (slash-background-state-120x40.json, `tasks`, `cut` and `left`;
     /// agent-view-leaving-120x40.json, `words`).
-    fn carried(&self, left: bool) -> Carried {
+    fn carried(
+        &self,
+        asker: &Asker,
+        words: Option<String>,
+        ended: &[left_behind::Work],
+    ) -> Carried {
+        let left = matches!(asker, Asker::Left);
         let tasks = match left {
             true => tools::judged(&self.judgement).tasks().to_vec(),
             false => Vec::new(),
         };
         Carried {
             tasks,
-            words: self.unrecorded_words().filter(|_| left),
-            ended: left_behind::ended(&self.ending_work()),
+            words: words.filter(|_| left),
+            ended: left_behind::ended(ended),
             ..self.grants()
         }
     }
@@ -373,15 +379,19 @@ impl Conversation {
         }
     }
 
-    /// The words that have come of a reply no record holds yet.
+    /// The words that have come of a reply the copy does not hold: it is not recorded yet, or its
+    /// calls gave no result, and then the copy leaves it out.
     fn unrecorded_words(&self) -> Option<String> {
         let running = self.running.as_ref()?;
         let log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+        let mut saved = journal::history(&log.records);
+        drop(log);
+        let calls = |blocks: &[Content]| blocks.iter().any(|it| matches!(it, Content::ToolUse(_)));
+        if matches!(saved.last(), Some(Message::AssistantBlocks(blocks)) if calls(blocks)) {
+            saved.pop();
+        }
         let said = format!("{}{}", running.reply, running.block);
-        left_behind::words(super::submit::unrecorded(
-            &said,
-            &journal::history(&log.records),
-        ))
+        left_behind::words(super::submit::unrecorded(&said, &saved))
     }
 
     /// Leaves the Session `session` what the agents of the workflow runs among `ended` gave, for
@@ -437,9 +447,9 @@ impl Conversation {
         // Nothing that runs here goes with the Session. The end of the Turn already stops some.
         let ended = self.ending_work();
         self.turns.handed_over();
-        self.leave_work();
+        let words = self.leave_work();
         self.leave_runs(&ended, &handoff.session);
-        drop(held);
+        held(&self.carried(&handoff.asker, words, &ended));
         let ended: Vec<_> = ended.iter().map(background_exit::Work::of).collect();
         let stopped = not_moved(&ended);
         let block = |stopped: Option<String>| {
@@ -533,9 +543,10 @@ impl Conversation {
     /// command typed in shell mode. A command of theirs would keep the worktree it works in from
     /// its removal (fixtures/background/worktree-shell-120x40.json, command-remove and
     /// shell-remove), and run on under a shell that becomes the agent view. The work in the
-    /// background ends as the Actions are dropped.
-    pub(in super::super) fn leave_work(&mut self) {
-        self.leave_turn();
+    /// background ends as the Actions are dropped. Gives the words of the Turn's reply that no
+    /// record holds.
+    pub(in super::super) fn leave_work(&mut self) -> Option<String> {
+        let words = self.leave_turn();
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
         }
@@ -544,21 +555,23 @@ impl Conversation {
         while !self.turns.interrupted_ended() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+        words
     }
 
     /// Stops the running Turn for a Session that has been handed over: its tool work ends and it
-    /// records nothing more, so that the copy holds the Turn as it was left.
-    fn leave_turn(&mut self) {
-        if self.running.is_none() {
-            return;
-        }
+    /// records nothing more, so that the copy holds the Turn as it was left. Gives the words that
+    /// had come of a reply the copy does not hold.
+    fn leave_turn(&mut self) -> Option<String> {
+        self.running.as_ref()?;
         // An unconfirmed prompt is waited for: the copy takes it from the journal, unless its
         // hooks were still at it.
         let deadline = Instant::now() + Duration::from_secs(5);
         while matches!(self.turns.interrupt(), Interrupted::Stopping) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+        let words = self.unrecorded_words();
         self.running = None;
+        words
     }
 
     /// Runs `/stop`, typed as `line`, in a background Session: the command is kept, unless a Turn

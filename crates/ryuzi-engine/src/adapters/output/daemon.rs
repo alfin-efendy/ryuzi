@@ -625,12 +625,12 @@ pub enum Failure {
 }
 
 /// A launch the service acknowledged: the process id of the Session's worker, and the connection
-/// it was acknowledged on, open until this is dropped. The Session of a shell that becomes the
-/// agent view ([`background::Source::Left`]) starts only then.
+/// it was acknowledged on. The Session that a shell hands over starts once the shell has left it
+/// ([`Accepted::leave`]) or this is dropped.
 pub struct Accepted {
     pub worker: u32,
     #[cfg(windows)]
-    _held: pipe::Connection,
+    held: pipe::Connection,
 }
 
 /// The two keys of a profile's service: the nonce of its pipe names and the key every control
@@ -1308,6 +1308,10 @@ mod elsewhere {
 
     pub fn dispatch(_: &Profile, _: &Launch) -> Result<Accepted, Failure> {
         Err(Failure::Unsupported)
+    }
+
+    impl Accepted {
+        pub fn leave(self, _: &super::Carried) {}
     }
 
     pub fn supervise(_: &str, _: &str) -> u8 {
