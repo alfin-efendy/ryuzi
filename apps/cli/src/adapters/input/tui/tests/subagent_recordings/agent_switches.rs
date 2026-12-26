@@ -280,6 +280,13 @@ fn a_foreground_sub_agent_goes_on_in_the_background_after_two_minutes() {
     }
     assert_eq!(record.provider.requests().len(), 3);
     assert!(shell.conversation.busy());
+    // The question at exit lists what runs in the background, not what a call waits for
+    // (exit-dialog-kinds-120x40.json, agent-front).
+    let asks = |shell: &mut Shell| {
+        let asked = background_exit::Asked::ByKey;
+        shell.conversation.ask_background_exit(asked, None)
+    };
+    assert!(!asks(&mut shell));
     let titled = "● Agent(Side task)";
     let backgrounded = "  ⎿ \u{a0}Backgrounded agent (↓ to manage · ctrl+o to expand)";
     assert!(starting(&shell.screen(), "  ⎿ \u{a0}Backgrounded").is_empty());
@@ -301,6 +308,8 @@ fn a_foreground_sub_agent_goes_on_in_the_background_after_two_minutes() {
     }
     assert!(shell.screen()[39].starts_with(footer));
     assert_eq!(shell.conversation.agent_count(), 1);
+    assert!(asks(&mut shell));
+    shell.key(Key::Esc);
 
     release.send(text("CHILD_REPORT")).unwrap();
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);

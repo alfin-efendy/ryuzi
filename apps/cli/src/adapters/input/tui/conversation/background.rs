@@ -66,20 +66,20 @@ impl Conversation {
     }
 
     /// The work that ends with the shell, as the question at exit lists it
-    /// (exit-dialog-kinds-120x40.json).
-    pub(super) fn ending_work(&mut self) -> Vec<Work> {
-        self.snapshot_shells();
-        let monitors = (self.actions.as_ref())
-            .and_then(|(actions, _)| Some(actions.try_lock().ok()?.monitor_ids()))
-            .unwrap_or_default();
-        let shells = self.footer_shells.iter().map(|shell| {
-            let watched = monitors.contains(&shell.id);
-            let kind = if watched { Kind::Monitor } else { Kind::Shell };
-            (shell.started, Work::task(kind, &shell.description))
+    /// (exit-dialog-kinds-120x40.json): what runs in the background, not what a call of the
+    /// running Turn waits for (agent-front, call-keys).
+    pub(super) fn ending_work(&self) -> Vec<Work> {
+        let posted = self.board.tasks();
+        let posted = posted.iter().map(|task| {
+            let kind = match task.kind {
+                tools::board::Kind::Command => Kind::Shell,
+                tools::board::Kind::Monitor => Kind::Monitor,
+                tools::board::Kind::Call => Kind::Call,
+            };
+            (task.started, Work::task(kind, &task.description))
         });
-        let calls = (self.footer_mcp.iter())
-            .map(|call| (call.started, Work::task(Kind::Call, &call.description)));
         let agents = (self.agents.active.iter())
+            .filter(|agent| !self.agents.awaited.contains(&agent.task.id))
             .map(|agent| &agent.shell)
             .map(|agent| (agent.started, Work::task(Kind::Agent, &agent.description)));
         // A teammate that waits for mail does no work.
@@ -88,7 +88,7 @@ impl Conversation {
             .map(|mate| (mate.started, Work::task(Kind::Teammate, &mate.description)));
         let runs = self.workflows.running();
         let runs = runs.map(|(started, about)| (started, Work::task(Kind::Workflow, about)));
-        let tasks = shells.chain(calls).chain(agents).chain(mates).chain(runs);
+        let tasks = posted.chain(agents).chain(mates).chain(runs);
         let zone = &crate::adapters::output::process::local_offset_ms;
         let now = crate::adapters::output::process::now_ms() as i64;
         let jobs = tools::judged(&self.judgement).ending_jobs(now, zone);

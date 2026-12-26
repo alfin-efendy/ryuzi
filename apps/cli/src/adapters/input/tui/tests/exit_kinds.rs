@@ -3,7 +3,7 @@
 //! tests/fixtures/background/exit-dialog-kinds-120x40.json).
 
 use super::super::conversation::{Held, Service};
-use super::subagent_recordings::background_shell;
+use super::subagent_recordings::{agent_shell, background_shell};
 use super::*;
 use crate::application::tools::cron::Job;
 use crate::application::tools::workflow::{State, Watch};
@@ -49,6 +49,18 @@ fn asks_as(shell: &Shell, case: &str, label: &str) {
     assert_eq!(screen[HEIGHT - want.len()..], want, "{case}, {label}");
 }
 
+/// Lets the calls that start the work run.
+fn allowed() -> Policy {
+    Policy::new(
+        &permission::Launch {
+            allow: ["Bash", "Monitor"].map(|r| Rule::parse(r).unwrap()).into(),
+            ..permission::Launch::default()
+        },
+        &[],
+        true,
+    )
+}
+
 /// A shell with a kept Session of one Turn, which `calls` are made in.
 fn worked<'a>(
     boot: &'a mut Boot,
@@ -59,18 +71,40 @@ fn worked<'a>(
     if !calls.is_empty() {
         turns.insert(0, calls);
     }
-    let policy = Policy::new(
-        &permission::Launch {
-            allow: ["Bash", "Monitor"].map(|r| Rule::parse(r).unwrap()).into(),
-            ..permission::Launch::default()
-        },
-        &[],
-        true,
-    );
     let path = scratch.0.join("session.jsonl");
-    let (mut shell, record) = journal_shell(boot, turns, policy, None, &path);
+    let (mut shell, record) = journal_shell(boot, turns, allowed(), None, &path);
     shell.prompt("Run it.");
     (shell, record)
+}
+
+/// A shell with a kept Session whose first Turn still runs: it made `calls`, the first of them
+/// `bg`, and gets no reply to their results before the sender returned sends one or is dropped.
+fn working<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+    calls: Vec<Content>,
+) -> (Shell<'a>, Sender<Vec<Content>>) {
+    let mut provider = anthropic().turns(vec![calls]);
+    let reply = provider.hold_prompt("bg");
+    let provider = provider.shared();
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let (mut shell, _) = tool_shell_with(
+        boot,
+        provider.clone(),
+        allowed(),
+        None,
+        places,
+        Vec::new(),
+        true,
+    );
+    let journal = scratch.0.join("session.jsonl");
+    open_in(&mut shell, &journal, Renderer::Fullscreen);
+    shell.enter("Run it.");
+    shell.wait(|_| provider.requests().len() == 2);
+    (shell, reply)
 }
 
 fn shell_call(id: &str, description: &str) -> Content {
@@ -79,6 +113,13 @@ fn shell_call(id: &str, description: &str) -> Content {
         "Bash",
         json!({"command": "sleep 300", "description": description, "run_in_background": true}),
     )
+}
+
+/// Launches a sub-agent that the recordings hold at its prompt.
+fn agent_call() -> Content {
+    let input = json!({"description": "Read the notes", "prompt": "Hold.",
+        "subagent_type": "general-purpose", "run_in_background": true});
+    tool_call("agent", "Agent", input)
 }
 
 fn monitor_call() -> Content {
@@ -133,6 +174,11 @@ fn leaves(shell: &mut Shell) -> bool {
     let effects = shell.enter("/exit");
     assert_eq!(effects.last(), Some(&Effect::Exit));
     shell.leave(Some("/exit".into()), WIDTH).is_some()
+}
+
+/// Whether the transcript shows the line of `/exit`.
+fn echoed(shell: &Shell) -> bool {
+    shell.screen().iter().any(|row| row == "❯ /exit")
 }
 
 /// cron-fire-120x40.json, fire-recurring: with only a recurring job left the question comes, in
@@ -220,14 +266,8 @@ fn a_workflow_is_listed() {
 fn a_sub_agent_is_listed_where_nothing_stopped_it() {
     let scratch = Scratch::new("exit-kinds-agent");
     let mut boot = Boot::default();
-    let model = "claude-opus-5-5";
-    let agent = json!({"description": "Read the notes", "prompt": "Hold.",
-        "subagent_type": "general-purpose", "run_in_background": true});
-    let mut provider = Recording::new("anthropic", "Anthropic", &[model], Some(model)).turns(vec![
-        vec![tool_call("agent", "Agent", agent)],
-        text("STARTED-DONE"),
-        vec![],
-    ]);
+    let turns = vec![vec![agent_call()], text("STARTED-DONE"), vec![]];
+    let mut provider = anthropic().turns(turns);
     let _release = provider.hold_prompt("Hold.");
     let (mut shell, record) = background_shell(&mut boot, provider);
     keep(&mut shell, &scratch);
@@ -237,7 +277,6 @@ fn a_sub_agent_is_listed_where_nothing_stopped_it() {
     assert!(!leaves(&mut shell));
     asks_as(&shell, "agent-slash", "asked");
     assert!(shell.key(Key::Esc).is_empty());
-    let echoed = |shell: &Shell| (shell.screen().iter()).any(|row| row == "❯ /exit");
     assert!(echoed(&shell));
 
     assert!(shell.key(Key::CtrlD).is_empty());
@@ -250,6 +289,44 @@ fn a_sub_agent_is_listed_where_nothing_stopped_it() {
     assert!(shell.key(Key::CtrlC).is_empty());
     assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
     assert!(shell.leave(None, WIDTH).is_some());
+}
+
+/// agent-shell: a command a sub-agent started is asked about beside it, and ends with it.
+#[test]
+fn a_command_of_a_sub_agent_is_listed() {
+    let scratch = Scratch::new("exit-kinds-agent-shell");
+    let mut boot = Boot::default();
+    let turns = vec![vec![agent_call()], text("STARTED-DONE"), vec![], vec![]];
+    let mut provider = anthropic().turns(turns);
+    let calls = provider.hold_prompt("Hold.");
+    let _waits = provider.hold_prompt("own");
+    let (mut shell, record) = agent_shell(&mut boot, provider, allowed());
+    keep(&mut shell, &scratch);
+    shell.enter("Run it.");
+    calls.send(vec![shell_call("own", "Own shell")]).unwrap();
+    shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 4);
+
+    assert!(!leaves(&mut shell));
+    asks_as(&shell, "agent-shell", "asked");
+    assert!(shell.key(Key::Esc).is_empty());
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    assert!(shell.leave(None, WIDTH).is_some());
+}
+
+/// busy-own: a command is asked about while the Turn that started it runs on under the question.
+#[test]
+fn work_of_the_running_turn_is_listed() {
+    let scratch = Scratch::new("exit-kinds-own");
+    let mut boot = Boot::default();
+    let calls = vec![shell_call("bg", "Held shell")];
+    let (mut shell, _reply) = working(&mut boot, &scratch, calls);
+    shell.key(Key::CtrlD);
+    shell.key(Key::CtrlD);
+    assert!(shell.leave(None, WIDTH).is_none());
+    asks_as(&shell, "busy-own", "asked");
+    assert!(shell.key(Key::Esc).is_empty());
+    assert!(shell.conversation.turn_running());
 }
 
 /// Gives `shell` a journal, as [`journal_shell`] does.

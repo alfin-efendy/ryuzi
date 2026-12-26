@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod bash;
+pub mod board;
 pub mod coordinator;
 pub mod cron;
 mod effects;
@@ -136,6 +137,9 @@ pub struct Actions<E: Effects> {
     plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
+    /// Where the background commands and the moved calls to tool servers are posted while they
+    /// run.
+    board: board::Board,
     agent_owner: Option<agent::Owner>,
     /// The notifications of background commands whose ends were taken up before they could be
     /// delivered ([`Actions::take_up_ends`]), in the order they ended.

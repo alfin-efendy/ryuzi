@@ -120,7 +120,9 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
-pub(super) use hand_over::{HandedOff, Held, Service};
+#[cfg(test)]
+pub(super) use hand_over::Held;
+pub(super) use hand_over::{HandedOff, Service};
 pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
@@ -372,6 +374,8 @@ pub struct Conversation {
     agents: background::Agents,
     /// The workflow runs shown (F12 R66).
     workflows: workflows::Workflows,
+    /// The background tasks that run, also while a Turn holds the Actions.
+    board: tools::board::Board,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
     /// As `footer_shells`, the MCP calls moved to the background.
@@ -2228,6 +2232,7 @@ impl Conversation {
             footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             workflows: Default::default(),
+            board: Default::default(),
             footer_shells: Vec::new(),
             footer_mcp: Vec::new(),
             stop_rows: Vec::new(),
@@ -2680,6 +2685,7 @@ impl Conversation {
             // Turn ended.
             shared.look_for_jobs(process::now_ms() as i64);
             self.judgement = shared.judgement();
+            self.board = shared.board();
             self.workflows
                 .follow(shared.launched_workflows(), shared.orchestration());
             #[cfg(test)]

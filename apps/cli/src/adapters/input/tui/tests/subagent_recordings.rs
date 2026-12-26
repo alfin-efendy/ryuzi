@@ -49,6 +49,18 @@ impl Effects for Offline {
         })
     }
 
+    fn start_task(
+        &mut self,
+        shell: &tools::ShellCommand<'_>,
+        _: &str,
+    ) -> Result<tools::Task, String> {
+        self.ran.lock().unwrap().push(shell.command.into());
+        Ok(tools::Task {
+            id: "own".into(),
+            file: PathBuf::from(r"D:\t\own.output"),
+        })
+    }
+
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
