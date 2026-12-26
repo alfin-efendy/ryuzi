@@ -493,13 +493,16 @@ impl Effort {
     }
 
     /// The level a request to OpenAI's `model` asks for: `asked` where it names one of the
-    /// Model's levels, else the one in force.
+    /// Model's levels, else the one in force; none for [`NO_EFFORT`].
     pub(super) fn openai_level(
         &self,
         model: &str,
         key: &Credential,
         asked: Option<&str>,
     ) -> Result<Option<String>, String> {
+        if asked == Some(NO_EFFORT) {
+            return Ok(None);
+        }
         let levels = Self::lookup(&self.0.lock().unwrap(), "openai", model, codex_account(key));
         match asked.and_then(|asked| levels.resolve(asked)) {
             Some(level) => Ok(Some(level)),

@@ -307,6 +307,10 @@ impl Provider for OpenCodeGo {
             .unwrap_or_default()
     }
 
+    fn effort_level(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        self.effort.level_asked(Self::ID, model, asked).ok()?
+    }
+
     fn stream(
         &self,
         request: &Request,

@@ -287,6 +287,17 @@ pub trait Provider: Send + Sync {
         limits
     }
 
+    /// The effort level a request to `model` with `key` carries when it asks for `asked`: that
+    /// level where the Model has it, else the one in force. None when it carries none.
+    fn effort_level(
+        &self,
+        _model: &str,
+        _key: &Credential,
+        _asked: Option<&str>,
+    ) -> Option<String> {
+        None
+    }
+
     /// Whether [`Provider::count_tokens`] asks a server when `key` is used.
     fn counts_tokens(&self, _key: &Credential) -> bool {
         false
@@ -670,6 +681,8 @@ impl Inventory {
 /// fork-unset, request 2).
 /// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
 /// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
+/// What its first request went out on stays its own while the Provider is the same, whatever the
+/// Session changes to meanwhile, a run a message resumes included.
 /// A progress summary shares the turn even when it starts before the first response.
 #[derive(Clone)]
 pub struct AgentTurn {
@@ -678,7 +691,38 @@ pub struct AgentTurn {
     fork: bool,
     model: Option<String>,
     effort: Option<String>,
+    ran: Arc<OnceLock<AgentRoute>>,
 }
+
+/// What a sub-agent's requests go out on: their Model, and the effort level they carry, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentRoute {
+    pub model: ModelRef,
+    pub effort: Option<String>,
+}
+
+impl fmt::Debug for AgentTurn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AgentTurn")
+            .field("id", &self.id)
+            .field("fork", &self.fork)
+            .field("model", &self.model)
+            .field("effort", &self.effort)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The same sub-agent asking for the same.
+impl PartialEq for AgentTurn {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.fork == other.fork
+            && self.model == other.model
+            && self.effort == other.effort
+    }
+}
+
+impl Eq for AgentTurn {}
 
 impl AgentTurn {
     pub fn new(id: String) -> Self {
@@ -688,6 +732,7 @@ impl AgentTurn {
             fork: false,
             model: None,
             effort: None,
+            ran: Arc::default(),
         }
     }
 
@@ -1002,6 +1047,42 @@ impl Outgoing {
         }
     }
 
+    /// What the requests of `agent` go out on here: what its first one did, on the same Provider,
+    /// else the Model chosen for it or the one that answers the Turn, at the level such a request
+    /// carries ([`Provider::effort_level`]).
+    pub fn agent_route(&self, agent: &AgentTurn) -> AgentRoute {
+        let Some((provider, credential, responding)) = self.responder() else {
+            // A Combo that did not answer yet, on which no sub-agent starts.
+            return AgentRoute {
+                model: self.model(),
+                effort: None,
+            };
+        };
+        let ran = agent.ran.get();
+        if let Some(ran) = ran.filter(|ran| ran.model.provider == provider.id()) {
+            return ran.clone();
+        }
+        // A Model chosen on the Provider it ran on is no ID of another one's.
+        let chosen = agent.model.as_deref().filter(|_| ran.is_none());
+        let model = chosen.unwrap_or(responding);
+        AgentRoute {
+            effort: provider.effort_level(model, credential, agent.effort.as_deref()),
+            model: ModelRef {
+                provider: provider.id().to_owned(),
+                id: model.to_owned(),
+            },
+        }
+    }
+
+    /// The context window of the Model ID `model` on the Provider and account that answer the
+    /// Turn, as [`Chat::context_window`] gives the Active Model's.
+    pub fn context_window(&self, model: &str) -> Option<u64> {
+        let (provider, credential, _) = self.responder()?;
+        provider
+            .compaction_limits(model, credential, None)
+            .context_window
+    }
+
     /// A tool may continue only on the exact account and Model that requested it.
     /// Never retry across Combo destinations or apply a helper Model override here.
     pub fn isolated(
@@ -1024,8 +1105,12 @@ impl Outgoing {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
-        let chosen = agent.and_then(|agent| agent.model.as_deref());
-        chosen.unwrap_or(model).clone_into(&mut request.model);
+        let route = agent.map(|agent| self.agent_route(agent));
+        if let (Some(agent), Some(route)) = (agent, &route) {
+            let _ = agent.ran.set(route.clone());
+        }
+        let own = route.as_ref().map(|route| route.model.id.as_str());
+        own.unwrap_or(model).clone_into(&mut request.model);
         if agent.is_some_and(|agent| agent.fork) {
             let summary = request.context.compacting;
             request.context = self.request.context.clone();
@@ -1041,7 +1126,8 @@ impl Outgoing {
                     .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
                     let turn = RequestTurn::child(parent, &format!("agent:{}", agent.id));
-                    Arc::new(turn.asking(agent.effort.clone()))
+                    let carried = route.and_then(|route| route.effort);
+                    Arc::new(turn.asking(carried.or_else(|| agent.effort.clone())))
                 });
                 Some(turn.clone())
             }
@@ -1070,9 +1156,9 @@ impl Outgoing {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let (provider, credential, responding) = self.responder().ok_or(TurnError::Cut)?;
-        let model = model.or(agent.model()).unwrap_or(responding);
-        model.clone_into(&mut request.model);
+        let (provider, credential, _) = self.responder().ok_or(TurnError::Cut)?;
+        let own = self.agent_route(agent).model.id;
+        model.unwrap_or(&own).clone_into(&mut request.model);
         let lines = self.request.context.system.iter().take(2);
         let lines: Vec<SystemBlock> = lines
             .map(|line| SystemBlock {

@@ -3888,6 +3888,121 @@ fn a_fork_summary_keeps_its_cache_boundary_on_the_parents_context() {
     assert_eq!(sent, [false, true]);
 }
 
+/// The Models and efforts of the sub-agents' requests a [`Levelled`] Provider got.
+type Routes = Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
+
+/// A Provider whose Model `small` has the level low alone, and any other the levels low and high,
+/// with the one in force `forced`.
+struct Levelled {
+    id: &'static str,
+    forced: std::sync::Mutex<&'static str>,
+    sent: Routes,
+}
+
+impl Provider for Levelled {
+    fn id(&self) -> &str {
+        self.id
+    }
+
+    fn name(&self) -> &str {
+        self.id
+    }
+
+    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog::default())
+    }
+
+    fn effort_level(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        let forced = *self.forced.lock().unwrap();
+        let level = asked.unwrap_or(forced);
+        match model {
+            "small" => Some("low".into()),
+            _ if matches!(level, "low" | "high") => Some(level.into()),
+            _ => Some(forced.into()),
+        }
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        _: &Credential,
+        _: &mut dyn FnMut(Delta),
+        _: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let asked = interrupt.turn().and_then(|turn| turn.effort.clone());
+        let route = (request.model.clone(), asked);
+        self.sent.lock().unwrap().push(route);
+        Err(TurnError::Interrupted)
+    }
+}
+
+/// What a sub-agent's requests go out on is told as it is sent: the Model and the effort chosen
+/// for it, weighed against what the Model has, or the Turn's Model at the level in force. It keeps
+/// both when the Session's change, also in the run a message resumes; on another Provider it
+/// takes the Turn's Model.
+#[test]
+fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
+    let sent = Routes::default();
+    let provider = |id| {
+        Arc::new(Levelled {
+            id,
+            forced: std::sync::Mutex::new("high"),
+            sent: sent.clone(),
+        })
+    };
+    let (first, second) = (provider("first"), provider("second"));
+    let store = Memory::default()
+        .with("first", Credential::api_key("one"))
+        .with("second", Credential::api_key("two"));
+    let mut chat = Chat::new(vec![first.clone(), second], Box::new(store));
+    chat.login("first").unwrap();
+    chat.login("second").unwrap();
+    let route = |outgoing: &Outgoing, agent: &AgentTurn| {
+        let told = outgoing.agent_route(agent);
+        let request = outgoing.request.clone();
+        let interrupt = Interrupt::default();
+        let _ = outgoing.isolated(request, Some(agent), &mut |_| {}, &interrupt);
+        let last = sent.lock().unwrap().last().unwrap().clone();
+        assert_eq!((told.model.id.clone(), told.effort.clone()), last);
+        assert_eq!(outgoing.agent_route(agent), told);
+        [told.model.provider, last.0, last.1.unwrap()]
+    };
+    let chosen = |model: Option<&str>, effort: Option<&str>| {
+        let id = format!("{model:?}{effort:?}");
+        AgentTurn::chosen(id, model.map(str::to_owned), effort.map(str::to_owned))
+    };
+    chat.choose_headless("first::large").unwrap();
+    let outgoing = chat.submit("prompt").unwrap();
+    let (plain, asking) = (chosen(None, None), chosen(None, Some("low")));
+    let (small, wrong) = (
+        chosen(Some("small"), Some("high")),
+        chosen(None, Some("max")),
+    );
+    assert_eq!(route(&outgoing, &plain), ["first", "large", "high"]);
+    assert_eq!(route(&outgoing, &asking), ["first", "large", "low"]);
+    assert_eq!(route(&outgoing, &small), ["first", "small", "low"]);
+    assert_eq!(route(&outgoing, &wrong), ["first", "large", "high"]);
+
+    // Another Model, at another level, answers the Session now.
+    chat.fail();
+    *first.forced.lock().unwrap() = "low";
+    chat.choose_headless("first::other").unwrap();
+    let outgoing = chat.submit("next").unwrap();
+    let anew = chosen(None, None);
+    assert_eq!(route(&outgoing, &anew), ["first", "other", "low"]);
+    assert_eq!(route(&outgoing, &plain), ["first", "large", "high"]);
+    assert_eq!(route(&outgoing, &plain.fresh()), ["first", "large", "high"]);
+    assert_eq!(route(&outgoing, &small.fresh()), ["first", "small", "low"]);
+
+    let elsewhere = Outgoing {
+        provider: provider("second"),
+        ..outgoing
+    };
+    let small = small.fresh();
+    assert_eq!(route(&elsewhere, &small), ["second", "other", "high"]);
+}
+
 #[test]
 fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
     use crate::application::combo::parse_combos;

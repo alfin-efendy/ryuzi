@@ -497,8 +497,7 @@ impl Anthropic {
                 && thinking == Thinking::Adaptive
                 && json.get("output_config").is_none()
             {
-                // No default is known for this Model: the comparator's last resort.
-                json["output_config"] = json!({"effort": "high"});
+                json["output_config"] = json!({"effort": LAST_RESORT});
             }
             if let Some(max) = max_tokens {
                 json["max_tokens"] = json!(max);
@@ -786,6 +785,10 @@ struct Exchange<'a> {
     escalated: bool,
 }
 
+/// The level a subscription's request asks for when none is known for its Model: the
+/// comparator's last resort.
+const LAST_RESORT: &str = "high";
+
 /// The Anthropic adapter as the shell's Provider. Its catalog is not read: login sends no request
 /// (ADR 0021) and there is no built-in default Model (ADR 0020).
 impl Provider for Anthropic {
@@ -838,6 +841,12 @@ impl Provider for Anthropic {
             context_window: Some(window),
             max_output_tokens: Some(super::request::default_output_tokens(model)),
         }
+    }
+
+    fn effort_level(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = self.effort.level_asked(Self::PROVIDER, model, asked).ok()?;
+        let adaptive = key.is_plan() && plan_thinking_for(model) == Thinking::Adaptive;
+        level.or_else(|| adaptive.then(|| LAST_RESORT.to_owned()))
     }
 
     /// Subscription access is not an API key for the configured Messages endpoint.

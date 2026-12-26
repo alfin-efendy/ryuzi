@@ -511,6 +511,28 @@ fn legacy_go_reasoning_stays_out_of_resumed_requests() {
     assert!(!messages.to_string().contains("thinking"), "{messages}");
 }
 
+/// A sub-agent's requests ask for the effort chosen for it where the Model has that level, and
+/// for the level in force where it has not (F12 R12).
+#[test]
+fn a_sub_agents_chosen_effort_goes_out_with_its_requests() {
+    use crate::application::retry::RequestTurn;
+    let model = json!([{"id":"m","capabilities":{"reasoning":{"effort":["low","high"]}}}]);
+    let (go, worker) = provider(model, vec![sse(CHAT); 2]);
+    go.effort.select(OpenCodeGo::ID, "m", "high").unwrap();
+    for asked in ["low", "max"] {
+        let mut turn = RequestTurn::child("s-01", "agent:a1");
+        turn.effort = Some(asked.into());
+        let interrupt = Interrupt::default().for_turn(Some(Arc::new(turn)));
+        go.stream(&request("m"), &key(), &mut |_| {}, &mut |_| {}, &interrupt)
+            .unwrap();
+    }
+    let sent = worker.join().unwrap();
+    let sent: Vec<&Value> = (sent[1..].iter())
+        .map(|wire| &wire.body["reasoning_effort"])
+        .collect();
+    assert_eq!(sent, ["low", "high"]);
+}
+
 #[test]
 fn parent_and_child_share_affinity_but_only_the_child_names_a_parent() {
     let (go, worker) = provider(json!([{"id":"m"}]), vec![sse(CHAT); 2]);

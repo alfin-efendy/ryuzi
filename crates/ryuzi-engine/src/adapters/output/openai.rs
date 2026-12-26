@@ -340,6 +340,10 @@ impl Provider for OpenAi {
         self.effort.codex_limits(model, key)
     }
 
+    fn effort_level(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        self.effort.openai_level(model, key, asked).ok()?
+    }
+
     fn stream(
         &self,
         request: &Request,
@@ -348,8 +352,8 @@ impl Provider for OpenAi {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        // Only a bounded helper request asks for a level of its own here.
-        let asked = interrupt.bounds().map(|bounds| bounds.effort);
+        // A sub-agent's requests and a short helper's ask for a level of their own.
+        let asked = interrupt.turn().and_then(|turn| turn.effort.as_deref());
         let effort = self
             .effort
             .openai_level(&request.model, credential, asked)

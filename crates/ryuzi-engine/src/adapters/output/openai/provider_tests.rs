@@ -255,6 +255,36 @@ fn a_bounded_request_keeps_to_its_bounds() {
     assert_eq!(requests[1]["max_completion_tokens"], 2108);
 }
 
+/// A sub-agent's requests ask for the effort chosen for it where the Model has that level, and
+/// for the level in force where it has not; a workflow agent that asks for none gets none
+/// (F12 R12).
+#[test]
+fn a_sub_agents_chosen_effort_goes_out_with_its_requests() {
+    use crate::application::chat::NO_EFFORT;
+    use crate::application::retry::RequestTurn;
+    let (adapter, server) = mock(vec![("200 OK", "", RESPONSE); 3]);
+    let mut levels = super::super::catalog::Levels::default();
+    levels.choices = vec!["low".into(), "high".into()];
+    let listed = [("requested".to_owned(), levels)].into();
+    adapter.effort.refresh("openai", listed);
+    adapter
+        .effort
+        .select("openai", "requested", "high")
+        .unwrap();
+    for asked in ["low", "max", NO_EFFORT] {
+        let mut turn = RequestTurn::child("s", "agent:a1");
+        turn.effort = Some(asked.into());
+        let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+        let key = Credential::api_key(KEY);
+        adapter
+            .stream(&request(), &key, &mut |_| {}, &mut |_| {}, &interrupt)
+            .unwrap();
+    }
+    let sent = server.join().unwrap();
+    let sent: Vec<&Value> = sent.iter().map(|body| &body["reasoning_effort"]).collect();
+    assert_eq!(sent, ["low", "high", "none"]);
+}
+
 /// The probe of an unknown Model counts among the sends a short helper request may have.
 #[test]
 fn a_bounded_request_probes_an_unknown_model_only_within_its_attempts() {
