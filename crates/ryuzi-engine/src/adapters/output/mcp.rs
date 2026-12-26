@@ -1529,7 +1529,7 @@ enum Transport {
     // relister closes stdin first, without waiting for any of them.
     Stdio {
         _relister: Relister,
-        protocol: StdioProtocol,
+        protocol: Box<StdioProtocol>,
         process: Owner,
     },
     Http(Arc<Mutex<Protocol<http::Session>>>),
@@ -1983,7 +1983,7 @@ impl Peer {
                     info,
                     transport: Transport::Stdio {
                         _relister: relister,
-                        protocol,
+                        protocol: Box::new(protocol),
                         process: Owner(process),
                     },
                     relisted: None,
@@ -2032,7 +2032,7 @@ impl Peer {
             return None;
         };
         Some(PipeCall {
-            protocol: protocol.clone(),
+            protocol: StdioProtocol::clone(protocol),
             process: process.0.clone(),
             timeout: self.launch.as_ref().and_then(|launch| launch.timeout),
             launched: self.launch.is_some(),
