@@ -122,10 +122,10 @@ const LOGS_USAGE: &str = "Usage: ryuzi logs <id|name>";
 /// A Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";
 
-/// A launch with `--bg` or `--background` before any `--`, or `None` for any other launch.
-/// `--print` conflicts with it ([`refused_launch`]), `--session-id` and its value are ignored,
-/// and the prompt is the one operand, or the words after `--`. `-w`, `--worktree [name]` and
-/// `--permission-mode <mode>` are the Session's, which starts with them as given
+/// A launch with the option `--bg` or `--background` before any `--`, or `None` for any other
+/// launch. `--print` conflicts with it ([`refused_launch`]), `--session-id` and its value are
+/// ignored, and the prompt is the one operand, or the words after `--`. `-w`, `--worktree [name]`
+/// and `--permission-mode <mode>` are the Session's, which starts with them as given
 /// (fixtures/background/bg-worktree-permission.json, `expected.launch.sessionProcess`): a name is
 /// the next word unless it starts with `-`, as commander reads an optional value. Any other
 /// option goes to the Session after a mark ([`background::LAUNCHED`]), one the parser refuses
@@ -139,16 +139,9 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         Some(end) => (&args[..end], Some(&args[end + 1..])),
         None => (args, None),
     };
-    let spelled = head.iter().find_map(|word| {
-        ["--bg", "--background"]
-            .into_iter()
-            .find(|name| name == word)
-    })?;
-    let root = ["--help", "-h", "--version", "-v", "-V"];
-    if head.iter().any(|word| root.contains(word)) {
-        return None;
-    }
-    if head.iter().any(|word| matches!(*word, "-p" | "--print")) {
+    let read = Reading::of(head);
+    let spelled = read.spelled.filter(|_| !read.root)?;
+    if read.print {
         return Some(Ok(Invocation::Background {
             spelled,
             print: true,
@@ -160,7 +153,6 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             lacks: None,
         }));
     }
-    let read = Reading::of(head);
     // Ryuzi offers no auto mode (ADR 0025), so that word starts nothing.
     if matches!(&read.fault, Some(UsageError::InvalidChoice { value, .. }) if value == "auto") {
         return read.fault.map(Err);
@@ -184,8 +176,11 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mode_only = (read.options.chunks(2)).all(|words| words[0] == "--permission-mode");
     if faulty || !mode_only {
         options.push(background::LAUNCHED.to_owned());
+        options.extend(read.options);
+    } else {
+        // The last mode counts (bg-launch-values-piped.json, `mode-twice-last-default`).
+        options.extend(read.options.into_iter().rev().take(2).rev());
     }
-    options.extend(read.options);
     Some(Ok(Invocation::Background {
         spelled,
         print: false,
@@ -201,6 +196,11 @@ pub(super) fn parse(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
 /// What the words of a `--bg` launch ask for.
 #[derive(Default)]
 struct Reading {
+    /// The first `--bg` or `--background`.
+    spelled: Option<&'static str>,
+    /// Whether `--print` is among them, and whether the root answers them: help or the version.
+    print: bool,
+    root: bool,
     /// The last `-w` or `--worktree`, with its name.
     worktree: Vec<String>,
     /// The other options in the order given, each value after its option's name, and a word that
@@ -249,8 +249,17 @@ impl Reading {
                 continue;
             }
             match word {
-                "--bg" | "--background" => {}
-                "--session-id" if words.next().is_some() => read.session_id = true,
+                "--bg" => {
+                    read.spelled.get_or_insert("--bg");
+                }
+                "--background" => {
+                    read.spelled.get_or_insert("--background");
+                }
+                "-p" | "--print" => read.print = true,
+                "--help" | "-h" | "--version" | "-v" | "-V" => read.root = true,
+                _ if name == "--session-id" && joined.or_else(|| words.next()).is_some() => {
+                    read.session_id = true;
+                }
                 "--resume" | "-r"
                     if read.resume.is_none()
                         && (words.peek())
@@ -258,13 +267,25 @@ impl Reading {
                 {
                     read.resume = words.next().map(str::to_owned);
                 }
+                _ if name == "--resume"
+                    && read.resume.is_none()
+                    && joined.is_some_and(|value| !value.is_empty()) =>
+                {
+                    read.resume = joined.map(str::to_owned);
+                }
                 "--fork-session" => read.fork = true,
                 "-w" | "--worktree" => {
                     read.worktree = vec![word.to_owned()];
                     read.worktree.extend(super::worktree_name(&mut words));
                 }
+                _ if name == "--worktree" => {
+                    read.worktree = vec![name.to_owned()];
+                    let given = joined.filter(|given| !given.is_empty());
+                    read.worktree.extend(given.map(str::to_owned));
+                }
                 flag if FLAGS.contains(&flag) => read.options.push(flag.to_owned()),
-                option if super::is_unknown_option(option) => {
+                // The reference runs a command with `--exec`, which its parser has no option for.
+                option if name != "--exec" && super::is_unknown_option(option) => {
                     unknown.get_or_insert_with(|| super::unknown_option(option));
                     read.options.push(option.to_owned());
                 }
@@ -897,7 +918,11 @@ fn agents_options(rest: &[&str]) -> Result<Invocation, UsageError> {
                     _ => options.extend([name, value].map(str::to_owned)),
                 }
             }
+            // Help asked for after it is given all the same.
             option if option.len() > 1 && option.starts_with('-') => {
+                if words.any(|word| matches!(*word, "--help" | "-h")) {
+                    return Ok(Invocation::AgentsHelp);
+                }
                 let names = (AGENTS_VALUES.iter().copied())
                     .map(|signature| signature.split(' ').next().unwrap_or_default())
                     .chain(AGENTS_FLAGS.iter().copied())
@@ -1611,6 +1636,72 @@ mod tests {
         }
     }
 
+    /// bg-launch-values-piped.json, `bg-as-value`, `beside` and `values`: a word that is another
+    /// option's value is no option itself, `=` joins a value to the Session's own options too, and
+    /// the last permission mode counts.
+    #[test]
+    fn an_options_value_is_no_option_of_the_launch() {
+        let launch = |args: &[&str]| match parsed(args) {
+            Some(Invocation::Background {
+                print: false,
+                prompt: Some(prompt),
+                session_id,
+                options,
+                resume,
+                lacks: None,
+                ..
+            }) if prompt == "x" => Some((options.join(" "), resume, session_id)),
+            Some(_) => panic!("{args:?} is another launch"),
+            None => None,
+        };
+        for args in [
+            ["--model", "--bg", "x"],
+            ["--model", "--background", "x"],
+            ["--append-system-prompt", "--bg", "x"],
+            ["--allowedTools", "--bg", "x"],
+        ] {
+            assert_eq!(launch(&args), None, "{args:?}");
+        }
+        for (args, options) in [
+            (
+                &["--bg", "--model", "--bg", "x"][..],
+                "--launched --model --bg",
+            ),
+            (
+                &["--bg", "--append-system-prompt", "-p", "x"],
+                "--launched --append-system-prompt -p",
+            ),
+            (
+                &["--bg", "--append-system-prompt", "--help", "x"],
+                "--launched --append-system-prompt --help",
+            ),
+            (&["--bg", "--worktree=tree", "x"], "--worktree tree"),
+            (
+                &[
+                    "--bg",
+                    "--permission-mode",
+                    "bypassPermissions",
+                    "--permission-mode",
+                    "default",
+                    "x",
+                ],
+                "--permission-mode default",
+            ),
+        ] {
+            let taken = Some((options.to_owned(), None, false));
+            assert_eq!(launch(args), taken, "{args:?}");
+        }
+        let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+        assert_eq!(
+            launch(&["--bg", &format!("--session-id={id}"), "x"]),
+            Some((String::new(), None, true))
+        );
+        assert_eq!(
+            launch(&["--bg", &format!("--resume={id}"), "x"]),
+            Some((String::new(), Some(id.to_owned()), false))
+        );
+    }
+
     /// The Session's process of a `--bg` launch with options: its shell takes them, in the
     /// worktree before their mark, and one the parser refuses ends it with the parser's words.
     #[test]
@@ -2147,6 +2238,9 @@ mod tests {
             (&["--bg", "--resume"][..], "--resume"),
             (&["--bg", "--resume", "-w"], "--resume"),
             (&["--bg", "--resume", ""], "--resume"),
+            (&["--bg", "--resume="], "--resume"),
+            (&["--bg", "--exec", "echo blo"], "--exec"),
+            (&["--bg", "--exec=echo blo"], "--exec"),
             (&["--bg", "--resume", "a", "--resume", "b"], "--resume"),
             (&["--bg", "--resume", "a", "-w"], "-w with --resume"),
             (

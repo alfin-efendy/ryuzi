@@ -386,6 +386,8 @@ fn an_option_ryuzi_lacks_ends_the_launch_with_its_name() {
         (&["--verbose"], "--verbose"),
         (&["--continue"], "--continue"),
         (&["--fork-session"], "--fork-session"),
+        (&["--exec", "echo blo"], "--exec"),
+        (&["--exec=echo blo"], "--exec"),
         (&["--permission-mode", "auto"], "--permission-mode"),
         (
             &[
@@ -557,9 +559,9 @@ fn usage(argv: &[&str], recorded: &Value) -> String {
     kept
 }
 
-/// AC5 against `help` and `helpOff`: `--help` and `-h` of the six commands, and of `kill`, print
-/// the usage on stdout and start no service. With the view off only `agents`, whose options are
-/// read first, prints it.
+/// AC5 against `help`, `helpOff` and `help-unknown`: `--help` and `-h` of the six commands, and
+/// of `kill`, print the usage on stdout and start no service. With the view off only `agents`,
+/// whose options are read first, prints it; an unknown one before `--help` does not count.
 #[test]
 fn help_of_each_background_command_prints_its_usage() {
     let recording = recorded(OPTIONS);
@@ -568,28 +570,32 @@ fn help_of_each_background_command_prints_its_usage() {
     let mock = probe.mock();
     let before = probe.entries();
     let mut replayed = std::collections::BTreeSet::new();
+    let unknown = recorded_launch(&recorded(VALUES), "help-unknown", "unknown");
+    let mut asked = vec![(&unknown, false)];
     for (case, off) in [("help", false), ("helpOff", true)] {
-        for expected in recording["expected"][case].as_array().unwrap() {
-            let argv = words(&expected["argv"]);
-            let mut command = probe.command(&probe.workspace, &argv, &mock);
-            if off {
-                command.env("RYUZI_DISABLE_AGENT_VIEW", "1");
-            }
-            let run = run(command);
-            assert_eq!(
-                run.stdout,
-                usage(&argv, &expected["stdoutUtf8"]),
-                "{argv:?}"
-            );
-            let said = ryuzi(&expected["stderrUtf8"]).replace("CLAUDE_CODE_", "RYUZI_");
-            assert_eq!(run.stderr, said, "{argv:?}");
-            assert_eq!(
-                run.status.code().map(i64::from),
-                expected["exitCode"].as_i64(),
-                "{argv:?}"
-            );
-            replayed.insert(argv[0].to_owned());
+        let rows = recording["expected"][case].as_array().unwrap();
+        asked.extend(rows.iter().map(|expected| (expected, off)));
+    }
+    for (expected, off) in asked {
+        let argv = words(&expected["argv"]);
+        let mut command = probe.command(&probe.workspace, &argv, &mock);
+        if off {
+            command.env("RYUZI_DISABLE_AGENT_VIEW", "1");
         }
+        let run = run(command);
+        assert_eq!(
+            run.stdout,
+            usage(&argv, &expected["stdoutUtf8"]),
+            "{argv:?}"
+        );
+        let said = ryuzi(&expected["stderrUtf8"]).replace("CLAUDE_CODE_", "RYUZI_");
+        assert_eq!(run.stderr, said, "{argv:?}");
+        assert_eq!(
+            run.status.code().map(i64::from),
+            expected["exitCode"].as_i64(),
+            "{argv:?}"
+        );
+        replayed.insert(argv[0].to_owned());
     }
     assert_eq!(
         replayed.into_iter().collect::<Vec<_>>(),
