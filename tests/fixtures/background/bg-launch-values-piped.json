@@ -2,7 +2,7 @@
   "case": "bg-launch-values-piped",
   "family": "F12",
   "status": "characterized",
-  "evidenceId": "f12-92-review/home/run-1; f12-92-review/repository/run-1; f12-92-review/sentence-tools-first/run-1; f12-92-review/sentence-tools/run-1; f12-92-review/sentence-other-first/run-1; f12-92-review/sentence-other/run-1; f12-92-review/sentence-more/run-1; f12-92-review/values/run-1; f12-92-review/beside/run-1; f12-92-review/bg-as-value/run-1; f12-92-review/help-unknown/run-1",
+  "evidenceId": "f12-92-review/home/run-1; f12-92-review/repository/run-1; f12-92-review/sentence-tools-first/run-1; f12-92-review/sentence-tools/run-1; f12-92-review/sentence-other-first/run-1; f12-92-review/sentence-other/run-1; f12-92-review/sentence-more/run-1; f12-92-review/values/run-1; f12-92-review/beside/run-1; f12-92-review/agent-append/run-1; f12-92-review/bg-as-value/run-1; f12-92-review/help-unknown/run-1",
   "platform": "Windows",
   "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
   "host": "Piped, as bg-launch-options-piped.json: stdin a pipe closed at once, stdout and stderr pipes, each launch in a hidden console and a kill-on-close job of its own (driver/f12_92_review.py, written here by driver/f12_92_review_fixture.py).",
@@ -18,7 +18,7 @@
     "Write a test for Bash"
   ],
   "stdinUtf8": "",
-  "summary": "What `--bg` makes of values that need care. An added folder may be named from the home folder with `~`: the launch checks the trust of the folder the Session would take, and keeps it as an absolute path; one inside a repository is named with it. In a launch without a prompt, a sentence among several values of a list of tools ends the launch before anything is granted, and so do single words after its first value that are no tools; one that --add-dir or --mcp-config takes last is only noted, and the Session waits idle. That refusal comes before an added folder's, and both before the consent to bypassing permissions and an unknown option. A value that starts like a short option stays whole, `=` joins a value to --session-id and --worktree too, and the last of two permission modes counts for the consent. A `--bg`, `-p` or `--help` that is another option's value is no option.",
+  "summary": "What `--bg` makes of values that need care. An added folder may be named from the home folder with `~`: the launch checks the trust of the folder the Session would take, and keeps it as an absolute path; one inside a repository is named with it. In a launch without a prompt, a sentence among several values of a list of tools ends the launch before anything is granted, and so do single words after its first value that are no tools; one that --add-dir or --mcp-config takes last is only noted, and the Session waits idle. That refusal comes before an added folder's, and both before the consent to bypassing permissions and an unknown option. A value that starts like a short option stays whole, `=` joins a value to --session-id and --worktree too, and the last of two permission modes counts for the consent. A `--bg`, `-p` or `--help` that is another option's value is no option. An agent and an appended system prompt both reach the request.",
   "expected": {
     "launches": [
       {
@@ -1687,6 +1687,107 @@
         },
         "footerMode": null,
         "firstRequest": null
+      },
+      {
+        "case": "agent-append",
+        "label": "both",
+        "argv": [
+          "--bg",
+          "--agent",
+          "blo-reviewer",
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--agent",
+          "blo-reviewer",
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--agent",
+          "blo-reviewer",
+          "--append-system-prompt",
+          "BLO_APPENDED_TEXT",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "blo-reviewer",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": true,
+          "tools": [
+            "Read",
+            "DeferredToolPlaceholder",
+            "Grep"
+          ],
+          "prompt": "BLO_PROMPT",
+          "extraFolders": [],
+          "appendedLine": "BLO_APPENDED_TEXT"
+        }
+      },
+      {
+        "case": "agent-append",
+        "label": "agent",
+        "argv": [
+          "--bg",
+          "--agent",
+          "blo-reviewer",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--agent",
+          "blo-reviewer",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--agent",
+          "blo-reviewer",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "blo-reviewer",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "agentInstructionInSystem": true,
+          "tools": [
+            "Read",
+            "DeferredToolPlaceholder",
+            "Grep"
+          ],
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
       },
       {
         "case": "bg-as-value",
