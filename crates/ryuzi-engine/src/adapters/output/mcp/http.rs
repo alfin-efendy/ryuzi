@@ -158,6 +158,8 @@ pub enum Fault {
     InsufficientScope(String),
     Status(u16),
     ServerError(String),
+    /// The legacy transport's POST was refused, with its status and body.
+    NotAccepted(u16, String),
     SessionExpired,
     Malformed,
     Dropped,
@@ -653,6 +655,13 @@ impl Session {
         Some(uri.path_and_query()?.to_string())
     }
 
+    /// What a failed call quotes of the server's answer: the recordings quote the whole small
+    /// body. Larger sizes are unmeasured, so quote at most the first 2,000 characters.
+    fn quote(&self, bytes: &[u8]) -> String {
+        let body = self.clean(&String::from_utf8_lossy(bytes));
+        body.chars().take(2000).collect()
+    }
+
     fn discovery_body(
         &mut self,
         mut connection: Persistent,
@@ -940,12 +949,14 @@ impl Session {
                     Fault::from(error)
                 }
             })?;
-        // Legacy POSTs only acknowledge delivery. In particular, do not run
-        // Streamable HTTP sign-in discovery or retries on this endpoint.
-        if self.config.legacy && status != 202 {
-            self.failed = true;
-            self.stream = None;
-            return Err(Fault::Status(status));
+        // A legacy POST only delivers its message, which any 2xx acknowledges. A refused one
+        // fails its own call alone and leaves the stream to the others
+        // (fixtures/background/mcp-move-trouble-print.json, sse-refused and sse-ack-200). In
+        // particular, do not run Streamable HTTP sign-in discovery or retries on this endpoint.
+        if self.config.legacy && !(200..300).contains(&status) {
+            let body = self.discovery_body(connection, &headers);
+            let body = self.quote(&body.unwrap_or_default());
+            return Err(Fault::NotAccepted(status, body));
         }
         let header = |name: &str| header(&headers, name);
         let probe =
@@ -998,8 +1009,7 @@ impl Session {
                     self.clean(&message).chars().take(2000).collect(),
                 ));
             }
-            let body = self.clean(&String::from_utf8_lossy(&bytes));
-            return Err(Fault::Forbidden(body.chars().take(2000).collect()));
+            return Err(Fault::Forbidden(self.quote(&bytes)));
         }
         if matches!(status, 401 | 403) {
             self.failed = true;
@@ -1084,11 +1094,7 @@ impl Session {
             return Err(Fault::SessionExpired);
         }
         if status == 500 {
-            let body = String::from_utf8_lossy(&bytes);
-            // The recording quotes the whole small body. Larger sizes are
-            // unmeasured, so quote at most the first 2,000 characters.
-            let quote = self.clean(&body).chars().take(2000).collect();
-            return Err(Fault::ServerError(quote));
+            return Err(Fault::ServerError(self.quote(&bytes)));
         }
         if !(200..300).contains(&status) {
             return Err(Fault::Status(status));
@@ -1181,9 +1187,10 @@ impl Session {
         }
     }
 
-    /// Whether the session still serves calls: not failed by a 401 or 403 or a reconnect.
+    /// Whether the session still serves calls: not failed by a 401 or 403 or a reconnect, nor by
+    /// the end of the stream on which the legacy transport's answers come.
     fn live(&self) -> bool {
-        !self.failed
+        !self.failed && self.answers.ended().is_none()
     }
 
     fn close(&mut self) {
@@ -1465,7 +1472,7 @@ impl Protocol<Session> {
         tool_use_id: &str,
     ) -> Result<CallResult, Error> {
         let server = self.io.name.clone();
-        if self.io.failed {
+        if !self.io.live() {
             return Err(Error::Failed(format!("MCP server {server:?} failed")));
         }
         let mut result = self.call_tool(name, &arguments, tool_use_id, None);
@@ -1494,6 +1501,9 @@ impl Protocol<Session> {
                 }
                 return Ok(result);
             }
+            Err(Error::Http(_)) if self.io.answers.ended().is_some() => {
+                return Err(Error::Failed(format!("MCP server {server:?} stream failed")));
+            }
             Err(Error::Http(Fault::Timeout)) => {
                 // A timed-out send already dropped its SSE response socket, all that a server
                 // without a limit of its own is told (mcp-move-servers-120x40.json, http-default).
@@ -1510,6 +1520,7 @@ impl Protocol<Session> {
             Err(Error::Http(Fault::Dropped)) =>
                 "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()".into(),
             Err(Error::Http(Fault::ServerError(body) | Fault::Forbidden(body))) => format!("Error POSTing to endpoint: {body}"),
+            Err(Error::Http(Fault::NotAccepted(status, body))) => format!("Error POSTing to endpoint (HTTP {status}): {body}"),
             Err(Error::Http(Fault::InsufficientScope(message))) => message,
             Err(Error::Http(Fault::Status(status))) => {
                 return Err(Error::Failed(format!("MCP server {server:?} failed with HTTP {status}")));
@@ -1518,11 +1529,8 @@ impl Protocol<Session> {
                 return Err(Error::Failed(format!("MCP server {server:?} session expired (HTTP 404)")));
             }
             Err(Error::Rpc(_)) => return Err(Error::Failed(format!("MCP server {server:?} returned a JSON-RPC error"))),
-            Err(_) if self.io.config.legacy => {
-                self.io.stream = None;
-                self.io.failed = true;
-                return Err(Error::Failed(format!("MCP server {server:?} stream failed")));
-            }
+            // The stream stays, for the calls beside this one.
+            Err(error) if self.io.config.legacy => return Err(error),
             Err(_) => {
                 self.reconnect();
                 self.io.relist = true;
@@ -2336,7 +2344,7 @@ mod tests {
 
     const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
 
-    /// What the list-change server answers to one POSTed message.
+    /// What the scripted server answers to one POSTed message.
     enum Reply {
         /// The answer, with the session ID it gives.
         Json(Value, Option<String>),
@@ -2345,16 +2353,18 @@ mod tests {
         NotFound,
         /// No answer while the client keeps the connection.
         Hold,
-        /// This status with an empty body.
+        /// This status with the body `refused`.
         Status(u16),
+        /// Accepted, with the answer on every open stream: the legacy transport.
+        Streamed(Value),
     }
 
     type Answer = dyn Fn(&Value, Option<&str>) -> Reply + Send + Sync;
 
     /// A loopback MCP server with one thread per connection: `answer` answers each POST from its
     /// message and mcp-session-id, and each GET opens a stream that stays until the client ends
-    /// it, with a notification at once when `greeting`. Dropping it stops its accept thread and
-    /// closes every socket it accepted, which ends each connection's thread.
+    /// it. Dropping it stops its accept thread and closes every socket it accepted, which ends
+    /// each connection's thread.
     struct Streams {
         url: String,
         posts: Arc<std::sync::Mutex<Vec<Value>>>,
@@ -2365,7 +2375,14 @@ mod tests {
     }
 
     impl Streams {
+        /// With a list change at once on each stream that opens, when `greeting`.
         fn start(greeting: bool, answer: Box<Answer>) -> Self {
+            let events = format!("data: {LIST_CHANGED}\n\n");
+            Self::opening(events.repeat(greeting.into()), answer)
+        }
+
+        /// With `events` at once on each stream that opens.
+        fn opening(events: String, answer: Box<Answer>) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/mcp", listener.local_addr().unwrap());
             let mut server = Self {
@@ -2388,14 +2405,21 @@ mod tests {
                         lock(&sockets).push(socket);
                     }
                     let (posts, streams, answer) = (posts.clone(), streams.clone(), answer.clone());
-                    thread::spawn(move || serve(socket, greeting, &posts, &streams, &*answer));
+                    let events = events.clone();
+                    thread::spawn(move || serve(socket, &events, &posts, &streams, &*answer));
                 }
             }));
             server
         }
 
+        /// A configuration with a limit of a call that no test waits for, instead of the short
+        /// one for the head of its response.
         fn config(&self) -> Config {
-            let entry = json!({"type":"http","url":self.url});
+            self.config_of(json!({"type":"http","timeout":30_000}))
+        }
+
+        fn config_of(&self, mut entry: Value) -> Config {
+            entry["url"] = json!(self.url);
             let EntryConfig::Http(config) = Config::parse("peer", &entry).unwrap() else {
                 unreachable!()
             };
@@ -2448,9 +2472,16 @@ mod tests {
         }
     }
 
+    /// Writes `message` to every open stream.
+    fn tell(streams: &std::sync::Mutex<Vec<TcpStream>>, message: &Value) {
+        for stream in lock(streams).iter_mut() {
+            write!(stream, "event: message\ndata: {message}\n\n").unwrap();
+        }
+    }
+
     fn serve(
         socket: TcpStream,
-        greeting: bool,
+        events: &str,
         posts: &std::sync::Mutex<Vec<Value>>,
         streams: &std::sync::Mutex<Vec<TcpStream>>,
         answer: &Answer,
@@ -2471,11 +2502,8 @@ mod tests {
                 // Listed before the client can read the head, and written whole before another
                 // write to the stream.
                 let mut streams = lock(streams);
-                let mut open =
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n".to_owned();
-                if greeting {
-                    open.push_str(&format!("data: {LIST_CHANGED}\n\n"));
-                }
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+                let open = format!("{head}{events}");
                 if writer.write_all(open.as_bytes()).is_err() {
                     return;
                 }
@@ -2514,7 +2542,14 @@ mod tests {
                     while reader.read(&mut [0]).is_ok_and(|read| read > 0) {}
                     return;
                 }
-                Reply::Status(code) => (format!("{code} Refused"), String::new(), String::new()),
+                Reply::Status(code) => {
+                    let body = "refused".to_owned();
+                    (format!("{code} Refused"), String::new(), body)
+                }
+                Reply::Streamed(answer) => {
+                    tell(streams, &answer);
+                    ("202 Accepted".into(), String::new(), String::new())
+                }
             };
             let head = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n",
@@ -2949,6 +2984,7 @@ mod tests {
                 false => own.cancel(),
             }
             assert_eq!(text(&stopped), Err("MCP call cancelled".to_owned()));
+            wait(|| modern || !sent(&server, "notifications/cancelled").is_empty());
             let told = sent(&server, "notifications/cancelled");
             let told: Vec<_> = told.iter().map(|told| &told["params"]).collect();
             match modern {
@@ -3025,98 +3061,117 @@ mod tests {
         assert_eq!(next.unwrap_err().kind(), io::ErrorKind::WouldBlock);
     }
 
+    /// A server of the legacy transport, whose answers come on its one stream, with the Peer
+    /// connected to it. `answer` answers what follows the handshake.
+    fn legacy(answer: impl Fn(&Value) -> Reply + Send + Sync + 'static) -> (Streams, Peer) {
+        let server = Streams::opening(
+            "event: endpoint
+data: /mcp
+
+"
+            .into(),
+            Box::new(move |message, _| match message["method"].as_str() {
+                Some("tools/call" | "notifications/cancelled") => answer(message),
+                _ => match standard(message, "", &["echo"]).unwrap() {
+                    Reply::Json(answer, _) => Reply::Streamed(answer),
+                    accepted => accepted,
+                },
+            }),
+        );
+        let config = server.config_of(json!({"type":"sse"}));
+        let (peer, _) = connect("peer".into(), config, &mut BTreeMap::new()).unwrap();
+        (server, peer)
+    }
+
+    /// Starts the call `id` with its ID as its text, and gives where its answer comes with the
+    /// request the server got.
+    fn start_sent(
+        server: &Streams,
+        peer: &mut Peer,
+        id: &str,
+        cancel: &Cancel,
+    ) -> (std::sync::mpsc::Receiver<Called>, Value) {
+        let before = sent(server, "tools/call").len();
+        let started = start(peer, (id, id), cancel);
+        wait(|| sent(server, "tools/call").len() > before);
+        (started, sent(server, "tools/call").pop().unwrap())
+    }
+
     /// mcp-move-servers-print.json, sse and sse-beside, and the shell's sse-stop: calls over the
     /// legacy transport wait beside each other for their answers on its one stream, one is
-    /// stopped alone, and the end of the stream fails every call that waits.
+    /// stopped alone, and the end of the stream, closed or reset, fails every call that waits.
+    /// No later call is sent, as its answer could not come.
     #[test]
     fn calls_over_a_legacy_stream_wait_beside_each_other() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
-        let (forward, posts) = std::sync::mpsc::channel::<Value>();
-        let (opened, stream) = std::sync::mpsc::channel::<TcpStream>();
-        let accepting = thread::spawn(move || {
-            let mut stream = accept(&listener);
-            let mut head = String::new();
-            while !head.ends_with("\r\n\r\n") {
-                stream.read_line(&mut head).unwrap();
+        for reset in [false, true] {
+            let (server, mut peer) = legacy(|_| Reply::Accepted);
+            let (own, other) = (Cancel::default(), Cancel::default());
+            let first = start_sent(&server, &mut peer, "t1", &other);
+            let second = start_sent(&server, &mut peer, "t2", &other);
+            let stopped = start_sent(&server, &mut peer, "t3", &own);
+            let last = start_sent(&server, &mut peer, "t4", &other);
+            for (started, message) in [&second, &first] {
+                let (text_of, answer) = echoed(message);
+                tell(&server.streams, &answer);
+                assert_eq!(text(started), Ok(json!(format!("ECHO:{text_of}"))));
             }
-            assert!(head.starts_with("GET /mcp "));
-            let open = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n\
-                        event: endpoint\ndata: /mcp\n\n";
-            stream.get_mut().write_all(open.as_bytes()).unwrap();
-            opened.send(stream.into_inner()).unwrap();
-            let end = Instant::now() + Duration::from_secs(15);
-            while Instant::now() < end {
-                let Ok((socket, _)) = listener.accept() else {
-                    thread::sleep(Duration::from_millis(5));
-                    continue;
-                };
-                socket.set_nonblocking(false).unwrap();
-                let forward = forward.clone();
-                thread::spawn(move || {
-                    let mut socket = BufReader::new(socket);
-                    while socket.fill_buf().is_ok_and(|buffer| !buffer.is_empty()) {
-                        let (_, message) = read_post(&mut socket);
-                        let accepted = "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n";
-                        if message["method"] == "stop" {
-                            return;
-                        }
-                        socket.get_mut().write_all(accepted.as_bytes()).unwrap();
-                        let _ = forward.send(message);
-                    }
-                });
+            own.stop();
+            assert_eq!(text(&stopped.0), Err("MCP call cancelled".to_owned()));
+            wait(|| sent(&server, "notifications/cancelled").len() == 1);
+            let told = &sent(&server, "notifications/cancelled")[0]["params"];
+            assert_eq!(told["requestId"], stopped.1["id"]);
+            assert!(last.0.try_recv().is_err(), "the last call goes on");
+            let beside = start_sent(&server, &mut peer, "t5", &other);
+            if reset {
+                protocol(&peer).io.answers.end(Fault::Dropped);
+            } else {
+                let stream = lock(&server.streams).pop().unwrap();
+                stream.shutdown(std::net::Shutdown::Both).unwrap();
             }
+            for started in [&last.0, &beside.0] {
+                let failed = text(started).unwrap_err();
+                assert_eq!(failed, "MCP server \"peer\" stream failed");
+            }
+            let later = start(&mut peer, ("t6", "t6"), &other);
+            assert_eq!(text(&later), Err("MCP server \"peer\" failed".to_owned()));
+            assert_eq!(sent(&server, "tools/call").len(), 5);
+        }
+    }
+
+    /// mcp-move-trouble-print.json, sse-refused, sse-refused-403, sse-refused-404 and
+    /// sse-ack-200: a POST that a legacy server refuses fails its own call alone, whatever its
+    /// status, and any 2xx takes one. The stream stays, so the call that waits beside them and
+    /// the one after them are answered. A cancellation that is refused and an answer without
+    /// content leave it alone too.
+    #[test]
+    fn a_call_over_a_legacy_stream_fails_alone() {
+        let (server, mut peer) = legacy(|message| match message["method"].as_str() {
+            Some("tools/call") => match echoed(message).0.parse() {
+                Ok(status) => Reply::Status(status),
+                Err(_) => Reply::Accepted,
+            },
+            _ => Reply::Status(500),
         });
-        let config = Config::parse("peer", &json!({"type":"sse","url":url})).unwrap();
-        let EntryConfig::Http(config) = config else {
-            unreachable!()
-        };
-        let connecting =
-            thread::spawn(move || connect("peer".into(), config, &mut BTreeMap::new()).unwrap());
-        let limit = Duration::from_secs(5);
-        let mut stream = stream.recv_timeout(limit).unwrap();
-        let mut answer = |message: &Value, result: Value| {
-            let answer = json!({"jsonrpc":"2.0","id":message["id"],"result":result});
-            write!(stream, "event: message\ndata: {answer}\n\n").unwrap();
-        };
-        let next = |method: &str| {
-            let message = posts.recv_timeout(limit).expect("a message");
-            assert_eq!(message["method"], method);
-            message
-        };
-        answer(
-            &next("initialize"),
-            json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},
-                "serverInfo":{"name":"peer","version":"1"}}),
-        );
-        next("notifications/initialized");
-        let tools = json!({"tools":[{"name":"echo","inputSchema":{}}]});
-        answer(&next("tools/list"), tools);
-        let (mut peer, _) = connecting.join().unwrap();
-        let (own, other) = (Cancel::default(), Cancel::default());
-        let mut calls = Vec::new();
-        for (id, cancel) in [("t1", &other), ("t2", &other), ("t3", &own), ("t4", &other)] {
-            let started = start(&mut peer, (id, id), cancel);
-            calls.push((started, next("tools/call")));
+        let cancel = Cancel::default();
+        let waiting = start_sent(&server, &mut peer, "waiting", &cancel);
+        for status in ["500", "404", "403", "401"] {
+            let refused = start(&mut peer, (status, status), &cancel);
+            let why = format!("Error POSTing to endpoint (HTTP {status}): refused");
+            assert_eq!(text(&refused), Ok(json!(why)));
         }
-        for (started, message) in [&calls[1], &calls[0]] {
-            let (text_of, echo) = echoed(message);
-            answer(message, echo["result"].clone());
-            assert_eq!(text(started), Ok(json!(format!("ECHO:{text_of}"))));
-        }
+        let own = Cancel::default();
+        let stopped = start_sent(&server, &mut peer, "stopped", &own);
         own.stop();
-        let told = next("notifications/cancelled");
-        assert_eq!(told["params"]["requestId"], calls[2].1["id"]);
-        assert_eq!(text(&calls[2].0), Err("MCP call cancelled".to_owned()));
-        assert!(calls[3].0.try_recv().is_err(), "the last call goes on");
-        let started = start(&mut peer, ("t5", "t5"), &other);
-        next("tools/call");
-        stream.shutdown(std::net::Shutdown::Both).unwrap();
-        for started in [&calls[3].0, &started] {
-            let failed = text(started).unwrap_err();
-            assert_eq!(failed, "MCP server \"peer\" stream failed");
+        assert_eq!(text(&stopped.0), Err("MCP call cancelled".to_owned()));
+        wait(|| sent(&server, "notifications/cancelled").len() == 1);
+        let (empty, message) = start_sent(&server, &mut peer, "empty", &cancel);
+        let answer = json!({"jsonrpc":"2.0","id":message["id"],"result":{}});
+        tell(&server.streams, &answer);
+        assert_eq!(text(&empty), Err("Missing tool result content".to_owned()));
+        for (started, message) in [start_sent(&server, &mut peer, "200", &cancel), waiting] {
+            let (text_of, answer) = echoed(&message);
+            tell(&server.streams, &answer);
+            assert_eq!(text(&started), Ok(json!(format!("ECHO:{text_of}"))));
         }
-        drop(accepting);
     }
 }

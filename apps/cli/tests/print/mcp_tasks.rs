@@ -1,7 +1,8 @@
 //! A tool server's long call in print mode (F12 R36), with the packaged binary against the mock
 //! Provider and tools/mcp-peer, replayed against the comparator's recordings
 //! fixtures/background/bg-mcp-task-print.json and, for servers over HTTP and for calls that go
-//! beside a moved one, mcp-move-servers-print.json. The recordings' peer answers
+//! beside a moved one, mcp-move-servers-print.json and, where one of them fails,
+//! mcp-move-trouble-print.json. The recordings' peer answers
 //! `slow done: <text>` six seconds after the call; tools/mcp-peer lists its echo tool as `slow`
 //! and answers `echo: <text>`, for a call that stays in the foreground as late
 //! (`--fault 1=slow:6000`), and for one that moves once the results of the recorded calls have
@@ -34,11 +35,12 @@ id=$(grep -o 'background as task k[a-z0-9]*' "$(cygpath -u "$transcript")" | tai
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"task_id":"%s"}}}' "$id"
 "#;
 
-/// The recorded case `name`, of either recording.
+/// The recorded case `name`, of any of the recordings.
 fn case(name: &str) -> Value {
     let recordings = [
         include_str!("../../../../tests/fixtures/background/bg-mcp-task-print.json"),
         include_str!("../../../../tests/fixtures/background/mcp-move-servers-print.json"),
+        include_str!("../../../../tests/fixtures/background/mcp-move-trouble-print.json"),
     ];
     let found = recordings.iter().find_map(|recording| {
         let recording: Value = serde_json::from_str(recording).unwrap();
@@ -575,6 +577,27 @@ fn a_call_to_an_http_server_goes_beside_a_moved_one() {
         let quick = case["queue"][1]["queuedToolUse"]["id"].as_str().unwrap();
         check_answered(&run, 2, quick, "echo: two");
     }
+}
+
+/// sse-refused: a call whose POST the legacy server refuses fails alone. The stream stays, so the
+/// next call is answered on it, and so is the moved one.
+#[test]
+fn a_refused_legacy_call_fails_beside_a_moved_one() {
+    let mut peer = vec!["--list-names", "slow,refuse,quick"];
+    peer.extend(HELD);
+    peer.extend(["--fault", "2=status:500", "--fault", "3=free"]);
+    let run = replay("sse-refused", &peer, None, json!([]), None);
+    let case = case("sse-refused");
+    check_moved(&run, &case, "completed", "echo: one");
+    let recorded = &case["expect"]["stdout"]["userRecords"][1];
+    let refused = &run.user_record("toolu_ra_2")["message"]["content"][0];
+    assert_eq!(refused["is_error"], recorded["is_error"]);
+    let why = recorded["content"].as_str().unwrap();
+    assert_eq!(
+        refused["content"],
+        why.replace("refused", "mcp-peer status 500")
+    );
+    check_answered(&run, 3, "toolu_ra_3", "echo: three");
 }
 
 /// stdio-beside: a call to the same stdio server is sent at once and answered while the moved one
