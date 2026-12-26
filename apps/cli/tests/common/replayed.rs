@@ -7,12 +7,14 @@ use crate::common;
 use crate::common::json::Json;
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use crate::common::shell::{
-    exit_by_ctrl_c_twice, keys, raw, row, sleep, text, wait_for, wait_gone, Capture, Probe, Step,
-    PRODUCT, VERSION,
+    acting, exit_by_ctrl_c_twice, keys, raw, row, sleep, text, wait_for, wait_gone, Capture, Probe,
+    Step, PRODUCT, VERSION,
 };
 
 const MODEL: &str = "claude-opus-5-5";
 const DETAILED: &str = "Showing detailed transcript";
+/// The last words of the /resume picker: a key read before its frame is whole is dropped.
+const PICKER_END: &str = "rename · Esc to close";
 
 fn input(name: &str, path: &std::path::Path) -> (&'static str, serde_json::Value) {
     let lines = |count: usize| -> String { (0..count).map(|i| format!("line {i:02}\n")).collect() };
@@ -100,17 +102,22 @@ fn hidden_count(row: &str) -> &str {
 /// The rows a screen is compared by: from the file result's row, or the focus view's summary, to
 /// the rule above the composer or above the detailed transcript's footer, wherever the header and
 /// a renderer's notice put it. Of a screen scrolled past that row, every row up to there.
-fn body(rows: &[String]) -> Vec<String> {
+fn compared(rows: &[String]) -> impl Iterator<Item = &String> {
     let start = rows.iter().position(|row| {
         ["● Write(", "● Update(", "  Edited "]
             .iter()
             .any(|title| row.starts_with(title))
     });
     let from = start.unwrap_or(0);
-    let mut body: Vec<String> = rows[from..]
+    rows[from..]
         .iter()
         .take_while(|row| !row.starts_with("────"))
         .take(if start.is_some() { 40 } else { 34 })
+}
+
+/// The [`compared`] rows, of those that [`varies`] only what is compared of them.
+fn body(rows: &[String]) -> Vec<String> {
+    let mut body: Vec<String> = compared(rows)
         .map(|row| match varies(row) {
             true => hidden_count(row).to_owned(),
             false => row.clone(),
@@ -122,11 +129,38 @@ fn body(rows: &[String]) -> Vec<String> {
     body
 }
 
+/// The [`compared`] rows as they are drawn in `home`, each run of them between two that
+/// [`varies`] as the text a wait matches, up to its last row's end. The blank rows below the last
+/// one are part of it, since the rows of the screen before can still stand there, except the row
+/// above the rule, where the effort notice comes and goes.
+fn drawn(rows: &[String], home: &str) -> Vec<String> {
+    let mut rows: Vec<&String> = compared(rows).collect();
+    if rows.last().is_some_and(|row| row.is_empty() || varies(row)) {
+        rows.pop();
+    }
+    let line = |row: &&String| row.replace("<run>", home) + "\n";
+    let runs = rows.split(|row| varies(row));
+    let mut runs: Vec<String> = runs.map(|run| run.iter().map(line).collect()).collect();
+    let last = match runs.pop().expect("a run") {
+        // After the end of the row above, which varies.
+        blank if blank.trim().is_empty() => format!("\n{blank}"),
+        run => run.trim_start_matches('\n').to_owned(),
+    };
+    let others = runs.iter().filter(|run| !run.trim().is_empty());
+    others
+        .map(|run| format!("{}\n", run.trim_matches('\n')))
+        .chain([last])
+        .collect()
+}
+
 /// The steps of a recorded launch: what was written, then a wait for a row that only the screen
-/// recorded after it holds.
-fn launch_steps(case: &Json, launch: &Json) -> Vec<Step> {
+/// recorded after it holds, and for every row that screen is compared by: a snapshot of the first
+/// new row alone can show the frame half drawn.
+fn launch_steps(case: &Json, launch: &Json, home: &str) -> Vec<Step> {
+    let kind = launch["name"].str();
     let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
     let mut before = vec![String::new(); 40];
+    let mut picking = false;
     let reopens = launch["argv"].strings().iter().any(|arg| arg == "--resume");
     for step in launch["steps"].array() {
         let label = step["label"].str();
@@ -162,18 +196,22 @@ fn launch_steps(case: &Json, launch: &Json) -> Vec<Step> {
                 keys(&sent, &names.iter().map(String::as_str).collect::<Vec<_>>())
             });
         }
+        if std::mem::replace(&mut picking, label == "picker") {
+            // The transcript is drawn above the picker's last rows, which go after it.
+            steps.push(acting(wait_gone(&format!("{label}-picked"), PICKER_END)));
+        }
         let new = after.iter().map(|row| row.trim()).find(|row| {
             !row.is_empty()
                 && !varies(row)
                 && !row.contains("<run>")
                 && !before.iter().any(|old| old.contains(row))
         });
-        steps.push(if label.ends_with("-detail") {
+        let first = if label.ends_with("-detail") {
             wait_for(label, DETAILED)
         } else if label.ends_with("-back") {
             wait_gone(label, DETAILED)
         } else if label == "picker" {
-            wait_for(label, "Resume session")
+            wait_for(label, PICKER_END)
         } else if label == "start" && !reopens {
             // A new Session's first screen holds only what varies with the product.
             sleep(label, 300)
@@ -183,11 +221,33 @@ fn launch_steps(case: &Json, launch: &Json) -> Vec<Step> {
             wait_for(label, new)
         } else {
             sleep(label, 300)
-        });
+        };
+        let whole = if uncompared(kind, label) {
+            Vec::new()
+        } else {
+            drawn(&after, home)
+        };
+        match whole.split_last() {
+            Some((last, others)) => {
+                steps.push(acting(first));
+                for (i, run) in others.iter().enumerate() {
+                    steps.push(acting(wait_for(&format!("{label}-{i}"), run)));
+                }
+                steps.push(wait_for(label, last));
+            }
+            None => steps.push(first),
+        }
         before = after;
     }
     steps.extend(exit_by_ctrl_c_twice());
     steps
+}
+
+/// Whether a step's screen is left out of the comparison: the picker's, and a new Session's
+/// before its call or its /resume, which shows no result.
+fn uncompared(kind: &str, label: &str) -> bool {
+    label == "picker"
+        || matches!(kind, "live" | "slash" | "focus") && matches!(label, "start" | "focus")
 }
 
 /// The style of each cell of the transcript's rows that shows one: a character, or a painted
@@ -280,7 +340,7 @@ pub fn replay(name: &str, wanted: &[&str]) {
             &argv.iter().map(String::as_str).collect::<Vec<_>>(),
             &ws,
             (120, 40),
-            &launch_steps(case, launch),
+            &launch_steps(case, launch, &home),
             &env,
         );
         assert_eq!(capture.exit_code(), 0, "{name} {kind}");
@@ -289,10 +349,7 @@ pub fn replay(name: &str, wanted: &[&str]) {
                 break;
             }
             let label = step["label"].str();
-            // A new Session before its call, or before its /resume, shows no result.
-            let empty =
-                matches!(kind, "live" | "slash" | "focus") && matches!(label, "start" | "focus");
-            if empty || label == "picker" {
+            if uncompared(kind, label) {
                 continue;
             }
             let screen = capture.screen(label);

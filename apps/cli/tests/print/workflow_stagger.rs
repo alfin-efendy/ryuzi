@@ -405,9 +405,15 @@ fn share_a_cached_prefix(requests: &[Request]) {
     assert_eq!(last["cache_control"]["type"], "ephemeral");
 }
 
-/// How long after the first agent request the second arrived.
-fn apart(agents: &[Request]) -> u64 {
-    agents[1].at - agents[0].at
+/// How long the agent that waited for its sibling was held, in ms, as the run's own clock has it:
+/// an entry's duration leaves the hold out. When the two requests reach the mock says less, as
+/// either can be late.
+fn held(agents: &[Value]) -> u64 {
+    let ms = |entry: &Value, name: &str| entry[name].as_u64().unwrap();
+    let waited = agents.iter().map(|entry| {
+        ms(entry, "lastProgressAt") - ms(entry, "startedAt") - ms(entry, "durationMs")
+    });
+    waited.max().unwrap()
 }
 
 /// With no variable, and with one the comparator does not read as a number of at least 0, the
@@ -420,10 +426,10 @@ fn a_sibling_without_a_reply_to_wait_for_starts_after_five_seconds() {
             scope.spawn(move || {
                 let case = case(name);
                 let run = Running::start(&case, &[], &[]);
-                let agents = run.await_agents(2);
-                let after = apart(&agents);
+                run.await_agents(2);
+                let (output, requests, agents) = run.finish_with_agents();
+                let after = held(&agents);
                 assert!(after >= 4_000, "{name}: after {after} ms");
-                let (output, requests) = run.finish();
                 ends_as_recorded(&case, &output, &requests);
             });
         }
@@ -439,10 +445,10 @@ fn the_variable_sets_how_long_a_sibling_waits() {
             scope.spawn(move || {
                 let case = case(name);
                 let run = Running::start(&case, &[], &[]);
-                let agents = run.await_agents(2);
-                let after = apart(&agents);
+                run.await_agents(2);
+                let (output, requests, agents) = run.finish_with_agents();
+                let after = held(&agents);
                 assert!((least..4_500).contains(&after), "{name}: after {after} ms");
-                let (output, requests) = run.finish();
                 ends_as_recorded(&case, &output, &requests);
             });
         }
@@ -454,9 +460,10 @@ fn the_variable_sets_how_long_a_sibling_waits() {
 fn a_hold_of_zero_starts_the_siblings_together() {
     let case = case("zero");
     let run = Running::start(&case, &[], &[]);
-    let after = apart(&run.await_agents(2));
+    run.await_agents(2);
+    let (output, requests, agents) = run.finish_with_agents();
+    let after = held(&agents);
     assert!(after < 4_000, "after {after} ms");
-    let (output, requests) = run.finish();
     ends_as_recorded(&case, &output, &requests);
 }
 
@@ -474,12 +481,8 @@ fn a_waiting_sibling_starts_once_the_first_agent_is_answered() {
     ends_as_recorded(&case, &output, &requests);
     agents_as_recorded(&case, &agents);
     share_a_cached_prefix(&requests);
-    let ms = |entry: &Value, name: &str| entry[name].as_u64().unwrap();
-    // The one that waited began last, however the two calls' threads were scheduled.
-    let lasted = |entry: &&Value| ms(entry, "durationMs");
-    let held = agents.iter().min_by_key(lasted).unwrap();
-    let waited = ms(held, "lastProgressAt") - ms(held, "startedAt") - lasted(&held);
-    assert!(waited >= 2_000, "waited {waited} ms: {held}");
+    let waited = held(&agents);
+    assert!(waited >= 2_000, "waited {waited} ms: {agents:?}");
 }
 
 /// The reply's first event releases the waiting agent, not its end (gap: 71 ms after
