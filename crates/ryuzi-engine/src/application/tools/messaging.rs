@@ -630,6 +630,7 @@ impl Listed {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn inbox(&self) -> &Inbox {
         &self.inbox
     }
