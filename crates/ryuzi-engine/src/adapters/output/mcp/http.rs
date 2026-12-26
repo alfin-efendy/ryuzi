@@ -1329,10 +1329,9 @@ impl Exchange for Session {
 
     /// A call given up between two requests sends nothing more.
     fn pause(&mut self, time: Duration) -> Result<(), Error> {
-        thread::sleep(time);
-        match self.cancel.is_cancelled() {
-            true => Err(Error::Failed(CANCELLED.into())),
-            false => Ok(()),
+        match super::pause(time, &self.cancel) {
+            true => Ok(()),
+            false => Err(Error::Failed(CANCELLED.into())),
         }
     }
 
@@ -1489,7 +1488,8 @@ impl Protocol<Session> {
                 id = self.next_id - 1;
             }
         }
-        if self.io.cancel.is_cancelled() && matches!(result, Err(Error::Http(_))) {
+        if self.io.cancel.is_cancelled() && matches!(result, Err(Error::Http(_) | Error::Failed(_)))
+        {
             return Err(self.give_up(id));
         }
         let problem = match result {
@@ -2995,6 +2995,36 @@ mod tests {
             release.store(true, Ordering::SeqCst);
             assert_eq!(text(&beside), Ok(json!("ECHO:one")));
         }
+    }
+
+    /// A call over HTTP that is stopped while it waits to be made again, as its server asked, ends
+    /// there, and the server is not connected again.
+    #[test]
+    fn a_call_over_http_is_stopped_between_two_of_its_requests() {
+        let server = Streams::start(
+            false,
+            Box::new(|message, _| {
+                let result = match message["method"].as_str().unwrap() {
+                    "server/discover" => json!({"resultType":"complete",
+                        "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}),
+                    "tools/list" => json!({"resultType":"complete",
+                        "tools":[{"name":"echo","inputSchema":{}}]}),
+                    _ => json!({"resultType":"input_required","requestState":"wait"}),
+                };
+                Reply::Json(
+                    json!({"jsonrpc":"2.0","id":message["id"],"result":result}),
+                    None,
+                )
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        let own = Cancel::default();
+        let stopped = start(&mut peer, ("t1", "one"), &own);
+        // The second request has the first one's wait behind it.
+        wait(|| sent(&server, "tools/call").len() == 2);
+        own.stop();
+        assert_eq!(text(&stopped), Err("MCP call cancelled".to_owned()));
+        assert_eq!(sent(&server, "server/discover").len(), 1);
     }
 
     /// Two calls whose session expired connect again once, and each is made again in the new
