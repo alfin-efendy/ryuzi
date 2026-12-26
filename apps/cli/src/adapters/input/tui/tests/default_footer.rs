@@ -177,7 +177,7 @@ fn warning_and_exit_keys() {
     let mut focus = dialog.first_focus();
     assert!(dialog_key(&dialog, Key::CtrlC, &mut focus, &mut console).is_none());
     assert_eq!(
-        dialog.rows(WIDTH, focus, console.dialog_interrupt.is_some())[16],
+        dialog.rows(WIDTH, focus, super::super::dialogs::hinted(&console).is_some())[16],
         "  Press Ctrl-C again to exit"
     );
     for (index, screen) in ["consentDialog", "consentAcceptFocused"].iter().enumerate() {
