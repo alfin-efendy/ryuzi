@@ -10,6 +10,11 @@ fn wiring_binary_has_no_retired_slash_commands() {
     let bytes = std::fs::read(env!("CARGO_BIN_EXE_ryuzi")).unwrap();
     let mut hits = Vec::new();
     for (i, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'/') {
+        // `combo::` begins a Combo's Model ID, and the linker can put it right after a text that
+        // ends in a slash, as git's `origin/`.
+        if bytes[i..].starts_with(b"/combo::") {
+            continue;
+        }
         for name in ["/setup", "/account ", "/combo", "/test "] {
             if bytes[i..].starts_with(name.as_bytes()) {
                 hits.push((name, i));
