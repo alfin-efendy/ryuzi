@@ -548,6 +548,9 @@ fn bashes_opens_what_tasks_opens() {
         .strings()
         .iter()
         .any(|row| words(row) == bas));
+    // Ryuzi names the effort of a sub-agent's requests after its Model (ADR 0096).
+    const EFFORT: &str = " · medium effort";
+    let without_effort = |label: &str, n: usize| row(&capture, label, n).replace(EFFORT, "");
     // With one running sub-agent: its detail, as /tasks shows it; its runtime is an observation.
     let running = step("bashes-running");
     let tasks_running = tasks_step("tasks-running");
@@ -557,7 +560,7 @@ fn bashes_opens_what_tasks_opens() {
     }
     let kind = row(&capture, "bashes-running", 34);
     assert!(
-        kind.starts_with("  general-purpose · ") && kind.ends_with(" · Opus 5.5"),
+        kind.starts_with("  general-purpose · ") && kind.ends_with(&format!(" · Opus 5.5{EFFORT}")),
         "{kind}"
     );
     let esc = step("bashes-esc-1");
@@ -569,7 +572,7 @@ fn bashes_opens_what_tasks_opens() {
     let tasks_ended = tasks_step("tasks-ended");
     for n in [13, 17, 32, 34, 35, 37] {
         assert_eq!(recorded(&ended, n), recorded(&tasks_ended, n));
-        assert_eq!(row(&capture, "bashes-ended", n), recorded(&ended, n));
+        assert_eq!(without_effort("bashes-ended", n), recorded(&ended, n));
     }
     let closed = step("bashes-esc-2");
     for n in [37, 39] {
