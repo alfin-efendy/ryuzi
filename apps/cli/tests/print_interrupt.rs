@@ -106,13 +106,16 @@ fn raise(child: &Child, event: u32) {
 
 /// Whether a synthetic Ctrl+C reaches a spawned child's handler in this session, probed once
 /// with a child of this binary on its own hidden console (the same spawn the checks below use).
-/// In console-less automation sessions Windows does not deliver `GenerateConsoleCtrlEvent`
-/// Ctrl+C to spawned children at all (Ctrl+Break still arrives; verified on this machine
-/// across spawn flags, console allocation and foreground activation), so the Ctrl+C checks
-/// cannot run there; they run wherever the probe is delivered, as in an interactive terminal.
+/// An automation session can start its processes with Ctrl+C ignored, which children inherit
+/// (Ctrl+Break still arrives): this process first takes that back for the children it starts.
+/// Where the probe is not delivered even so, the Ctrl+C checks cannot run.
 fn ctrl_c_delivered() -> bool {
     static DELIVERED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *DELIVERED.get_or_init(|| {
+        // SAFETY: a plain call that restores this process's normal processing of Ctrl+C.
+        unsafe {
+            SetConsoleCtrlHandler(None, 0);
+        }
         let file = env::temp_dir().join(format!("ryuzi-ctrl-c-probe-{}", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let mut probe = Command::new(env::current_exe().unwrap())
