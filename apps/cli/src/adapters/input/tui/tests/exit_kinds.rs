@@ -738,8 +738,8 @@ fn a_prompt_its_hooks_look_at_stays_behind() {
         }
         shell.enter("HELD_PROMPT");
         let (_, ending) = moved(&mut shell, refused, "/exit");
-        let refusal = ending.block.unwrap();
-        let launch = refusal.lines().find(|line| line.starts_with('{')).unwrap();
+        let mut said = ending.message.iter();
+        let launch = said.find(|line| line.starts_with('{')).unwrap();
         let launch = Launch::from_json(&serde_json::from_str(launch).unwrap()).unwrap();
         assert_eq!(launch.prompt, None, "{case}");
         assert_eq!(launch.handed.unwrap().intent, before, "{case}");
