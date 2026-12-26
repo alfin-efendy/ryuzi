@@ -49,6 +49,18 @@ impl Effects for Offline {
         })
     }
 
+    fn start_task(
+        &mut self,
+        shell: &tools::ShellCommand<'_>,
+        _: &str,
+    ) -> Result<tools::Task, String> {
+        self.ran.lock().unwrap().push(shell.command.into());
+        Ok(tools::Task {
+            id: "own".into(),
+            file: PathBuf::from(r"D:\t\own.output"),
+        })
+    }
+
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
@@ -214,7 +226,7 @@ fn opened<'a>(requests: &'a [Request], prompt: &str) -> &'a Request {
         .unwrap_or_else(|| panic!("no sub-agent was sent {prompt}: {requests:?}"))
 }
 
-fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
+pub(super) fn background_shell(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord) {
     background_shell_with(boot, provider, false)
 }
 

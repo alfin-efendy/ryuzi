@@ -66,6 +66,7 @@ mod effort_notice;
 mod effort_panel;
 mod enter_plan;
 mod escape;
+mod exit_kinds;
 mod focus_calls;
 mod help;
 mod help_recordings;
@@ -4952,6 +4953,15 @@ impl Effects for MemoryEffects {
             file: PathBuf::from(TASK_FILE.replace(TASK, &id)),
             id,
         })
+    }
+
+    fn start_monitor(
+        &mut self,
+        shell: &crate::application::tools::ShellCommand<'_>,
+        session: &str,
+        _watch: &crate::application::tools::monitor::Shared,
+    ) -> Result<crate::application::tools::Task, String> {
+        self.start_task(shell, session)
     }
 
     fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {

@@ -4,8 +4,9 @@
 //! leaves the profile as it was, and a shell has no `/background`. `--bg --settings` is not built.
 
 use super::attach::{utf8, Bench};
+use super::slash::exit_rows;
 use super::*;
-use common::shell::{self, keys, row, text, wait_exit, wait_for};
+use common::shell::{self, keys, row, text, wait_exit, wait_for, wait_gone};
 
 const DISABLED: &str = include_str!("../../../../tests/fixtures/background/bg-disabled-piped.json");
 const TERMINAL: &str =
@@ -73,13 +74,44 @@ fn a_disabled_view_refuses_agents_and_withdraws_background_from_the_shell() {
                 steps.push(wait_for(label, notice));
             }
         }
-        steps.extend(shell::exit_by_ctrl_c_twice());
+        // exit-dialog-kinds-120x40.json: the question at exit offers the move with the view on.
+        steps.extend([
+            text("bang", "!"),
+            text("command", "sleep 300"),
+            keys("command-enter", &["Enter"]),
+            wait_for("running", "Running… ("),
+            keys("move", &["Ctrl+B"]),
+            wait_for("moved", "1 shell · "),
+            shell::keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
+            wait_for("asked", "Stay"),
+            keys("stay", &[if case == "on" { "3" } else { "2" }]),
+            wait_gone("stayed", "Background work is running"),
+            shell::keys_apart("again", &["Ctrl+C", "Ctrl+C"], 100),
+            wait_for("asked-again", "Stay"),
+            keys("exit", &["1"]),
+            wait_exit("gone"),
+        ]);
         let argv = ["--session-id", SESSION];
         let capture = bench
             .term
             .launch_with(&argv, &bench.workspace, SIZE, &steps, &extra);
         let menu = screen_rows(capture.screen("menu"));
         assert_eq!(menu.contains("/background"), case == "on", "{case}\n{menu}");
+        let recorded = exit_rows(
+            match case {
+                "variable" => "view-off",
+                "setting" => "view-off-setting",
+                _ => "no-prompt",
+            },
+            "asked",
+        );
+        for (at, want) in recorded.iter().filter(|(at, _)| *at >= 29) {
+            let want = match want.split_once(" · ") {
+                Some(("  shell", _)) => "  shell · sleep 300",
+                _ => want,
+            };
+            assert_eq!(row(capture.screen("asked"), *at), want, "{case}");
+        }
         if case == "on" {
             continue;
         }

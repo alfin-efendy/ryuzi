@@ -25,6 +25,7 @@ fn replay_exit(last: usize) {
     let mut at = Instant::now();
     for index in 8..=last {
         let step = &steps[index];
+        let mut focused = Vec::new();
         for name in step["input"]["keys"].as_array().unwrap() {
             let key = match name.as_str().unwrap() {
                 "Ctrl+C" => Key::CtrlC,
@@ -51,27 +52,17 @@ fn replay_exit(last: usize) {
             assert!(effects.is_empty(), "step {index}, {key:?}: {effects:?}");
             if matches!(key, Key::Down | Key::Up) {
                 let screen = shell.screen();
-                assert_eq!(screen[36].contains('❯'), key == Key::Up);
-                assert_eq!(screen[37].contains('❯'), key == Key::Down);
+                focused.extend((35..=37).find(|row| screen[*row].contains('❯')));
             }
         }
+        if index == 11 {
+            // The step's note: focus 2, 3, 2, 1.
+            assert_eq!(focused, [36, 37, 36, 35]);
+        }
         let mut rows = step["rows"].clone();
-        if index == 9 || index == 11 {
-            // Omitting the unmeasured handoff makes the dialog one row shorter.
-            // Everything above it, including the transcript, moves down one row.
-            let recorded = &step["rows"];
-            rows = serde_json::json!({});
-            for row in [27, 29, 30, 31, 33, 35] {
-                if let Some(text) = recorded.get(row.to_string()) {
-                    rows[(row + 1).to_string()] = text.clone();
-                }
-            }
-            rows["37"] = recorded["37"].as_str().unwrap().replace("3.", "2.").into();
-            if index == 9 {
-                rows["39"] = recorded["39"].clone();
-                for blank in ["29", "33", "35", "38"] {
-                    rows[blank] = "".into();
-                }
+        if index == 9 {
+            for blank in ["28", "32", "34", "38"] {
+                rows[blank] = "".into();
             }
         } else if index == 10 {
             rows["37"] = rows["37"].as_str().unwrap().replace(' ', "\u{a0}").into();
@@ -110,6 +101,7 @@ fn exit_and_stop_tasks() {
     replay_exit(12);
 }
 
+/// A Session that nothing keeps cannot be moved, so the question has two choices.
 #[test]
 fn stay_keeps_shells_and_draft() {
     for close in [Key::Esc, Key::Enter] {
@@ -166,8 +158,9 @@ fn no_shell_exits_directly() {
     assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
 }
 
+/// exit-dialog-kinds-120x40.json, shell-slash and agent-slash: every way out asks.
 #[test]
-fn other_exits_skip_the_dialog() {
+fn other_exits_ask_as_well() {
     for command in ["/exit", "/quit"] {
         let mut boot = Boot::default();
         let (mut shell, _, _) = started(&mut boot, 1);
@@ -175,11 +168,19 @@ fn other_exits_skip_the_dialog() {
             shell.enter(command),
             [Effect::History(command.into()), Effect::Exit]
         );
+        assert!(shell.leave(Some(command.into()), WIDTH).is_none());
+        assert!(shell.conversation.background_exit_open());
     }
     let mut boot = Boot::default();
     let (mut shell, _, _) = started(&mut boot, 1);
     assert!(shell.key(Key::CtrlD).is_empty());
     assert_eq!(shell.key(Key::CtrlD), [Effect::Exit]);
+    assert!(shell.leave(None, WIDTH).is_none());
+    // At the question Ctrl+D does nothing, and Ctrl+C twice ends the shell.
+    assert!(shell.key(Key::CtrlD).is_empty());
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    assert!(shell.leave(None, WIDTH).is_some());
 }
 
 #[test]
