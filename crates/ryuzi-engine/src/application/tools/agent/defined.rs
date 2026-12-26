@@ -127,6 +127,7 @@ impl Judgement {
     /// Puts this sub-agent back in its own mode, from the one the Session is in now: the modes
     /// the definitions name take turns, from the outermost sub-agent to this one.
     pub(in crate::application::tools) fn enter_declared_modes(&mut self) {
+        self.asks_nobody = false;
         let modes = std::mem::take(&mut self.declared_modes);
         modes.iter().for_each(|declared| self.enter(*declared));
         self.declared_modes = modes;
@@ -144,9 +145,8 @@ impl Judgement {
         }
         if mode == current {
             // One in plan mode whose definition names dontAsk plans on, and asks nobody.
-            if self.plan.active && declared == DeclaredMode::Mode(Mode::DontAsk) {
-                self.policy.mode = Mode::DontAsk;
-            }
+            let silent = declared == DeclaredMode::Mode(Mode::DontAsk);
+            self.asks_nobody |= silent && mode == Mode::Plan;
         } else if mode == Mode::Plan && self.entrypoint == Entrypoint::Shell {
             // As the shell plans (ADR 0041), with no plan file: that one is the Session's.
             self.plan = Default::default();
@@ -166,7 +166,7 @@ mod tests {
     use super::super::{prepare, run, Cancel, Child, Scope, ToolUse, TurnRequest};
     use super::*;
     use crate::domain::agent::agent;
-    use crate::domain::command::{Catalog, Command, Origin, PromptFile, SkillPrompt};
+    use crate::domain::command::{Catalog, Command, Origin, PromptFile, SkillError, SkillPrompt};
     use std::path::Path;
 
     const MODES: [Mode; 5] = [
@@ -213,14 +213,14 @@ mod tests {
         prepare(actions, &call("a", "Agent", &input), &[], "", false).unwrap()
     }
 
-    /// The Actions of `child` on a worker of its own, once a request offered it Write.
+    /// The Actions of `child` on a worker of its own, once a request offered it Write and Bash.
     fn working<'a>(
         actions: &mut Actions<&'a mut Memory>,
         child: &Child,
         memory: &'a mut Memory,
     ) -> Actions<&'a mut Memory> {
         let worker = actions.worker(memory, child, &Cancel::default());
-        worker.judged().agents = Scope::Child(vec!["Write"]);
+        worker.judged().agents = Scope::Child(vec!["Write", "Bash"]);
         worker
     }
 
@@ -290,6 +290,47 @@ mod tests {
                         let bypass = worker.judged().policy.bypass_available;
                         assert_eq!(bypass, mode != Mode::Plan, "{what}");
                         assert_eq!(actions.mode(), now, "the Session's own mode stays");
+                    }
+                }
+            }
+        }
+    }
+
+    /// One that plans with its Session though its definition names dontAsk asks nobody, nor does
+    /// one it starts, and what refuses their calls names neither mode
+    /// (fixtures/background/agent-modes-print.json, plan with dontAsk). Once the Session does not
+    /// plan any more, it is dontAsk that refuses them.
+    #[test]
+    fn a_refusal_names_no_mode_where_one_that_plans_asks_nobody() {
+        for entrypoint in CLIENTS {
+            let mut memories = [(); 3].map(|()| Memory::default());
+            let [memory, middle, last] = &mut memories;
+            let mut actions = session(entrypoint, Mode::Plan, memory);
+            let child = launched(&mut actions, "dontAsk");
+            let mut worker = working(&mut actions, &child, middle);
+            let nested = launched(&mut worker, "plain");
+            let mut nested = working(&mut worker, &nested, last);
+            for (now, reason) in [
+                (Mode::Plan, "."),
+                (
+                    Mode::Default,
+                    " because Ryuzi is running in don't ask mode.",
+                ),
+            ] {
+                match entrypoint {
+                    Entrypoint::Shell => actions.set_shell_mode(now),
+                    _ => actions.set_mode(now),
+                }
+                let shell = call("b", "Bash", r#"{"command":"mkdir made"}"#);
+                for call in [write("a.txt"), shell] {
+                    let tool = &call.name;
+                    let expected = format!("Permission to use {tool} has been denied{reason} ");
+                    for judged in [&mut worker, &mut nested] {
+                        let Check::ModeDenied(refused) = judged.check(&call) else {
+                            panic!("{entrypoint:?}: {tool} in {now:?} is not refused");
+                        };
+                        let text = refused.content;
+                        assert!(text.starts_with(&expected), "{entrypoint:?}: {text}");
                     }
                 }
             }
@@ -456,6 +497,9 @@ mod tests {
             Catalog::new(known, Vec::new(), false),
             |skill, args| {
                 assert_eq!(args, "");
+                if skill.name == "gone" {
+                    return Err(SkillError::Unknown);
+                }
                 Ok(SkillPrompt {
                     body: format!("{} body", skill.name),
                     declares_tools: true,
@@ -485,11 +529,11 @@ mod tests {
     }
 
     /// Each skill's tags name it as the definition does, whichever plugin it is found in, and its
-    /// body follows them; a name that `known` does not have, or that a rule denies, leaves
-    /// nothing.
+    /// body follows them; a name that `known` does not have, that a rule denies, or whose file is
+    /// gone, leaves nothing.
     #[test]
     fn a_skill_is_named_as_the_definition_names_it() {
-        let known = ["review", "own:check", "other:check"];
+        let known = ["review", "own:check", "other:check", "gone"];
         let tags = "<command-message>check</command-message>\n<command-name>check</command-name>\n\
                     <skill-format>true</skill-format>";
         assert_eq!(
@@ -497,14 +541,16 @@ mod tests {
             ["Look.\n", tags, "own:check body"]
         );
         assert_eq!(
-            started(&known, &["a<b", "check", "check"], None),
+            started(&known, &["a<b", "gone", "check", "check"], None),
             ["Look.\n", tags, "own:check body"]
         );
         for deny in ["Skill", "Skill(own:check)"] {
             let left = started(&known, &["check"], Some(deny));
             assert_eq!(left, [""; 0], "{deny}");
         }
-        assert_eq!(started(&known, &["nosuch"], None), [""; 0]);
+        for name in ["nosuch", "gone"] {
+            assert_eq!(started(&known, &[name], None), [""; 0], "{name}");
+        }
         assert_eq!(started(&known, &[], None), [""; 0]);
         assert!(super::tags("a<b").starts_with("<command-message>a&lt;b</command-message>\n"));
     }

@@ -769,6 +769,26 @@ impl<E: Effects> Actions<E> {
         &mut self,
         call: &ToolUse,
         one_call: bool,
+        judged: Judgement,
+        model: &str,
+    ) -> Check {
+        let unasked = judged.asks_nobody;
+        match self.decide(call, one_call, judged, model) {
+            // Neither the mode that would ask nor the one the definition names is told
+            // (fixtures/background/agent-modes-print.json, plan with dontAsk).
+            Check::Ask(_) | Check::ModeDenied(_) if unasked => {
+                let tool = permission_tool(&call.name);
+                let text = format!("Permission to use {tool} has been denied. {DONT_ASK_GUIDANCE}");
+                Check::ModeDenied(ToolResult::not_run(&call.id, text))
+            }
+            check => check,
+        }
+    }
+
+    fn decide(
+        &mut self,
+        call: &ToolUse,
+        one_call: bool,
         mut judged: Judgement,
         model: &str,
     ) -> Check {

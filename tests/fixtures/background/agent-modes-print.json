@@ -1,0 +1,355 @@
+{
+  "case": "agent-modes-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "recording": {
+    "caseFile": "stock/tip-t-f12-76/driver/f12_76_modes.py (foreground), f12_76_more.py (background, nested, resumed, skills), f12_76_tools.py (planExit)",
+    "fixtureFile": "stock/tip-t-f12-76/driver/f12_76_fixture.py",
+    "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f12-76 -File driver/<file>.py -Case <case>"
+  },
+  "conditions": [
+    "Offline harness: fresh home, profile, app data and temporary directories per run; loopback mock Provider; dead proxy; no sign-in; one comparator process at a time. The trusted workspace {ws} is the working directory. User settings are {\"disableAutoMode\": \"disable\"}, so the mode auto is not available.",
+    "argv: -p \"Do the work.\" --model claude-opus-5-5 --permission-mode <Session mode> --agents agents.json --output-format stream-json --verbose. agents.json holds the type reviewer, whose tools are Read and Write, with the permissionMode the case names (none: without the member).",
+    "The main conversation calls Agent once, with run_in_background false (foreground, nested, skills, planExit) or true (background, resumed). The sub-agent writes {ws}\\in.txt and then a file outside every working directory; no rule covers either."
+  ],
+  "provider": {
+    "tool": "pymock.py, or f12_76_mock.py with a queue for each sub-agent",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "summary": "The mode a definition names counts only in a Session in default or dontAsk, bypassPermissions and an unavailable auto never: there the Session's own mode holds. In a Session in dontAsk a type that names default is asked about its Writes, and one that names acceptEdits writes in the workspace. In plan, acceptEdits and bypassPermissions the Session's mode holds whatever the type names, but a type that names dontAsk asks nobody in a Session in plan mode, which changes the text alone. A background sub-agent's question is refused, since nobody can be asked. A sub-agent of a sub-agent builds on that one's mode, and a resumed one keeps its type's. Each skill follows the prompt once, with its tags and its body; a deny rule for the Skill tool does not keep one out.",
+  "foreground": {
+    "default": {
+      "none": [
+        "ungranted",
+        "ungranted"
+      ],
+      "default": [
+        "ungranted",
+        "ungranted"
+      ],
+      "acceptEdits": [
+        "written",
+        "ungranted"
+      ],
+      "plan": [
+        "planning",
+        "planning"
+      ],
+      "dontAsk": [
+        "dontAsk",
+        "dontAsk"
+      ],
+      "bypassPermissions": [
+        "ungranted",
+        "ungranted"
+      ],
+      "auto": [
+        "ungranted",
+        "ungranted"
+      ]
+    },
+    "acceptEdits": {
+      "none": [
+        "written",
+        "ungranted"
+      ],
+      "default": [
+        "written",
+        "ungranted"
+      ],
+      "acceptEdits": [
+        "written",
+        "ungranted"
+      ],
+      "plan": [
+        "written",
+        "ungranted"
+      ],
+      "dontAsk": [
+        "written",
+        "ungranted"
+      ],
+      "bypassPermissions": [
+        "written",
+        "ungranted"
+      ],
+      "auto": [
+        "written",
+        "ungranted"
+      ]
+    },
+    "plan": {
+      "none": [
+        "planning",
+        "planning"
+      ],
+      "default": [
+        "planning",
+        "planning"
+      ],
+      "acceptEdits": [
+        "planning",
+        "planning"
+      ],
+      "plan": [
+        "planning",
+        "planning"
+      ],
+      "dontAsk": [
+        "denied",
+        "denied"
+      ],
+      "bypassPermissions": [
+        "planning",
+        "planning"
+      ],
+      "auto": [
+        "planning",
+        "planning"
+      ]
+    },
+    "dontAsk": {
+      "none": [
+        "dontAsk",
+        "dontAsk"
+      ],
+      "default": [
+        "ungranted",
+        "ungranted"
+      ],
+      "acceptEdits": [
+        "written",
+        "ungranted"
+      ],
+      "plan": [
+        "planning",
+        "planning"
+      ],
+      "dontAsk": [
+        "dontAsk",
+        "dontAsk"
+      ],
+      "bypassPermissions": [
+        "dontAsk",
+        "dontAsk"
+      ],
+      "auto": [
+        "dontAsk",
+        "dontAsk"
+      ]
+    },
+    "bypassPermissions": {
+      "none": [
+        "written",
+        "written"
+      ],
+      "default": [
+        "written",
+        "written"
+      ],
+      "acceptEdits": [
+        "written",
+        "written"
+      ],
+      "plan": [
+        "written",
+        "written"
+      ],
+      "dontAsk": [
+        "written",
+        "written"
+      ],
+      "bypassPermissions": [
+        "written",
+        "written"
+      ],
+      "auto": [
+        "written",
+        "written"
+      ]
+    }
+  },
+  "background": {
+    "default": {
+      "none": [
+        "denied",
+        "denied"
+      ],
+      "default": [
+        "denied",
+        "denied"
+      ],
+      "acceptEdits": [
+        "written",
+        "denied"
+      ],
+      "plan": [
+        "denied",
+        "denied"
+      ],
+      "dontAsk": [
+        "dontAsk",
+        "dontAsk"
+      ]
+    },
+    "plan": {
+      "none": [
+        "denied",
+        "denied"
+      ],
+      "default": [
+        "denied",
+        "denied"
+      ],
+      "acceptEdits": [
+        "denied",
+        "denied"
+      ],
+      "plan": [
+        "denied",
+        "denied"
+      ],
+      "dontAsk": [
+        "denied",
+        "denied"
+      ]
+    },
+    "dontAsk": {
+      "none": [
+        "dontAsk",
+        "dontAsk"
+      ],
+      "default": [
+        "denied",
+        "denied"
+      ],
+      "acceptEdits": [
+        "written",
+        "denied"
+      ],
+      "plan": [
+        "denied",
+        "denied"
+      ],
+      "dontAsk": [
+        "dontAsk",
+        "dontAsk"
+      ]
+    }
+  },
+  "nested": {
+    "note": "The Session is in default and the type of the outer sub-agent names acceptEdits. Each key is what the inner one's type names.",
+    "plan": "written",
+    "none": "written"
+  },
+  "resumed": {
+    "note": "A background sub-agent of a type with the mode and the skill probe-skill ends; a SendMessage resumes it, and its next run writes.",
+    "acceptEdits": {
+      "write": "written",
+      "requests": 3,
+      "skillTags": 1
+    },
+    "default": {
+      "write": "denied",
+      "requests": 3,
+      "skillTags": 1
+    }
+  },
+  "skills": {
+    "files": {
+      ".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: DESC_probe-skill\n---\nPROBE_SKILL_BODY\n",
+      ".claude/skills/second/SKILL.md": "---\nname: second\ndescription: DESC_second\nallowed-tools: Write\n---\nSECOND_BODY\n",
+      ".claude/skills/manual/SKILL.md": "---\nname: manual\ndescription: DESC_manual\ndisable-model-invocation: true\n---\nMANUAL_BODY\n",
+      ".claude/skills/denied/SKILL.md": "---\nname: denied\ndescription: DESC_denied\n---\nDENIED_BODY\n",
+      ".claude/skills/hollow/SKILL.md": "---\nname: hollow\ndescription: DESC_hollow\n---\n",
+      ".claude/skills/forked/SKILL.md": "---\nname: forked\ndescription: DESC_forked\ncontext: fork\n---\nFORKED_BODY\n",
+      ".claude/skills/args/SKILL.md": "---\nname: args\ndescription: DESC_args\n---\nARGS[$ARGUMENTS] FIRST[$0]\n"
+    },
+    "localSettings": {
+      "permissions": {
+        "deny": [
+          "Skill(denied)"
+        ]
+      }
+    },
+    "skills": [
+      "second",
+      "nosuch-skill",
+      "manual",
+      "denied",
+      "hollow",
+      "forked",
+      "args",
+      "second",
+      "probe-skill"
+    ],
+    "firstMessage": [
+      "Review CHILD_TASK.\n",
+      "<command-message>second</command-message>\n<command-name>second</command-name>\n<skill-format>true</skill-format>",
+      "Base directory for this skill: {ws}\\.claude\\skills\\second\n\nSECOND_BODY\n\n",
+      "<command-message>denied</command-message>\n<command-name>denied</command-name>\n<skill-format>true</skill-format>",
+      "Base directory for this skill: {ws}\\.claude\\skills\\denied\n\nDENIED_BODY\n\n",
+      "<command-message>hollow</command-message>\n<command-name>hollow</command-name>\n<skill-format>true</skill-format>",
+      "Base directory for this skill: {ws}\\.claude\\skills\\hollow\n\n\n",
+      "<command-message>forked</command-message>\n<command-name>forked</command-name>\n<skill-format>true</skill-format>",
+      "Base directory for this skill: {ws}\\.claude\\skills\\forked\n\nFORKED_BODY\n\n",
+      "<command-message>args</command-message>\n<command-name>args</command-name>\n<skill-format>true</skill-format>",
+      "Base directory for this skill: {ws}\\.claude\\skills\\args\n\nARGS[] FIRST[$0]\n\n",
+      "<command-message>probe-skill</command-message>\n<command-name>probe-skill</command-name>\n<skill-format>true</skill-format>",
+      "Base directory for this skill: {ws}\\.claude\\skills\\probe-skill\n\nPROBE_SKILL_BODY\n"
+    ],
+    "write": "ungranted",
+    "mainMessages": [
+      [
+        "user",
+        "string"
+      ],
+      [
+        "system",
+        "blocks"
+      ]
+    ]
+  },
+  "planExit": {
+    "note": "A type whose tools are Read, Write and ExitPlanMode, in a Session in default; the sub-agent calls ExitPlanMode.",
+    "none": {
+      "offered": [
+        "Read",
+        "Write"
+      ],
+      "result": "<tool_use_error>Error: No such tool available: ExitPlanMode. ExitPlanMode is not available inside subagents. Complete the task with the tools provided and return findings to the orchestrator.</tool_use_error>",
+      "isError": true
+    },
+    "plan": {
+      "offered": [
+        "Read",
+        "Write",
+        "ExitPlanMode"
+      ],
+      "result": "Exit plan mode?",
+      "isError": true
+    }
+  },
+  "texts": {
+    "ungranted": "Claude requested permissions to write to {path}, but you haven't granted it yet.",
+    "written": "File created successfully at: {path} (file state is current in your context — no need to Read it back)",
+    "planning": "Cannot write to {path} while in plan mode.",
+    "dontAsk": "Permission to use Write has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+    "denied": "Permission to use Write has been denied. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed."
+  },
+  "normalizations": [
+    "{ws} is the run's workspace and {path} the file a Write names. foreground and background give, by the Session's mode and the one the type names, what the two Writes answered, by the names in texts; written alone made the file and is no error, and every other one is among the result's permission_denials.",
+    "firstMessage is the sub-agent's first message, block by block. write is what its Write answered."
+  ],
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name and in texts.",
+      "paths": "The .claude folder (.ryuzi in Ryuzi, ADR 0005)."
+    }
+  },
+  "coverage": "One run of each case. Not covered: a Session whose mode changes while a sub-agent works (agent-modes-120x40.json has some), a skill of a plugin, more than 32 skills, and auto where it is available."
+}
