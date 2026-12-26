@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::super::keys::{Input, Key, Parser, ESCAPE_HOLD};
 use super::super::view::{COMMAND, PRODUCT};
@@ -13,6 +13,7 @@ use super::{
     mode, mouse, progress, reader, title, write, HISTORY_QUIET, PASTE_IDLE, RESET_MOUSE,
     RESET_SHELL_MODES, RESUMED_MODES, RESUME_AFTER, SHELL_MODES, SPARE_ROW,
 };
+use crate::adapters::output::process;
 
 /// What the console reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +36,11 @@ pub(super) enum Received {
 }
 
 pub(super) struct Read {
+    /// When the text was taken from the console, from which a held Escape waits for its rest.
     pub(super) at: Instant,
+    /// How long before `at` the console said that it holds input. On a busy machine the console
+    /// answers the reader's calls late, and a frame's publication keeps the reader out meanwhile.
+    pub(super) waited: Duration,
     partial: bool,
     /// Check for a lone new unit before decoding. A retained prefix can
     /// produce a replacement character ahead of an interrupt.
@@ -46,9 +51,21 @@ impl Read {
     pub(super) fn new(partial: bool, lone_interrupt: bool) -> Self {
         Self {
             at: Instant::now(),
+            waited: Duration::ZERO,
             partial,
             lone_interrupt,
         }
+    }
+
+    /// The read of input that woke the reader at `woke`.
+    pub(super) fn since(mut self, woke: Instant) -> Self {
+        self.waited = self.at.saturating_duration_since(woke);
+        self
+    }
+
+    /// When the text arrived at the console, as near as the reader can tell.
+    fn arrived(&self) -> Instant {
+        self.at - self.waited
     }
 }
 
@@ -113,6 +130,8 @@ pub struct Console {
     discard_before: u64,
     pub(in super::super) input_frame: u64,
     pub(in super::super) frame: u64,
+    /// When the last text arrived at the console: the time of its keys, by which two presses are
+    /// paired.
     pub(in super::super) last_read: Instant,
     pub(in super::super) dialog_interrupt: Option<Instant>,
 }
@@ -217,7 +236,8 @@ impl Console {
                 Ok(Received::Text(frame, mut text, read)) => {
                     let at = read.at;
                     let partial = read.partial;
-                    let gap = at.saturating_duration_since(self.last_read);
+                    let arrived = read.arrived();
+                    let gap = arrived.saturating_duration_since(self.last_read);
                     // Compare reads before joining a queued suffix to a lone Escape.
                     if self.held.is_some_and(|until| at >= until)
                         && self.parser.holding()
@@ -238,7 +258,10 @@ impl Console {
                     if self.history_ready.is_some() && self.held.is_some_and(|until| at >= until) {
                         self.expire_history();
                     }
-                    self.last_read = at;
+                    self.last_read = arrived;
+                    if Parser::interrupts(&text) {
+                        process::report_interrupt_read(arrived, read.waited);
+                    }
                     if let Some(ready) = self.history_ready {
                         // A focus report is no key: it answers nothing and starts no quiet
                         // period.

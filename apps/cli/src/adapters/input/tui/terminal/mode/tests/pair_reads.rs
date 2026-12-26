@@ -63,6 +63,45 @@ fn exit_window_uses_reads() {
     }
 }
 
+/// The console can be slow to hand a press over, and a frame's publication keeps the reader out
+/// while the console is slow to answer it. The window runs between the presses, not between the
+/// ends of those calls: two presses 309 ms apart exit though the second is handed over 600 ms
+/// late, and two 800 ms apart do not though the first is.
+#[test]
+fn exit_window_leaves_out_what_held_a_read_back() {
+    for (gap, held, exits) in [(309, [0, 600], true), (800, [600, 0], false)] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, false);
+        let mut console = console();
+        let start = Instant::now() - Duration::from_secs(10);
+        for (press, held) in [(0, held[0]), (gap, held[1])] {
+            let woke = start + Duration::from_millis(press);
+            let mut read = Read::new(false, true);
+            read.at = woke + Duration::from_millis(held);
+            let read = read.since(woke);
+            let text = Received::Text(0, "\x03".into(), read);
+            console.wake.send(text).unwrap();
+        }
+        assert!(dispatch(&mut shell, &mut console, Instant::now()).is_empty());
+        let effects = dispatch(&mut shell, &mut console, Instant::now());
+        assert_eq!(effects == [Effect::Exit], exits, "{gap} ms, held {held:?}");
+    }
+}
+
+/// The reader's own text says when the console woke it.
+#[test]
+fn a_read_counts_from_the_wake() {
+    let mut console = console();
+    let woke = Instant::now() - Duration::from_millis(600);
+    let mut units = vec![3];
+    assert!(reader::send_since(&mut units, &console.wake, 0, 0, woke));
+    assert_eq!(
+        console.next(None).unwrap(),
+        Some(Event::Input(Input::Key(Key::CtrlC)))
+    );
+    assert_eq!(console.last_read, woke);
+}
+
 #[test]
 fn offer_window_uses_reads() {
     for gap in [800, 801, 799] {
