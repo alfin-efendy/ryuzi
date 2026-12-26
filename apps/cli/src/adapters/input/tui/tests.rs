@@ -73,6 +73,7 @@ mod highlighting;
 mod hooks;
 mod leaving;
 mod lifecycle_hooks;
+mod list_continuation;
 mod mcp_move;
 mod mcp_recordings;
 mod mcp_task_check;

@@ -265,7 +265,7 @@ pub(super) fn layout(
             reply.nested(rows.collect(), Drawn::Block, "▎ ");
             end
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, reply.width, &mut fences);
+            let (rows, next) = list(&lines, at, reply.width, &mut fences, true);
             reply.nested(rows, Drawn::List, "");
             next
         } else {
@@ -662,8 +662,8 @@ fn item(line: &str) -> Option<(usize, Option<u64>, usize, &str)> {
     }
 }
 
-/// A row of a list: its cells, whether it is a fence's code, which the reply wraps, and when the
-/// list wrapped it itself how it continues the row above it.
+/// A row of a list: its cells, whether it is a fence's code, a quote's or a table's, which the
+/// reply wraps, and when the list wrapped it itself how it continues the row above it.
 type ListRow = (Chars, bool, Option<Join>);
 
 /// An open list: the column its items' text starts at in the source, the column its markers
@@ -680,9 +680,19 @@ struct Open {
 /// or past the text of the item before it starts a list nested in that item, drawn one column
 /// past that item's marker; a numbered item is drawn with its list's first number and its place
 /// in the list, as a letter in a list nested once and a roman numeral in one nested twice
-/// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists).
-fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<ListRow>, usize) {
+/// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists). When `continued`, the lines
+/// directly after an item's text belong to it ([`held`]): text stands under the item's, a block
+/// quote and a table at the list's edge, and a blank row parts a table from the next item
+/// (list-continuation-120x40.json).
+fn list(
+    lines: &[&str],
+    at: usize,
+    width: usize,
+    fences: &mut Fences,
+    continued: bool,
+) -> (Vec<ListRow>, usize) {
     let mut open: Vec<Open> = Vec::new();
+    let mut after_table = false;
     let mut rows = Vec::new();
     let mut next = at;
     while let Some((spaces, number, written, text)) = lines.get(next).and_then(|line| item(line)) {
@@ -690,6 +700,9 @@ fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<Li
             .iter()
             .take_while(|list| list.content <= spaces)
             .count();
+        if std::mem::take(&mut after_table) {
+            rows.push((Vec::new(), false, None));
+        }
         open.truncate(depth + 1);
         if open
             .get(depth)
@@ -720,35 +733,68 @@ fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<Li
         };
         list.content = spaces + written + 1;
         list.marker = marker.width();
+        let list = &open[depth];
         let hanging = list.column + list.marker + 1;
         let starts_code = fences.highlighting.is_some() && fence(text).is_some() && !indented(text);
         if starts_code {
             let row = format!("{}{marker}", " ".repeat(list.column));
             rows.push((unmarked(&row), false, None));
         } else {
-            let mut text = inline_marked(text, false);
-            for (_, mark) in &mut text {
-                if !matches!(mark, Some(Mark::Link(_))) {
-                    *mark = None;
+            next += 1;
+            let continued =
+                continued && !blank(text) && !interrupts_item(text) && quote(text).is_none();
+            let mut body = vec![text.to_owned()];
+            let mut deep = indented(text);
+            while let Some(line) = held(lines, next, &open).filter(|_| continued) {
+                if line.lazy && deep || line.starts_quote() || line.starts_table(lines, next) {
+                    break;
+                }
+                deep = line.deep;
+                body.push(line.text);
+                next += 1;
+            }
+            let last = body.len() - 1;
+            for (at, text) in body.iter().enumerate() {
+                let text = match at < last && text.ends_with("  ") {
+                    true => text.trim_end_matches(' '),
+                    false => text,
+                };
+                let mut text = inline_marked(text, false);
+                for (_, mark) in &mut text {
+                    if !matches!(mark, Some(Mark::Link(_))) {
+                        *mark = None;
+                    }
+                }
+                for (index, (row, join)) in wrapped(text, width.saturating_sub(hanging))
+                    .into_iter()
+                    .enumerate()
+                {
+                    let prefix = match (at, index) {
+                        (0, 0) => format!("{}{marker} ", " ".repeat(list.column)),
+                        _ => " ".repeat(hanging),
+                    };
+                    let mut line = unmarked(&prefix);
+                    line.extend(row);
+                    let join = join.map(|join| Join {
+                        column: hanging,
+                        ..join
+                    });
+                    rows.push((line, false, join));
                 }
             }
-            for (index, (row, join)) in wrapped(text, width.saturating_sub(hanging))
-                .into_iter()
-                .enumerate()
-            {
-                let prefix = match index {
-                    0 => format!("{}{marker} ", " ".repeat(list.column)),
-                    _ => " ".repeat(hanging),
+            while let Some(line) = held(lines, next, &open).filter(|_| continued) {
+                let (block, end) = if line.starts_quote() {
+                    held_quote(lines, next, &open, fences)
+                } else if line.starts_table(lines, next) {
+                    let (table, end) = quoted_table(lines, next);
+                    (table.iter().map(|row| unmarked(row)).collect(), end)
+                } else {
+                    break;
                 };
-                let mut line = unmarked(&prefix);
-                line.extend(row);
-                let join = join.map(|join| Join {
-                    column: hanging,
-                    ..join
-                });
-                rows.push((line, false, join));
+                after_table = !line.starts_quote();
+                rows.extend(block.into_iter().map(|row| (row, true, None)));
+                next = end;
             }
-            next += 1;
         }
         if fences.highlighting.is_some() {
             let mut opening = starts_code.then_some(text);
@@ -788,6 +834,118 @@ fn list(lines: &[&str], at: usize, width: usize, fences: &mut Fences) -> (Vec<Li
         {
             next = after;
         }
+    }
+    (rows, next)
+}
+
+/// A line that belongs to the item before it.
+struct Held {
+    /// The line without the indentation the item takes.
+    text: String,
+    /// Whether it starts before the item's text.
+    lazy: bool,
+    /// Whether it was indented as code, which is text directly after text.
+    deep: bool,
+}
+
+impl Held {
+    fn starts_quote(&self) -> bool {
+        !self.deep && quote(&self.text).is_some()
+    }
+
+    /// Whether a table starts at this line, `at` of `lines`.
+    fn starts_table(&self, lines: &[&str], at: usize) -> bool {
+        !self.deep && is_table(lines, at)
+    }
+}
+
+/// Line `at` as the innermost of the `open` items holds it, none when it is blank or starts a
+/// block that ends the item's text. Each item takes its own indentation from a line that has it,
+/// and a line of four more spaces loses those (chunk-3ng23a62.js, `ze`;
+/// list-continuation-120x40.json, indents and indent-seven).
+fn held(lines: &[&str], at: usize, open: &[Open]) -> Option<Held> {
+    let line = lines.get(at)?;
+    let rest = line.trim_start_matches([' ', '\t']);
+    let mut spaces: usize = line[..line.len() - rest.len()]
+        .chars()
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum();
+    let mut lazy = false;
+    let mut outer = 0;
+    for list in open {
+        let own = list.content - outer;
+        lazy = spaces < own;
+        if !lazy {
+            spaces -= own;
+        }
+        outer = list.content;
+    }
+    let deep = spaces >= 4;
+    let ends = match deep {
+        true => starts_item(rest),
+        false => interrupts_item(rest) || lazy && rest.starts_with('#'),
+    };
+    if rest.is_empty() || ends {
+        return None;
+    }
+    if deep {
+        spaces -= 4;
+    }
+    Some(Held {
+        text: format!("{}{rest}", " ".repeat(spaces)),
+        lazy,
+        deep,
+    })
+}
+
+/// Whether `text` starts with a list's marker, also one without text after it.
+fn starts_item(text: &str) -> bool {
+    item(&format!("{text} ")).is_some()
+}
+
+/// Whether `text` starts a block that is no part of an item's text: an item, a heading, a fence,
+/// a rule or HTML (chunk-3ng23a62.js, `Yr`). A block quote and a table are the item's own.
+fn interrupts_item(text: &str) -> bool {
+    let rule = ['-', '_', '*'].iter().any(|&mark| {
+        text.starts_with(mark)
+            && text.matches(mark).count() >= 3
+            && text.chars().all(|c| c == mark || c == ' ')
+    });
+    let tag = text.strip_prefix('<').is_some_and(|tag| {
+        tag.starts_with("!--")
+            || tag.starts_with(|c: char| c.is_ascii_alphabetic()) && tag.contains('>')
+    });
+    rule || tag || starts_item(text) || heading(text).is_some() || fence(text).is_some()
+}
+
+/// The rows of the block quote an item holds from `at`, and the line after it. The line after
+/// the quote's text belongs to that text (list-continuation-120x40.json, quote-line). The
+/// comparator draws the quote as text, so a row it wraps to has no bar (quote-long).
+fn held_quote(
+    lines: &[&str],
+    at: usize,
+    open: &[Open],
+    fences: &mut Fences,
+) -> (Vec<Chars>, usize) {
+    let mut quotes: Vec<String> = Vec::new();
+    let mut in_text = false;
+    let mut next = at;
+    while let Some(line) = held(lines, next, open) {
+        if line.starts_quote() {
+            let text = line.text.trim_start_matches([' ', '>']);
+            in_text = !blank(text) && !interrupts_item(text);
+            quotes.push(quote(&line.text).unwrap_or_default().to_owned());
+        } else if in_text {
+            quotes.push(line.text);
+        } else {
+            break;
+        }
+        next += 1;
+    }
+    let quotes = quotes.iter().map(String::as_str).collect();
+    let mut rows = trim_quote(quoted(quotes, 1, fences));
+    for row in rows.iter_mut().filter(|row| !row.is_empty()) {
+        row.splice(..0, unmarked("▎ "));
     }
     (rows, next)
 }
@@ -950,7 +1108,7 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
             at = next;
             continue;
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, usize::MAX, fences);
+            let (rows, next) = list(&lines, at, usize::MAX, fences, false);
             (rows.into_iter().map(|(row, ..)| row).collect(), next)
         } else {
             plain(paragraph(&lines, at))
