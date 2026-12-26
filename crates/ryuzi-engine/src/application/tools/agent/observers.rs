@@ -190,6 +190,21 @@ impl Observing {
         }
     }
 
+    /// /clear left the main conversation: an observer that reports to it is sent nothing more, and
+    /// its reports, those on their way too, are not delivered. What it is doing goes on, with its
+    /// row (observer-review-120x40.json, clear-report and clear-waiting; chunk-1rt1r4f8.js, `iWr`).
+    pub(in super::super) fn retire(&self) {
+        let observers = self.hub().observers.clone();
+        for observer in observers.iter().filter(|one| one.target.is_none()) {
+            let mut state = lock(&observer.state);
+            state.stopped = true;
+            state.waiting.clear();
+        }
+        let mut hub = self.hub();
+        hub.reports.retain(|report| report.target.is_some());
+        hub.handed.clear();
+    }
+
     /// The Session is left: every observer is stopped, and nothing of theirs reaches the next one.
     pub(in super::super) fn leave(&self) {
         self.stop();
@@ -229,10 +244,13 @@ impl Observing {
         std::mem::take(&mut self.hub().usage)
     }
 
-    /// Keeps `segment` for `observer` and has it delivered.
+    /// Keeps `segment` for `observer`, unless nothing more is sent to it, and has it delivered.
     fn post(&self, observer: &Arc<Pairing>, segment: Segment) {
         {
             let mut state = lock(&observer.state);
+            if state.stopped {
+                return;
+            }
             state.waiting.push(segment);
             state.paused = false;
         }
@@ -397,6 +415,7 @@ struct State {
     delivering: bool,
     /// How many digests it was sent.
     sent: usize,
+    /// Nothing more is sent to it ([`State::end`] and [`Observing::retire`]).
     stopped: bool,
     /// Since when what waits is held ([`State::held`]).
     held_since: Option<Instant>,
@@ -1442,6 +1461,60 @@ mod tests {
         assert_eq!(rows[0].task.shell.description, "(resumed)");
         observing.leave();
         assert!(observing.rows().is_empty());
+    }
+
+    /// /clear retires the observers whose reports go to the main conversation (observer-review-120x40.json,
+    /// clear-report and clear-waiting): what waits for them is not sent, their reports are
+    /// refused and one on its way is dropped, while a delivery that runs goes on with its row. An
+    /// ended one keeps nothing for later either.
+    #[test]
+    fn a_cleared_conversation_retires_its_observers() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        let mut turn = |actions: &mut Actions<&mut Memory>, prompt: &str| {
+            actions.observed_turn_begins(&Message::User(prompt.into()), true);
+            actions.observed_turn_ends("completed");
+        };
+        turn(&mut actions, "FIRST");
+        let watching: Vec<_> = deliveries.try_iter().collect();
+        for observer in &watching {
+            digest(observer, &observing).unwrap();
+        }
+        turn(&mut actions, "SECOND");
+        let mut other = Memory::default();
+        let mut reporter = Actions::new(Default::default(), places(), &mut other);
+        reporter.agents.observing = Some(observing.clone());
+        reporter.agents.watching = Some(watching[0].clone());
+        let advise = call("r", "ObserverReport", r#"{"report":"LOOK"}"#);
+        let answer = reporter.observer_report(&advise).content;
+        assert_eq!(answer, "Report queued for the main conversation.");
+
+        actions.clear_session();
+        assert!(!observing.has_main_report());
+        let refused = reporter.observer_report(&advise);
+        assert_eq!(
+            refused.content,
+            "Your observer pairing is not armed (stopped, retired, or never installed). The report was not delivered."
+        );
+        assert!(!observing.has_main_report());
+        let running = |row: &Row| row.state == Shown::Running;
+        assert!(observing.rows().len() == 2 && observing.rows().iter().all(running));
+        for observer in &watching {
+            assert!(!lock(&observer.state).cancel.as_ref().unwrap().is_cancelled());
+            assert_eq!(digest(observer, &observing), None);
+            let segment = Segment {
+                items: Vec::new(),
+                prompt: Some("LATE".into()),
+                opens: true,
+            };
+            observing.post(observer, segment);
+            assert!(lock(&observer.state).waiting.is_empty());
+        }
+        assert!(deliveries.try_recv().is_err());
+        turn(&mut actions, "THIRD");
+        let anew: Vec<_> = deliveries.try_iter().collect();
+        assert_eq!(anew.len(), 2);
+        assert!(anew.iter().all(|new| watching.iter().all(|old| old.id != new.id)));
     }
 
     /// What a report is told as names the observer again, and other words do not.
