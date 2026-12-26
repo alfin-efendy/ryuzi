@@ -310,6 +310,8 @@ impl Conversation {
                 return None;
             }
         };
+        // Nothing that runs here goes with the Session. The end of the Turn already stops some.
+        let stopped = not_moved(&self.ending_work());
         self.leave_work();
         drop(held);
         let block = |stopped: Option<String>| {
@@ -320,8 +322,7 @@ impl Conversation {
         Some(match handoff.asker {
             Asker::Left => HandedOff::View(handoff.short),
             Asker::Command(_) => block(None),
-            // Nothing that runs here goes with the Session.
-            Asker::Exit(_) => block(not_moved(&self.ending_work())),
+            Asker::Exit(_) => block(stopped),
         })
     }
 

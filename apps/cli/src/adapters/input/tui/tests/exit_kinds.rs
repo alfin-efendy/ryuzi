@@ -7,7 +7,7 @@ use super::subagent_recordings::{agent_shell, background_shell};
 use super::*;
 use crate::application::tools::cron::Job;
 use crate::application::tools::workflow::{State, Watch};
-use crate::domain::background::{Launch, Source};
+use crate::domain::background::{Launch, Source, REPLY_ON_RESUME};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -483,6 +483,11 @@ fn moved(shell: &mut Shell, service: Service, asked: &str) -> (Vec<String>, Endi
     shell.conversation.service = service;
     match asked {
         "/exit" => assert!(!leaves(shell)),
+        "Ctrl+D" => {
+            assert!(shell.key(Key::CtrlD).is_empty());
+            assert_eq!(shell.key(Key::CtrlD), [Effect::Exit]);
+            assert!(shell.leave(None, WIDTH).is_none());
+        }
         _ => ask(shell),
     }
     assert!(shell.key(Key::Char('2')).is_empty());
@@ -548,6 +553,29 @@ fn the_second_choice_hands_the_session_over() {
         );
     }
     assert_eq!(ASKED.load(Ordering::SeqCst), 2);
+}
+
+/// busy-move and busy-queued: the move waits for nothing. The copy answers the Turn's prompt again,
+/// and a prompt that waits stays behind. What the Turn started ends with it, which the shell names.
+#[test]
+fn a_running_turn_is_moved_at_once() {
+    fn takes(_: &Path, launch: &Launch) -> Result<Held, String> {
+        assert!(launch
+            .options
+            .iter()
+            .any(|option| option == REPLY_ON_RESUME));
+        assert_eq!(launch.prompt, None);
+        Ok(Box::new(()))
+    }
+    let scratch = Scratch::new("exit-kinds-moved-turn");
+    let mut boot = Boot::default();
+    let calls = vec![shell_call("bg", "Held shell"), monitor_call()];
+    let (mut shell, _reply) = working(&mut boot, &scratch, calls);
+    shell.enter("And then this.");
+    let (_, ending) = moved(&mut shell, takes, "Ctrl+D");
+    let block = ending.block.unwrap();
+    let named = "stop this session\n1 shell, 1 monitor couldn't be moved and were stopped.\n";
+    assert!(block.ends_with(named), "{block}");
 }
 
 /// fail-daemon and fail-jobs: the person chose to exit, so the shell exits, with the reason under
