@@ -24,17 +24,28 @@ fn small_shell<'a>(
     renderer: Renderer,
 ) -> (Shell<'a>, ToolRecord) {
     std::fs::create_dir_all(root.join(".ryuzi")).unwrap();
+    std::fs::create_dir_all(root.join("child")).unwrap();
     let settings = r#"{"autoCompactWindow":100000}"#;
     std::fs::write(root.join(".ryuzi/settings.json"), settings).unwrap();
     let launch = Launch {
         allow: vec![Rule::parse("Write").unwrap()],
+        deny: vec![Rule::parse("Bash(echo denied)").unwrap()],
         ..Default::default()
     };
     let places = Places {
         working: vec![root.to_path_buf()],
         home: None,
     };
-    let files = ["a.txt", "b.txt", "c.txt"].map(|name| (root.join(name), b"notes\n".to_vec()));
+    let files = [
+        "a.txt",
+        "b.txt",
+        "c.txt",
+        "notes1.txt",
+        "notes2.txt",
+        "notes3.txt",
+        "child/notes4.txt",
+    ];
+    let files = files.map(|name| (root.join(name), b"notes\n".to_vec()));
     let policy = Policy::new(&launch, &[], true);
     let provider = provider.shared();
     let (mut shell, record) =
@@ -121,6 +132,339 @@ fn a_compaction_between_rounds_stands_above_the_last_one() {
     }
 }
 
+/// The reply of compact-detail-thinking-120x40.json whose blocks are `recorded`, in `root`.
+fn scripted(root: &Path, recorded: &serde_json::Value) -> Vec<Content> {
+    let blocks = recorded.as_array().unwrap().iter();
+    let blocks = blocks.map(|block| block.as_str().unwrap());
+    let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    blocks
+        .filter(|block| !block.starts_with('('))
+        .map(|block| {
+            let words: Vec<&str> = block.split(' ').collect();
+            match words[0] {
+                "thinking:" => {
+                    let said = block["thinking: ".len()..].split(" (").next();
+                    one_transcript::thought(said.unwrap())
+                }
+                "Read" => read_call(words[1], &path(words[1])),
+                "Write" => write_call(words[1], &path(words[1]), "new\n"),
+                "Bash" => bash_call("denied", "echo denied", "Say it"),
+                _ => Content::Text(block.into()),
+            }
+        })
+        .collect()
+}
+
+/// What the rows of a detailed transcript draw from the second prompt on, in order: each
+/// thinking, call, file, words and the summary by its name.
+fn drawn_from(rows: &[String]) -> Vec<String> {
+    let last = |row: &str| {
+        let name = row.trim_end_matches(')').rsplit(['\\', '/', '(']).next();
+        name.unwrap().to_owned()
+    };
+    rows.iter()
+        .filter_map(|row| match row.as_str() {
+            row if row.contains("echo denied") && !row.contains("Permission to") => {
+                Some("denied".to_owned())
+            }
+            "● Reply one." => None,
+            row if row.contains("Loaded child") => Some("loaded".to_owned()),
+            row if ["● Read(", "● Write("]
+                .iter()
+                .any(|call| row.starts_with(call)) =>
+            {
+                Some(last(row))
+            }
+            row if ["● ", "∴ "].iter().any(|mark| row.starts_with(mark)) => {
+                Some(row.to_owned())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The rows of the second Turn in the short transcript, without the files the reference's next
+/// request carries again and the seconds of the thinking.
+fn second_turn(rows: &[String]) -> Vec<String> {
+    let prompt = rows.iter().position(|row| row == "❯ Second prompt.");
+    let head = rows
+        .iter()
+        .position(|row| row.contains(".jsonl") || row.contains("PathRest}"));
+    let from = prompt.or(head).unwrap() + 1;
+    let ended = |row: &&String| !row.starts_with("✻ ") && !row.starts_with("● Reply two.");
+    let rows = rows[from..].iter().take_while(ended);
+    let carried = |row: &&String| !row.is_empty() && !row.ends_with(" (1 line)");
+    rows.filter(carried)
+        .map(|row| match row.split_once("Thought for ") {
+            Some((_, timed)) => format!("  Thought{}", timed.trim_start_matches(char::is_numeric)),
+            None => row.replace("CLAUDE.md", "AGENTS.md"),
+        })
+        .collect()
+}
+
+/// compact-detail-thinking-120x40.json: the summary stands above everything that draws the round
+/// the compaction keeps, its thinking first, and the short row counts that thinking no more. The
+/// reopened Session shows the same.
+#[test]
+fn a_summary_stands_above_the_thinking_of_the_kept_round() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/context/compact-detail-thinking-120x40.json"
+    ))
+    .unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    assert_eq!(launches.len(), 32);
+    let mut wrong = Vec::new();
+    for launch in launches {
+        assert_eq!(launch["reopenedAsLive"], true);
+        let name = launch["name"].as_str().unwrap();
+        let recorded = |label: &str| -> Vec<String> {
+            let mut snapshots = launch["snapshots"].as_array().unwrap().iter();
+            let snapshot = snapshots.find(|snapshot| snapshot["label"] == label);
+            let rows = snapshot.map(|snapshot| snapshot["rows"].as_object().unwrap().clone());
+            let mut rows: Vec<_> = rows.into_iter().flatten().collect();
+            rows.sort_by_key(|(at, _)| at.parse::<usize>().unwrap());
+            let rows = rows
+                .into_iter()
+                .map(|(_, row)| row.as_str().unwrap().to_owned());
+            rows.collect()
+        };
+        // The page above and the last one share rows.
+        let mut want = drawn_from(&recorded("up1"));
+        let page = drawn_from(&recorded("detail"));
+        let shared = (0..=want.len().min(page.len())).rev();
+        let mut shared = shared.filter(|&n| want[want.len() - n..] == page[..n]);
+        want.extend_from_slice(&page[shared.next().unwrap()..]);
+
+        let scratch = Scratch::new(&format!("compact-{name}"));
+        let root = &scratch.0;
+        let classic = launch["renderer"] == "classic";
+        let renderer = match classic {
+            true => Renderer::Classic,
+            false => Renderer::Fullscreen,
+        };
+        let mut provider = anthropic();
+        provider.input_tokens = 10;
+        let mut asked = "Second prompt.".to_owned();
+        let mut turns = Vec::new();
+        for reply in launch["replies"].as_array().unwrap() {
+            let blocks = scripted(root, reply);
+            let filled = |block: &serde_json::Value| block.as_str().unwrap().starts_with("(its ");
+            if reply.as_array().unwrap().iter().any(filled) {
+                provider.prompt_tokens.insert(asked.clone(), 100_000);
+            }
+            let call = blocks.iter().find_map(|block| match block {
+                Content::ToolUse(call) => Some(call.id.clone()),
+                _ => None,
+            });
+            asked = call.unwrap_or(asked);
+            turns.push(blocks);
+        }
+        let (mut first, mut second) = (Boot::default(), Boot::default());
+        let provider = provider.turns(turns);
+        let (mut shell, _) = small_shell(&mut first, root, provider, renderer);
+        let nested = one_transcript::Nested(root.clone());
+        shell.conversation.attach_reads(Box::new(nested));
+        for line in launch["lines"].as_array().unwrap() {
+            shell.prompt(line.as_str().unwrap());
+        }
+        let live = one_transcript::compared(&shell.transcript);
+        for reopened in [false, true] {
+            if reopened {
+                drop(shell);
+                shell = small_shell(&mut second, root, anthropic(), renderer).0;
+                assert_eq!(one_transcript::compared(&shell.transcript), live, "{name}");
+            }
+            let short = second_turn(&match classic {
+                true => {
+                    // The short screen leaves the summary out.
+                    let summary = |entry: &&Entry| !matches!(entry, Entry::Summary(_));
+                    let rows = shell.transcript.iter().filter(summary);
+                    let rows = rows.flat_map(|entry| entry.transcript_rows(WIDTH, false, true));
+                    rows.map(|row| row.trim_end().to_owned()).collect()
+                }
+                false => shell.screen_at(WIDTH, 200),
+            });
+            let label = ["two", "compact"][usize::from(name.contains("-turn"))];
+            let mut want_short = second_turn(&recorded(label));
+            // Why a call did not run has no rows here.
+            want_short.retain(|row| {
+                let why = ["Not run · permission denied", "│ Reason: "];
+                !why.iter().any(|why| row.contains(why))
+            });
+            let same = match name {
+                // Thinking that took no measured time in the recording.
+                "fullscreen-between" | "classic-between" => true,
+                // A call that did not run joins no reads
+                // (f02-terminal-interaction, the grouped row).
+                "fullscreen-refused-later" => true,
+                // It has the same rows in classic, where the reference draws the call.
+                "classic-refused" | "classic-refused-later" => true,
+                _ => short == want_short,
+            };
+            if !same {
+                wrong.push(format!("{name} {reopened} {short:#?} {want_short:#?}"));
+            }
+            shell.key(Key::CtrlO);
+            let mut shown = drawn_from(&shell.screen_at(WIDTH, 200));
+            if name.contains("-between") {
+                // Thinking between two calls of one message is drawn above the first of them.
+                let thought = shown.iter().position(|row| row.starts_with("∴ ")).unwrap();
+                assert!(shown[thought - 1].contains("Compact summary"), "{shown:#?}");
+                shown.swap(thought, thought + 1);
+            }
+            if shown != want {
+                wrong.push(format!("{name} {reopened} {shown:#?} {want:#?}"));
+            }
+            shell.key(Key::CtrlO);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The paced launches of compact-detail-thinking-120x40.json: the thinking that starts what the
+/// compaction keeps has no time in the rows that count it, and one by itself a second.
+#[test]
+fn the_thinking_of_the_kept_round_loses_its_time() {
+    let fixture = include_str!(
+        "../../../../../../../tests/fixtures/context/compact-detail-thinking-120x40.json"
+    );
+    let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    let recorded = |name: &str, label: &str| -> String {
+        let mut launches = fixture["launches"].as_array().unwrap().iter();
+        let launch = launches.find(|launch| launch["name"] == name).unwrap();
+        let mut snapshots = launch["snapshots"].as_array().unwrap().iter();
+        let rows = snapshots.find(|snapshot| snapshot["label"] == label);
+        let mut rows = rows.unwrap()["rows"].as_object().unwrap().values();
+        let counts = |row: &&serde_json::Value| {
+            ["  Thought ", "  Read "]
+                .iter()
+                .any(|start| row.as_str().unwrap().starts_with(start))
+        };
+        rows.find(counts).unwrap().as_str().unwrap().to_owned()
+    };
+    let thought = |n: usize| {
+        let took = Duration::from_secs(1 << n);
+        grouped::Folded::thought(format!("THOUGHT-{n}"), took)
+    };
+    let read = |n: usize| grouped::Folded {
+        id: format!("r{n}"),
+        kind: grouped::Kind::Read,
+        path: Some(format!("notes{n}.txt")),
+        failed: false,
+        detail: None,
+    };
+    let asked = |n: usize| read_call(&format!("r{n}"), "notes.txt");
+    // As the engine keeps it, with its time.
+    let timed = |n: usize| match one_transcript::thought(&format!("THOUGHT-{n}")) {
+        Content::Thinking {
+            thinking,
+            signature,
+            origin,
+            ..
+        } => Content::Thinking {
+            thinking,
+            signature,
+            origin,
+            took: Some(Duration::from_secs(1 << n)),
+        },
+        _ => unreachable!(),
+    };
+    let words = || Content::Text("Reply two.".into());
+    let (one, two) = (vec![thought(1), read(1)], vec![thought(2), read(2)]);
+    let reply = || Entry::reply("Reply two.".into());
+    // The entries as the compaction finds them, the reply it keeps and what joins them later.
+    type Case = (&'static str, Vec<Entry>, Vec<Content>, Vec<grouped::Folded>);
+    let cases: Vec<Case> = vec![
+        (
+            "rounds",
+            vec![Entry::Group([one.clone(), two].concat())],
+            vec![timed(2), asked(2)],
+            vec![thought(3), read(3)],
+        ),
+        (
+            "first",
+            vec![Entry::Group(one.clone())],
+            vec![timed(1), asked(1)],
+            vec![read(2)],
+        ),
+        (
+            "between",
+            vec![Entry::Group(vec![read(1), read(2), thought(2), read(3)])],
+            vec![asked(2), timed(2), asked(3)],
+            vec![],
+        ),
+        (
+            "turn",
+            vec![
+                Entry::Group([one, vec![thought(2)]].concat()),
+                reply(),
+                Entry::Row("✻ Worked for 6s · done 1:05 PM".into()),
+            ],
+            vec![timed(2), words()],
+            vec![],
+        ),
+        (
+            "turn-alone",
+            vec![Entry::Group(vec![thought(1)]), reply()],
+            vec![timed(1), words()],
+            vec![],
+        ),
+    ];
+    for (name, mut entries, kept, later) in cases {
+        let counted = |entries: &[Entry]| {
+            let group = entries.iter().find_map(|entry| match entry {
+                Entry::Group(members) => Some(grouped::summary(members)),
+                _ => None,
+            });
+            group.unwrap()
+        };
+        let launch = format!("fullscreen-{name}-paced");
+        if name.starts_with("turn") {
+            assert_eq!(counted(&entries), recorded(&launch, "two"), "{name}");
+        }
+        let end = entries.len();
+        let kept = Message::AssistantBlocks(kept);
+        rewind::insert_summary(&mut entries, &mut [], "S".into(), Some(&kept), end);
+        if let Some(Entry::Group(members)) = entries.last_mut() {
+            members.extend(later);
+        }
+        let label = ["two", "compact"][usize::from(name.starts_with("turn"))];
+        assert_eq!(counted(&entries), recorded(&launch, label), "{name}");
+    }
+}
+
+/// A group that a call which did not run closed takes no summary: that stands above the kept call,
+/// in an entry of its own.
+#[test]
+fn a_summary_joins_no_group_that_a_refused_call_closed() {
+    let scratch = Scratch::new("compact-detail-closed");
+    let (mut first, mut second) = (Boot::default(), Boot::default());
+    let mut refused = vec![one_transcript::thought("Say it.")];
+    refused.push(bash_call("denied", "echo denied", "Say it"));
+    let read = read_call("a.txt", scratch.0.join("a.txt").to_str().unwrap());
+    let summary = text("<summary>Condensed.</summary>");
+    let mut provider = anthropic();
+    provider.input_tokens = 10;
+    provider.prompt_tokens = [("denied".to_owned(), 100_000)].into();
+    let provider = provider.turns(vec![refused, vec![read], summary, text("Done.")]);
+    let (mut shell, _) = small_shell(&mut first, &scratch.0, provider, Renderer::Fullscreen);
+    shell.prompt("Go.");
+    let live = one_transcript::compared(&shell.transcript);
+    let at = shell
+        .transcript
+        .iter()
+        .position(|e| matches!(e, Entry::Summary(_)));
+    let around = &shell.transcript[at.unwrap() - 1..at.unwrap() + 2];
+    let [Entry::Group(closed), _, Entry::Group(kept)] = around else {
+        panic!("{around:#?}");
+    };
+    assert!(grouped::closed(closed), "{closed:#?}");
+    assert_eq!(kept.len(), 1, "{kept:#?}");
+    drop(shell);
+    let (again, _) = small_shell(&mut second, &scratch.0, anthropic(), Renderer::Fullscreen);
+    assert_eq!(one_transcript::compared(&again.transcript), live);
+}
+
 /// Escape right after such a compaction leaves the summary above the call of the round it kept, as
 /// the reopened Session has it.
 #[test]
@@ -149,6 +493,12 @@ fn escape_after_a_compaction_between_rounds_leaves_its_summary() {
         matches!(live[at.unwrap() + 1], Entry::Group(_)),
         "{live:#?}"
     );
+    // The Turn's thread gives the journal up once its request has ended.
+    let since = Instant::now();
+    while Writer::open(journal_in(&scratch.0), &scratch.0, Entrypoint::Shell).is_err() {
+        assert!(since.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let mut boot = Boot::default();
     let (again, _) = small_shell(&mut boot, &scratch.0, anthropic(), Renderer::Fullscreen);
     assert_eq!(again.transcript, live);
