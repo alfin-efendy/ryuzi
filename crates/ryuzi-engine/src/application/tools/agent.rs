@@ -367,7 +367,7 @@ pub struct Switches {
     /// `RYUZI_EXPERIMENTAL_AGENT_TEAMS`: the Agent tool takes a name, and in the shell a named
     /// call starts a teammate ([`team`]).
     pub teams: bool,
-    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: print mode runs the observers agent types declare.
+    /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: the observers agent types declare run.
     pub observers: bool,
     /// Coordinator mode, which no variable of these switches: worker is the one built-in type
     /// and there is no fork (fixtures/background/coordinator-print.json, coord-general and
@@ -1414,7 +1414,7 @@ impl<E: Effects> Actions<E> {
         };
         let foreground = switches.no_background;
         // An observer is a background sub-agent: none where nothing runs in the background.
-        let observers_on = switches.observers && !shell && !switches.no_background;
+        let observers_on = switches.observers && !switches.no_background;
         {
             let mut judged = self.judged();
             judged.teams = switches.teams;
@@ -3109,6 +3109,7 @@ fn drive<E: Effects>(
     // The conversation as last sent: what a run without a last reply is kept as, and the history
     // a teammate's failed Turn leaves.
     let mut sent = Vec::new();
+    let watching = actions.agents.watching.is_some();
     // A workflow agent whose call gave a schema ends once a call of StructuredOutput is accepted
     // or its retries ran out, before the next request.
     let structured = actions.structured_agent_turn();
@@ -3134,7 +3135,7 @@ fn drive<E: Effects>(
                         if answered() {
                             return Err(TurnError::Invalid("structured output".into()));
                         }
-                        if child.resumable || child.mate.is_some() {
+                        if child.resumable || child.mate.is_some() || watching {
                             sent = wire.to_vec();
                         }
                         if limit == Some(rounds) {
@@ -3303,7 +3304,8 @@ fn drive<E: Effects>(
     let mut watched = std::mem::replace(&mut actions.tap, parent_tap);
     if let Some(tap) = &mut watched {
         let reason = match &result {
-            Ok(turn) if turn.stopped || cancel.is_cancelled() => "aborted_streaming",
+            Ok(turn) if turn.stopped => "aborted_tools",
+            _ if cancel.is_cancelled() => "aborted_streaming",
             Ok(_) => "completed",
             Err(TurnError::Failed(why) | TurnError::Invalid(why))
                 if why.starts_with("Error: Reached max turns") =>
@@ -3314,8 +3316,15 @@ fn drive<E: Effects>(
         };
         tap.finish(&child.turn.id, reason);
     }
-    if let (Ok(turn), Some(observer)) = (&result, &actions.agents.watching) {
-        observer.keep(&messages, &turn.messages);
+    if let Some(observer) = &actions.agents.watching {
+        let interrupted = cancel.is_cancelled();
+        match &result {
+            Ok(turn) => observer.keep(&messages, &turn.messages, interrupted),
+            // A refused or interrupted delivery's digest stays for the next one
+            // (observer-120x40.json, fails and exit-stay).
+            Err(_) if sent.is_empty() => observer.keep(&messages, &[], interrupted),
+            Err(_) => observer.keep(&sent, &[], interrupted),
+        }
     }
     actions.agent_owner = parent_owner;
     if swap {

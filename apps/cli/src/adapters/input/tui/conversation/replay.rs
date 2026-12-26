@@ -3,7 +3,7 @@
 //! Session reopens as it showed (fixtures/terminal/reopened-call-kinds-120x100.json).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::running::Calls;
 use super::*;
@@ -15,7 +15,8 @@ pub(super) struct Source<'a> {
     pub(super) records: &'a [Record],
     /// What was kept of the calls' results beside the records.
     pub(super) results: &'a KeptResults,
-    /// The places a call's file is shown from.
+    /// The places a call's file is shown from: where the Session was opened, whatever worktree the
+    /// call was made in (fixtures/background/worktree-resume-120x40.json).
     pub(super) places: Option<&'a Places>,
     pub(super) mcp: &'a McpTools,
     /// The screen-reader mode draws the conversation.
@@ -70,8 +71,6 @@ type Asked<'a> = (&'a ToolUse, Option<usize>);
 
 struct Replay<'a> {
     source: Source<'a>,
-    /// Where the Session works, which its worktree calls change.
-    places: Option<Places>,
     entries: Vec<Entry>,
     calls: Calls,
     asked: HashMap<&'a str, Asked<'a>>,
@@ -99,7 +98,6 @@ struct Replay<'a> {
 /// work. The prompts a restore can go back to are added to `points`.
 pub(super) fn transcript(source: Source<'_>, points: &mut Vec<Point>) -> (Vec<Entry>, Calls) {
     let mut replay = Replay {
-        places: source.places.cloned(),
         source,
         entries: Vec::new(),
         calls: Calls::default(),
@@ -248,7 +246,7 @@ impl<'a> Replay<'a> {
                         boundary,
                         checkpoints,
                         recorder.and_then(Recorder::transcript_path).as_deref(),
-                        self.places.as_ref().and_then(|p| p.home.as_deref()),
+                        self.source.places.and_then(|p| p.home.as_deref()),
                     );
                 }
                 record => self.take(at, record),
@@ -280,7 +278,7 @@ impl<'a> Replay<'a> {
         let start = super::super::rewind::replace_compacted(
             &mut self.entries,
             points,
-            compacted_entry(path, self.places.as_ref(), command),
+            compacted_entry(path, self.source.places, command),
             summary.to_owned(),
             journal::shown_reply(&history),
             end,
@@ -323,7 +321,7 @@ impl<'a> Replay<'a> {
                 if let Some(Content::ToolResult(result)) = blocks.first() {
                     self.asked.remove(result.tool_use_id.as_str());
                     self.calls.withdraw(&result.tool_use_id, &mut self.entries);
-                    let places = self.places.as_ref();
+                    let places = self.source.places;
                     super::super::plan::replay(review, places, &mut self.entries);
                 }
             }
@@ -360,13 +358,19 @@ impl<'a> Replay<'a> {
             Record::TurnError { text, status, .. } => {
                 show_error(&mut self.entries, *status, text.clone());
             }
+            // Under the rows of the calls before it, as it showed live.
+            Record::Message(Message::System(text)) => {
+                if let Some(report) = observers::replayed(text, true) {
+                    self.push(report);
+                }
+            }
             Record::RewindSummary(_)
             | Record::PlanWrite(..)
             | Record::PlanInterruption(_)
             | Record::PlanExit { .. }
             | Record::PlanResult { .. }
             | Record::PermissionMode { .. }
-            | Record::Message(Message::System(_) | Message::Attached(_) | Message::Summary(_))
+            | Record::Message(Message::Attached(_) | Message::Summary(_))
             | Record::QueuedRefusal
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
@@ -485,7 +489,7 @@ impl<'a> Replay<'a> {
             Content::ToolUse(call) => {
                 let context = CallContext {
                     label: &String::new,
-                    places: self.places.as_ref(),
+                    places: self.source.places,
                     mcp: self.source.mcp,
                     flat: self.source.flat,
                 };
@@ -506,7 +510,7 @@ impl<'a> Replay<'a> {
         } else if let Some(entry) = peers::replayed(text) {
             entry.into_iter().for_each(|entry| self.push(entry));
         } else if let Some(path) = nested_path(text) {
-            let root = self.places.as_ref().and_then(Places::root);
+            let root = self.source.places.and_then(Places::root);
             let shown = root.and_then(|root| path.strip_prefix(root).ok());
             let shown = shown.unwrap_or(path).display().to_string();
             self.calls.attached(vec![shown], &mut self.entries);
@@ -553,11 +557,6 @@ impl<'a> Replay<'a> {
             self.calls.said.clone_from(&kept.words);
         }
         self.answer(id, &report, (content, kept.hook), failed);
-        if let (Report::Worktree { record, .. }, true) =
-            (&report, tools::worktree::is_tool(&call.name))
-        {
-            self.moved(record);
-        }
         if call.name == tools::plan::ENTER.name && report == Report::Rejected {
             // A separate tool marker follows both No and an ordinary Escape before the question.
             // Replacement can leave no tool marker at all.
@@ -744,18 +743,6 @@ impl<'a> Replay<'a> {
             shown.done = (said.as_ref())
                 .map(|_| Call::agent_done(tools::agent::totals(kept.used.as_ref(), content)));
             shown.result = said.map(|text| web_permission_text(&text, false).into_owned());
-        }
-    }
-
-    /// The Session works in the folder the worktree call of `record` moved it to.
-    fn moved(&mut self, record: &serde_json::Value) {
-        let key = match record["action"].is_string() {
-            true => "restoredCwd",
-            false => "worktreePath",
-        };
-        let root = self.places.as_mut().and_then(|p| p.working.first_mut());
-        if let (Some(root), Some(folder)) = (root, record[key].as_str()) {
-            *root = Path::new(folder).to_owned();
         }
     }
 }

@@ -241,6 +241,27 @@ pub(super) fn ask_on(
     Ok(answer)
 }
 
+/// The first Ctrl+C of a start-up dialog while its hint is shown.
+pub(super) fn hinted(console: &Console) -> Option<Instant> {
+    let (pressed, hint) = console.dialog_interrupt?;
+    hint.then_some(pressed)
+}
+
+/// Takes the hint of a first Ctrl+C away once the exit window is over.
+pub(super) fn expire_hint(console: &mut Console) {
+    if let Some((pressed, hint)) = &mut console.dialog_interrupt {
+        *hint &= Instant::now() < *pressed + EXIT_WINDOW;
+    }
+}
+
+/// Whether this Ctrl+C is the second within the exit window, by when the two arrived at the
+/// console; the first arms it.
+pub(super) fn second_press(console: &mut Console) -> bool {
+    let at = console.last_read;
+    (console.dialog_interrupt.replace((at, true)))
+        .is_some_and(|(pressed, _)| at < pressed + EXIT_WINDOW)
+}
+
 pub(super) fn ask_with(
     console: &mut Console,
     boot: &Boot,
@@ -250,7 +271,7 @@ pub(super) fn ask_with(
     let mut focus = dialog.first_focus();
     let mut drawn = None;
     let answer = loop {
-        let armed = console.dialog_interrupt;
+        let armed = hinted(console);
         let state = (focus, armed.is_some());
         if drawn != Some(state) {
             draw(dialog.rows(size()?.0, focus, armed.is_some()))?;
@@ -261,8 +282,7 @@ pub(super) fn ask_with(
         }
         let key = match boot.next(console, armed.map(|pressed| pressed + EXIT_WINDOW))? {
             None => {
-                console.dialog_interrupt =
-                    armed.filter(|pressed| Instant::now() < *pressed + EXIT_WINDOW);
+                expire_hint(console);
                 continue;
             }
             Some(Event::Input(Input::Key(key))) => key,
@@ -270,7 +290,7 @@ pub(super) fn ask_with(
         };
         // Startup transfers use ask_transfer. Here /resume is already in the shell.
         if key == Key::CtrlC && matches!(dialog, Dialog::Transfer(_)) {
-            console.dialog_interrupt = Some(console.last_read);
+            console.dialog_interrupt = Some((console.last_read, true));
             break dialog.escape();
         }
         if let Some(answer) = dialog_key(dialog, key, &mut focus, console) {
@@ -292,7 +312,7 @@ fn ask_transfer(
     let mut history_size = None;
     let mut fits = true;
     let answer = loop {
-        let armed = console.dialog_interrupt;
+        let armed = hinted(console);
         let state = (focus, armed.is_some());
         if drawn != Some(state) {
             let size = terminal.size()?;
@@ -320,8 +340,8 @@ fn ask_transfer(
         let resize = (!fits).then(|| Instant::now() + std::time::Duration::from_millis(100));
         let deadline = armed.map(|pressed| pressed + EXIT_WINDOW);
         let event = console.next(deadline.into_iter().chain(resize).min())?;
-        if event.is_none() && deadline.is_some_and(|until| Instant::now() >= until) {
-            console.dialog_interrupt = None;
+        if event.is_none() {
+            expire_hint(console);
         }
         let size = terminal.size()?;
         if console.take_resize()
@@ -363,16 +383,7 @@ pub(super) fn dialog_key(
         Key::Down => *focus = (*focus + 1) % choices,
         Key::Enter => return Some(dialog.choose(*focus)),
         Key::Esc => return Some(dialog.escape()),
-        Key::CtrlC => {
-            let at = console.last_read;
-            if console
-                .dialog_interrupt
-                .replace(at)
-                .is_some_and(|t| at < t + EXIT_WINDOW)
-            {
-                return Some(dialog.interrupt());
-            }
-        }
+        Key::CtrlC if second_press(console) => return Some(dialog.interrupt()),
         _ => {}
     }
     None

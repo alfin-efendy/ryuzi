@@ -5,6 +5,7 @@
 //! teammate-view-tools-120x40.json).
 
 use super::super::view::Laid;
+use super::background::SaidBy;
 use super::running::Calls;
 use super::*;
 use crate::application::driver::launcher::{Follows, Transcript};
@@ -101,6 +102,21 @@ impl Said {
     /// Starts the count where an earlier run of the sub-agent left it.
     pub(super) fn go_on_from(&mut self, earlier: Following) {
         self.replies = earlier;
+    }
+
+    /// Another run of an observer starts, with the messages `sent` to it.
+    pub(super) fn goes_on(&mut self, sent: &[Message]) {
+        self.started = Instant::now();
+        for message in sent {
+            let Message::UserBlocks(blocks) = message else {
+                continue;
+            };
+            for block in blocks {
+                if let Content::Text(text) = block {
+                    self.push(&Message::User(text.clone()), None);
+                }
+            }
+        }
     }
 
     fn push(&mut self, message: &Message, detail: Option<&RecordDetail<'_>>) {
@@ -267,7 +283,9 @@ impl Conversation {
         };
         let id = &task.task.id;
         let mate = self.agents.mates.lists(id);
+        let watcher = self.agents.observers.row(id).is_some();
         let said = self.agents.said_by(id);
+        let said = said.as_ref().map(SaidBy::lock);
         let old = &self.agents.viewed;
         let records = said.as_ref().map_or(0, |said| said.came);
         let resting = self.agents.at_rest(task);
@@ -275,8 +293,9 @@ impl Conversation {
             return false;
         }
         let mut entries = Vec::new();
-        // The records of a teammate hold what started each of its Turns.
-        if !mate {
+        // The records of a teammate and of an observer hold what started each of its Turns
+        // (observer-120x40.json, view-report).
+        if !mate && !watcher {
             entries.push(Entry::AgentPrompt {
                 from_main: super::super::shell::subagent_history(),
                 prompt: web_permission_text(&child.prompt, true).into_owned(),
@@ -437,6 +456,7 @@ impl Conversation {
             return None;
         }
         let said = self.agents.said_by(&task.task.id)?;
+        let said = said.lock();
         let started = match self.agents.mates.lists(&task.task.id) {
             true => task.shell.started,
             false => said.started,

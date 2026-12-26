@@ -23,6 +23,8 @@ pub enum Item {
     Result(String),
     /// A message put into the conversation that no user typed, with where it came from.
     Told { source: &'static str, text: String },
+    /// A line in the user's place that says the user interrupted the turn.
+    Interrupted(&'static str),
     /// The turn ended, for this reason.
     Ended(&'static str),
     /// An instruction file loaded beside a file that was read.
@@ -65,7 +67,8 @@ const CLOSES: [char; 8] = [
 /// What the Provider's own tags have before their names.
 const PREFIX: &str = "antml:";
 
-fn units(text: &str) -> usize {
+/// How many UTF-16 units `text` is long.
+pub fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
@@ -194,6 +197,7 @@ fn item_block(item: &Item, nonce: &str) -> String {
             let text = inert(text, PROMPT);
             format!("<non-user-message nonce=\"{nonce}\" source=\"{source}\">\n{text}\n</non-user-message>")
         }
+        Item::Interrupted(line) => prompt_block(line, nonce),
         Item::Ended(reason) => format!("<turn-ended nonce=\"{nonce}\" reason=\"{reason}\" />"),
         Item::Guidance { path, content } => {
             let (path, content) = (quoted(path), inert(content, SHORT));
@@ -315,7 +319,8 @@ mod tests {
     }
 
     /// A reply's text stands bare, a message no user typed names its source, and a turn's end
-    /// its reason (observer-print.json, one and fanout-report).
+    /// its reason (observer-print.json, one and fanout-report), after the line of an
+    /// interruption (observer-120x40.json, esc-turn).
     #[test]
     fn text_is_bare_and_an_end_names_its_reason() {
         let items = vec![
@@ -324,12 +329,14 @@ mod tests {
                 source: "observer",
                 text: "A report".into(),
             },
+            Item::Interrupted("[Stopped]"),
             Item::Ended("completed"),
         ];
         assert_eq!(
             delivery("parent off!", &[one(items, None)], "N", "H", "T"),
             "H\n\n<parent-off--activity nonce=\"N\">\nWORKER_DONE\n\n\
              <non-user-message nonce=\"N\" source=\"observer\">\nA report\n</non-user-message>\n\n\
+             <user-message nonce=\"N\">\n[Stopped]\n</user-message>\n\n\
              <turn-ended nonce=\"N\" reason=\"completed\" />\n</parent-off--activity>\n\nT"
         );
         assert_eq!(tag_name("claude code/1"), "claude-code-1");

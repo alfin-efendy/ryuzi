@@ -459,6 +459,12 @@ fn entry_lines(
             lines.extend(message_lines(body, width, code));
             lines
         }
+        Entry::ObserverReport { .. } if detailed => entry
+            .laid_held(width, true, false, view::Alone::Commands)
+            .rows
+            .iter()
+            .filter_map(|row| flat(row))
+            .collect(),
         // The detailed transcript reads the whole script.
         Entry::Workflow {
             title,
@@ -490,6 +496,7 @@ fn entry_lines(
         | Entry::Framed { .. }
         | Entry::Event { .. }
         | Entry::PeerMessage { .. }
+        | Entry::ObserverReport { .. }
         | Entry::AgentPrompt { .. }
         | Entry::Rows(_)
         | Entry::Agent { .. }

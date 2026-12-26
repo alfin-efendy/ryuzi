@@ -326,8 +326,9 @@ impl Conversation {
         if !self.exit_dialog_open() {
             self.panel = None;
         }
-        // A monitor's event ends nothing.
-        let over = batch.iter().any(|ended| ended.event.is_none());
+        // A monitor's event and an observer's report end nothing.
+        let over =
+            (batch.iter()).any(|ended| ended.event.is_none() && ended.told != tools::Told::Report);
         self.shells_changed(transcript, over);
         let at = transcript.len();
         for ended in &batch {
