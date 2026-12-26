@@ -1532,7 +1532,10 @@ fn diff<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Change<'a>> {
 /// forward Myers search (chunk-14p9axn1.js, `v` and `j`): round by round, each diagonal reached
 /// from an insertion where that reaches at least as far as a deletion, then back along the
 /// choices made.
-fn matches<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize, usize)> {
+pub(in crate::adapters::input::tui) fn matches<T: PartialEq>(
+    a: &[T],
+    b: &[T],
+) -> Vec<(usize, usize, usize)> {
     let (n, m) = (a.len() as isize, b.len() as isize);
     let snake = |x: isize, y: isize| -> isize {
         let mut k = 0;

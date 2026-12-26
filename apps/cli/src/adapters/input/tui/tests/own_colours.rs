@@ -718,6 +718,92 @@ fn a_reply_takes_its_own_colours() {
     assert_styles("blocks-classic", &screen, &classic(&mut shell), &apart);
 }
 
+/// AC3: where a sequence stands on a line of its own or before a sign of Markdown, the rows below
+/// it keep their own colours in both renderers.
+#[test]
+fn a_reply_keeps_its_colours_below_a_row_laid_out_in_another_way() {
+    let end = "\n\nafter \x1b[31mred\x1b[0m end";
+    for (reply, text, run) in [
+        (format!("one\n\x1b[0m{end}"), "  after red end", "8-11 fg=1"),
+        (
+            "one\n\x1b[0m\n\n\x1b[31msame\x1b[0m\nsame".to_owned(),
+            "  same",
+            "2-6 fg=1",
+        ),
+        (
+            format!("\x1b[32m| a | b |\n|---|---|\n| c | d |\x1b[0m{end}"),
+            "  after red end",
+            "8-11 fg=1",
+        ),
+        (
+            format!("\x1b[32m```\ncode\n\nmore\n```\x1b[0m{end}"),
+            "  after red end",
+            "8-11 fg=1",
+        ),
+        (
+            format!("\x1b[32m* a\n* b\n\n  c\x1b[0m{end}"),
+            "  after red end",
+            "8-11 fg=1",
+        ),
+    ] {
+        let mut boot = Boot::default();
+        let entries = vec![Entry::reply(reply.clone())];
+        let mut shell = showing(&mut boot, Level::TrueColour, entries);
+        for rows in [full(&shell, 60), classic(&mut shell)] {
+            let red = |row: &&Row| row.runs(&[]).iter().any(|run| run.ends_with("fg=1"));
+            let found: Vec<(&str, Vec<String>)> = rows
+                .iter()
+                .filter(red)
+                .map(|row| (row.text.as_str(), row.runs(&[])))
+                .collect();
+            let shown: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
+            assert_eq!(
+                found,
+                [(text, vec![run.to_owned()])],
+                "{reply:?} {shown:#?}"
+            );
+        }
+    }
+}
+
+/// Above a prompt the screen's first row stays blank where only the last row of an entry fits, and
+/// the colours of that row show on no blank cell, in the detailed transcript as in the other.
+#[test]
+fn a_row_left_blank_above_a_prompt_takes_no_colour() {
+    for detailed in [false, true] {
+        let mut boot = Boot::default();
+        let call = bash_call("ask", "mkdir marker", "Create marker");
+        let turns = vec![vec![call], text("Done.")];
+        let (mut shell, _) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.conversation = shell.conversation.with_theme(Theme::at(Level::TrueColour));
+        shell.transcript = vec![
+            bang("one", "above\n\x1b[44mblue words\x1b[0m\n"),
+            bang("two", "below\n"),
+        ];
+        shell.enter("Go.");
+        if detailed {
+            shell.key(Key::CtrlO);
+        }
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        assert_eq!(shell.conversation.detailed(), detailed);
+        let (mut blue, mut blank) = (0, 0);
+        for height in 5..50 {
+            let rows = full(&shell, height);
+            let own = |row: &&Row| row.runs(&[]).iter().any(|run| run.ends_with("bg=4"));
+            let own = rows.iter().filter(own).map(|row| row.text.as_str());
+            let own: Vec<&str> = own.collect();
+            assert!(!own.contains(&""), "{detailed} {height}: {rows:#?}");
+            blue += usize::from(own == ["     blue words"]);
+            // The row between the two entries is blank too.
+            let left = rows[0].text.is_empty() && rows[1].text.is_empty();
+            blank += usize::from(left && rows[2].text.starts_with("! two"));
+        }
+        assert!(blue > 0 && blank == 1, "{detailed}: {blue} {blank}");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
 /// The hint of a scrolled view and the prompt pinned over it keep their look, and the cells beside
 /// the hint the text's.
 #[test]

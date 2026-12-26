@@ -3609,15 +3609,16 @@ impl Frame<'_> {
         )
     }
 
-    /// Whether a prompt is pinned over the transcript's first row on the screen, or nothing
-    /// where the screen has no room for the composer.
+    /// Whether the transcript's first row on the screen is hidden, under a pinned prompt or left
+    /// blank, or nothing where the screen has no room for the composer.
     fn first_row_is_covered(
         &self,
         (above, skipped, shown): &(Rc<Above>, usize, usize),
         screen: (usize, usize),
     ) -> Option<bool> {
         if self.detailed {
-            return Some(false);
+            // No prompt is pinned there.
+            return Some(first_row_covered(above, *skipped, *skipped));
         }
         let room = match (&self.panel, &self.menu) {
             (None, Some(_)) => self.room(screen.0, screen.1)?.1,

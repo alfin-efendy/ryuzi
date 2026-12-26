@@ -87,12 +87,12 @@ fn filtered(input: &str, rule: Rule, coloured: bool) -> Cow<'_, str> {
             // A reply breaks its line at a carriage return, as its markdown does.
             '\r' if reply && !rest[1..].starts_with('\n') => out.push('\n'),
             '\x1b' => {
-                let cut = rule == Rule::Diff
-                    && rest.starts_with("\x1b[")
-                    && !rest[1..].contains(['\x1b', '\n']);
                 let taken = match reply {
                     true => colour(rest),
-                    false => escape(rest).or_else(|| cut.then_some(rest.len())),
+                    false => escape(rest).or_else(|| {
+                        let after = rest.strip_prefix("\x1b[").filter(|_| rule == Rule::Diff)?;
+                        cut_off(after).map(|taken| 2 + taken)
+                    }),
                 };
                 if let Some(taken) = taken.filter(|_| coloured) {
                     own_colours::mark(&rest[..taken], &mut out);
@@ -100,7 +100,9 @@ fn filtered(input: &str, rule: Rule, coloured: bool) -> Cow<'_, str> {
                 at += taken.map_or(0, |taken| taken - 1);
             }
             '\u{9b}' if rule == Rule::Diff => {
-                let taken = control_sequence(&input[at..]).unwrap_or(0);
+                let after = &input[at..];
+                let taken = control_sequence(after).or_else(|| cut_off(after));
+                let taken = taken.unwrap_or(0);
                 if coloured {
                     own_colours::mark(&rest[..c.len_utf8() + taken], &mut out);
                 }
@@ -169,6 +171,13 @@ fn escape(text: &str) -> Option<usize> {
 fn control_sequence(text: &str) -> Option<usize> {
     let end = text.find(|c| matches!(c, '@'..='~' | '\n' | '\x1b'))?;
     matches!(text.as_bytes()[end], b'@'..=b'~').then_some(end + 1)
+}
+
+/// The bytes of a control sequence after its introducer that the end of its row cuts off, or none
+/// when text follows that is no part of one.
+fn cut_off(text: &str) -> Option<usize> {
+    let part = |c: char| matches!(c, ' '..='?') || c.is_control() && !matches!(c, '\n' | '\x1b');
+    text.chars().all(part).then_some(text.len())
 }
 
 /// The bytes of a string sequence after its introducer: to its terminator, BEL among them when
@@ -766,6 +775,14 @@ mod tests {
             (Output, private, "[PQS]"),
             (Diff, "e10 [cut\x1b[31", "e10 [cut"),
             (Diff, "e09 [a\u{9b}31mC1]", "e09 [aC1]"),
+            // Text that is no part of a sequence stays, whatever stands before it.
+            (
+                Diff,
+                "[cut\x1b[31 \u{6f22}\u{5b57}",
+                "[cut[31 \u{6f22}\u{5b57}",
+            ),
+            (Diff, "[cut\u{9b}\u{6f22} 1", "[cut\u{6f22} 1"),
+            (Diff, "e09 [a\u{9b}31", "e09 [a"),
             (Diff, "e13 [\x1b[31\x1b[0m]", "e13 [[31]"),
             (Diff, hundred.as_str(), "e01 [HUNDRED]"),
             (Diff, colons, "[COLON][CURLY]"),

@@ -7,8 +7,8 @@
 //! ([`super::printable`]). A second copy of it, in which a mark stands where each sequence stood,
 //! goes through the same layout for one answer only: which cells of the text's rows take which
 //! style ([`runs`]). A mark is made of C1 control characters, which no filtered text holds and
-//! which take no cell. Where the copy is laid out in another way than the text, the row stays
-//! plain.
+//! which take no cell. A row that the copy has in another way stays plain, as where a sequence
+//! before a sign of Markdown hides the sign there; the rows after it take their colours again.
 
 use std::ops::Range;
 
@@ -136,9 +136,9 @@ pub(super) type Run = (usize, usize, Style);
 /// The cells a result's rows start at.
 const INDENT: &str = "     ";
 
-/// The own colours of each of the `plain` rows of a text, from the rows of its `marked` copy, as
-/// a terminal of colour `level` shows them. `base` are the marks of the plain rows, which only a
-/// reply has.
+/// The own colours of each of the `plain` rows of a text, from the same row of its `marked` copy,
+/// as a terminal of colour `level` shows them. `base` are the marks of the plain rows, which only
+/// a reply has.
 pub(super) fn runs(
     kind: Kind,
     marked: &[String],
@@ -146,29 +146,39 @@ pub(super) fn runs(
     base: &[Vec<Marked>],
     level: Level,
 ) -> Vec<Vec<Run>> {
+    let bare = |row: &String| row.chars().filter(|c| !is_mark(*c)).collect::<String>();
+    let copy: Vec<String> = marked.iter().map(bare).collect();
+    let copy: Vec<&str> = copy.iter().map(|row| row.trim_end()).collect();
+    let text: Vec<&str> = plain.iter().map(|row| row.trim_end()).collect();
+    let mut runs = vec![Vec::new(); plain.len()];
     let mut pen = Pen::default();
-    let mut marked = marked.iter().peekable();
-    plain
-        .iter()
-        .enumerate()
-        .map(|(index, plain)| {
-            // A line of sequences alone is a row where the text without them has none.
-            while let Some(row) =
-                marked.next_if(|row| !row.is_empty() && empty(row) && !plain.trim().is_empty())
-            {
-                pen.row(kind, row, &[], level);
-            }
-            let Some(row) = marked.next() else {
-                return Vec::new();
-            };
-            let runs = pen.row(kind, row, base.get(index).map_or(&[], Vec::as_slice), level);
-            let text = row.chars().filter(|c| !is_mark(*c));
-            match text.collect::<String>().trim_end() == plain.trim_end() {
-                true => runs,
-                false => Vec::new(),
-            }
-        })
-        .collect()
+    let mut read = 0;
+    for (copy_end, end, length) in same_rows(&copy, &text) {
+        // A colour that starts on a row the text has in another way goes on below it.
+        for row in &marked[read..copy_end - length] {
+            pen.row(kind, row, &[], level);
+        }
+        for back in (1..=length).rev() {
+            let index = end - back;
+            let base = base.get(index).map_or(&[][..], Vec::as_slice);
+            runs[index] = pen.row(kind, &marked[copy_end - back], base, level);
+        }
+        read = copy_end;
+    }
+    runs
+}
+
+/// The rows a text shares with its copy, as [`edit::matches`] gives them; of a long text that the
+/// copy has in another way those above the first difference, because the time of the comparison
+/// grows with the square of the rows.
+fn same_rows(copy: &[&str], text: &[&str]) -> Vec<(usize, usize, usize)> {
+    const COMPARED: usize = 1_000;
+    if copy.len().max(text.len()) <= COMPARED {
+        return edit::matches(copy, text);
+    }
+    let pairs = copy.iter().zip(text);
+    let same = pairs.take_while(|(copy, text)| copy == text).count();
+    vec![(same, same, same)]
 }
 
 /// Draws the `runs` of the text on row `y` of `area` over it, but on the columns `covered`.
@@ -605,5 +615,50 @@ mod tests {
             runs(Kind::Output, &shown, &other, &[], Level::TrueColour),
             vec![Vec::new(); 5]
         );
+    }
+
+    /// A sequence on a line of its own, or before a sign of Markdown, gives the copy other rows
+    /// than the text: each row that both have takes its own colours, and no other row's.
+    #[test]
+    fn a_row_takes_the_colours_of_its_own_row_of_the_copy() {
+        let red = Style::new().fg(Color::Indexed(1));
+        let shown = |copy: &[&str], plain: &[&str]| {
+            let copy: Vec<String> = copy.iter().map(|row| marked(row)).collect();
+            let plain: Vec<String> = plain.iter().map(|row| row.to_string()).collect();
+            runs(Kind::Reply, &copy, &plain, &[], Level::TrueColour)
+        };
+        let x = [vec![], vec![], vec![(0, 1, red)], vec![]];
+        for copy in [
+            // The copy has a row more, a row less and another row before them.
+            &["a", "\x1b[0m", "", "\x1b[31mx\x1b[0m", "x"][..],
+            &["a", "\x1b[31mx\x1b[0m", "x"],
+            &["# a", "", "\x1b[31mx\x1b[0m", "x"],
+        ] {
+            assert_eq!(shown(copy, &["a", "", "x", "x"]), x, "{copy:?}");
+        }
+        // The colour of a row that is not the text's goes on below it.
+        assert_eq!(
+            shown(&["\x1b[31m| a |", "|---|", "x"], &["a", "x"]),
+            [vec![], vec![(0, 1, red)]]
+        );
+    }
+
+    /// A long text that the copy has in another way keeps the colours above the first difference:
+    /// the comparison of all its rows would hold the shell up.
+    #[test]
+    fn a_long_text_is_compared_up_to_its_first_difference() {
+        let red = Style::new().fg(Color::Indexed(1));
+        let row = |index: usize, start: &str| format!("{start}{index}");
+        let plain: Vec<String> = (0..20_000).map(|index| row(index, "")).collect();
+        let mut copy = plain.clone();
+        copy[0] = marked("\x1b[31m0");
+        let same = runs(Kind::Reply, &copy, &plain, &[], Level::TrueColour);
+        assert_eq!(same[19_999], [(0, 5, red)]);
+        for (index, copied) in copy.iter_mut().enumerate().skip(10) {
+            *copied = row(index, "| ");
+        }
+        let cut = runs(Kind::Reply, &copy, &plain, &[], Level::TrueColour);
+        assert_eq!(cut[9], [(0, 1, red)]);
+        assert!(cut[10..].iter().all(Vec::is_empty));
     }
 }
