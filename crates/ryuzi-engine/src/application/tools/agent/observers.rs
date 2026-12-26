@@ -1446,8 +1446,8 @@ mod tests {
     }
 
     /// The observers of a conversation are told no report of one of them, their own or another's
-    /// (chunk-7pst6nva.js, `rA` and `su`: every pairing of the conversation; not measured), and
-    /// are told that of a worker's observer (observer-print.json, fanout-report).
+    /// (observer-review-120x40.json, two), and are told that of a worker's observer
+    /// (observer-print.json, fanout-report).
     #[test]
     fn a_report_of_one_observer_is_told_to_none_beside_it() {
         let mut memory = Memory::default();
@@ -1556,10 +1556,10 @@ mod tests {
         assert!(observing.rows().is_empty());
     }
 
-    /// /clear retires the observers whose reports go to the main conversation (observer-review-120x40.json,
-    /// clear-report and clear-waiting): what waits for them is not sent, their reports are
-    /// refused and one on its way is dropped, while a delivery that runs goes on with its row. An
-    /// ended one keeps nothing for later either.
+    /// /clear retires the observers whose reports go to the main conversation
+    /// (observer-review-120x40.json, clear-report and clear-waiting): what waits for them is not
+    /// sent, their reports are refused and one on its way is dropped, while a delivery that runs
+    /// goes on with its row. An ended one keeps nothing for later either.
     #[test]
     fn a_cleared_conversation_retires_its_observers() {
         let mut memory = Memory::default();

@@ -1184,7 +1184,7 @@ fn observed(command: &mut Command) {
 }
 
 /// While stdin is open the run goes on after a Turn, so an idle observer is sent the Turn's end
-/// (chunk-jweyq8hm.js, `park`: it waits for more input; not measured).
+/// (observer-review-print.json, print-two).
 #[test]
 fn the_end_of_a_turn_is_sent_while_stdin_is_open() {
     let read = json!({"file_path": "note.txt"}).to_string();
