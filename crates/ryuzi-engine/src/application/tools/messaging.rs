@@ -1443,9 +1443,12 @@ impl<E: Effects> Actions<E> {
     ) -> String {
         let id = &agent.id;
         let sender = self.agent_owner.as_ref().map(|own| own.id.clone());
+        // A workflow's agent has no inbox, and nobody starts what it queues.
+        let starts = sender.is_none() || self.inbox().is_some() || self.agents.foreground;
         let queued = match self.agents.is_stopped() {
             // What it starts would go on without it.
             true => Err("you were stopped"),
+            false if !starts => Err("a workflow's agent resumes none"),
             false => self.resumption(id, &agent.inbox, message, Some(call)),
         };
         match queued {

@@ -2,6 +2,7 @@
 //! ticket 94; fixtures/background/sub-agent-messages-print.json and
 //! sub-agent-messages-120x40.json).
 
+use super::super::super::workflow::agents::Requested;
 use super::super::super::{tests::run_turn, Notification};
 use super::*;
 use crate::domain::turn::TurnError;
@@ -398,6 +399,32 @@ fn a_stopped_sub_agent_keeps_no_end_and_resumes_nobody() {
     let ended: Vec<&str> = (batch.iter().map(|told| told.ended.task.id.as_str())).collect();
     assert_eq!(ended, [beta.as_str()]);
     assert!(!actions.running());
+}
+
+/// A workflow's agent, which no message reaches and nobody starts runs for, resumes nobody: its
+/// message to an ended sub-agent is refused, and that one stays as it ended for the next message
+/// (not recorded).
+#[test]
+fn a_workflows_agent_resumes_nobody() {
+    let mut memory = Memory::default();
+    let (mut first, mut second, mut third) =
+        (Memory::default(), Memory::default(), Memory::default());
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let (_pair, _one, _cancel) = beta_ended(&mut actions, &mut first, &mut second);
+    let template = actions.workflow_template("w");
+    let asked = Requested::default();
+    let worker = template.worker(&mut third, "Look.".into(), "look", &asked, None);
+    let Ok((mut worker, task)) = worker else {
+        panic!("no worker");
+    };
+    let (answer, record) = send_from(&mut worker, &task.task.id, "beta", "MARKER.");
+    assert_eq!(answer["success"], false, "{answer}");
+    assert_eq!(record, None);
+    assert!(!worker.agents.has_resumed());
+    let listed = actions.listed_agents();
+    assert_eq!(lookup(&listed, "beta").unwrap().status, Status::Completed);
+    let (answer, _) = send(&mut actions, "beta", "MARKER.");
+    assert_eq!(answer["message"], "Resuming agent beta", "{answer}");
 }
 
 /// Two agents that message an ended sub-agent at once resume it once: the second message waits
