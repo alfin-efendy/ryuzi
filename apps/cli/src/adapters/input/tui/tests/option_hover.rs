@@ -322,6 +322,25 @@ fn the_pointer_marks_the_options_of_a_question_and_a_plan_as_recorded() {
         (37, "shift+tab to approve", 0),
     ];
     replay("plan", &plan, |boot| prompts::planned(boot).0);
+    // An option beside a preview takes no click and no mark.
+    let preview = [
+        (27, "1. Rows", 0),
+        (28, "2. Grid", 0),
+        (37, "Chat about this", 0),
+    ];
+    replay("preview", &preview, |boot| {
+        let question = serde_json::json!({"question": "Which layout?", "header": "Layout",
+            "multiSelect": false, "options": [
+                {"label": "Rows", "description": "Stacked rows", "preview": "## Rows
+
+- one
+- two"},
+                {"label": "Grid", "description": "A grid", "preview": "## Grid
+
+- one
+- two"}]});
+        prompts::questioned(boot, &[question]).0
+    });
 }
 
 /// AC2, the permission prompts.
