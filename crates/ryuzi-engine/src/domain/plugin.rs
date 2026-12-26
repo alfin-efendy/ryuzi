@@ -11,6 +11,7 @@ pub mod market;
 pub mod name;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -351,6 +352,14 @@ impl Inventory {
             .flat_map(|plugin| plugin.agents.iter().cloned())
             .collect()
     }
+
+    /// The name and the folder of every plugin: where its workflows are looked up, each time a
+    /// name is, as the custom ones are (F12 R66).
+    pub fn roots(&self) -> Vec<(String, PathBuf)> {
+        (self.plugins.iter())
+            .map(|plugin| (plugin.name.clone(), plugin.root.clone()))
+            .collect()
+    }
 }
 
 /// The folder names, under the profile's `plugins/cache`, of an install of the plugin `name` from
@@ -383,10 +392,16 @@ pub fn cache_folder(market: &str, name: &str, version: Option<&str>) -> [String;
 }
 
 /// A plugin's command `name` (subfolders joined with ':'), named and described as the menu lists
-/// it: `{plugin}:{name}`, `({plugin}) {description}`.
-pub fn command(plugin: &str, command: Command) -> Command {
+/// it: `{plugin}:{name}`, `({plugin}) {description}`. The prompt of a workflow's command asks for
+/// the workflow by that name too.
+pub fn command(plugin: &str, mut command: Command) -> Command {
+    let name = format!("{plugin}:{}", command.name);
+    let workflow = (command.file.as_mut()).and_then(|file| file.workflow.as_mut());
+    if let Some(workflow) = workflow {
+        Arc::make_mut(workflow).name.clone_from(&name);
+    }
     Command {
-        name: format!("{plugin}:{}", command.name),
+        name,
         description: format!("({plugin}) {}", command.description),
         origin: Origin::Plugin,
         ..command

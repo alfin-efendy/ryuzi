@@ -954,6 +954,61 @@ fn a_run_resumed_in_the_turn_that_was_told_of_its_end_keeps_its_usage_counted() 
     assert_eq!(counted, 5 * played.bodies.len() as u64, "{result}");
 }
 
+/// A call that runs anew in a resumed run asks for its effort again, and the metadata of its new
+/// agent tells it as the first one's does (ADR 0097).
+#[test]
+fn a_call_that_runs_anew_asks_for_its_effort_again() {
+    let script = |prompt: &str| {
+        format!(
+            "export const meta = {{ name: 'levels', description: 'Levels' }};
+             await new Promise((done) => setTimeout(done, 1500));
+             await agent('ONE', {{ effort: 'low' }});
+             return await agent('{prompt}', {{ effort: 'low' }});
+"
+        )
+    };
+    let call =
+        |id: &str, input: Value| json!({"toolUse": {"id": id, "name": "Workflow", "input": input}});
+    let queue = json!([
+        call("toolu_run", json!({"script": script("TWO")})),
+        {"text": "LAUNCHED"},
+        {"text": "a1"},
+        {"text": "a2"},
+        call(
+            "toolu_again",
+            json!({"script": script("TWO-EDITED"), "description": "resume"}),
+        ),
+        {"text": "RESUMED"},
+        {"text": "b2"},
+        {"text": "END"},
+    ]);
+    let played = Stage::new(json!({
+        "case": "levels",
+        "launches": case("replay")["launches"],
+        "env": case("replay")["env"],
+        "localSettings": {"permissions": {"allow": ["Workflow"]}},
+        "queue": queue,
+        "agents": [[2, "ONE"], [3, "TWO"], [6, "TWO-EDITED"]],
+    }))
+    .play();
+    let calls = played.calls();
+    assert_eq!(calls[1].tasks, ["TWO-EDITED"], "{calls:?}");
+    let sent: Vec<&Value> = (played.bodies.iter())
+        .filter(|body| !body.to_string().contains(OFFERS_WORKFLOW))
+        .map(|body| &body["output_config"]["effort"])
+        .collect();
+    assert_eq!(sent, ["low"; 3]);
+    let launched = played.launched();
+    let folder = launched[0]["transcriptDir"].as_str().unwrap();
+    let told: Vec<Value> = (fs::read_dir(folder).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().ends_with(".meta.json"))
+        .map(|path| serde_json::from_str::<Value>(&fs::read_to_string(path).unwrap()).unwrap())
+        .map(|meta| meta["effort"].clone())
+        .collect();
+    assert_eq!(told, ["low"; 3]);
+}
+
 /// A run that failed after its call is resumed with the script fixed: the call comes from the
 /// journal. Facts of the failed run's recovery note: the call that resumes it from its saved
 /// script, with its args, and where its agents' transcripts are.

@@ -371,6 +371,55 @@ fn a_bounded_request_keeps_to_its_bounds() {
     assert_eq!(body["reasoning"]["effort"], "low");
 }
 
+/// A sub-agent's own level goes out in the place of the Model's level in force on each route
+/// whose reply `stream` reads here (F12 R12, R66): a level the Model lacks leaves the one in
+/// force, and one that asks for none sends none.
+#[test]
+fn a_sub_agents_request_carries_the_level_it_asks_for() {
+    use crate::application::{chat::NO_EFFORT, retry::RequestTurn};
+    let routes = [
+        ("chat-completions", CHAT, "/reasoning_effort"),
+        ("responses", RESPONSES, "/reasoning/effort"),
+        ("messages", MESSAGES, "/output_config/effort"),
+    ];
+    let asked = [
+        (None, Some("high")),
+        (Some("low"), Some("low")),
+        (Some("max"), Some("high")),
+        (Some(NO_EFFORT), None),
+    ];
+    let rows: Vec<Value> = (routes.iter())
+        .map(|(id, ..)| {
+            json!({"id":id,"api":{(*id):{}},
+                "capabilities":{"reasoning":{"effort":["low","high"]}}})
+        })
+        .collect();
+    let replies = (routes.iter())
+        .flat_map(|(_, reply, _)| asked.map(|_| sse(reply)))
+        .collect();
+    let (go, worker) = provider(json!(rows), replies);
+    for (id, ..) in routes {
+        go.effort.select(OpenCodeGo::ID, id, "high").unwrap();
+        for (level, expected) in asked {
+            let told = go.effort_sent(id, &key(), level);
+            assert_eq!(told.as_deref(), expected, "{id}, {level:?}");
+            let turn = RequestTurn::child("s", "agent:a1").asking(level.map(str::to_owned));
+            let interrupt = Interrupt::default().for_turn(Some(Arc::new(turn)));
+            go.stream(&request(id), &key(), &mut |_| {}, &mut |_| {}, &interrupt)
+                .unwrap();
+        }
+    }
+    let sent = worker.join().unwrap();
+    let mut sent = sent.iter().skip(1);
+    for (id, _, member) in routes {
+        for (level, expected) in asked {
+            let body = &sent.next().expect("a request").body;
+            let carried = body.pointer(member).and_then(Value::as_str);
+            assert_eq!(carried, expected, "{id}, {level:?}");
+        }
+    }
+}
+
 #[test]
 fn messages_stream_defaults_and_override_preserve_tool_turns() {
     let (go, worker) = provider(
@@ -509,28 +558,6 @@ fn legacy_go_reasoning_stays_out_of_resumed_requests() {
     let messages = &worker.join().unwrap()[1].body["messages"];
     assert!(messages.to_string().contains("visible"));
     assert!(!messages.to_string().contains("thinking"), "{messages}");
-}
-
-/// A sub-agent's requests ask for the effort chosen for it where the Model has that level, and
-/// for the level in force where it has not (F12 R12).
-#[test]
-fn a_sub_agents_chosen_effort_goes_out_with_its_requests() {
-    use crate::application::retry::RequestTurn;
-    let model = json!([{"id":"m","capabilities":{"reasoning":{"effort":["low","high"]}}}]);
-    let (go, worker) = provider(model, vec![sse(CHAT); 2]);
-    go.effort.select(OpenCodeGo::ID, "m", "high").unwrap();
-    for asked in ["low", "max"] {
-        let mut turn = RequestTurn::child("s-01", "agent:a1");
-        turn.effort = Some(asked.into());
-        let interrupt = Interrupt::default().for_turn(Some(Arc::new(turn)));
-        go.stream(&request("m"), &key(), &mut |_| {}, &mut |_| {}, &interrupt)
-            .unwrap();
-    }
-    let sent = worker.join().unwrap();
-    let sent: Vec<&Value> = (sent[1..].iter())
-        .map(|wire| &wire.body["reasoning_effort"])
-        .collect();
-    assert_eq!(sent, ["low", "high"]);
 }
 
 #[test]

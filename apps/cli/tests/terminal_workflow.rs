@@ -1406,6 +1406,55 @@ fn a_commands_workflow_call_is_reviewed_and_completes() {
     assert!(last_texts(&requests[2]).contains("<status>completed</status>"));
 }
 
+/// A plugin's workflow in the shell (ADR 0097; not recorded): its command stands in the menu
+/// under the plugin's name, asks for the call of that name, and the call is reviewed and runs as
+/// that of a custom one (t-call, with a plugin's file in the place of the project's).
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn a_plugins_workflow_is_listed_reviewed_and_run_by_its_name() {
+    let fixture: Value = serde_json::from_str(COMMANDS).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let call = cases.iter().find(|case| case["case"] == "t-call");
+    let mut call = call.unwrap().clone();
+    let script = "export const meta = { name: 'build', description: 'Build marker' };
+                  return 'R-build58';
+";
+    call["files"] = serde_json::json!([
+        {"path": "{ws}/plug58/.ryuzi-plugin/plugin.json", "text": "{\"name\": \"plug58\"}"},
+        {"path": "{ws}/plug58/workflows/build.js", "text": script},
+    ]);
+    let argv = call["argv"].as_array_mut().unwrap();
+    argv.splice(0..0, ["--plugin-dir", "./plug58"].map(Value::from));
+    call["queue"][0]["input"] = serde_json::json!({"name": "plug58:build", "args": "alpha"});
+    let case = Case::of(call, &[], None);
+    let capture = case.launch(
+        vec![
+            text("type", "/plug58:build alpha"),
+            wait_for("menu", "/plug58:build alpha"),
+            press("submit", "Enter"),
+            wait_for("dialog", "ctrl+g to edit script in $EDITOR"),
+            press("accept", "Enter"),
+            wait_for("done", "NOTIFIED-58"),
+        ],
+        |_| {},
+    );
+    let dialog = shown(&capture, "dialog").join(
+        "
+",
+    );
+    assert!(dialog.contains("Build marker"), "{dialog}");
+    assert!(
+        dialog.contains("don't ask again for plug58:build"),
+        "{dialog}"
+    );
+    let requests = case.main_requests();
+    assert_asks_to_run(&requests[0], "plug58:build", Some("alpha"));
+    let (launched, error) = result_of(&requests[1], "toolu_c58");
+    assert!(!error, "{launched}");
+    let told = last_texts(&requests[2]);
+    assert!(told.contains("R-build58"), "{told}");
+}
+
 /// t-skill: the Model's Skill call for a workflow's command asks a person first, and then loads
 /// what a submission sends.
 #[test]

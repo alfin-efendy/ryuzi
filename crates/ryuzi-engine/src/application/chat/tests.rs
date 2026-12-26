@@ -3912,7 +3912,7 @@ impl Provider for Levelled {
         Ok(Catalog::default())
     }
 
-    fn effort_level(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+    fn effort_sent(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
         let forced = *self.forced.lock().unwrap();
         let level = asked.unwrap_or(forced);
         match model {
@@ -4001,6 +4001,94 @@ fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
     };
     let small = small.fresh();
     assert_eq!(route(&elsewhere, &small), ["second", "other", "high"]);
+}
+
+/// A Provider whose Models take the levels none, medium and high, with the one in force `forced`,
+/// if any, and whose requests name `own` where nothing gives a level, as a ChatGPT account's do.
+struct Unasked {
+    own: Option<&'static str>,
+    forced: std::sync::Mutex<Option<&'static str>>,
+    sent: std::sync::Mutex<Vec<Option<String>>>,
+}
+
+impl Provider for Unasked {
+    fn id(&self) -> &str {
+        "unasked"
+    }
+
+    fn name(&self) -> &str {
+        "Unasked"
+    }
+
+    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog::default())
+    }
+
+    fn effort_sent(&self, _: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = match asked {
+            Some(NO_EFFORT) => None,
+            Some(level @ ("none" | "medium" | "high")) => Some(level),
+            _ => *self.forced.lock().unwrap(),
+        };
+        level.or(self.own).map(str::to_owned)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        _: &mut dyn FnMut(Delta),
+        _: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let sent = self.effort_sent(&request.model, key, interrupt.effort());
+        self.sent.lock().unwrap().push(sent);
+        Err(TurnError::Interrupted)
+    }
+}
+
+/// What is told of a sub-agent as it starts is what each of its requests carries, whatever the
+/// Session changes to after that, also where no request can ask for it by name: a level the
+/// Provider sends of its own, which its Model does not list, and no level at all.
+#[test]
+fn a_sub_agents_requests_carry_the_level_told_as_it_starts() {
+    for (own, forced, chosen, level) in [
+        (Some("low"), Some("medium"), Some(NO_EFFORT), Some("low")),
+        (Some("low"), Some("medium"), Some("max"), Some("medium")),
+        (None, None, None, None),
+        (None, None, Some("max"), None),
+        (None, Some("none"), None, None),
+        (None, Some("medium"), Some(NO_EFFORT), None),
+    ] {
+        let provider = Arc::new(Unasked {
+            own,
+            forced: std::sync::Mutex::new(forced),
+            sent: Default::default(),
+        });
+        let store = Memory::default().with("unasked", Credential::api_key("one"));
+        let mut chat = Chat::new(vec![provider.clone()], Box::new(store));
+        chat.login("unasked").unwrap();
+        chat.choose_headless("unasked::large").unwrap();
+        let outgoing = chat.submit("prompt").unwrap();
+        let agent = AgentTurn::chosen("a1".into(), None, chosen.map(str::to_owned));
+
+        let told = outgoing.start_agent(&agent);
+
+        *provider.forced.lock().unwrap() = Some("high");
+        for agent in [&agent, &agent, &agent.fresh()] {
+            let request = outgoing.request.clone();
+            let interrupt = Interrupt::default();
+            let _ = outgoing.isolated(request, Some(agent), &mut |_| {}, &interrupt);
+        }
+        let case = format!("{own:?}, {forced:?}, {chosen:?}");
+        assert_eq!(told.effort.as_deref(), level, "{case}");
+        // A body's word `none` says that it asks for no level.
+        let sent = provider.sent.lock().unwrap().clone();
+        let sent = sent
+            .iter()
+            .map(|sent| sent.as_deref().filter(|level| *level != "none"));
+        assert_eq!(sent.collect::<Vec<_>>(), [level; 3], "{case}");
+    }
 }
 
 #[test]

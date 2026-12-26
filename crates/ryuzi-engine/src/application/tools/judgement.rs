@@ -840,6 +840,7 @@ impl<E: Effects> Actions<E> {
             worktree: None,
             moved: None,
             pictured: None,
+            plugins: Vec::new(),
             workflows: Default::default(),
             mcp_tasks: Default::default(),
             result_limits: Default::default(),
@@ -1262,6 +1263,12 @@ impl<E: Effects> Actions<E> {
     /// Whether the effects have a shell to run Bash in.
     pub fn has_shell(&self) -> bool {
         self.effects.has_shell()
+    }
+
+    /// Takes up the plugins the launch loaded, each by its name and its folder: a Workflow call
+    /// can name their workflows (F12 R66). A plugin the settings turn off is not among them.
+    pub fn set_plugins(&mut self, plugins: Vec<(String, PathBuf)>) {
+        self.plugins = plugins;
     }
 
     /// Takes up the workflow switches, once the Workflow tool's guidance is chosen: whether it

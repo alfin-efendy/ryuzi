@@ -165,6 +165,9 @@ pub struct Actions<E: Effects> {
     /// What the Model is told beside the picture the last Read scaled down
     /// ([`Actions::take_pictured`]).
     pictured: Option<String>,
+    /// The name and the folder of each plugin the launch loaded, whose workflows a Workflow call
+    /// can name ([`Actions::set_plugins`]).
+    plugins: Vec<(String, PathBuf)>,
     /// The Session's workflow runs.
     workflows: workflow::Runs,
     /// What starts the agents of a workflow run on the Session's shared child runner, and how

@@ -120,7 +120,41 @@ pub(super) fn default_agent(id: &str) -> Began<'_> {
         built_in: true,
         model: "model-1",
         turn: "model-1",
+        effort: None,
     }
+}
+
+/// An agent's metadata names the effort its requests carry, after its Model and before the
+/// Session's, and leaves the member out where they carry none (ADR 0097).
+#[test]
+fn an_agents_metadata_names_the_effort_its_requests_carry() {
+    let start: Start = Arc::new(|attempt: Attempt| {
+        let task = attempt.prompt.rsplit("\n  ").next().unwrap().to_owned();
+        let effort = (task == "careful").then_some("xhigh");
+        let _ = (attempt.begin)(Began {
+            effort,
+            ..default_agent(&task)
+        });
+        Box::new(move || Spawned {
+            id: task,
+            ..completed("done", 5, 1)
+        })
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let memory = kept(&agents, Header::default());
+    let answers = ["careful", "plain"].map(|task| call(&agents, task, None, None));
+    settled(&agents, 2);
+    drop(answers);
+    agents.stop();
+    let told = |id: &str| memory.read(&format!("subagents/workflows/wf_1/agent-{id}.meta.json"));
+    assert!(
+        told("careful").contains(
+            r#""model":"model-1","modelNotNamed":true,"effort":"xhigh","pickedEffortModel":"model-1""#
+        ),
+        "{}",
+        told("careful")
+    );
+    assert!(!told("plain").contains("effort\":"), "{}", told("plain"));
 }
 
 /// Waits until the `n` calls of `agents` ended.
@@ -711,7 +745,7 @@ return 1;
             None,
             Some(agents),
             |_| Ok("output".into()),
-            catalog(found, &QuickJs::default()),
+            catalog(found, Vec::new(), &QuickJs::default()),
         )
         .unwrap();
         let deadline = std::time::Instant::now() + WAIT;

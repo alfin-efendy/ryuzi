@@ -166,7 +166,7 @@ impl RequestTurn {
     }
 
     /// This turn, its requests asking for `effort` when given.
-    pub(super) fn asking(self, effort: Option<String>) -> Self {
+    pub(crate) fn asking(self, effort: Option<String>) -> Self {
         Self { effort, ..self }
     }
 
@@ -229,6 +229,12 @@ impl Interrupt {
 
     pub fn turn(&self) -> Option<&RequestTurn> {
         self.1.as_deref()
+    }
+
+    /// The effort the request asks for in the place of its Model's level in force: a sub-agent's
+    /// own, or a short helper's.
+    pub(crate) fn effort(&self) -> Option<&str> {
+        self.turn()?.effort.as_deref()
     }
 
     /// The bounds of the request's turn, when it is a short helper's.

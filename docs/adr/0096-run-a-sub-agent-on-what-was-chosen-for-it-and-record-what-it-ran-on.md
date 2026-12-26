@@ -29,9 +29,9 @@ The shell read the agent files once, at its launch. Print mode kept nothing of a
 
 **What a sub-agent runs on (parity).** The call's `model`, `effort` and `isolation`, else its type's, else the sub-agent variables, in the recorded order (`subagent-model-print.json`), hold in the shell as in print mode. An agent file's `model`, `effort` and `isolation` are its type's, a plugin's file's too. This amends ADR 0066, which ignored them; `background`, `permissionMode`, `skills`, `hooks`, `mcpServers` and `color` of a file stay ignored. An isolation other than `worktree` and `remote` in a file is none. A Model of another Provider needs the consent it needed before (ADR 0010, ADR 0075).
 
-**The effort on the wire.** A chosen level goes out on every Provider that sends levels, where the Model has it; otherwise the level in force does. Each adapter tells which level a request carries (`Provider::effort_level`) by the rule it sends by, so what is told and what is sent cannot differ.
+**The effort on the wire.** A chosen level goes out on every Provider that sends levels, where the Model has it; otherwise the level in force does. Each adapter tells which level a request carries (`Provider::effort_sent`, ADR 0097) by the rule it sends by, and one function, `Outgoing::agent_route`, decides a sub-agent's Model and level both for its requests and for whoever tells of it, so what is told and what is sent cannot differ.
 
-**A sub-agent keeps what it started on.** The Model and the level of its first request stay its own for the rest of its run and for the runs a message resumes, whatever the Session changes to. On another Provider, whose Models are others, it takes the Model of the Turn that resumes it.
+**A sub-agent keeps what it started on.** The Model and the level of its first request, or that it carried none, stay its own for the rest of its run and for the runs a message resumes, whatever the Session changes to. On another Provider, whose Models are others, it takes the Model of the Turn that resumes it. A workflow's agent keeps both from its start on, when its metadata is written (ADR 0097).
 
 **The metadata.** `agent-<id>.meta.json` holds:
 
@@ -67,6 +67,6 @@ A row recorded for `/tasks` differs from Ryuzi's by the effort where a request c
 ## Evidence
 
 - Recordings: `tests/fixtures/background/subagent-model-print.json`, `tests/fixtures/background/subagent-scope-print.json`, `tests/fixtures/background/subagent-error-print.json`, `tests/fixtures/background/subagent-worktree-print.json`, `tests/fixtures/background/subagent-tasks-120x40.json`.
-- Requests and metadata: `apps/cli/tests/terminal_agent_choices.rs`, `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`, `print_mode_keeps_what_a_sub_agent_ran_on` in `apps/cli/tests/tool_loop/agent_model.rs`, and `a_sub_agents_chosen_effort_goes_out_with_its_requests` in `crates/ryuzi-engine/src/adapters/output/openai/provider_tests.rs` and `crates/ryuzi-engine/src/adapters/output/opencode/go_tests.rs`.
-- What a sub-agent keeps: `a_sub_agent_keeps_the_model_and_effort_it_started_on` in `crates/ryuzi-engine/src/application/chat/tests.rs`.
+- Requests and metadata: `apps/cli/tests/terminal_agent_choices.rs`, `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`, `print_mode_keeps_what_a_sub_agent_ran_on` in `apps/cli/tests/tool_loop/agent_model.rs`, and, for each adapter, `a_sub_agents_request_carries_the_level_it_asks_for` (ADR 0097).
+- What a sub-agent keeps: `a_sub_agent_keeps_the_model_and_effort_it_started_on` and `a_sub_agents_requests_carry_the_level_told_as_it_starts` in `crates/ryuzi-engine/src/application/chat/tests.rs`.
 - Not recorded: isolation in the reference's shell, and an agent file's `model`, `effort` and `isolation` there.

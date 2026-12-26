@@ -287,17 +287,6 @@ pub trait Provider: Send + Sync {
         limits
     }
 
-    /// The effort level a request to `model` with `key` carries when it asks for `asked`: that
-    /// level where the Model has it, else the one in force. None when it carries none.
-    fn effort_level(
-        &self,
-        _model: &str,
-        _key: &Credential,
-        _asked: Option<&str>,
-    ) -> Option<String> {
-        None
-    }
-
     /// Whether [`Provider::count_tokens`] asks a server when `key` is used.
     fn counts_tokens(&self, _key: &Credential) -> bool {
         false
@@ -331,6 +320,12 @@ pub trait Provider: Send + Sync {
     }
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
+    /// The effort [`Provider::stream`] sends with `key` for a request to `model` that asks for
+    /// `asked`: that level where the Model takes it, else the one in force. None where the request
+    /// names no level, as on a Provider without effort.
+    fn effort_sent(&self, _model: &str, _key: &Credential, _asked: Option<&str>) -> Option<String> {
+        None
+    }
     /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
     /// list them: by default any Model ID, as a Provider that takes any ID it is given does.
     fn unread(&self) -> Option<&[String]> {
@@ -960,6 +955,37 @@ impl ResultCounter {
     }
 }
 
+/// The level a request to `model` that asks for `asked` carries ([`Provider::effort_sent`]), none
+/// where its body says that it asks for none.
+fn level_sent(
+    provider: &dyn Provider,
+    key: &Credential,
+    model: &str,
+    asked: Option<&str>,
+) -> Option<String> {
+    let level = provider.effort_sent(model, key, asked)?;
+    // OpenAI's own word for no level.
+    (level != "none").then_some(level)
+}
+
+/// What the requests of `agent` ask for to carry the level of `route` for its whole run: that
+/// level by its name, or none, so that no change of the Session's reaches them. Where the
+/// Provider sends another one for that name, as a ChatGPT account does for a level its Model does
+/// not list, they ask for what was chosen for the agent, which gave the level.
+fn to_ask(
+    provider: &dyn Provider,
+    key: &Credential,
+    route: &AgentRoute,
+    agent: &AgentTurn,
+) -> Option<String> {
+    let asked = route.effort.as_deref().unwrap_or(NO_EFFORT);
+    let sent = level_sent(provider, key, &route.model.id, Some(asked));
+    match sent == route.effort {
+        true => Some(asked.to_owned()),
+        false => agent.effort.clone(),
+    }
+}
+
 impl Outgoing {
     /// What counts a tool server's result now: none before a Combo's first answer, and none
     /// where the Provider has no count request.
@@ -1054,7 +1080,7 @@ impl Outgoing {
 
     /// What the requests of `agent` go out on here: what its first one did, on the same Provider,
     /// else the Model chosen for it or the one that answers the Turn, at the level such a request
-    /// carries ([`Provider::effort_level`]).
+    /// carries ([`Provider::effort_sent`]).
     pub fn agent_route(&self, agent: &AgentTurn) -> AgentRoute {
         let Some((provider, credential, responding)) = self.responder() else {
             // A Combo that did not answer yet, on which no sub-agent starts.
@@ -1071,12 +1097,20 @@ impl Outgoing {
         let chosen = agent.model.as_deref().filter(|_| ran.is_none());
         let model = chosen.unwrap_or(responding);
         AgentRoute {
-            effort: provider.effort_level(model, credential, agent.effort.as_deref()),
+            effort: level_sent(provider, credential, model, agent.effort.as_deref()),
             model: ModelRef {
                 provider: provider.id().to_owned(),
                 id: model.to_owned(),
             },
         }
+    }
+
+    /// What the requests of `agent` go out on from now on ([`Outgoing::agent_route`]): what is told
+    /// of it is then what its first request carries, whatever the Session changes to before that.
+    pub(crate) fn start_agent(&self, agent: &AgentTurn) -> AgentRoute {
+        let route = self.agent_route(agent);
+        let _ = agent.ran.set(route.clone());
+        route
     }
 
     /// The context window of the Model ID `model` on the Provider and account that answer the
@@ -1110,10 +1144,7 @@ impl Outgoing {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
-        let route = agent.map(|agent| self.agent_route(agent));
-        if let (Some(agent), Some(route)) = (agent, &route) {
-            let _ = agent.ran.set(route.clone());
-        }
+        let route = agent.map(|agent| self.start_agent(agent));
         let own = route.as_ref().map(|route| route.model.id.as_str());
         own.unwrap_or(model).clone_into(&mut request.model);
         if agent.is_some_and(|agent| agent.fork) {
@@ -1131,8 +1162,8 @@ impl Outgoing {
                     .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
                     let turn = RequestTurn::child(parent, &format!("agent:{}", agent.id));
-                    let carried = route.and_then(|route| route.effort);
-                    Arc::new(turn.asking(carried.or_else(|| agent.effort.clone())))
+                    let asked = route.map(|route| to_ask(provider, credential, &route, agent));
+                    Arc::new(turn.asking(asked.flatten()))
                 });
                 Some(turn.clone())
             }

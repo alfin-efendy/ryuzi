@@ -349,6 +349,9 @@ pub struct Began<'a> {
     pub model: &'a str,
     /// The Turn's Model.
     pub turn: &'a str,
+    /// The effort its requests carry as it starts, once its call, its type, the variables, the
+    /// Session and what its Model takes have been weighed; none when they carry none.
+    pub effort: Option<&'a str>,
 }
 
 /// Told of an attempt's agent before its first request: what records its conversation, if
@@ -1001,6 +1004,10 @@ impl Crew {
             meta["model"] = json!(named.as_deref().unwrap_or(agent.model));
             if named.is_none() {
                 meta["modelNotNamed"] = true.into();
+            }
+            // The comparator records none (keys, k4; ADR 0097).
+            if let Some(effort) = agent.effort {
+                meta["effort"] = effort.into();
             }
             // The Session's own, also for a type that names another (typed-model).
             meta["pickedEffortModel"] = agent.turn.into();

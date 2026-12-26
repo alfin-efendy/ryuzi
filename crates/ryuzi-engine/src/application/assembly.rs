@@ -580,6 +580,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     if let Some(attachments) = attachments {
         actions.attach_with(attachments);
     }
+    actions.set_plugins(plugins.roots());
     let agents = agents(
         ports.agents,
         &workspace,

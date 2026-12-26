@@ -340,8 +340,15 @@ impl Provider for OpenAi {
         self.effort.codex_limits(model, key)
     }
 
-    fn effort_level(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
-        self.effort.openai_level(model, key, asked).ok()?
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = self.effort.openai_level(model, key, asked).ok()?;
+        match key.is_plan() {
+            true => {
+                let lite = identity::is_responses_lite_model(model);
+                Some(responses::codex_effort(model, lite, level.as_deref()).to_owned())
+            }
+            false => level,
+        }
     }
 
     fn stream(
@@ -352,11 +359,9 @@ impl Provider for OpenAi {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        // A sub-agent's requests and a short helper's ask for a level of their own.
-        let asked = interrupt.turn().and_then(|turn| turn.effort.as_deref());
         let effort = self
             .effort
-            .openai_level(&request.model, credential, asked)
+            .openai_level(&request.model, credential, interrupt.effort())
             .map_err(TurnError::Invalid)?;
         let store = super::credentials::Protected::open();
         if credential.is_plan() {

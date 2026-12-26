@@ -15,7 +15,7 @@
 use std::process::{Command, Stdio};
 
 use super::monitor::{provider, workspace};
-use super::workflow_journal::{comparable, Left};
+use super::workflow_journal::{comparable, without_effort, Left};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::{FreshDirs, ALL_BUT_READ, OFFERED};
@@ -313,9 +313,18 @@ impl Finished {
         let left = Left::from(self.records.clone());
         let journal: Vec<String> = left.journal.iter().map(|line| left.named(line)).collect();
         assert_eq!(journal, lines(&recorded["journal"]), "{name}");
+        // The level the requests of the case's agents carry, which the comparator records none of.
+        let effort = if name == "typed-model" {
+            "low"
+        } else {
+            "medium"
+        };
         let metadata: Vec<String> = (left.agents().iter())
             .map(|agent| left.folder().join(format!("agent-{agent}.meta.json")))
-            .map(|file| std::fs::read_to_string(file).unwrap_or("null".to_owned()))
+            .map(|file| match std::fs::read_to_string(file) {
+                Ok(text) => without_effort(&text, effort),
+                Err(_) => "null".to_owned(),
+            })
             .collect();
         assert_eq!(metadata, lines(&recorded["metadata"]), "{name}");
         let snapshot = left.snapshot();

@@ -819,12 +819,9 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 .as_ref()
                 .expect("a workflow's agent is launched");
             let turn = outgoing.model();
-            // The Model the agent's requests name ([`Outgoing::isolated`]): the one its call,
-            // type or the variables chose, else the Turn's.
-            let model = ModelRef {
-                provider: turn.provider.clone(),
-                id: launched.model.clone().unwrap_or_else(|| turn.id.clone()),
-            };
+            // The Model the agent's requests name: the one its call, type or the variables chose,
+            // else the Turn's.
+            let model = outgoing.agent_route(&launched.turn).model;
             let retyped = (launched.model != asked.model).then(|| launched.model.clone());
             // The effort the call or a variable chose, else the level in force for the Turn:
             // what a type sets of its own goes with its name.
@@ -854,12 +851,14 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     retyped: None,
                 });
             }
+            let route = outgoing.start_agent(&launched.turn);
             let recorder = (attempt.begin)(Began {
                 id: &id,
                 kind: &launched.kind,
                 built_in: launched.built_in,
                 model: &model.id,
                 turn: &turn.id,
+                effort: route.effort.as_deref(),
             });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
