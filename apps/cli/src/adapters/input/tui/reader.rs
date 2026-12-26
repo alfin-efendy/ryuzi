@@ -488,7 +488,7 @@ fn entry_lines(
         | Entry::Row(_)
         | Entry::Wrapped(_)
         | Entry::Framed { .. }
-        | Entry::Cut(_)
+        | Entry::Event { .. }
         | Entry::PeerMessage { .. }
         | Entry::AgentPrompt { .. }
         | Entry::Rows(_)

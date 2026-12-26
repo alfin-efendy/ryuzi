@@ -316,8 +316,11 @@ macro_rules! strings {
             | Entry::Pasted(text)
             | Entry::Notice(text)
             | Entry::Row(text)
-            | Entry::Wrapped(text)
-            | Entry::Cut(text) => $each(text, Source::Output),
+            | Entry::Wrapped(text) => $each(text, Source::Output),
+            Entry::Event { row, whole } => {
+                $each(row, Source::Output);
+                $each(whole, Source::Output);
+            }
             Entry::Compacted { path, command: _ } => {
                 if let Some(path) = path {
                     $each(path, Source::Output);

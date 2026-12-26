@@ -806,9 +806,14 @@ pub enum Entry {
         title: String,
         parts: Vec<Part>,
     },
-    /// A row cut at the screen's edge with '…' when it is wider: a monitor's event
-    /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row).
-    Cut(String),
+    /// A monitor's event: its `row`, cut at the screen's edge with '…' when it is wider
+    /// (fixtures/background/bg-monitor-persistent-120x40.json, the expiry notice's row), and
+    /// `whole`, which the detailed transcript shows instead: the monitor's name and the event's
+    /// lines under it (fixtures/terminal/reopened-call-kinds-120x100.json, told).
+    Event {
+        row: String,
+        whole: String,
+    },
     /// A message another Session sent, under the name it gives: its first line, drawn dim, and
     /// in the detailed transcript the whole body as Markdown (chunk-507xrg0c.js `RVe`,
     /// chunk-9pcrr9y5.js `q`; read from the source and not measured). A teammate's message, and the
@@ -1084,7 +1089,7 @@ impl Entry {
                 laid
             }
             Entry::Framed { title, parts } => framed(title, parts, width).into(),
-            Entry::Cut(row) => vec![cut(row, width)].into(),
+            Entry::Event { row, .. } if !verbose => vec![cut(row, width)].into(),
             Entry::PeerMessage {
                 name,
                 summary: Some(_),
@@ -1127,7 +1132,7 @@ impl Entry {
                 let text = format!("Message from @{name}{preview} (ctrl+o to expand)");
                 Laid::wrapped(&text, width.saturating_sub(2), "› ", "  ")
             }
-            Entry::Wrapped(row) => {
+            Entry::Wrapped(row) | Entry::Event { whole: row, .. } => {
                 // Lines of its own after the first start two cells in: a teammate's result
                 // under its notice (fixtures/background/team-in-process-120x40.json, t-life).
                 let (row, under) = (row.split_once('\n'))
@@ -1579,7 +1584,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
             summary: Some(_), ..
         }
         | Entry::Framed { .. }
-        | Entry::Cut(_)
+        | Entry::Event { .. }
         | Entry::Rows(_)
         | Entry::OwnCall { .. }
         | Entry::Answered { .. } => roles.fill(Role::Calls),
@@ -1644,7 +1649,10 @@ pub fn export(
                     })
                     .collect(),
             },
-            Entry::Cut(row) => Entry::Cut(redact(row)),
+            Entry::Event { row, whole } => Entry::Event {
+                row: redact(row),
+                whole: redact(whole),
+            },
             Entry::PeerMessage {
                 name,
                 summary,

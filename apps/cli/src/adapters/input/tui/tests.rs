@@ -15965,7 +15965,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
             title: p(),
             parts: vec![Part::Text(p()), Part::Ruled(p()), Part::Gap],
         },
-        view::Entry::Cut(p()),
+        view::Entry::Event {
+            row: p(),
+            whole: p(),
+        },
         view::Entry::PeerMessage {
             name: p(),
             summary: Some(p()),
