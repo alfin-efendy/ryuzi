@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 
 use super::{files, front_matter, profile};
 use crate::domain::agent::{Agent, Definition, Source, Tools};
+use crate::domain::permission::DeclaredMode;
 
 /// The user's agents.
 pub fn user() -> Vec<Agent> {
@@ -210,6 +211,20 @@ impl Members<'_> {
             }
         }
     }
+
+    /// A permission mode (fixtures/background/agent-modes-print.json, schema).
+    fn mode(&mut self, member: &str) -> Option<DeclaredMode> {
+        let value = self.members.get(member)?;
+        let mode = value.as_str().and_then(DeclaredMode::parse);
+        if mode.is_none() {
+            let name = self.name;
+            self.issues.push(format!(
+                "{name}.{member}: Invalid option: expected one of \
+                 \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\""
+            ));
+        }
+        mode
+    }
 }
 
 fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>> {
@@ -223,6 +238,7 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
     let disallowed = checked.list("disallowedTools");
     let prompt = checked.text("prompt", true);
     let model = checked.text("model", false);
+    let permission_mode = checked.mode("permissionMode");
     let skills = checked.list("skills");
     let isolation = checked.text("isolation", false);
     let effort = match members.get("effort") {
@@ -231,10 +247,6 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
         _ => None,
     };
     let background = members.get("background").and_then(Value::as_bool) == Some(true);
-    let permission_mode = members.get("permissionMode").map(|mode| match mode {
-        Value::String(mode) => mode.clone(),
-        other => other.to_string(),
-    });
     let said = |member: &str| {
         let text = members.get(member).and_then(Value::as_str);
         text.filter(|text| !text.trim().is_empty())

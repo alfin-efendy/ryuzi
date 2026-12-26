@@ -8,6 +8,7 @@ use super::shell_offer::answer;
 use super::*;
 use crate::domain::agent::{agent, Agent, Tools as Listed};
 use crate::domain::command::{Origin, PromptFile};
+use crate::domain::permission::DeclaredMode;
 use serde_json::json;
 
 const PROMPT: &str = "Review CHILD_TASK.";
@@ -24,7 +25,7 @@ fn reviewer(mode: Option<&str>, tools: &[&str]) -> Agent {
     let mut agent = agent("reviewer", "DESC");
     agent.instructions = "REVIEWER_PROMPT".into();
     agent.tools = Listed::Only(tools.iter().map(|tool| (*tool).to_owned()).collect());
-    agent.definition.permission_mode = mode.map(str::to_owned);
+    agent.definition.permission_mode = mode.and_then(DeclaredMode::parse);
     agent
 }
 

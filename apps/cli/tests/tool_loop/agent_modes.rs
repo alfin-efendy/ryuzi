@@ -85,8 +85,8 @@ fn writes(workspace: &Path, kind: &str, route: &str) -> Vec<String> {
         .collect()
 }
 
-/// A run with the definitions `types` and `args` after the other arguments.
-fn launched(args: &[&str], types: &Value, scripts: impl Fn(&Path) -> Vec<String>) -> ToolRun {
+/// A run with the definitions `types` and `args` after the other arguments, however it ends.
+fn started(args: &[&str], types: &Value, scripts: impl Fn(&Path) -> Vec<String>) -> ToolRun {
     let argv = [&ARGS[..], args].concat();
     // The skills of the recording, which a type has only where its definition names them.
     let recording = recording();
@@ -102,7 +102,12 @@ fn launched(args: &[&str], types: &Value, scripts: impl Fn(&Path) -> Vec<String>
         folders: vec!["root/outside"],
         ..Setup::default()
     };
-    let run = ToolRun::new(&argv, &setup, scripts);
+    ToolRun::new(&argv, &setup, scripts)
+}
+
+/// The same for a run that succeeds.
+fn launched(args: &[&str], types: &Value, scripts: impl Fn(&Path) -> Vec<String>) -> ToolRun {
+    let run = started(args, types, scripts);
     assert_eq!(run.code(), Some(0), "{args:?}: {}", run.stderr());
     run
 }
@@ -280,6 +285,38 @@ fn a_nested_sub_agents_mode_builds_on_that_of_the_one_that_starts_it() {
     for kind in ["plan", "none"] {
         let recorded = [recording["nested"][kind].clone()];
         assert_writes(&run, kind, &recorded);
+    }
+}
+
+/// A mode or skills that the recorded schema does not take end the launch with its words, and
+/// `manual` is the default mode. What it says of the other members is not all built (ledger, R14).
+#[test]
+fn a_mode_or_skills_the_schema_does_not_take_end_the_launch() {
+    for case in recording()["schema"]["cases"].as_array().unwrap() {
+        let name = case["case"].as_str().unwrap();
+        if name == "wrong-all" {
+            continue;
+        }
+        let mut types = types(["none"].into_iter());
+        let mut definition = types["none"].take();
+        let members = case["members"].as_object().unwrap().clone();
+        definition.as_object_mut().unwrap().extend(members);
+        let types = json!({"reviewer": definition});
+        let run = started(&["--permission-mode", "dontAsk"], &types, |workspace| {
+            let mut writes = writes(workspace, "reviewer", "");
+            writes.remove(1);
+            let main = text_script("msg_main", "MAIN_DONE");
+            [vec![delegate("reviewer")], writes, vec![main]].concat()
+        });
+        let code = case["exitCode"].as_i64().unwrap_or(0);
+        let said = case["stderr"].as_str().unwrap_or("");
+        let expected = ryuzi_text(said, &run.dirs.workspace);
+        assert_eq!(run.stderr().replace("\r\n", "\n"), expected, "{name}");
+        assert_eq!(run.code(), Some(code as i32), "{name}");
+        match case.get("write") {
+            Some(write) => assert_writes(&run, "reviewer", std::slice::from_ref(write)),
+            None => assert!(run.requests.is_empty() && run.stdout().is_empty(), "{name}"),
+        }
     }
 }
 

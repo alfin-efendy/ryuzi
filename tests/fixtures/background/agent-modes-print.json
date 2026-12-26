@@ -6,14 +6,14 @@
   "host": "print mode with separate stdout and stderr captures",
   "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
   "recording": {
-    "caseFile": "stock/tip-t-f12-76/driver/f12_76_modes.py (foreground), f12_76_more.py (background, nested, resumed, skills), f12_76_tools.py (planExit)",
+    "caseFile": "stock/tip-t-f12-76/driver/f12_76_modes.py (foreground), f12_76_more.py (background, nested, resumed, skills), f12_76_tools.py (planExit), f12_76_schema.py (schema)",
     "fixtureFile": "stock/tip-t-f12-76/driver/f12_76_fixture.py",
     "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f12-76 -File driver/<file>.py -Case <case>"
   },
   "conditions": [
     "Offline harness: fresh home, profile, app data and temporary directories per run; loopback mock Provider; dead proxy; no sign-in; one comparator process at a time. The trusted workspace {ws} is the working directory. User settings are {\"disableAutoMode\": \"disable\"}, so the mode auto is not available.",
     "argv: -p \"Do the work.\" --model claude-opus-5-5 --permission-mode <Session mode> --agents agents.json --output-format stream-json --verbose. agents.json holds the type reviewer, whose tools are Read and Write, with the permissionMode the case names (none: without the member).",
-    "The main conversation calls Agent once, with run_in_background false (foreground, nested, skills, planExit) or true (background, resumed). The sub-agent writes {ws}\\in.txt and then a file outside every working directory; no rule covers either."
+    "The main conversation calls Agent once, with run_in_background false (foreground, nested, skills, planExit, schema) or true (background, resumed). The sub-agent writes {ws}\\in.txt and then a file outside every working directory; no rule covers either."
   ],
   "provider": {
     "tool": "pymock.py, or f12_76_mock.py with a queue for each sub-agent",
@@ -333,6 +333,137 @@
       "result": "Exit plan mode?",
       "isError": true
     }
+  },
+  "schema": {
+    "note": "What a type with these members beside its usual ones, or in their place, does in a Session in dontAsk: its sub-agent's one Write, or the launch ends before any request.",
+    "cases": [
+      {
+        "case": "mode-manual",
+        "members": {
+          "permissionMode": "manual"
+        },
+        "write": "ungranted"
+      },
+      {
+        "case": "mode-bubble",
+        "members": {
+          "permissionMode": "bubble"
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.permissionMode: Invalid option: expected one of \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\"\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "mode-Default",
+        "members": {
+          "permissionMode": "Default"
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.permissionMode: Invalid option: expected one of \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\"\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "mode-number",
+        "members": {
+          "permissionMode": 7
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.permissionMode: Invalid option: expected one of \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\"\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "mode-null",
+        "members": {
+          "permissionMode": null
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.permissionMode: Invalid option: expected one of \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\"\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "mode-empty",
+        "members": {
+          "permissionMode": ""
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.permissionMode: Invalid option: expected one of \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\"\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "skills-text",
+        "members": {
+          "skills": "probe-skill"
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.skills: Invalid input: expected array, received string\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "skills-number",
+        "members": {
+          "skills": [
+            "probe-skill",
+            2
+          ]
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.skills.1: Invalid input: expected string, received number\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "skills-null",
+        "members": {
+          "skills": null
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.skills: Invalid input: expected array, received null\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "skills-empty",
+        "members": {
+          "skills": []
+        },
+        "write": "dontAsk"
+      },
+      {
+        "case": "skills-blank",
+        "members": {
+          "skills": [
+            ""
+          ]
+        },
+        "write": "dontAsk"
+      },
+      {
+        "case": "wrong-all",
+        "members": {
+          "description": 1,
+          "prompt": 1,
+          "tools": 1,
+          "observer": 1,
+          "skills": 1,
+          "isolation": 1,
+          "permissionMode": 1,
+          "model": 1,
+          "disallowedTools": 1,
+          "effort": 1,
+          "background": 1,
+          "hooks": 1,
+          "mcpServers": 1,
+          "maxTurns": 1,
+          "color": 1,
+          "initialPrompt": 1,
+          "memory": 1,
+          "observerMessage": 1,
+          "observeSubagents": 1,
+          "observeToolResults": 1
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.description: Invalid input: expected string, received number\nreviewer.tools: Invalid input: expected array, received number\nreviewer.disallowedTools: Invalid input: expected array, received number\nreviewer.prompt: Invalid input: expected string, received number\nreviewer.model: Invalid input: expected string, received number\nreviewer.permissionMode: Invalid option: expected one of \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\"\nreviewer.mcpServers: Invalid input: expected array, received number\nreviewer.hooks: Invalid input: expected record, received number\nreviewer.skills: Invalid input: expected array, received number\nreviewer.initialPrompt: Invalid input: expected string, received number\nreviewer.memory: Invalid option: expected one of \"user\"|\"project\"|\"local\"\nreviewer.background: Invalid input: expected boolean, received number\nreviewer.isolation: Invalid option: expected one of \"worktree\"|\"remote\"\nreviewer.observer: Invalid input: expected string, received number\nreviewer.observerMessage: Invalid input: expected string, received number\nreviewer.observeSubagents: Invalid input: expected boolean, received number\nreviewer.observeToolResults: Invalid input: expected boolean, received number\n(read from {ws}\\agents.json)\n"
+      },
+      {
+        "case": "wrong-both",
+        "members": {
+          "permissionMode": "bubble",
+          "skills": "probe-skill"
+        },
+        "exitCode": 1,
+        "stderr": "Error: Invalid --agents configuration:\nreviewer.permissionMode: Invalid option: expected one of \"acceptEdits\"|\"auto\"|\"bypassPermissions\"|\"default\"|\"dontAsk\"|\"plan\"\nreviewer.skills: Invalid input: expected array, received string\n(read from {ws}\\agents.json)\n"
+      }
+    ]
   },
   "planReminder": {
     "note": "Which message of the sub-agent's last request says that plan mode is active, by the Session's mode and the one the type names: it follows the first tool round, and it names a plan file of the sub-agent's own as the one file it may write. Its text is left out. null: no message says it.",

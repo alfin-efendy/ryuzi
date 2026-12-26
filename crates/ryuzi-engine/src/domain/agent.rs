@@ -5,6 +5,8 @@
 
 use std::collections::HashSet;
 
+use super::permission::DeclaredMode;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     User,
@@ -49,10 +51,9 @@ pub struct Definition {
     pub effort: Option<String>,
     pub isolation: Option<String>,
     pub background: bool,
-    /// The permission mode it names, as written, which its sub-agents run in where the mode of
-    /// the conversation that starts them lets it
-    /// ([`crate::domain::permission::DeclaredMode::within`]).
-    pub permission_mode: Option<String>,
+    /// The permission mode it names, which its sub-agents run in where the mode of the
+    /// conversation that starts them lets it ([`DeclaredMode::within`]).
+    pub permission_mode: Option<DeclaredMode>,
     /// The skills its sub-agents start with, in its order (agent-options-print.json, m2-skills).
     pub skills: Vec<String>,
     /// Whether it has hooks, which Ryuzi refuses a call of its type for until it runs them.

@@ -844,17 +844,10 @@ fn a_definition_named_explore_hands_back_its_final_message_alone() {
 }
 
 #[test]
-fn empty_hooks_allow_a_child_but_unrecognized_modes_do_not() {
+fn empty_hooks_allow_a_child() {
     let allowed = run(&def_json_with(json!({"hooks": {}}), &[]));
     assert_eq!(allowed.requests.len(), 3);
     assert!(instructions(&body(&allowed, 1)).starts_with("REVIEWER_PROMPT"));
-    for mode in ["Default", "unknown"] {
-        let run = run(&def_json_with(json!({"permissionMode": mode}), &[]));
-        assert_eq!(run.requests.len(), 2, "{mode}");
-        let main = body(&run, 1);
-        assert!(last_result_flag(&main));
-        assert!(last_result(&main).contains("permissionMode"));
-    }
 }
 
 #[test]

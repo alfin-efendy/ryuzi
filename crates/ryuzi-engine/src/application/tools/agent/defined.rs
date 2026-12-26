@@ -13,21 +13,11 @@ use crate::domain::permission::{self, DeclaredMode};
 const MOST_SKILLS: usize = 32;
 
 /// The permission mode the definition of `agent` names, if any, or why a call of its type starts
-/// no sub-agent: it has a hook, or the mode it names is none.
+/// no sub-agent: it has a hook.
 pub(super) fn mode(agent: &Agent) -> Result<Option<DeclaredMode>, String> {
-    let defined = &agent.definition;
-    if defined.hooks {
-        return Err(not_applied(agent, "hooks"));
-    }
-    let Some(named) = &defined.permission_mode else {
-        return Ok(None);
-    };
-    match DeclaredMode::parse(named) {
-        Some(mode) => Ok(Some(mode)),
-        None => Err(format!(
-            "Agent type '{}' was not started: its definition sets permissionMode to '{named}', which is not a permission mode. Name one of default, acceptEdits, plan, dontAsk and bypassPermissions in --agents, or take permissionMode out of the definition, to run this type.",
-            agent.name
-        )),
+    match agent.definition.hooks {
+        true => Err(not_applied(agent, "hooks")),
+        false => Ok(agent.definition.permission_mode),
     }
 }
 
@@ -36,8 +26,8 @@ pub(super) fn mode(agent: &Agent) -> Result<Option<DeclaredMode>, String> {
 /// a permission mode other than `mode`, the one the agent runs in, or a hook (ruling 05).
 pub(super) fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
     let defined = &agent.definition;
-    match &defined.permission_mode {
-        Some(named) if Mode::parse(named) != Some(mode) => {
+    match defined.permission_mode {
+        Some(named) if named != DeclaredMode::Mode(mode) => {
             Err(not_applied(agent, "permissionMode"))
         }
         _ if defined.hooks => Err(not_applied(agent, "hooks")),
@@ -182,7 +172,7 @@ mod tests {
     /// A type named after the mode its definition names.
     fn naming(mode: &str) -> Agent {
         let mut agent = agent(mode, "Described");
-        agent.definition.permission_mode = Some(mode.to_owned());
+        agent.definition.permission_mode = DeclaredMode::parse(mode);
         agent
     }
 
