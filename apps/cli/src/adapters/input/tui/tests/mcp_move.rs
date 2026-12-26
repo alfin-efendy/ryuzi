@@ -1,19 +1,51 @@
 //! A slow MCP call that the shell moves to the background (F12 R36), replayed against the
-//! comparator's recording fixtures/background/bg-mcp-task-tty-120x40.json: a real stdio server,
-//! the test binary itself, answers the call when the test lets it, so that the client, the
-//! Actions and the screen run together.
+//! comparator's recordings fixtures/background/bg-mcp-task-tty-120x40.json and
+//! mcp-move-servers-120x40.json: a real server, over stdio the test binary itself and over HTTP
+//! this process, answers the call when the test lets it, so that the client, the Actions and the
+//! screen run together.
 
 use super::*;
 use crate::application::tools::mcp::Tasks;
 use crate::application::tools::mcp_task::ShellMcp;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 
-/// The server of the recording's peer (f12_62_peer.py) as the test binary: `peer` with one tool,
-/// `slow`, which answers `slow done: <text>` once the file `release-<text>` is there; in mode
-/// `tasks` a 2026-07-28 server that makes the call a Task, polled every second. Every line it
-/// receives goes to `peer.jsonl` in its workspace.
+/// The answer of the recordings' peer, in `dir`, to `message`, none to a notification: `quick`
+/// answers `quick done: <text>` at once, `slow` and `hold` alike once the file `release-<text>`
+/// is there.
+fn answer(message: &Value, dir: &Path) -> Option<Value> {
+    let result = match message["method"].as_str().unwrap() {
+        "server/discover" => {
+            let error = json!({"code":-32601,"message":"Method not found"});
+            return Some(json!({"jsonrpc":"2.0","id":message["id"],"error":error}));
+        }
+        "initialize" => json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},
+            "serverInfo":{"name":"peer-server","version":"0.1.0"}}),
+        "tools/list" => {
+            let tool = |name| json!({"name":name,"inputSchema":{"type":"object"}});
+            json!({ "tools": TOOLS.map(tool) })
+        }
+        "tools/call" => {
+            let params = &message["params"];
+            let name = params["name"].as_str().unwrap();
+            let text = params["arguments"]["text"].as_str().unwrap();
+            while name != "quick" && !dir.join(format!("release-{text}")).exists() {
+                thread::sleep(Duration::from_millis(20));
+            }
+            json!({"content":[{"type":"text","text":format!("{name} done: {text}")}]})
+        }
+        _ => return None,
+    };
+    Some(json!({"jsonrpc":"2.0","id":message["id"],"result":result}))
+}
+
+const TOOLS: [&str; 3] = ["slow", "quick", "hold"];
+
+/// The recordings' peer over stdio (f12_62_peer.py, f12_82_peer.py) as the test binary, giving
+/// each [`answer`] on its own; in mode `tasks` a 2026-07-28 server that makes the call a Task,
+/// polled every second. Every line it receives goes to `peer.jsonl` in its workspace.
 #[test]
 fn moving_peer() {
     let Ok(mode) = std::env::var("RYUZI_TEST_MOVING_PEER") else {
@@ -30,7 +62,6 @@ fn moving_peer() {
         let (id, params) = (message["id"].clone(), &message["params"]);
         let capabilities = &params["_meta"]["io.modelcontextprotocol/clientCapabilities"];
         let declared = capabilities["extensions"]["io.modelcontextprotocol/tasks"].is_object();
-        let tool = json!({"name":"slow","inputSchema":{"type":"object"}});
         let out = match message["method"].as_str().unwrap() {
             "server/discover" if mode == "tasks" => reply(
                 &id,
@@ -39,34 +70,14 @@ fn moving_peer() {
                 "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"peer-server",
                 "version":"0.1.0"}}}),
             ),
-            "server/discover" => json!({"jsonrpc":"2.0","id":id,
-                "error":{"code":-32601,"message":"Method not found"}}),
-            "initialize" => reply(
-                &id,
-                json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},
-                "serverInfo":{"name":"peer-server","version":"0.1.0"}}),
-            ),
-            "tools/list" => reply(&id, json!({"tools":[tool]})),
-            "tools/call" => {
-                let text = params["arguments"]["text"].as_str().unwrap().to_owned();
-                if mode == "tasks" && declared {
-                    tasks.push(text);
-                    let task = format!("peer-task-{}", tasks.len());
-                    reply(
-                        &id,
-                        json!({"resultType":"task","taskId":task,"status":"working",
-                        "pollIntervalMs":1000}),
-                    )
-                } else {
-                    let answer = reply(&id, json!({ "content": done(&text) }));
-                    thread::spawn(move || {
-                        while !Path::new(&format!("release-{text}")).exists() {
-                            thread::sleep(Duration::from_millis(20));
-                        }
-                        println!("{answer}");
-                    });
-                    continue;
-                }
+            "tools/call" if mode == "tasks" && declared => {
+                tasks.push(params["arguments"]["text"].as_str().unwrap().to_owned());
+                let task = format!("peer-task-{}", tasks.len());
+                reply(
+                    &id,
+                    json!({"resultType":"task","taskId":task,"status":"working",
+                    "pollIntervalMs":1000}),
+                )
             }
             "tasks/get" => {
                 let task = params["taskId"].as_str().unwrap();
@@ -80,20 +91,88 @@ fn moving_peer() {
                 reply(&id, state)
             }
             "tasks/cancel" => reply(&id, json!({"resultType":"complete"})),
-            _ => continue,
+            _ => {
+                thread::spawn(move || {
+                    if let Some(answer) = answer(&message, Path::new("")) {
+                        println!("{answer}");
+                    }
+                });
+                continue;
+            }
         };
         println!("{out}");
     }
 }
 
-/// The recording's case `name`.
+/// The recordings' peer over HTTP, giving each [`answer`] as a JSON body on the connection that
+/// asked, and logging as over stdio: its URL.
+fn listening_peer(dir: &Path) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let dir = dir.to_owned();
+    thread::spawn(move || {
+        for connection in listener.incoming() {
+            let (connection, dir) = (connection.unwrap(), dir.clone());
+            thread::spawn(move || serve(connection, &dir));
+        }
+    });
+    url
+}
+
+fn serve(mut connection: TcpStream, dir: &Path) {
+    let mut input = BufReader::new(connection.try_clone().unwrap());
+    loop {
+        let (mut post, mut length) = (false, 0);
+        loop {
+            let mut line = String::new();
+            if input.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            let line = line.trim().to_ascii_lowercase();
+            post |= line.starts_with("post ");
+            if let Some(value) = line.strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+            if line.is_empty() {
+                break;
+            }
+        }
+        let mut body = vec![0; length];
+        input.read_exact(&mut body).unwrap();
+        let (status, body) = if post {
+            let message: Value = serde_json::from_slice(&body).unwrap();
+            let mut log = fs::OpenOptions::new();
+            log.create(true).append(true);
+            let mut log = log.open(dir.join("peer.jsonl")).unwrap();
+            log.write_all(format!("{message}\n").as_bytes()).unwrap();
+            match answer(&message, dir) {
+                Some(answer) => ("200 OK", answer.to_string()),
+                None => ("202 Accepted", String::new()),
+            }
+        } else {
+            ("405 Method Not Allowed", String::new())
+        };
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        // The client may have given the answer up.
+        let _ = connection.write_all((head + &body).as_bytes());
+    }
+}
+
+/// The recorded case `name`, of either recording.
 fn case(name: &str) -> Value {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../../../tests/fixtures/background/bg-mcp-task-tty-120x40.json"
-    ))
-    .unwrap();
-    let cases = fixture["cases"].as_array().unwrap();
-    cases.iter().find(|c| c["name"] == name).unwrap().clone()
+    let recordings = [
+        include_str!("../../../../../../../tests/fixtures/background/bg-mcp-task-tty-120x40.json"),
+        include_str!("../../../../../../../tests/fixtures/background/mcp-move-servers-120x40.json"),
+    ];
+    let found = recordings.iter().find_map(|recording| {
+        let recording: Value = serde_json::from_str(recording).unwrap();
+        let mut cases = recording["cases"].as_array().unwrap().iter();
+        cases.find(|c| c["name"] == name).cloned()
+    });
+    found.unwrap()
 }
 
 /// The rows of the recorded screen `label` of `case`, by their number.
@@ -113,8 +192,8 @@ fn recorded(case: &Value, label: &str) -> Vec<(usize, String)> {
     .collect()
 }
 
-/// The shell's screen with `count` turns of a Provider and the server `peer` in `mode`, the
-/// shell moving after 100 ms.
+/// The shell's screen with `count` turns of a Provider and the server `peer` in `mode`, over
+/// stdio but in mode `http`, the shell moving after 100 ms.
 struct Moving<'a> {
     shell: Shell<'a>,
     record: ToolRecord,
@@ -137,7 +216,10 @@ fn moving<'a>(boot: &'a mut Boot, name: &str, mode: &str, turns: Vec<Vec<Content
         ended: ended.clone(),
     });
     let mut policy = allow_bash();
-    policy.allow(Rule::parse("mcp__peer__slow").unwrap(), Source::CliArg);
+    for tool in TOOLS {
+        let rule = Rule::parse(&format!("mcp__peer__{tool}")).unwrap();
+        policy.allow(rule, Source::CliArg);
+    }
     let actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell)
         .with_shell_mcp(ShellMcp {
@@ -165,7 +247,16 @@ fn moving<'a>(boot: &'a mut Boot, name: &str, mode: &str, turns: Vec<Vec<Content
         .to_vec(),
         env: [("RYUZI_TEST_MOVING_PEER".into(), mode.into())].into(),
     };
-    let (startup, shutdown) = mcp::Startup::begin(vec![("peer".into(), config)], &dir.0);
+    let servers = if mode == "http" {
+        let file = dir.0.join("mcp.json");
+        let server = json!({"type":"http","url":listening_peer(&dir.0)});
+        fs::write(&file, json!({"mcpServers":{"peer":server}}).to_string()).unwrap();
+        let servers = mcp::config(file.to_str()).unwrap();
+        mcp::Startup::shell_servers(Default::default(), vec![], Default::default(), servers)
+    } else {
+        vec![("peer".to_owned(), config).into()]
+    };
+    let (startup, shutdown) = mcp::Startup::begin(servers, &dir.0);
     shell.conversation.mcp_startup = Some((startup, Vec::new()));
     shell.wait(|shell| shell.conversation.mcp_startup.is_none());
     shell.transcript.clear();
@@ -229,6 +320,21 @@ impl Moving<'_> {
         }
     }
 
+    /// Checks that each row of the conversation in the recorded screen `label` of `case` is
+    /// shown, with `id` in place of the recorded task ID, and a completion row by what follows
+    /// its clock.
+    fn shows(&self, case: &Value, label: &str, id: &str) {
+        let screen = self.shell.screen();
+        for (at, row) in recorded(case, label) {
+            let row = row.replace("{taskId}", id);
+            let end = row.split_once("{clock}").map_or(&*row, |(_, end)| end);
+            if at < 30 {
+                let shown = screen.iter().any(|row| row.ends_with(end));
+                assert!(shown, "{label} row {at} {row:?}: {screen:#?}");
+            }
+        }
+    }
+
     fn footer(&self) -> String {
         self.shell.screen()[39].clone()
     }
@@ -245,7 +351,12 @@ fn timeless(row: &str) -> String {
 }
 
 fn slow(id: &str, text: &str) -> Vec<Content> {
-    vec![tool_call(id, "mcp__peer__slow", json!({ "text": text }))]
+    call(id, "slow", text)
+}
+
+fn call(id: &str, tool: &str, text: &str) -> Vec<Content> {
+    let tool = format!("mcp__peer__{tool}");
+    vec![tool_call(id, &tool, json!({ "text": text }))]
 }
 
 fn one_call() -> Vec<Vec<Content>> {
@@ -317,14 +428,68 @@ fn a_moved_call_is_listed_and_its_end_told() {
     moved.panel(&case("slow"), "after-list", &[]);
 }
 
-/// stop and task-stop: x in the detail stops the call, the panel says nothing runs, the
-/// completion row loses its tail, and the next prompt shows the row and tells the Model.
+/// http: so is an HTTP server's call.
+#[test]
+fn an_http_servers_moved_call_is_counted_and_its_end_told() {
+    let recording = case("http");
+    let mut boot = Boot::default();
+    let mut moved = moving(&mut boot, "http", "http", one_call());
+    moved.shell.prompt("Run the tools.");
+    moved.shows(&recording, "moved", "");
+    let footer = moved.footer();
+    assert!(footer.ends_with(" · 1 MCP task · ↓ to manage"), "{footer}");
+    moved.shell.enter("/tasks");
+    let id = moved.task_id();
+    moved.shell.key(Key::Esc);
+    moved.release("one");
+    moved.shell.wait(|shell| {
+        shell.screen().iter().any(|row| row == "● Noted.") && !shell.conversation.busy()
+    });
+    moved.shows(&recording, "done", &id);
+    let told = texts(&sent(&moved.record));
+    assert!(told.contains(&format!("<task-id>{id}</task-id>")), "{told}");
+    assert!(told.contains("slow done: one"), "{told}");
+}
+
+/// stdio-beside and http-beside: a call to the same server is sent at once and answered beside
+/// the moved one, which is never answered and alone runs on. The recording counts the two calls
+/// in one row, `Called peer 2 times`, which Ryuzi does not (R36's gap).
+#[test]
+fn a_call_is_answered_beside_a_moved_one() {
+    for (name, mode) in [("stdio-beside", "none"), ("http-beside", "http")] {
+        let mut boot = Boot::default();
+        let turns = vec![
+            call("toolu_one", "hold", "one"),
+            call("toolu_two", "quick", "two"),
+            text("Started."),
+        ];
+        let mut moved = moving(&mut boot, name, mode, turns);
+        moved.shell.prompt("Run the tools.");
+        let done = moved.row("✻ ");
+        assert!(done.ends_with(" · 1 MCP task still running"), "{done}");
+        let footer = moved.footer();
+        assert!(footer.ends_with(" · 1 MCP task · ↓ to manage"), "{footer}");
+        let told = texts(&sent(&moved.record));
+        assert!(told.contains("quick done: two"), "{name}: {told}");
+        assert_eq!(moved.received("tools/call").len(), 2);
+        assert!(moved.received("notifications/cancelled").is_empty());
+    }
+}
+
+/// stop, http-stop and task-stop: x in the detail stops the call, the panel says nothing runs,
+/// the completion row loses its tail, and the next prompt shows the row and tells the Model.
 #[test]
 fn x_stops_a_moved_call_and_the_next_prompt_tells_it() {
-    for (name, mode) in [("stop", "none"), ("task-stop", "tasks")] {
+    for (name, mode, tool) in [
+        ("stop", "none", "slow"),
+        ("http-stop", "http", "hold"),
+        ("task-stop", "tasks", "slow"),
+    ] {
         let recording = case(name);
         let mut boot = Boot::default();
-        let mut moved = moving(&mut boot, name, mode, one_call());
+        let mut turns = one_call();
+        turns[0] = call("toolu_one", tool, "one");
+        let mut moved = moving(&mut boot, name, mode, turns);
         moved.shell.prompt("Run the slow tool.");
         moved.shell.enter("/tasks");
         let id = moved.task_id();
@@ -342,10 +507,12 @@ fn x_stops_a_moved_call_and_the_next_prompt_tells_it() {
                 .shell
                 .wait(|_| !moved_received(&moved.dir, "notifications/cancelled").is_empty()),
         }
-        if mode == "none" {
+        if mode != "tasks" {
             let told = moved.received("notifications/cancelled");
             let reason = &told[0]["params"]["reason"];
             assert_eq!(reason, "AbortError: The operation was aborted.");
+            let call = &moved.received("tools/call")[0]["id"];
+            assert_eq!(&told[0]["params"]["requestId"], call);
         } else {
             assert_eq!(
                 moved.received("tasks/cancel")[0]["params"]["taskId"],

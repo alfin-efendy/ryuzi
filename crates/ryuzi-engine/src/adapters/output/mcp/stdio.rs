@@ -1502,10 +1502,10 @@ mod tests {
     }
 
     fn slot(peer: &Peer) -> &super::super::Relisted {
-        let super::super::Transport::Stdio { relisted, .. } = &peer.transport else {
+        let super::super::Transport::Stdio { protocol, .. } = &peer.transport else {
             unreachable!();
         };
-        relisted
+        &protocol.io.shared.relisted
     }
 
     /// A list stored before the server closed its output is not taken up by the call it did not

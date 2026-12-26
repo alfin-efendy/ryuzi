@@ -741,7 +741,28 @@ fn an_entry_print_cannot_start_is_listed_as_failed_with_its_scope() {
 }
 
 /// A test server that listens on loopback, stopped when dropped.
-struct Listening(Child);
+pub(super) struct Listening(Child);
+
+impl Listening {
+    /// Starts the peer with `args` on a free loopback port: it and its address.
+    pub(super) fn start(args: &[String]) -> (Self, String) {
+        let mut listening = Self(
+            Command::new(peer())
+                .args(["--listen", "127.0.0.1:0"])
+                .args(args)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut banner = String::new();
+        BufReader::new(listening.0.stdout.take().unwrap())
+            .read_line(&mut banner)
+            .unwrap();
+        let address = banner.trim().strip_prefix("listening ").unwrap();
+        assert!(address.starts_with("http://127.0.0.1:"), "{banner}");
+        (listening, address.to_owned())
+    }
+}
 
 impl Drop for Listening {
     fn drop(&mut self) {
@@ -754,21 +775,8 @@ impl Drop for Listening {
 fn an_http_server_saved_in_the_user_scope_starts() {
     let dirs = FreshDirs::new();
     let log = dirs.harness().join("hpeer.jsonl");
-    let mut listening = Listening(
-        Command::new(peer())
-            .args(["--listen", "127.0.0.1:0", "--log"])
-            .arg(&log)
-            .args(["--name", "hpeer-server"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let mut banner = String::new();
-    BufReader::new(listening.0.stdout.take().unwrap())
-        .read_line(&mut banner)
-        .unwrap();
-    let address = banner.trim().strip_prefix("listening ").unwrap();
-    assert!(address.starts_with("http://127.0.0.1:"), "{banner}");
+    let args = ["--log", log.to_str().unwrap(), "--name", "hpeer-server"];
+    let (listening, address) = Listening::start(&args.map(str::to_owned));
     fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
     let url = format!("{address}/mcp");
     let add = ["mcp", "add", "--transport", "http", "-s", "user", "hpeer"];

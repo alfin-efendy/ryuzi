@@ -1530,7 +1530,6 @@ enum Transport {
     Stdio {
         _relister: Relister,
         protocol: StdioProtocol,
-        relisted: Relisted,
         process: Owner,
     },
     Http(Arc<Mutex<Protocol<http::Session>>>),
@@ -1970,7 +1969,6 @@ impl Peer {
                 mark: protocol.io.mark.clone(),
                 input: protocol.io.writer.lines.clone(),
             };
-            let relisted = protocol.io.shared.relisted.clone();
             // A server that declared false gets no reaction
             // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json
             // expected.rule).
@@ -1986,7 +1984,6 @@ impl Peer {
                     transport: Transport::Stdio {
                         _relister: relister,
                         protocol,
-                        relisted,
                         process: Owner(process),
                     },
                     relisted: None,
