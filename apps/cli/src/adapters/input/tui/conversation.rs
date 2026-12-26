@@ -302,6 +302,9 @@ pub struct Conversation {
     classic: bool,
     /// Whether rows the classic renderer has printed were replaced, so it prints them again.
     reprint: bool,
+    /// Where compactions put their summaries among the entries of the fullscreen transcript, in
+    /// order, until the shell has moved what it holds of them.
+    inserted: Vec<usize>,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     /// What this Session's inbox for local peers brought, when it has one.
@@ -1182,6 +1185,11 @@ impl Conversation {
         std::mem::take(&mut self.reprint)
     }
 
+    /// The entries that compactions put above others since the last call, in order.
+    pub(super) fn take_inserted(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.inserted)
+    }
+
     /// Local command checkpoints remain outside Conversation History (ADR 0013,
     /// ADR 0027, rewind-edges-120x40.json).
     pub fn command_point(&mut self, line: String, transcript: usize) {
@@ -1319,7 +1327,7 @@ impl Conversation {
                             Waiting::Job(scheduled) => scheduled.row,
                             Waiting::Prompt(_) => transcript.len(),
                         };
-                        let mut row = waits;
+                        let row;
                         if self.classic {
                             let path = self.journal.as_ref().and_then(transcript_path);
                             let compacted = compacted_entry(path, self.places.as_ref(), None);
@@ -1334,7 +1342,15 @@ impl Conversation {
                             row = waits - start + super::rewind::COMPACTED_HEAD;
                             self.reprint = true;
                         } else {
-                            transcript.push(Entry::Summary(summary));
+                            let place = super::rewind::insert_summary(
+                                transcript,
+                                &mut self.points,
+                                summary,
+                                reply.as_ref(),
+                                waits,
+                            );
+                            row = waits + usize::from(place.is_some());
+                            self.inserted.extend(place);
                         }
                         if let Waiting::Job(scheduled) = &mut pending {
                             self.move_tick(waits, row);
@@ -1439,24 +1455,32 @@ impl Conversation {
                 }
                 drop(journal);
                 self.compact_reads();
-                // The classic renderer's screen starts here; the fullscreen one keeps the Turns
-                // and reads the summary after them.
+                // The classic renderer's screen starts here; the fullscreen one keeps the Turns.
+                let end = transcript.len();
                 if self.classic {
                     let compacted = compacted_entry(
                         self.journal.as_ref().and_then(transcript_path),
                         self.places.as_ref(),
                         self.journal.is_some().then_some(self.prompts),
                     );
-                    let end = transcript.len();
                     super::rewind::replace_compacted(
                         transcript,
                         &mut self.points,
                         compacted,
-                        summary.clone(),
+                        summary,
                         reply.as_ref(),
                         end,
                     );
                     self.reprint = true;
+                } else {
+                    let place = super::rewind::insert_summary(
+                        transcript,
+                        &mut self.points,
+                        summary,
+                        reply.as_ref(),
+                        end,
+                    );
+                    self.inserted.extend(place);
                 }
                 if self.journal.is_some() {
                     self.command_point(op.line.clone(), transcript.len());
@@ -1465,9 +1489,6 @@ impl Conversation {
                     point.history = None;
                 }
                 self.omitted.clear();
-                if !self.classic {
-                    transcript.push(Entry::Summary(summary));
-                }
                 result.join("\n")
             }
             Ok(OperationResult::Login(provider, label, key, go_models)) => {
@@ -1708,6 +1729,7 @@ impl Conversation {
             summary_notice: None,
             classic: false,
             reprint: false,
+            inserted: Vec::new(),
             offer_answer: None,
             peers: None,
             previous: None,
@@ -3326,8 +3348,9 @@ mod tests {
                 if !matches!(round, Entry::Submitted { .. })),
             "{rows:#?}"
         );
-        // Fullscreen draws every Turn and nothing for the compaction, as the live screen did. A
-        // sub-agent's transcript keeps its summary.
+        // Fullscreen draws every Turn, and the summary among the reads of its last one, above that
+        // of the last round (compact-detail-edges-120x40.json). A sub-agent's transcript shows it
+        // for its own.
         let summaries = |rows: Vec<Entry>| {
             assert!(matches!(&rows[0], Entry::Submitted { .. }), "{rows:#?}");
             let summary = |entry: &&Entry| matches!(entry, Entry::Summary(_));
@@ -3338,7 +3361,15 @@ mod tests {
             mate: false,
             works: false,
         };
-        assert_eq!(summaries(shown(session(false))), 0);
+        let rows = shown(session(false));
+        let group = rows.iter().find_map(|entry| match entry {
+            Entry::Group(members) => Some(members),
+            _ => None,
+        });
+        let kinds: Vec<_> = group.unwrap().iter().map(|call| call.kind).collect();
+        use grouped::Kind::{Compacted, Read};
+        assert_eq!(kinds, [Read, Compacted, Read]);
+        assert_eq!(summaries(rows), 0);
         assert_eq!(summaries(shown(agent)), 1);
     }
 

@@ -848,6 +848,7 @@ pub(super) fn session<P: Profile>(
         first_composer: true,
         announcement_layout: None,
         printed_errors: 0,
+        detailed_rows: 0,
         session_data: profile::data_dir(),
         plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),

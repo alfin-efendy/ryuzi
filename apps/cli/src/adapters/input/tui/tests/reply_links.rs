@@ -773,7 +773,8 @@ fn url_clicks_on_a_long_url_in_a_summary() {
         "s".repeat(150)
     );
     let laid = Entry::Summary(format!("Read {url} first.\n\nThen stop.")).laid(120, false, false);
-    assert_eq!(laid.rows.len(), 4);
+    // The label, the URL's two rows, a blank one and the last line.
+    assert_eq!(laid.rows.len(), 5);
     let joined: Vec<usize> = laid.copying.joins.iter().map(|(row, _)| *row).collect();
-    assert_eq!(joined, [1]);
+    assert_eq!(joined, [2]);
 }

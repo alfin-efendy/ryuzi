@@ -195,7 +195,7 @@ impl Conversation {
             && !transcript[tick.at + 1..].iter().skip(1).any(|entry| {
                 matches!(
                     entry,
-                    Entry::Submitted { .. } | Entry::SlashPrompt { .. } | Entry::Summary(_)
+                    Entry::Submitted { .. } | Entry::SlashPrompt { .. } | Entry::Summarized(_)
                 )
             });
         if !alone {
