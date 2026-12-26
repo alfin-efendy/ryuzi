@@ -153,6 +153,10 @@ impl<E: Effects> Actions<E> {
     pub fn leave_session(&mut self) {
         self.judged().cron.leave_session();
         self.discard_agents();
+        self.tap = None;
+        if let Some(observing) = &self.agents.observing {
+            observing.leave();
+        }
         self.agents.listed.clear();
         self.agents.names = Default::default();
         self.agents.reached.clear();
