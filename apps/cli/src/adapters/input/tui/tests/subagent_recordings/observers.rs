@@ -1206,13 +1206,16 @@ fn a_session_without_observers_sends_the_same_requests() {
         let changing = regex::Regex::new(r"\ba[0-9a-f]{16}\b|<duration_ms>\d+").unwrap();
         let requests = record.provider.requests();
         assert_eq!(requests.len(), 8);
-        (requests.iter())
+        let mut requests: Vec<String> = (requests.iter())
             .map(|request| {
                 changing
                     .replace_all(&format!("{request:#?}"), "")
                     .into_owned()
             })
-            .collect()
+            .collect();
+        // The sub-agent sends beside the main conversation: which of the two comes first is open.
+        requests.sort();
+        requests
     };
     let neither = requests(None, Switches::default());
     for (observer, switches) in [(None, on()), (Some("watcher"), Switches::default())] {

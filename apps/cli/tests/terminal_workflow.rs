@@ -14,8 +14,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, keys_apart, row, sleep, text, wait_for,
-    wait_for_within, Capture, Probe, Step,
+    checkpoint, drawn_rows, exit_by_ctrl_c_twice, inverse_runs, keys, keys_apart, row, sleep, text,
+    wait_for, wait_for_rows, wait_for_within, wait_gone, Capture, Probe, Step,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -267,6 +267,17 @@ impl Case {
             .collect()
     }
 
+    /// Those of the recorded rows `rows` after step `label` that hold nothing a run decides
+    /// ([`settled`]): what a wait for that screen can match.
+    fn fixed(&self, label: &str, rows: std::ops::Range<usize>) -> Vec<(usize, String)> {
+        let screen = self.screen(label).into_iter().enumerate();
+        screen
+            .filter(|(at, row)| {
+                rows.contains(at) && !row.contains("{clock}") && settled(row) == *row
+            })
+            .collect()
+    }
+
     /// Compares rows `rows` of the screen after step `label` with the recorded ones.
     fn assert_rows(&self, capture: &Capture, label: &str, rows: std::ops::Range<usize>) {
         self.assert_after(capture, label, label, rows);
@@ -457,15 +468,21 @@ fn assert_told(case: &Case, description: &str, result: &str) {
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn a_workflow_call_shows_its_launch_progress_and_completion() {
     let case = Case::held("t-inline", &[(1, "WF53-CHILD hold.")]);
+    // The effort hint can still stand in row 33, above the composer.
+    let launched = case.fixed("launched", 4..33);
+    let verbose = |label: &str| {
+        let rows = case.fixed(label, 4..39);
+        drawn_rows(press(label, "Ctrl+O"), &rows, 40)
+    };
     let mut steps = submit("run", "Run it.").to_vec();
-    steps.extend([
-        wait_for("launched", "0/1"),
-        press("verbose", "Ctrl+O"),
-        press("verbose-off", "Ctrl+O"),
-        wait_for("done", "✻ Worked for"),
-        press("done-verbose", "Ctrl+O"),
-        press("done-verbose-off", "Ctrl+O"),
-    ]);
+    steps.push(wait_for("running", "0/1"));
+    steps.push(wait_for_rows("launched", &launched, 40));
+    steps.extend(verbose("verbose"));
+    steps.extend(drawn_rows(press("verbose-off", "Ctrl+O"), &launched, 40));
+    steps.push(wait_for("done", "✻ Worked for"));
+    steps.extend(verbose("done-verbose"));
+    steps.push(press("done-verbose-off", "Ctrl+O"));
+    steps.push(wait_gone("composer-back", "Showing detailed transcript"));
     let capture = case.launch(steps, |label| {
         if label == "verbose-off" {
             case.open_gate(1);
