@@ -12,12 +12,13 @@ use crate::common;
 use crate::common::json::{quote, Json};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::shell::{
-    exit_by_ctrl_c_twice, inverse_runs, keys, quick, raw, row, sleep, text, wait_for, wait_gone,
-    Capture, Probe, Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, inverse_runs, keys, quick, raw, row, sleep, text, wait_for,
+    wait_for_rows, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use crate::mouse::{queued, report};
 
 const FIXTURE: &str = "terminal/prompt-option-clicks-120x40.json";
+const HEIGHT: usize = 40;
 const MODEL: &str = "claude-opus-5-5";
 const PLAN: &str = "## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n";
 
@@ -91,7 +92,7 @@ pub fn replay(names: &[&str]) {
     };
     let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
     for (i, turn) in turns.iter().enumerate() {
-        steps.extend(turn.steps(i));
+        steps.extend(turn.steps(&fixture, i));
     }
     // A click away from the prompts drops any selection, which Ctrl+C would copy.
     steps.push(raw(
@@ -311,7 +312,43 @@ impl Turn<'_> {
         }
     }
 
-    fn steps(&self, i: usize) -> Vec<Step> {
+    /// Whether the case's prompt is a question drawn by the fullscreen renderer, which is compared
+    /// row by row.
+    fn question(&self) -> bool {
+        !matches!(self.prompt, "bash" | "bash2" | "rule" | "edit" | "plan")
+            && self.case.get("settings").is_none()
+    }
+
+    /// The recorded screen `rows` from the dialog's upper rule down, blank rows included.
+    fn dialog(&self, rows: &Json) -> Vec<(usize, String)> {
+        let Json::Object(rows) = rows else {
+            panic!("{rows:?}");
+        };
+        let at = |row: &str| row.parse::<usize>().unwrap();
+        let top = rows
+            .iter()
+            .filter(|(row, text)| at(row) >= 20 && text.str().chars().all(|c| c == '─'))
+            .map(|(row, _)| at(row))
+            .min()
+            .unwrap_or_else(|| panic!("{}: no rule", self.name));
+        (top..HEIGHT)
+            .map(|row| {
+                let text = rows.iter().find(|(shown, _)| at(shown) == row);
+                (row, text.map_or("", |(_, text)| text.str()).to_owned())
+            })
+            .collect()
+    }
+
+    /// The recorded rows after a gesture that did not answer the prompt.
+    fn left<'b>(&'b self, fixture: &'b Json) -> &'b Json {
+        match &self.case["after"]["rows"] {
+            // The same as before the gesture.
+            Json::String(_) => &fixture["screens"][self.case["before"].str()]["rows"],
+            rows => rows,
+        }
+    }
+
+    fn steps(&self, fixture: &Json, i: usize) -> Vec<Step> {
         let label = |what: &str| format!("{what}-{i}");
         let at = self.case.get("atMs").map(Json::integer);
         let mut steps = Vec::new();
@@ -356,6 +393,12 @@ impl Turn<'_> {
                     None => keys(&label, &[key.str()]),
                 });
             }
+            if self.question() {
+                // The click acts on the screen that the keys left.
+                let before = &fixture["screens"][self.case["before"].str()]["rows"];
+                let rows = self.dialog(before);
+                steps.push(wait_for_rows(&label("keyed"), &rows, HEIGHT));
+            }
         }
         steps.extend(self.gesture(i));
         match self.outcome {
@@ -363,11 +406,18 @@ impl Turn<'_> {
                 steps.push(wait_for(&label("done"), &format!("DONE-{i}.")));
             }
             Outcome::Declined => steps.push(wait_gone(&label("gone"), self.footer)),
-            Outcome::Open => steps.extend([
-                sleep(&label("after"), 700),
-                keys(&label("esc"), &["Esc"]),
-                wait_gone(&label("gone"), self.footer),
-            ]),
+            Outcome::Open => {
+                if self.question() {
+                    let rows = self.dialog(self.left(fixture));
+                    steps.push(wait_for_rows(&label("drawn"), &rows, HEIGHT));
+                }
+                // A gesture that changes nothing has no frame to wait for.
+                steps.extend([
+                    sleep(&label("after"), 700),
+                    keys(&label("esc"), &["Esc"]),
+                    wait_gone(&label("gone"), self.footer),
+                ]);
+            }
         }
         steps
     }
@@ -406,6 +456,11 @@ impl Turn<'_> {
                 };
                 let mut steps = vec![first];
                 steps.extend(between);
+                if self.name == "multi-o2-twice" {
+                    // The second click takes back the choice that the first one's frame shows. The
+                    // wait adds nothing to the recorded gap once that frame is drawn.
+                    steps.push(quick(wait_for(&format!("chosen-{i}"), "2. [✔] B")));
+                }
                 steps.push(raw(&label, &click(0)));
                 steps
             }
@@ -523,42 +578,24 @@ impl Turn<'_> {
     fn check_screen(&self, fixture: &Json, i: usize, capture: &Capture) {
         let name = self.name;
         let screen = capture.screen(&format!("after-{i}"));
-        let after = &self.case["after"];
-        let rows = match &after["rows"] {
-            // The same as before the gesture.
-            Json::String(_) => &fixture["screens"][self.case["before"].str()]["rows"],
-            rows => rows,
-        };
-        let Json::Object(rows) = rows else {
-            panic!("{rows:?}");
-        };
-        let rows: Vec<(usize, &str)> = rows
-            .iter()
-            .map(|(at, text)| (at.parse().unwrap(), text.str()))
-            .collect();
-        let question = !matches!(self.prompt, "bash" | "bash2" | "rule" | "edit" | "plan");
+        let left = self.left(fixture);
         if self.case.get("settings").is_some() {
             // The classic renderer draws the dialog from the top.
             assert!(
                 (0..40).any(|at| row(screen, at) == "❯ 1. Red"),
                 "{name}: the focus moved"
             );
-        } else if question {
+        } else if self.question() {
             // The dialog is the recording's, from its upper rule down.
-            let top = rows
-                .iter()
-                .filter(|(at, text)| *at >= 20 && text.chars().all(|c| c == '─'))
-                .map(|(at, _)| *at)
-                .min()
-                .unwrap_or_else(|| panic!("{name}: no rule"));
-            for at in top..40 {
-                let want = rows.iter().find(|(row, _)| *row == at).map_or("", |r| r.1);
-                assert_eq!(row(screen, at), want, "{name}: row {at}");
+            let rows = self.dialog(left);
+            let top = rows[0].0;
+            for (at, want) in &rows {
+                assert_eq!(&row(screen, *at), want, "{name}: row {at}");
             }
             let runs = |runs: Vec<(usize, usize, usize)>| -> Vec<(usize, usize, usize)> {
                 runs.into_iter().filter(|run| run.0 >= top).collect()
             };
-            let recorded = after["inverse"]
+            let recorded = self.case["after"]["inverse"]
                 .array()
                 .iter()
                 .map(|run| {
@@ -569,12 +606,16 @@ impl Turn<'_> {
             assert_eq!(runs(inverse_runs(screen)), runs(recorded), "{name}");
         } else {
             // The focus is on the choice the recording gave it to.
+            let Json::Object(rows) = left else {
+                panic!("{left:?}");
+            };
             let (at, focused) = rows
                 .iter()
+                .map(|(at, text)| (at.parse::<usize>().unwrap(), text.str()))
                 .filter(|(at, _)| *at >= 20)
                 .find_map(|(at, text)| {
                     let focused = text.trim_start().strip_prefix("❯ ")?;
-                    Some((*at, focused))
+                    Some((at, focused))
                 })
                 .unwrap_or_else(|| panic!("{name}: no focus"));
             let number = match (self.prompt, &focused[..2]) {

@@ -56,6 +56,8 @@ pub(super) struct Running {
     /// The text of the block being received, and of the reply's visible blocks.
     pub(super) block: String,
     pub(super) reply: String,
+    /// How much of `reply` came before the request now out.
+    pub(super) earlier: usize,
     /// The prompt of a call that asked while a panel the user opened during the Turn
     /// was open; it opens once that panel closes.
     pub(super) waiting: Option<Panel>,
@@ -519,6 +521,34 @@ impl Running {
             self.reply.push_str(&block);
         }
         self.calls.reply(block, label, transcript);
+    }
+
+    /// The Turn goes on from a reply that stopped before it was finished (`why`), which `notice`
+    /// tells under what came of it.
+    pub(super) fn going_on(
+        &mut self,
+        (why, notice): (Unfinished, String),
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+        model: Option<&str>,
+        preferences: &Preferences,
+    ) {
+        // The rest of a call it cut does not come, nor does the end of a thinking block.
+        self.calls.coming = None;
+        (self.calls.call).take_if(|call| call.phase == Phase::Streaming);
+        if let Some(text) = self.thought.take() {
+            let took = std::mem::take(&mut self.took);
+            self.calls.think(text, took, now, transcript);
+        }
+        // A withdrawn reply stays on the screen alone ([`Unfinished::kept`]), and so does the text
+        // a refusal cut before its block ended.
+        let kept = match why {
+            Unfinished::NoCall => self.earlier,
+            Unfinished::Refused => self.reply.len(),
+        };
+        self.end_block(transcript, model, preferences);
+        self.reply.truncate(kept);
+        transcript.push(Entry::Notice(notice));
     }
 }
 

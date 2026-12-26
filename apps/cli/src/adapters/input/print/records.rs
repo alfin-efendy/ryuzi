@@ -49,7 +49,7 @@ use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::{
-    is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Usage,
+    is_blank, is_whitespace, Block, Event, Part, Streamed, TurnError, Unfinished, Usage,
 };
 use crate::domain::vcs;
 
@@ -512,8 +512,19 @@ impl Records {
                 return Err(fail(error));
             }
         };
-        if let Err(error) = &outcome {
-            self.synthetic(error);
+        match (&outcome, end) {
+            (Err(error), _) => self.synthetic(error),
+            (Ok(turn), End::Unfinished(why)) => {
+                let category = match why {
+                    Unfinished::Refused => Some("invalid_request"),
+                    Unfinished::NoCall => None,
+                };
+                let mut tail = vec![("is_api_error_message", "true".to_owned())];
+                tail.extend(super::unfinished_name(why).map(|name| ("api_error", string(name))));
+                let text = failure::unfinished(why, &turn.reply.model);
+                synthetic_error(&self.session, (&text, category), tail);
+            }
+            _ => {}
         }
         if matches!(end, End::Interrupted) {
             self.interruption(tools::INTERRUPTED);
@@ -872,8 +883,13 @@ impl Records {
                 notification["summary"] = json!(reason);
                 // A failed request's failure is the Provider's error alone
                 // (fixtures/background/failed-subagent-request.json, comparatorPrint.taskEnd).
-                let message = reason.strip_prefix(agent::TERMINATED).unwrap_or(reason);
-                notification["failure"] = json!({"message":message});
+                let message = match reason.starts_with(agent::TERMINATED) {
+                    true => agent::provider_error(reason),
+                    false => Some(reason.as_str()),
+                };
+                if let Some(message) = message {
+                    notification["failure"] = json!({"message":message});
+                }
             }
             None => {
                 notification["summary"] = json!(summary);
@@ -1038,12 +1054,13 @@ impl Records {
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
-            blocks: Some(blocks),
+            record: Some(record),
+            blocks: true,
             ..
         } = report
         {
             let mut value: Value = serde_json::from_str(&block).expect("serialized result");
-            value["content"] = json!(blocks);
+            value["content"] = record.clone();
             block = value.to_string();
         }
         let message = object(&[("role", string("user")), ("content", format!("[{block}]"))]);
@@ -1051,14 +1068,9 @@ impl Records {
             format!("[{}]", object(&[("id", string(&call.id)), member]))
         };
         let (used, meta) = match report {
-            Report::Mcp {
-                grant,
-                blocks,
-                plain_error,
-            } => (
-                match blocks {
-                    Some(blocks) => json!(blocks).to_string(),
-                    None if *plain_error => string(&format!("Error: {}", result.content)),
+            Report::Mcp { grant, record, .. } => (
+                match record {
+                    Some(record) => record.to_string(),
                     None => string(&result.content),
                 },
                 entry((
@@ -1169,7 +1181,7 @@ impl Records {
                 };
                 // Its meta names the Provider's error as the remedy, without the details the
                 // comparator adds, which Ryuzi has no source for.
-                let meta = match result.content.strip_prefix(agent::TERMINATED) {
+                let meta = match agent::provider_error(&result.content) {
                     Some(message) if shell.is_none() => {
                         let remedy =
                             object(&[("kind", string("api_error")), ("message", string(message))]);
@@ -1807,13 +1819,17 @@ impl Records {
             ]),
         }
         let text = failure::reason(error);
-        synthetic_error(&self.session, (&text, category), tail);
+        synthetic_error(&self.session, (&text, Some(category)), tail);
     }
 }
 
 /// Writes the comparator's synthetic assistant record for a Turn that failed in `session`: the
-/// message `text`, its category, and `tail`, the members that name the failure.
-fn synthetic_error(session: &str, (text, category): (&str, &str), tail: Vec<(&str, String)>) {
+/// message `text`, its category if it has one, and `tail`, the members that name the failure.
+fn synthetic_error(
+    session: &str,
+    (text, category): (&str, Option<&str>),
+    tail: Vec<(&str, String)>,
+) {
     let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
     let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
     let usage = format!(
@@ -1841,8 +1857,8 @@ fn synthetic_error(session: &str, (text, category): (&str, &str), tail: Vec<(&st
         ("session_id", string(session)),
         ("uuid", string(&uuid_v4())),
         ("timestamp", string(&now())),
-        ("error", string(category)),
     ];
+    members.extend(category.map(|category| ("error", string(category))));
     members.extend(tail);
     write(&object(&members));
 }
@@ -1868,7 +1884,7 @@ pub(super) fn not_logged_in(
             ("is_api_error_message", "true".to_owned()),
             ("api_error", string("no_credential")),
         ];
-        synthetic_error(session, (message, "authentication_failed"), tail);
+        synthetic_error(session, (message, Some("authentication_failed")), tail);
         members.extend([
             ("model_usage_since_last_result", "{}".to_owned()),
             ("written_at", string(&now())),
@@ -2399,7 +2415,7 @@ impl Hooks {
     pub(super) fn pictures_removed(&self, notice: &str) {
         if self.output == cli::OutputFormat::StreamJson {
             let tail = vec![("is_api_error_message", "true".to_owned())];
-            synthetic_error(&self.session, (notice, "invalid_request"), tail);
+            synthetic_error(&self.session, (notice, Some("invalid_request")), tail);
         }
     }
 

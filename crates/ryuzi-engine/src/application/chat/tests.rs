@@ -3983,6 +3983,7 @@ fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
                 model: request.model.clone(),
                 text: "ok".into(),
                 stop_reason: Some("end_turn".into()),
+                refused: false,
                 usage: crate::domain::turn::Usage::default(),
                 timeline: crate::domain::turn::Timeline {
                     sent: now,
@@ -4380,6 +4381,47 @@ fn a_combo_asks_the_target_that_answered_for_the_title_and_no_target_before_it_h
     );
     assert_eq!(first.requests().len(), 2);
     assert!(second.requests().is_empty());
+}
+
+/// A tool server's result is counted on the account that answers, which a Combo has only once a
+/// target answered, and not at all where that Provider has no count request.
+#[test]
+fn a_combo_counts_a_tool_servers_result_on_the_target_that_answered() {
+    for uncounted in [false, true] {
+        let mut first = gpt();
+        first.fail_prompt("Alpha topic.", answer_of(429, false, "busy"));
+        let first = first.shared();
+        let mut second = claude().replying(&["Done."]);
+        second.uncounted = uncounted;
+        let second = second.shared();
+        let mut chat = title_team(vec![first.clone(), second.clone()], &[GPT, CLAUDE], None);
+        let outgoing = chat.submit("Alpha topic.").unwrap();
+        assert!(outgoing.result_counter().is_none());
+        run(&outgoing);
+        let counter = outgoing.result_counter();
+        assert_eq!(counter.is_none(), uncounted);
+        if let Some(counter) = counter {
+            let blocks = [ResultBlock::Text("A long result".into())];
+            counter.count(&blocks, &Interrupt::default());
+            assert_eq!(second.counted(), ["A long result"]);
+        }
+        assert!(first.counted().is_empty());
+    }
+}
+
+/// A tool server's result waits 45 seconds in all for its count, as the comparator's does; the
+/// counts of `/context` keep the adapter's own limit.
+#[test]
+fn only_a_tool_servers_result_is_counted_with_a_limit_of_its_own() {
+    let recording = claude().shared();
+    let mut chat = title_team(vec![recording.clone()], &[CLAUDE], None);
+    let outgoing = chat.submit("Alpha topic.").unwrap();
+    run(&outgoing);
+    let blocks = [ResultBlock::Text("A long result".into())];
+    let counter = outgoing.result_counter().unwrap();
+    counter.count(&blocks, &Interrupt::default());
+    let limit = Some(std::time::Duration::from_secs(45));
+    assert_eq!(recording.counts(), [("claude-main".to_owned(), limit)]);
 }
 
 #[test]

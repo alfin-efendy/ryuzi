@@ -2,6 +2,8 @@
 mod common;
 #[path = "common/mcp_peer.rs"]
 mod mcp_peer;
+#[path = "common/mcp_result.rs"]
+mod mcp_result;
 
 use common::mock::{tool_use_script, MockProvider};
 use common::FreshDirs;
@@ -502,6 +504,13 @@ fn mcp_sse_legacy_print() {
 }
 
 fn recorded_print(f: &Value, port: u16) -> Vec<Value> {
+    let (requests, _) = recorded_run(f, port);
+    requests.into_iter().map(|(_, body)| body).collect()
+}
+
+/// As [`recorded_print`], each request with its path, and with the run's folders kept for the
+/// test to read what the run saved.
+fn recorded_run(f: &Value, port: u16) -> (Vec<(String, Value)>, FreshDirs) {
     let dirs = FreshDirs::new();
     let root = dirs.harness();
     let config = f["peer"]["config"]
@@ -539,6 +548,13 @@ fn recorded_print(f: &Value, port: u16) -> Vec<Value> {
         .env("ANTHROPIC_BASE_URL", mock.base_url())
         .env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
         .env("NO_PROXY", "127.0.0.1,localhost")
+        .envs(
+            f["environment"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, value)| (name, value.as_str().unwrap())),
+        )
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -554,10 +570,14 @@ fn recorded_print(f: &Value, port: u16) -> Vec<Value> {
     }
     let requests = mock.finish();
     assert_eq!(json!(requests.len()), expected["providerRequests"]);
-    requests
+    let requests = requests
         .iter()
-        .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
-        .collect()
+        .map(|r| {
+            let body = serde_json::from_str(r["bodyUtf8"].str()).unwrap();
+            (r["path"].str().to_owned(), body)
+        })
+        .collect();
+    (requests, dirs)
 }
 
 fn accept_peer(listener: &TcpListener) -> BufReader<std::net::TcpStream> {
@@ -669,6 +689,192 @@ fn mcp_http_stateless_tool_print() {
     assert_eq!(result["type"], recorded["type"]);
     assert_eq!(result["tool_use_id"], recorded["tool_use_id"]);
     assert_eq!(result["content"], recorded["content"][0]["text"]);
+}
+
+/// Serves one tool of a Streamable HTTP server, which answers its call with `result`, through
+/// the recorded handshake of the lifecycle fixture, as mcp_http_stateless_tool_print does: the
+/// server's port and its thread.
+fn tool_server(tool: &str, result: Value) -> (u16, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tool = tool.to_owned();
+    let server = std::thread::spawn(move || {
+        let wire: Value = serde_json::from_str(LIFECYCLE).unwrap();
+        let mut peer = accept_peer(&listener);
+        for (i, exchange) in wire["wire"]["exchanges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let (head, body) = read_request(&mut peer);
+            let mut headers = vec![format!(
+                "{} HTTP/1.1",
+                exchange["request"].as_str().unwrap()
+            )];
+            for line in exchange["headers"].as_array().unwrap() {
+                let line = line.as_str().unwrap();
+                headers.push(match line.split_once(':').unwrap().0 {
+                    "mcp-session-id" => continue,
+                    "Content-Length" => format!("Content-Length: {}", body.len()),
+                    "User-Agent" => format!("User-Agent: ryuzi/{}", env!("CARGO_PKG_VERSION")),
+                    _ => line.replace("{peerPort}", &port.to_string()),
+                });
+            }
+            assert_eq!(head, headers);
+            let reply = |value: Value| value.to_string();
+            let (status, reply) = match i {
+                0 | 1 => {
+                    let response = exchange["response"].as_str().unwrap();
+                    ("200 OK", response[response.find('{').unwrap()..].to_owned())
+                }
+                2 => ("202 Accepted", String::new()),
+                3 => ("405 Method Not Allowed", String::new()),
+                4 => (
+                    "200 OK",
+                    reply(json!({"jsonrpc":"2.0","id":1,"result":{"tools":[
+                    {"name":tool,"description":"Return a result.",
+                     "inputSchema":{"type":"object","properties":{}}}]}})),
+                ),
+                5 => {
+                    let call: Value = serde_json::from_str(&body).unwrap();
+                    assert_eq!(call["params"]["name"], tool);
+                    (
+                        "200 OK",
+                        reply(json!({"jsonrpc":"2.0","id":2,"result":result})),
+                    )
+                }
+                _ => unreachable!(),
+            };
+            write!(peer.get_mut(), "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}", reply.len()).unwrap();
+        }
+    });
+    (port, server)
+}
+
+/// A run whose Model calls the tool of a [`tool_server`] once, as `case` records it.
+fn tool_run(case: &Value, tool: &str, id: &str, input: &Value, requests: usize) -> Value {
+    json!({
+        "peer": {"config": {"mcpServers": {"probe": {"type": "http", "url": "http://127.0.0.1:{peerPort}/mcp"}}}},
+        "provider": {"scripts": [
+            {"messageId": "msg_http_1", "tool": format!("mcp__probe__{tool}"), "id": id, "input": input},
+            {"messageId": "msg_http_2", "text": "Done."}]},
+        "argv": case["argv"],
+        "environment": case["environment"],
+        "expected": {"stderrUtf8": "", "exitCode": 0, "providerRequests": requests,
+            "result": {"subtype": "success", "is_error": false, "result": "Done."}}
+    })
+}
+
+/// The large results of a Streamable HTTP server reach the Model as a stdio server's do
+/// (fixtures/protocols/mcp-result-limit-print.json, mcp-result-forms-print.json and
+/// mcp-result-image-print.json, every case whose transport is http; `common/mcp.rs` runs the
+/// stdio ones): `names` are those of one group.
+fn http_results(names: &[&str]) {
+    for case in mcp_result::named("http", names) {
+        let (tool, id) = (mcp_result::tool(&case), mcp_result::id(&case));
+        let (port, server) = tool_server(tool, mcp_result::answer(&case));
+        let requests = case["requestsInOrder"].as_array().unwrap().len();
+        let fixture = tool_run(&case, tool, &id, &case["peerCall"]["input"], requests);
+        let (requests, dirs) = recorded_run(&fixture, port);
+        server.join().unwrap();
+        mcp_result::check(&case, &requests, dirs.dir("config"));
+    }
+}
+
+const HTTP_LIMIT: [&str; 5] = ["d-small", "d-ask", "d-huge", "d-count-at", "d-count-over"];
+const HTTP_FORMS: [&str; 2] = ["d-two", "d-error"];
+const HTTP_PICTURE: [&str; 2] = ["i-http-default", "g-image-http"];
+
+#[test]
+fn mcp_http_result_at_the_limit_print() {
+    http_results(&HTTP_LIMIT);
+}
+
+#[test]
+fn mcp_http_result_of_two_texts_and_an_error_print() {
+    http_results(&HTTP_FORMS);
+}
+
+#[test]
+fn mcp_http_result_with_a_picture_and_the_limit_print() {
+    http_results(&HTTP_PICTURE);
+}
+
+/// Every case of the three fixtures from a Streamable HTTP server is one of the groups above.
+#[test]
+fn mcp_http_result_groups_hold_every_recorded_case() {
+    let cases = mcp_result::cases("http");
+    let mut recorded: Vec<_> = cases.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    recorded.sort_unstable();
+    let mut tested = [&HTTP_LIMIT[..], &HTTP_FORMS, &HTTP_PICTURE].concat();
+    tested.sort_unstable();
+    assert_eq!(tested, recorded);
+}
+
+/// fixtures/protocols/mcp-image-result-blocks-print.json, case f: the result of case b from a
+/// Streamable HTTP server reaches the Model as it does from a stdio one: the picture, the note
+/// that names its saved file, the text, in the server's order.
+#[test]
+fn mcp_http_image_result_print() {
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
+    let all: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/protocols/mcp-image-result-blocks-print.json"
+    ))
+    .unwrap();
+    let case = all["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "f")
+        .unwrap()
+        .clone();
+    let (tool, id) = (
+        case["tool"].as_str().unwrap(),
+        case["toolUseId"].as_str().unwrap(),
+    );
+    let (port, server) = tool_server(tool, case["peerResult"].clone());
+    let (requests, _dirs) = recorded_run(&tool_run(&case, tool, id, &json!({}), 2), port);
+    server.join().unwrap();
+    let sent = requests[1].1["messages"][3]["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["tool_use_id"] == id)
+        .unwrap();
+    let blocks = sent["content"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{sent}"));
+    let recorded = case["expect"]["secondRequestToolResult"]["content"]
+        .as_array()
+        .unwrap();
+    assert_eq!(blocks.len(), recorded.len(), "{sent}");
+    assert_eq!(blocks[0], recorded[0]);
+    assert_eq!(blocks[2], recorded[2]);
+    let note = blocks[1]["text"].as_str().unwrap();
+    let path = note
+        .strip_prefix("[Image: source: ")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap();
+    assert!(
+        path.contains("mcp-probe-blob-") && path.ends_with(".png"),
+        "{note}"
+    );
+    // The saved file holds the bytes the server sent.
+    assert_eq!(
+        fs::read(path).unwrap(),
+        STANDARD
+            .decode(case["peerResult"]["content"][0]["data"].as_str().unwrap())
+            .unwrap()
+    );
+    // The picture sent is the one the server sent, which is small enough to go as it is.
+    assert_eq!(
+        blocks[0]["source"]["data"],
+        case["peerResult"]["content"][0]["data"]
+    );
+    assert!(STANDARD
+        .decode(blocks[0]["source"]["data"].as_str().unwrap())
+        .is_ok());
 }
 
 fn headers(index: usize) {
@@ -1369,6 +1575,11 @@ fn fault(index: usize) -> Run {
         // The provider marks the last block of a request for prompt caching.
         block.as_object_mut().unwrap().remove("cache_control");
         assert_eq!(&block, expected);
+    }
+    // A fault of the connection is no result of the tool: its record says so in one text.
+    if let Some(recorded) = cases["cases"][index]["expect"].get("tool_use_result") {
+        let user = run.records.iter().find(|record| record["type"] == "user");
+        assert_eq!(&user.unwrap()["tool_use_result"], recorded);
     }
     assert_eq!(run.result(2)["content"], "echo: hello 2");
     let calls: Vec<_> = run

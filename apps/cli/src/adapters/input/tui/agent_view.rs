@@ -477,6 +477,31 @@ impl AgentView {
         Entered::Open(short)
     }
 
+    /// Takes Ctrl+C; whether it is the second within the exit window. As in the shell, presses are
+    /// paired by when they arrived, not by when the view, which reads files between two frames,
+    /// takes them up.
+    fn second_ctrl_c(&mut self, console: &Console) -> bool {
+        let read = console.last_read;
+        if matches!(self.notice, Notice::Exit(since) if read < since + EXIT_WINDOW) {
+            return true;
+        }
+        self.notice = Notice::Exit(read);
+        false
+    }
+
+    /// Takes Escape with a draft: the second within the exit window clears it.
+    fn escape_draft(&mut self, console: &Console) {
+        let read = console.last_read;
+        self.notice = match self.notice {
+            Notice::Clear(since) if read < since + EXIT_WINDOW => {
+                self.cleared = Some(self.draft.text());
+                self.draft.clear();
+                Notice::Cleared
+            }
+            _ => Notice::Clear(read),
+        };
+    }
+
     /// Takes Escape without a draft: back to the Session of the shell that became this view,
     /// while it is there. None leaves the view.
     fn escape(&mut self) -> Option<Entered> {
@@ -1176,23 +1201,17 @@ fn run(
                     removal::ask(profile, asked, sender, console.waker());
                 }
             }
-            Input::Key(Key::CtrlC) => match view.notice {
-                Notice::Exit(since) if now < since + EXIT_WINDOW => return Ok(None),
-                _ => view.notice = Notice::Exit(now),
-            },
+            Input::Key(Key::CtrlC) => {
+                if view.second_ctrl_c(console) {
+                    return Ok(None);
+                }
+            }
             Input::Key(Key::Esc) if view.draft.is_empty() => match view.escape() {
                 Some(Entered::Open(short)) => wake(profile, short, sender, console.waker()),
                 Some(_) => {}
                 None => return Ok(None),
             },
-            Input::Key(Key::Esc) => match view.notice {
-                Notice::Clear(since) if now < since + EXIT_WINDOW => {
-                    view.cleared = Some(view.draft.text());
-                    view.draft.clear();
-                    view.notice = Notice::Cleared;
-                }
-                _ => view.notice = Notice::Clear(now),
-            },
+            Input::Key(Key::Esc) => view.escape_draft(console),
             Input::Key(Key::CtrlY) if view.draft.is_empty() && view.cleared.is_some() => {
                 let text = view.cleared.take().unwrap_or_default();
                 view.draft.set(&text, true);
@@ -2260,6 +2279,28 @@ mod tests {
             view.deadline(start, start + REFRESH),
             start + Duration::from_millis(120)
         );
+    }
+
+    /// Two presses are paired by when they arrived at the console, however late the view, which
+    /// reads the Sessions' files between two frames, takes the second one up.
+    #[test]
+    fn a_view_pairs_presses_by_their_arrival() {
+        let start = Instant::now() - Duration::from_secs(10);
+        for (gap, paired) in [(309, true), (799, true), (800, false)] {
+            let mut console = terminal::scripted("");
+            let mut view = view();
+            view.draft.insert("draft");
+            console.last_read = start;
+            view.escape_draft(&console);
+            console.last_read = start + Duration::from_millis(gap);
+            view.escape_draft(&console);
+            assert_eq!(view.draft.is_empty(), paired, "Escape, {gap} ms");
+
+            console.last_read = start;
+            assert!(!view.second_ctrl_c(&console));
+            console.last_read = start + Duration::from_millis(gap);
+            assert_eq!(view.second_ctrl_c(&console), paired, "Ctrl+C, {gap} ms");
+        }
     }
 
     #[test]

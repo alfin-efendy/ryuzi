@@ -41,6 +41,7 @@ fn reply(call: Option<(&str, &str, Value)>) -> Reply {
         model: "m".into(),
         text: if call.is_none() { "OK" } else { "" }.into(),
         requests: 1,
+        refused: false,
         stop_reason: Some(
             if call.is_some() {
                 "tool_use"
@@ -146,6 +147,7 @@ fn session(root: &Path) {
         &Cancel::default(),
         &mut |_, _| Ok(()),
         &mut |_, _, _| None,
+        &mut 0,
     )
     .unwrap();
     assert_eq!(round, 3);

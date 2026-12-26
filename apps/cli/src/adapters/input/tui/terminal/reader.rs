@@ -7,10 +7,10 @@ use super::reading::{Read, Reader, Received};
 
 #[cfg(not(windows))]
 pub(super) use other::{available, spawn};
-#[cfg(all(windows, test))]
-pub(super) use windows::send_text;
 #[cfg(windows)]
 pub(super) use windows::{available, spawn};
+#[cfg(all(windows, test))]
+pub(super) use windows::{send_since, send_text};
 
 #[cfg(windows)]
 mod windows {
@@ -60,8 +60,9 @@ mod windows {
             sender: &Sender<Received>,
             frame: u64,
             prefix: usize,
+            woke: Instant,
         ) -> bool {
-            send_text(units, sender, frame, prefix)
+            send_since(units, sender, frame, prefix, woke)
                 && sender
                     .send(Received::Focus(self.key_down != 0, Instant::now()))
                     .is_ok()
@@ -120,7 +121,7 @@ mod windows {
                 key_down: i32::from(gained),
                 ..Default::default()
             };
-            assert!(record.focus(&mut units, &sender, 3, 0));
+            assert!(record.focus(&mut units, &sender, 3, 0, Instant::now()));
             assert!(units.is_empty());
             let text = received.try_recv();
             assert!(
@@ -184,6 +185,7 @@ mod windows {
             if unsafe { WaitForSingleObject(console, INFINITE) } != WAIT_OBJECT_0 {
                 return;
             }
+            let woke = Instant::now();
             let mut state = reader.lock().unwrap();
             let Ok(count) = available() else { return };
             let Some((frame, mut remaining)) = state.next_batch(count) else {
@@ -215,14 +217,14 @@ mod windows {
                         }
                         MOUSE_EVENT => record.wheel(&mut wheel_delta, &mut units),
                         FOCUS_EVENT => {
-                            let sent = record.focus(&mut units, sender, frame, prefix);
+                            let sent = record.focus(&mut units, sender, frame, prefix, woke);
                             prefix = units.len();
                             if !sent {
                                 return;
                             }
                         }
                         WINDOW_BUFFER_SIZE_EVENT => {
-                            let sent = send_text(&mut units, sender, frame, prefix)
+                            let sent = send_since(&mut units, sender, frame, prefix, woke)
                                 && sender.send(Received::Resize).is_ok();
                             prefix = units.len();
                             if !sent {
@@ -233,19 +235,31 @@ mod windows {
                     }
                 }
             }
-            if !send_text(&mut units, sender, frame, prefix) {
+            if !send_since(&mut units, sender, frame, prefix, woke) {
                 return;
             }
         }
     }
 
-    /// Sends the complete characters of `units` and keeps a trailing high surrogate. `false`
-    /// once nobody receives.
+    /// [`send_since`] for text that no call held back.
+    #[cfg(test)]
     pub(in super::super) fn send_text(
         units: &mut Vec<u16>,
         sender: &Sender<Received>,
         frame: u64,
         prefix: usize,
+    ) -> bool {
+        send_since(units, sender, frame, prefix, Instant::now())
+    }
+
+    /// Sends the complete characters of `units`, which woke the reader at `woke`, and keeps a
+    /// trailing high surrogate. `false` once nobody receives.
+    pub(in super::super) fn send_since(
+        units: &mut Vec<u16>,
+        sender: &Sender<Received>,
+        frame: u64,
+        prefix: usize,
+        woke: Instant,
     ) -> bool {
         let keep = match units.last() {
             Some(unit) if (0xD800..0xDC00).contains(unit) => units.len() - 1,
@@ -261,7 +275,7 @@ mod windows {
             .send(Received::Text(
                 frame,
                 text,
-                super::Read::new(!units.is_empty(), lone_interrupt),
+                super::Read::new(!units.is_empty(), lone_interrupt).since(woke),
             ))
             .is_ok()
     }
@@ -303,6 +317,7 @@ mod other {
     use std::io;
     use std::sync::mpsc::Sender;
     use std::thread;
+    use std::time::Instant;
 
     use super::{Arc, Mutex, Reader, Received};
 
@@ -343,6 +358,7 @@ mod other {
                 }
                 return;
             }
+            let woke = Instant::now();
             let mut state = reader.lock().unwrap();
             // The editor may have consumed the input that woke poll while
             // this thread was waiting for the reader lock.
@@ -376,7 +392,8 @@ mod other {
                         !pending.is_empty(),
                         std::str::from_utf8(&buffer[..read as usize])
                             .is_ok_and(super::is_interrupt),
-                    ),
+                    )
+                    .since(woke),
                 ))
                 .is_err()
             {

@@ -82,7 +82,7 @@ fn a_reply_waits_for_the_turn() {
     shell.login_recording("anthropic");
     shell.enter("BUSY_PROMPT");
     shell.reply("PLAIN_ANSWER", Instant::now());
-    assert_eq!(provider.requests().len(), 1);
+    shell.wait(|_| provider.requests().len() == 1);
     assert!(shell.screen().contains(&"❯ PLAIN_ANSWER".to_owned()));
     (0..6).for_each(|_| release.send(()).unwrap());
     shell.wait(|shell| !shell.conversation.busy());

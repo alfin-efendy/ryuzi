@@ -1,0 +1,1265 @@
+{
+ "case": "observer-review-print",
+ "evidenceId": "0d4d4f0e-1c0b-4a86-8f5e-7a51b1f3c298",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "provider": {
+  "tool": "t98_mock.py (pymock.py with a queue for each sub-agent)",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok"
+ },
+ "comparatorEnvironment": {
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "HOME": "{run}",
+  "USERPROFILE": "{run}",
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "NO_COLOR": "1",
+  "PATH": "{SystemRoot}\\system32;{SystemRoot};{gitCmd}"
+ },
+ "argv": [
+  "-p",
+  "--model",
+  "claude-opus-5-5",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--allowedTools",
+  "Read,Bash",
+  "--agent",
+  "lead"
+ ],
+ "conditions": [
+  "The agent files, the mock and the environment of observer-review-120x40.json. stdin gets each line that many seconds after the one before and is closed 8 to 14 s after the last."
+ ],
+ "summary": "Print mode with stream-json on stdin: the digest of an interrupted Turn, the digest of a refused delivery and two reports that wait together.",
+ "cases": [
+  {
+   "case": "print-interrupt",
+   "note": "The Turn is interrupted while its second request waits. The digest of its end has the interruption line as a user-message block and the reason aborted_streaming.",
+   "runs": 2,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_t98_read",
+      "name": "Read",
+      "input": {
+       "file_path": "note.txt"
+      }
+     }
+    },
+    {
+     "text": "LEAD_ONE",
+     "heldMs": 20000
+    },
+    {
+     "text": "LEAD_TWO"
+    },
+    {
+     "text": "LEAD_THREE"
+    },
+    {
+     "text": "LEAD_FOUR"
+    },
+    {
+     "text": "LEAD_FIVE"
+    }
+   ],
+   "routes": {
+    "OBS_WATCHER": [
+     {
+      "text": "OBS_ONE"
+     },
+     {
+      "text": "OBS_TWO"
+     },
+     {
+      "text": "OBS_THREE"
+     },
+     {
+      "text": "OBS_FOUR"
+     },
+     {
+      "text": "OBS_FIVE"
+     }
+    ]
+   },
+   "stdin": [
+    {
+     "afterSeconds": 0,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Read it."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    },
+    {
+     "afterSeconds": 8,
+     "line": {
+      "type": "control_request",
+      "request_id": "int-1",
+      "request": {
+       "subtype": "interrupt"
+      }
+     }
+    },
+    {
+     "afterSeconds": 4,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Say two."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    }
+   ],
+   "observers": [
+    "watcher"
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "lastUser": [
+      "Read it."
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "toolResult": "toolu_t98_read",
+       "isError": false,
+       "content": "1\tNOTE_CONTENT\n2\t"
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+      "Write",
+      "DeferredToolPlaceholder",
+      "ObserverReport"
+     ],
+     "lastUser": [
+      {
+       "framing": 724,
+       "names": [
+        "lead",
+        "main"
+       ]
+      },
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nRead it.\n</user-message>\n\n<tool-call nonce=\"{nonce}\" name=\"Read\">\n{\"file_path\":\"note.txt\"}\n</tool-call>\n\n<tool-result nonce=\"{nonce}\">\n1\tNOTE_CONTENT\n2\t\n</tool-result>\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 7,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\n[Request interrupted by user]\n</user-message>\n\n<turn-ended nonce=\"{nonce}\" reason=\"aborted_streaming\" />\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 11,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "toolResult": "toolu_t98_read",
+       "isError": false,
+       "content": "1\tNOTE_CONTENT\n2\t"
+      },
+      "[Request interrupted by user]\n",
+      "Say two."
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 11,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay two.\n</user-message>\n\nLEAD_TWO\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    }
+   ],
+   "results": [
+    {
+     "subtype": "error_during_execution",
+     "is_error": true,
+     "num_turns": 3
+    },
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_TWO"
+    }
+   ]
+  },
+  {
+   "case": "print-interrupt-tool",
+   "note": "The Turn is interrupted while its command runs: the line `for tool use`, the call's result and the reason aborted_tools.",
+   "runs": 2,
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_t98_bash",
+      "name": "Bash",
+      "input": {
+       "command": "ping -n 30 127.0.0.1 > /dev/null",
+       "description": "Wait"
+      }
+     }
+    },
+    {
+     "text": "LEAD_ONE"
+    },
+    {
+     "text": "LEAD_TWO"
+    },
+    {
+     "text": "LEAD_THREE"
+    },
+    {
+     "text": "LEAD_FOUR"
+    },
+    {
+     "text": "LEAD_FIVE"
+    }
+   ],
+   "routes": {
+    "OBS_WATCHER": [
+     {
+      "text": "OBS_ONE"
+     },
+     {
+      "text": "OBS_TWO"
+     },
+     {
+      "text": "OBS_THREE"
+     },
+     {
+      "text": "OBS_FOUR"
+     },
+     {
+      "text": "OBS_FIVE"
+     }
+    ]
+   },
+   "stdin": [
+    {
+     "afterSeconds": 0,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Wait for it."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    },
+    {
+     "afterSeconds": 9,
+     "line": {
+      "type": "control_request",
+      "request_id": "int-1",
+      "request": {
+       "subtype": "interrupt"
+      }
+     }
+    },
+    {
+     "afterSeconds": 4,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Say two."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    }
+   ],
+   "observers": [
+    "watcher"
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "lastUser": [
+      "Wait for it."
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 9,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+      "Write",
+      "DeferredToolPlaceholder",
+      "ObserverReport"
+     ],
+     "lastUser": [
+      {
+       "framing": 724,
+       "names": [
+        "lead",
+        "main"
+       ]
+      },
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nWait for it.\n</user-message>\n\n<tool-call nonce=\"{nonce}\" name=\"Bash\">\n{\"command\":\"ping -n 30 127.0.0.1 > /dev/null\",\"description\":\"Wait\"}\n</tool-call>\n\n<tool-result nonce=\"{nonce}\">\nThe user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. It may have run in part or in full, and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote command, a background process) may still be running, so check before starting the same work again. The instruction to stop and wait still stands.\n</tool-result>\n\n<user-message nonce=\"{nonce}\">\n[Request interrupted by user for tool use]\n</user-message>\n\n<turn-ended nonce=\"{nonce}\" reason=\"aborted_tools\" />\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 13,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "toolResult": "toolu_t98_bash",
+       "isError": true,
+       "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. It may have run in part or in full, and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote command, a background process) may still be running, so check before starting the same work again. The instruction to stop and wait still stands."
+      },
+      "[Request interrupted by user for tool use]\n",
+      "Say two."
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 13,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay two.\n</user-message>\n\nLEAD_ONE\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    }
+   ],
+   "results": [
+    {
+     "subtype": "error_during_execution",
+     "is_error": true,
+     "num_turns": 3
+    },
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_ONE"
+    }
+   ]
+  },
+  {
+   "case": "print-refused",
+   "note": "The observer's first delivery is refused with 413. The next delivery holds both digests.",
+   "runs": 2,
+   "queue": [
+    {
+     "text": "LEAD_ONE"
+    },
+    {
+     "text": "LEAD_TWO"
+    },
+    {
+     "text": "LEAD_THREE"
+    },
+    {
+     "text": "LEAD_FOUR"
+    },
+    {
+     "text": "LEAD_FIVE"
+    }
+   ],
+   "routes": {
+    "OBS_WATCHER": [
+     {
+      "status": 413
+     },
+     {
+      "text": "OBS_ONE"
+     },
+     {
+      "text": "OBS_TWO"
+     },
+     {
+      "text": "OBS_THREE"
+     },
+     {
+      "text": "OBS_FOUR"
+     },
+     {
+      "text": "OBS_FIVE"
+     }
+    ]
+   },
+   "stdin": [
+    {
+     "afterSeconds": 0,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Say one."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    },
+    {
+     "afterSeconds": 8,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Say two."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    }
+   ],
+   "observers": [
+    "watcher"
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "lastUser": [
+      "Say one."
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+      "Write",
+      "DeferredToolPlaceholder",
+      "ObserverReport"
+     ],
+     "lastUser": [
+      {
+       "framing": 724,
+       "names": [
+        "lead",
+        "main"
+       ]
+      },
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay one.\n</user-message>\n\nLEAD_ONE\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 8,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      "Say two."
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 8,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "lastUser": [
+      {
+       "framing": 724,
+       "names": [
+        "lead",
+        "main"
+       ]
+      },
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay one.\n</user-message>\n\nLEAD_ONE\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      },
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay two.\n</user-message>\n\nLEAD_TWO\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    }
+   ],
+   "results": [
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_ONE"
+    },
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_TWO"
+    }
+   ]
+  },
+  {
+   "case": "print-two",
+   "note": "Two observers that report on each digest, stdin open. Reports that wait together start one Turn as one text with an element each, whose origin is the first one's observer; neither observer is sent anything of that Turn.",
+   "runs": 2,
+   "queue": [
+    {
+     "text": "LEAD_M1"
+    },
+    {
+     "text": "LEAD_M2"
+    },
+    {
+     "text": "LEAD_M3"
+    },
+    {
+     "text": "LEAD_M4"
+    },
+    {
+     "text": "LEAD_M5"
+    },
+    {
+     "text": "LEAD_M6"
+    },
+    {
+     "text": "LEAD_M7"
+    },
+    {
+     "text": "LEAD_M8"
+    },
+    {
+     "text": "LEAD_M9"
+    },
+    {
+     "text": "LEAD_M10"
+    },
+    {
+     "text": "LEAD_M11"
+    },
+    {
+     "text": "LEAD_M12"
+    },
+    {
+     "text": "LEAD_M13"
+    },
+    {
+     "text": "LEAD_M14"
+    },
+    {
+     "text": "LEAD_M15"
+    }
+   ],
+   "routes": {
+    "OBS_WATCHER": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w1",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W1"
+       }
+      }
+     },
+     {
+      "text": "OBS_W1"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w2",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W2"
+       }
+      }
+     },
+     {
+      "text": "OBS_W2"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w3",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W3"
+       }
+      }
+     },
+     {
+      "text": "OBS_W3"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w4",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W4"
+       }
+      }
+     },
+     {
+      "text": "OBS_W4"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w5",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W5"
+       }
+      }
+     },
+     {
+      "text": "OBS_W5"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w6",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W6"
+       }
+      }
+     },
+     {
+      "text": "OBS_W6"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w7",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W7"
+       }
+      }
+     },
+     {
+      "text": "OBS_W7"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_w8",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_W8"
+       }
+      }
+     },
+     {
+      "text": "OBS_W8"
+     }
+    ],
+    "OBS_SECOND": [
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s1",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S1"
+       }
+      }
+     },
+     {
+      "text": "OBS_S1"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s2",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S2"
+       }
+      }
+     },
+     {
+      "text": "OBS_S2"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s3",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S3"
+       }
+      }
+     },
+     {
+      "text": "OBS_S3"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s4",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S4"
+       }
+      }
+     },
+     {
+      "text": "OBS_S4"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s5",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S5"
+       }
+      }
+     },
+     {
+      "text": "OBS_S5"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s6",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S6"
+       }
+      }
+     },
+     {
+      "text": "OBS_S6"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s7",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S7"
+       }
+      }
+     },
+     {
+      "text": "OBS_S7"
+     },
+     {
+      "queuedToolUse": {
+       "id": "toolu_t98_s8",
+       "name": "ObserverReport",
+       "input": {
+        "report": "REPORT_S8"
+       }
+      }
+     },
+     {
+      "text": "OBS_S8"
+     }
+    ]
+   },
+   "stdin": [
+    {
+     "afterSeconds": 0,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Say one."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    },
+    {
+     "afterSeconds": 12,
+     "line": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": "Say two."
+      },
+      "parent_tool_use_id": null,
+      "session_id": ""
+     }
+    }
+   ],
+   "observers": [
+    "watcher",
+    "second"
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+     ],
+     "lastUser": [
+      "Say one."
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+      "Write",
+      "DeferredToolPlaceholder",
+      "ObserverReport"
+     ],
+     "lastUser": [
+      {
+       "framing": 724,
+       "names": [
+        "lead",
+        "main"
+       ]
+      },
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay one.\n</user-message>\n\nLEAD_M1\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_SECOND",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system"
+     ],
+     "toolsOffered": [
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+      "Write",
+      "DeferredToolPlaceholder",
+      "ObserverReport"
+     ],
+     "lastUser": [
+      {
+       "framing": 724,
+       "names": [
+        "lead",
+        "main"
+       ]
+      },
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay one.\n</user-message>\n\nLEAD_M1\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "toolResult": "toolu_t98_w1",
+       "isError": false,
+       "content": "Report queued for the main conversation."
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_SECOND",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "toolResult": "toolu_t98_s1",
+       "isError": false,
+       "content": "Report queued for the main conversation."
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 0,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "report": "<agent-message from=\"observer:watcher\">\nREPORT_W1\n</agent-message>\n<agent-message from=\"observer:second\">\nREPORT_S1\n</agent-message>"
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 11,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      "Say two."
+     ]
+    },
+    {
+     "conversation": "OBS_SECOND",
+     "atSeconds": 12,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay two.\n</user-message>\n\nLEAD_M3\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 12,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "digest": "<lead-activity nonce=\"{nonce}\">\n<user-message nonce=\"{nonce}\">\nSay two.\n</user-message>\n\nLEAD_M3\n\n<turn-ended nonce=\"{nonce}\" reason=\"completed\" />\n</lead-activity>"
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 12,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "report": "<agent-message from=\"observer:second\">\nREPORT_S2\n</agent-message>",
+       "before": 58,
+       "after": 241
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_SECOND",
+     "atSeconds": 12,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "toolResult": "toolu_t98_s2",
+       "isError": false,
+       "content": "Report queued for the main conversation."
+      }
+     ]
+    },
+    {
+     "conversation": "OBS_WATCHER",
+     "atSeconds": 12,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "toolResult": "toolu_t98_w2",
+       "isError": false,
+       "content": "Report queued for the main conversation."
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "atSeconds": 12,
+     "roles": [
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+     ],
+     "lastUser": [
+      {
+       "report": "<agent-message from=\"observer:watcher\">\nREPORT_W2\n</agent-message>",
+       "before": 59,
+       "after": 241
+      }
+     ]
+    }
+   ],
+   "results": [
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_M1"
+    },
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_M2",
+     "origin": {
+      "kind": "observer",
+      "from": "observer:watcher",
+      "senderTaskId": "{agentId}"
+     }
+    },
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_M3"
+    },
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_M4",
+     "origin": {
+      "kind": "observer",
+      "from": "observer:second",
+      "senderTaskId": "{agentId2}"
+     }
+    },
+    {
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 1,
+     "result": "LEAD_M5",
+     "origin": {
+      "kind": "observer",
+      "from": "observer:watcher",
+      "senderTaskId": "{agentId}"
+     }
+    }
+   ]
+  }
+ ],
+ "normalizations": [
+  "As observer-120x40.json's. results holds the result records' subtype, turns, text and origin."
+ ],
+ "coverage": "Two runs of each case, which agreed on everything but the order in which the two observers of print-two ask and report."
+}

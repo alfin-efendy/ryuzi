@@ -84,7 +84,7 @@ Each step also accepts these options:
 | `timing.jsonl` | Where the run's time went: one line per step and a last one for the cleanup. See below. |
 | `events.jsonl` | Mode changes, queries, OSC and DCS strings, title changes, kitty keyboard and modifyOtherKeys requests, and unhandled sequences, with byte offsets. |
 | `files/NN/<label>/...` | Copies of changed files after step `NN`. |
-| `result.json` | Exit status, final screen, main-screen transcript (scrollback and grid), event counts, uninterpreted sequences, and the before/after listing of each observed directory. |
+| `result.json` | Exit status, the Unix time in milliseconds the `atMs` times count from (`startedAtUnixMs`), final screen, main-screen transcript (scrollback and grid), event counts, uninterpreted sequences, and the before/after listing of each observed directory. |
 
 Each record in `steps.jsonl` contains:
 
