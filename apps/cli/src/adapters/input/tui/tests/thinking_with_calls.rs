@@ -728,6 +728,74 @@ fn each_recorded_scripts_records_give_its_entries() {
     }
 }
 
+/// The commands of shell mode are drawn by their records as they showed: the command after `!`, and
+/// under it what it printed.
+#[test]
+fn a_command_of_shell_mode_reopens_as_it_showed() {
+    use crate::application::tools::bash::{shell_failed, shell_input, shell_output};
+    let recorded = |state: &str| {
+        let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+        let rows = fixture["shellMode"][state].as_object().unwrap().values();
+        let rows = rows.map(|row| row.as_str().unwrap().to_owned());
+        plain(rows.skip_while(|row| !row.starts_with("! ")).collect())
+    };
+    let prompt = |blocks: Vec<String>| Record::Prompt {
+        message: Message::UserBlocks(blocks.into_iter().map(Content::Text).collect()),
+        model: "anthropic::opus".into(),
+    };
+    let mut records = Vec::new();
+    let failing = "echo to-out; echo to-err >&2; exit 3";
+    for (command, output, code, reply) in [
+        ("echo first; echo second", "first\nsecond\n", 0, "BANG_ONE"),
+        (failing, "to-out\nto-err\n", 3, "BANG_TWO"),
+        ("true", "", 0, "BANG_THREE"),
+    ] {
+        records.push(prompt(vec![
+            shell_input(command),
+            shell_output(output, code),
+        ]));
+        let reply = vec![Content::Text(reply.into())];
+        records.push(Record::Message(Message::AssistantBlocks(reply)));
+    }
+    records.push(Record::Prompt {
+        message: Message::User("Say done.".into()),
+        model: "anthropic::opus".into(),
+    });
+    let done = vec![Content::Text("ALL_DONE".into())];
+    records.push(Record::Message(Message::AssistantBlocks(done)));
+    let rows = |records: &[Record], detailed: bool| {
+        let entries = conversation::preview(records);
+        let rows = entries.iter();
+        plain(
+            rows.flat_map(|entry| entry.transcript_rows(WIDTH, detailed, false))
+                .collect(),
+        )
+    };
+    assert_eq!(rows(&records, false), recorded("reopened"));
+    assert_eq!(rows(&records, true), recorded("reopenedDetail"));
+
+    // What it printed is what the reply reads, without the marks that keep it apart there.
+    let marked = [prompt(vec![
+        shell_input("cat <a.txt"),
+        shell_output("<b> & c\n", 0),
+    ])];
+    assert_eq!(rows(&marked, false), ["! cat <a.txt", "⎿  <b> & c"]);
+    let failed = [prompt(vec![shell_input("x"), shell_failed("No <shell>.")])];
+    assert_eq!(rows(&failed, false), ["! x", "⎿  No <shell>."]);
+
+    // A failed command keeps the empty row its output ends with until another comes after it.
+    let entry = |result: &[&str]| Entry::Shell {
+        line: "x".into(),
+        result: result.iter().map(|&row| row.to_owned()).collect(),
+    };
+    let older = view::shell_preview(&entry(&["to-out", "to-err", ""]), WIDTH);
+    assert_eq!(older, Some((entry(&["to-out", "to-err"]), false)));
+    assert_eq!(
+        view::shell_preview(&entry(&["to-out", "to-err"]), WIDTH),
+        None
+    );
+}
+
 /// The focus view names the calls under its row and none of the thinking.
 #[test]
 fn the_focus_view_shows_no_thinkings_text() {

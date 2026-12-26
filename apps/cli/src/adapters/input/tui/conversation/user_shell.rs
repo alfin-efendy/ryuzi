@@ -165,22 +165,14 @@ impl Conversation {
                 self.chat.append_local(Message::UserBlocks(blocks));
                 return true;
             }
-            bash::UserCommand::Ran { output, code } => {
-                set(shown_lines(&output, Some(code)));
-                bash::shell_output(&output, code)
-            }
-            bash::UserCommand::Saved(preview) => {
-                // Its tags leave an empty row at each end
-                // (shell-mode-long-output-120x40.json, screens).
-                set(shown_lines(bash::shown_preview(&preview), None));
-                bash::shell_saved(&preview)
-            }
-            bash::UserCommand::Failed(why) => {
-                set(vec![why.clone()]);
-                bash::shell_failed(&why)
-            }
+            bash::UserCommand::Ran { output, code } => bash::shell_output(&output, code),
+            bash::UserCommand::Saved(preview) => bash::shell_saved(&preview),
+            bash::UserCommand::Failed(why) => bash::shell_failed(&why),
         };
         let blocks = vec![Content::Text(input), Content::Text(output)];
+        if let Some(Entry::Shell { result, .. }) = entry(&blocks) {
+            set(result);
+        }
         if !shell.respond {
             let mut kept = vec![caveat()];
             kept.extend(blocks);
@@ -283,17 +275,32 @@ impl Conversation {
 /// .json, submit-cmd).
 const RUNNING: &str = "Running…";
 
+/// The entry of the command whose prompt's `blocks` these are, as it shows once the command ended
+/// and in a reopened Session (fixtures/terminal/thinking-with-calls-120x40.json, shellMode).
+pub(super) fn entry(blocks: &[Content]) -> Option<Entry> {
+    let (line, ended) = bash::user_command(blocks)?;
+    let result = match ended {
+        bash::UserCommand::Ran { output, code } => shown_lines(&output, Some(code)),
+        // Its tags leave an empty row at each end (shell-mode-long-output-120x40.json, screens).
+        bash::UserCommand::Saved(preview) => shown_lines(bash::shown_preview(&preview), None),
+        bash::UserCommand::Failed(why) => vec![why],
+        bash::UserCommand::Moved(_) | bash::UserCommand::Interrupted => return None,
+    };
+    Some(Entry::Shell { line, result })
+}
+
 /// What a command printed as its result rows, as its block holds it: each line without its
 /// carriage return; after exit code 0 without the trailing line break, after another code, or for
 /// a preview, which has none, with the empty line after it (composer-shell-mode-120x40.json,
-/// cx-bang and cx-bang-fail).
+/// cx-bang and cx-bang-fail). One that printed nothing says so (thinking-with-calls-120x40.json,
+/// shellMode).
 fn shown_lines(output: &str, code: Option<i32>) -> Vec<String> {
     let output = match code {
         Some(0) => output.trim_end(),
         _ => output,
     };
     if output.is_empty() {
-        return Vec::new();
+        return vec!["(Bash completed with no output)".to_owned()];
     }
     output
         .split('\n')

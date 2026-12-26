@@ -136,6 +136,9 @@ fn restorable(record: &Record) -> Option<String> {
             message: Message::UserBlocks(blocks),
             ..
         } => {
+            if let Some((command, _)) = bash::user_command(blocks) {
+                return Some(command);
+            }
             let line: String = blocks
                 .iter()
                 .filter_map(|block| match block {
@@ -365,8 +368,12 @@ impl<'a> Replay<'a> {
             }));
     }
 
-    /// Adds the prompts sent together.
+    /// Adds the prompts sent together, or a command typed in shell mode.
     fn prompts(&mut self, blocks: &[Content]) {
+        if let Some(entry) = user_shell::entry(blocks) {
+            self.entries.push(entry);
+            return;
+        }
         for (i, block) in blocks.iter().enumerate() {
             let Content::Text(text) = block else { continue };
             if let Some(entry) = peers::replayed(text) {

@@ -179,9 +179,9 @@ pub(super) fn lines(
     for (index, entry) in frame.transcript.iter().enumerate() {
         let older = !frame.detailed && latest_shell.is_some_and(|last| index < last);
         match older.then(|| view::shell_preview(entry, width)).flatten() {
-            Some(folded) => {
+            Some((folded, cut)) => {
                 lines.extend(entry_lines(&folded, width, code, false, frame.verbose));
-                if let Some(more) = lines.last_mut() {
+                if let Some(more) = lines.last_mut().filter(|_| cut) {
                     more.push_str(EXPAND);
                 }
             }

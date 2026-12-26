@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::domain::action::Content;
 use crate::domain::permission::split_command;
 use crate::domain::turn::{duration, reminder};
 
@@ -785,6 +786,39 @@ pub fn shell_failed(why: &str) -> String {
     format!("<bash-stderr>{}</bash-stderr>", escaped(why))
 }
 
+/// The command the user ran in shell mode and what it ended with, from the `blocks` of its prompt:
+/// that of [`shell_input`] and that of [`shell_output`], [`shell_saved`] or [`shell_failed`], which
+/// says of an exit code only whether it was 0.
+pub fn user_command(blocks: &[Content]) -> Option<(String, UserCommand)> {
+    let [.., Content::Text(input), Content::Text(output)] = blocks else {
+        return None;
+    };
+    let command = input
+        .strip_prefix("<bash-input>")?
+        .strip_suffix("</bash-input>\n")?;
+    let errors = output.strip_suffix("</bash-stderr>")?;
+    let ended = match errors.strip_prefix("<bash-stderr>") {
+        Some(why) => UserCommand::Failed(super::monitor::unescape(why)),
+        None => {
+            let streams = errors.strip_prefix("<bash-stdout>")?;
+            match streams.split_once("</bash-stdout><bash-stderr>")? {
+                (preview, "") if preview.starts_with(PERSISTED) => {
+                    UserCommand::Saved(preview.to_owned())
+                }
+                (output, "") => UserCommand::Ran {
+                    output: super::monitor::unescape(output),
+                    code: 0,
+                },
+                (_, errors) => UserCommand::Ran {
+                    output: super::monitor::unescape(errors),
+                    code: 1,
+                },
+            }
+        }
+    };
+    Some((command.to_owned(), ended))
+}
+
 fn shell_streams(stdout: &str, stderr: &str) -> String {
     format!(
         "<bash-stdout>{}</bash-stdout><bash-stderr>{}</bash-stderr>",
@@ -845,6 +879,36 @@ mod tests {
              </bash-stderr>"
         );
         assert_eq!(shell_input("echo a"), "<bash-input>echo a</bash-input>\n");
+    }
+
+    #[test]
+    fn a_shell_mode_commands_blocks_give_it_back() {
+        let ran = |output: &str, code| UserCommand::Ran {
+            output: output.into(),
+            code,
+        };
+        let path = Path::new("out.txt");
+        let preview = shell_preview(&persisted(path, 30, "a <b>\n</bash-stdout>"));
+        for (output, ended) in [
+            (shell_output("a & <b>\n\nc\n", 0), ran("a & <b>\n\nc", 0)),
+            (shell_output("&lt;\n", 3), ran("&lt;\n", 1)),
+            (shell_output("", 0), ran("", 0)),
+            (shell_saved(&preview), UserCommand::Saved(preview)),
+            (
+                shell_failed("No <shell>."),
+                UserCommand::Failed("No <shell>.".into()),
+            ),
+        ] {
+            let blocks = [shell_input("cat <in"), output.clone()].map(Content::Text);
+            assert_eq!(
+                user_command(&blocks),
+                Some(("cat <in".into(), ended)),
+                "{output}"
+            );
+        }
+        let typed = ["<bash-input>x", "y"].map(|text| Content::Text(text.into()));
+        assert_eq!(user_command(&typed), None);
+        assert_eq!(user_command(&typed[1..]), None);
     }
 
     /// Only the preview is marked: the tags and the output that no bracket is in stay.

@@ -3023,7 +3023,7 @@ impl Frame<'_> {
                     } else {
                         None
                     };
-                    let entry = preview.as_ref().unwrap_or(entry);
+                    let entry = preview.as_ref().map_or(entry, |(preview, _)| preview);
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
                     // A missing tool's errors stand under the change, outside what a click opens.
                     let errors = match entry {
