@@ -683,6 +683,10 @@ mod tests {
             tasks_peer(end);
             return;
         }
+        if mode == "calls" {
+            calls_peer();
+            return;
+        }
         io::stderr().write_all(&vec![b'x'; 256 * 1024]).unwrap();
         let mut descendant = None;
         for line in io::stdin().lines() {
@@ -1052,7 +1056,50 @@ mod tests {
         }
     }
 
-    /// The requests a [`tasks_peer`] received.
+    /// A peer that answers a call by its text, as `ECHO:<text>`: `hold` never, `one` only after
+    /// it answered `two`, and any other at once; at `quit` it ends. Every line it receives goes to
+    /// the file `requests`, to which a server that is started again adds its own.
+    fn calls_peer() {
+        let mut options = fs::OpenOptions::new();
+        let mut log = options.create(true).append(true).open("requests").unwrap();
+        let mut first = None;
+        for line in io::stdin().lines() {
+            let line = line.unwrap();
+            writeln!(log, "{line}").unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let id = &request["id"];
+            let answer = |id: &Value, result: Value| {
+                println!("{}", json!({"jsonrpc":"2.0","id":id,"result":result}));
+            };
+            let echo = |id: &Value, text: &str| {
+                let text = format!("ECHO:{text}");
+                answer(id, json!({"content":[{"type":"text","text":text}]}));
+            };
+            match request["method"].as_str().unwrap() {
+                "server/discover" => answer(id, json!({})),
+                "initialize" => answer(
+                    id,
+                    json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},
+                        "serverInfo":{"name":"probe","version":"1.0.0"}}),
+                ),
+                "tools/list" => answer(id, json!({"tools":[{"name":"echo","inputSchema":{}}]})),
+                "tools/call" => match request["params"]["arguments"]["text"].as_str().unwrap() {
+                    "hold" => {}
+                    "one" => first = Some(id.clone()),
+                    "quit" => return,
+                    text => {
+                        echo(id, text);
+                        if let Some(id) = first.take_if(|_| text == "two") {
+                            echo(&id, "one");
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// The requests a [`tasks_peer`] or a [`calls_peer`] received.
     fn requests(scratch: &Scratch) -> Vec<Value> {
         let log = fs::read_to_string(scratch.0.join("requests")).unwrap_or_default();
         log.lines()
@@ -1542,9 +1589,9 @@ mod tests {
         );
     }
 
-    /// A server that never answers the listing after its change: the listing gives the pipe up
-    /// for the next call, which is answered at once, and runs again after it. At the end the
-    /// server's input is closed at once and it ends on its own, as with no listing outstanding.
+    /// A server that never answers the listing after its change: the next call is sent beside it
+    /// and answered at once. At the end the server's input is closed at once and it ends on its
+    /// own, as with no listing outstanding.
     #[test]
     fn an_unanswered_listing_holds_neither_a_call_nor_the_end() {
         let scratch = Scratch::new("mcp-list-silent");
@@ -1557,7 +1604,6 @@ mod tests {
         let call = start.elapsed();
         assert_eq!(answer.content, [json!({"type":"text","text":"ECHO:one"})]);
         assert!(peer.relisted.is_none());
-        wait_for_peer(|| methods(&scratch).len() == 8);
         let start = Instant::now();
         drop(peer);
         let end = start.elapsed();
@@ -1566,13 +1612,7 @@ mod tests {
         assert!(end < Duration::from_secs(2), "{end:?}");
         assert_eq!(
             methods(&scratch)[4..],
-            [
-                "tools/call",
-                "tools/list",
-                "tools/call",
-                "tools/list",
-                "eof"
-            ]
+            ["tools/call", "tools/list", "tools/call", "eof"]
         );
     }
 
@@ -1646,10 +1686,9 @@ mod tests {
         assert_eq!(client.servers()[0].tools.len(), 2);
     }
 
-    /// While one call holds the pipe, a call that waits for it is given up as soon as it is
-    /// cancelled, and the server never gets it.
+    /// A call that is cancelled before it is sent is given up, and the server never gets it.
     #[test]
-    fn a_call_apart_that_waits_for_the_pipe_is_given_up_at_its_cancel() {
+    fn a_call_apart_that_is_cancelled_at_its_start_is_never_sent() {
         use crate::application::tools::{mcp::Mcp, Cancel};
         let scratch = Scratch::new("mcp-apart-pipe");
         let mut client = probe_client("unanswering", &scratch);
@@ -1658,8 +1697,8 @@ mod tests {
             |id, cancel| client.start_call("probe", "echo", &echo_call(id), cancel, Tasks::Off);
         let held = start("t1", &first).unwrap();
         wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
-        let waiting = start("t2", &second).unwrap();
         second.cancel();
+        let waiting = start("t2", &second).unwrap();
         let limit = Duration::from_secs(5);
         let given_up = done(waiting.recv_timeout(limit).expect("the cancel is seen"));
         assert_eq!(given_up.unwrap_err(), "MCP call cancelled");
@@ -1673,10 +1712,10 @@ mod tests {
         );
     }
 
-    /// While a call that runs apart holds the pipe, any other call that waits for it (a
-    /// sub-agent's in print mode) is given up at its cancel too, and the server never gets it.
+    /// Beside a call that runs apart, a call its caller waits for (a sub-agent's in print mode)
+    /// is given up at its cancel too, and the server is told of that call alone.
     #[test]
-    fn a_call_that_waits_for_a_call_aparts_pipe_is_given_up_at_its_cancel() {
+    fn a_call_beside_a_call_apart_is_given_up_at_its_cancel() {
         use crate::application::tools::{mcp::Mcp, Cancel};
         let scratch = Scratch::new("mcp-apart-other");
         let mut client = probe_client("unanswering", &scratch);
@@ -1690,18 +1729,150 @@ mod tests {
             let _ = send.send(reply.map(|reply| reply.content));
             client
         });
-        let early = answer.recv_timeout(Duration::from_millis(200));
-        assert!(early.is_err(), "it waits for the pipe");
+        let count = |method: &str| methods(&scratch).iter().filter(|m| *m == method).count();
+        wait_for_peer(|| count("tools/call") == 2);
+        assert!(answer.try_recv().is_err(), "it waits for its answer");
         second.cancel();
         let given_up = answer.recv_timeout(Duration::from_secs(5));
         let given_up = given_up.expect("the cancel is seen");
         assert_eq!(given_up.unwrap_err(), "MCP call cancelled");
         assert!(held.unwrap().try_recv().is_err(), "the first call goes on");
+        wait_for_peer(|| count("notifications/cancelled") > 0);
+        assert_eq!(count("notifications/cancelled"), 1);
         first.cancel();
         drop(waiting.join().unwrap());
-        let calls = methods(&scratch);
-        let calls = calls.iter().filter(|method| *method == "tools/call");
-        assert_eq!(calls.count(), 1);
+    }
+
+    /// A client whose one server `probe` is the [`calls_peer`].
+    fn calls_client(scratch: &Scratch) -> crate::adapters::output::mcp::Client {
+        crate::adapters::output::mcp::Client::start(
+            Default::default(),
+            vec![("probe".into(), server("calls"))],
+            vec![],
+            &scratch.0,
+            "sdk-cli",
+            &mut Vec::new(),
+        )
+    }
+
+    fn text_call(id: &str, text: &str) -> crate::domain::action::ToolUse {
+        let mut call = echo_call(id);
+        call.input.insert("text".into(), json!(text));
+        call
+    }
+
+    /// Starts the call `id` with `text` apart, once the server has it: where its answer comes,
+    /// and the number of its request.
+    fn start_text(
+        client: &mut crate::adapters::output::mcp::Client,
+        scratch: &Scratch,
+        (id, text): (&str, &str),
+        cancel: &crate::application::tools::Cancel,
+    ) -> (std::sync::mpsc::Receiver<Answer>, Value) {
+        use crate::application::tools::mcp::Mcp;
+        let answer = client.start_call("probe", "echo", &text_call(id, text), cancel, Tasks::Off);
+        let mut number = Value::Null;
+        wait_for_peer(|| {
+            let requests = requests(scratch);
+            let calls = sent(&requests, "tools/call");
+            let call = (calls.iter()).find(|c| c["params"]["_meta"]["ryuzi/toolUseId"] == id);
+            number = call.map_or(Value::Null, |call| call["id"].clone());
+            !number.is_null()
+        });
+        (answer.unwrap(), number)
+    }
+
+    /// The text a call that ran apart was answered with, within five seconds.
+    fn answered_text(answer: &std::sync::mpsc::Receiver<Answer>) -> Result<Value, String> {
+        let answer = answer.recv_timeout(Duration::from_secs(5));
+        done(answer.expect("an answer")).map(|reply| reply.content[0]["text"].clone())
+    }
+
+    /// mcp-move-servers-print.json, stdio-reverse: a call is sent while an earlier one waits, and
+    /// each is answered with its own answer, also when the server answers the later one first.
+    #[test]
+    fn calls_that_wait_together_are_each_answered_in_the_servers_order() {
+        let scratch = Scratch::new("mcp-calls-reverse");
+        let mut client = calls_client(&scratch);
+        let cancel = Default::default();
+        let (first, _) = start_text(&mut client, &scratch, ("t1", "one"), &cancel);
+        let (held, _) = start_text(&mut client, &scratch, ("t2", "hold"), &cancel);
+        assert!(first.try_recv().is_err(), "the first call waits");
+        let (second, _) = start_text(&mut client, &scratch, ("t3", "two"), &cancel);
+        assert_eq!(answered_text(&second), Ok(json!("ECHO:two")));
+        assert_eq!(answered_text(&first), Ok(json!("ECHO:one")));
+        assert!(
+            held.try_recv().is_err(),
+            "no other call's answer reaches it"
+        );
+    }
+
+    /// mcp-move-servers-print.json, stdio-beside and stdio-child: a call that its caller waits
+    /// for, as a sub-agent's in print mode, is answered while a moved one never is.
+    #[test]
+    fn a_waited_for_call_is_answered_beside_a_moved_one() {
+        use crate::application::tools::mcp::Mcp;
+        let scratch = Scratch::new("mcp-calls-beside");
+        let mut client = calls_client(&scratch);
+        let moved = crate::application::tools::Cancel::default();
+        let (held, _) = start_text(&mut client, &scratch, ("t1", "hold"), &moved);
+        let (send, answer) = std::sync::mpsc::channel();
+        let waiting = thread::spawn(move || {
+            let call = text_call("t2", "quick");
+            let reply = client.call_with_cancel("probe", "echo", &call, &Default::default());
+            let _ = send.send(reply.map(|reply| reply.content[0]["text"].clone()));
+            client
+        });
+        let reply = answer.recv_timeout(Duration::from_secs(5));
+        moved.cancel();
+        assert_eq!(reply, Ok(Ok(json!("ECHO:quick"))));
+        assert!(done(next(&held)).is_err());
+        drop(waiting.join().unwrap());
+    }
+
+    /// mcp-move-servers-120x40.json, stdio-stop-one: the stop of one call cancels it alone, by
+    /// its own number, and a call beside it is answered later.
+    #[test]
+    fn the_stop_of_one_call_cancels_that_call_alone() {
+        use crate::application::tools::Cancel;
+        let scratch = Scratch::new("mcp-calls-stop");
+        let mut client = calls_client(&scratch);
+        let (stop, other) = (Cancel::default(), Cancel::default());
+        let (first, _) = start_text(&mut client, &scratch, ("t1", "one"), &other);
+        let (stopped, number) = start_text(&mut client, &scratch, ("t2", "hold"), &stop);
+        stop.stop();
+        let cancelled = Err("MCP call cancelled".to_owned());
+        assert_eq!(answered_text(&stopped), cancelled);
+        assert!(first.try_recv().is_err(), "the other call goes on");
+        let (second, _) = start_text(&mut client, &scratch, ("t3", "two"), &other);
+        assert_eq!(answered_text(&second), Ok(json!("ECHO:two")));
+        assert_eq!(answered_text(&first), Ok(json!("ECHO:one")));
+        let requests = requests(&scratch);
+        let told = sent(&requests, "notifications/cancelled");
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0]["params"]["requestId"], number);
+    }
+
+    /// mcp-move-servers-print.json, stdio-quit: a server that ends fails every call that waits
+    /// for it. Its next call starts it again, once: what the failed calls leave does not end the
+    /// new server.
+    #[test]
+    fn a_server_that_ends_fails_every_waiting_call() {
+        let scratch = Scratch::new("mcp-calls-quit");
+        let mut client = calls_client(&scratch);
+        let cancel = Default::default();
+        let (first, _) = start_text(&mut client, &scratch, ("t1", "hold"), &cancel);
+        let (second, _) = start_text(&mut client, &scratch, ("t2", "one"), &cancel);
+        let (third, _) = start_text(&mut client, &scratch, ("t3", "quit"), &cancel);
+        for answer in [first, second, third] {
+            let closed = Err("MCP server closed its output".to_owned());
+            assert_eq!(answered_text(&answer), closed);
+        }
+        for id in ["t4", "t5"] {
+            let (answer, _) = start_text(&mut client, &scratch, (id, "quick"), &cancel);
+            assert_eq!(answered_text(&answer), Ok(json!("ECHO:quick")));
+        }
+        assert_eq!(sent(&requests(&scratch), "initialize").len(), 2);
     }
 
     #[test]
@@ -2146,7 +2317,6 @@ mod tests {
             unreachable!();
         };
         wait_for_peer(|| {
-            let protocol = super::super::lock(protocol);
             protocol.io.writer.worker.is_finished() && protocol.io.reader.is_finished()
         });
         let err = peer.call_tool("env", json!({}), "t").unwrap_err();

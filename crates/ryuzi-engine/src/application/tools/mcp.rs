@@ -105,6 +105,7 @@ pub struct Server {
     pub tools: Vec<Tool>,
 }
 
+#[derive(Clone)]
 pub struct Tool {
     pub name: String,
     pub title: Option<String>,

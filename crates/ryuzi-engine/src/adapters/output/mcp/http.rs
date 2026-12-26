@@ -1,9 +1,10 @@
 //! Streamable HTTP and legacy SSE for print-mode MCP peers. Streamable HTTP
 //! answers on the POST itself. Legacy SSE answers on the original GET stream.
+//! Calls to one server go beside each other, each on a connection of its own.
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,10 +13,11 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use super::{
-    cancelled_question, CallResult, Connection, Error, Exchange, Mark, Peer, Protocol, Relisted,
-    Transport, BODY_LIMIT, START_LIMIT,
+    cancelled_question, cleaned, lock, CallResult, Connection, Error, Exchange, Mark, Peer,
+    Protocol, Relisted, Tool, Transport, Waiting, ABORTED, BODY_LIMIT, CANCELLED, PIPE_POLL,
+    START_LIMIT, USER_CANCEL,
 };
-use crate::adapters::output::http::{Endpoint, MessageStream, PageClock, Persistent};
+use crate::adapters::output::http::{Endpoint, PageClock, Persistent};
 use crate::application::tools::Cancel;
 use crate::identity::USER_AGENT;
 
@@ -24,7 +26,8 @@ pub struct Config {
     legacy: bool,
     url: String,
     headers: BTreeMap<String, String>,
-    timeout: Duration,
+    /// The server's own limit of a call.
+    timeout: Option<Duration>,
     /// Whether nobody can answer a question the server asks inside a call: so for print mode's
     /// connection, not for the shell's.
     pub(super) unattended: bool,
@@ -120,15 +123,16 @@ impl Config {
             }
         }
         let timeout = match entry.get("timeout") {
-            Some(ms) => ms
-                .as_u64()
-                .filter(|&ms| ms > 0)
-                .map(Duration::from_millis)
-                .filter(|&duration| Instant::now().checked_add(duration).is_some())
-                .ok_or_else(|| {
-                    format!("{name}.timeout must be a positive number of milliseconds")
-                })?,
-            None => Duration::from_secs(60),
+            Some(ms) => Some(
+                ms.as_u64()
+                    .filter(|&ms| ms > 0)
+                    .map(Duration::from_millis)
+                    .filter(|&duration| Instant::now().checked_add(duration).is_some())
+                    .ok_or_else(|| {
+                        format!("{name}.timeout must be a positive number of milliseconds")
+                    })?,
+            ),
+            None => None,
         };
         Ok(super::Config::Http(Self {
             legacy,
@@ -142,7 +146,7 @@ impl Config {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Fault {
     ProxyAuth(bool),
     Tunnel(u16),
@@ -195,20 +199,32 @@ pub(super) struct Session {
     /// The tools the session's stream listed again. Each session has its own, so that a list of
     /// an ended session is never taken up.
     relisted: Relisted,
+    /// Legacy SSE: the requests that wait for their answers on the session's stream, and where
+    /// the answer to this hold's last one comes.
+    answers: Arc<Waiting<Value, Fault>>,
+    answer: Option<mpsc::Receiver<Value>>,
+    /// Gives up what waits here. A call's is its own.
     cancel: Cancel,
+    /// A call runs here apart, so that its stop says it was aborted.
+    apart: bool,
+    /// A call's hold: the session it was taken from ([`call`]).
+    home: Option<Home>,
 }
 
-/// The independent GET stream: held unread, or read for list changes. Either one only keeps the
-/// stream open until it is dropped.
+/// The session of a server, which its calls share but do not keep: it ends with its [`Peer`].
+type Home = Weak<Mutex<Protocol<Session>>>;
+
+/// The independent GET stream: held unread, read for list changes, or read for the legacy
+/// transport's answers. Each only keeps the stream open until it is dropped.
 #[allow(dead_code)]
 enum Stream {
-    Legacy(MessageStream),
+    Legacy(Watch),
     Held(Persistent),
     Read(Watch),
 }
 
-/// The threads that read a GET stream and list the tools again. Dropping it ends both: the
-/// reader is joined, which closes the stream before print mode ends
+/// The threads that read a GET stream and, for list changes, list the tools again. Dropping it
+/// ends both: the reader is joined, which closes the stream before print mode ends
 /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1].expect.peer: at
 /// exit no DELETE, conn 1 reaches end of stream); a listing is left to give up on its own, so
 /// that nothing waits for it.
@@ -228,6 +244,13 @@ impl Drop for Watch {
         }
     }
 }
+
+/// How long a call of a server without a `timeout` waits for the head of its response
+/// (fixtures/background/mcp-move-servers-120x40.json, http-default).
+const HEAD_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
+/// How long a call that is given up waits for the server to take its cancellation, which a server
+/// at work on the call may not. The caller waits for it, up to a second when it stops a call.
+const TOLD_LIMIT: Duration = Duration::from_millis(500);
 
 // A held stream has no deadline of its own: the session's end closes it.
 const HELD: Duration = Duration::from_secs(365 * 24 * 60 * 60);
@@ -265,7 +288,11 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
         listed: false,
         ids: Arc::default(),
         relisted: Relisted::default(),
+        answers: Arc::default(),
+        answer: None,
         cancel: Cancel::default(),
+        apart: false,
+        home: None,
     })
 }
 
@@ -404,7 +431,7 @@ pub(super) fn connect(
         Peer {
             launch: None,
             info,
-            transport: Transport::Http(Box::new(protocol)),
+            transport: Transport::Http(Arc::new(Mutex::new(protocol))),
             relisted: None,
             apart: Default::default(),
         },
@@ -472,7 +499,86 @@ fn tunnel(proxy: &Endpoint, endpoint: &Endpoint, clock: &PageClock) -> Result<Pe
     Ok(connection.start_tls(endpoint)?)
 }
 
+/// Makes the call of `name` over the session `home`, on a hold of its own beside the calls that
+/// wait there: its result, and the tools listed again that it took up. The call follows `cancel`;
+/// one that runs `apart` says that its stop aborted it.
+pub(super) fn call(
+    home: &Home,
+    name: &str,
+    arguments: Value,
+    tool_use_id: &str,
+    cancel: Option<&Cancel>,
+    apart: bool,
+) -> (Result<CallResult, Error>, Option<Vec<Tool>>) {
+    let given_up = || (Err(Error::Failed(CANCELLED.into())), None);
+    if apart && cancel.is_some_and(Cancel::is_cancelled) {
+        return given_up();
+    }
+    let Some(session) = home.upgrade() else {
+        return given_up();
+    };
+    let mut held = lock(&session).hold(home);
+    drop(session);
+    held.io.cancel = cancel.cloned().unwrap_or_default();
+    held.io.apart = apart;
+    let result = held.call_http(name, arguments, tool_use_id);
+    let result = result.map_err(|error| held.io.mask(error));
+    let result = result.map(|result| cleaned(result, |text| held.io.clean(text)));
+    // A session that failed (401 or 403, or no reconnect) gives none.
+    let relisted = held.io.relisted.after_call(held.io.live());
+    if let Some(session) = home.upgrade() {
+        lock(&session).io.settle(held.io);
+    }
+    (result, relisted)
+}
+
 impl Session {
+    /// Another hold on the same session, for requests of its own beside the others.
+    fn fork(&self) -> Self {
+        Self {
+            proxy: self.proxy.clone(),
+            retries: None,
+            name: self.name.clone(),
+            config: self.config.clone(),
+            endpoint: self.endpoint.clone(),
+            target: self.target.clone(),
+            first_request: false,
+            retry: None,
+            retry_after: None,
+            post: None,
+            stream: None,
+            version: self.version.clone(),
+            id: self.id.clone(),
+            relist: false,
+            failed: self.failed,
+            list_changed: self.list_changed,
+            listed: self.listed,
+            ids: self.ids.clone(),
+            relisted: self.relisted.clone(),
+            answers: self.answers.clone(),
+            answer: None,
+            cancel: Cancel::default(),
+            apart: false,
+            home: None,
+        }
+    }
+
+    /// Takes up what a call found on its `held` session, unless another session took this one's
+    /// place: its failure, a pending listing and, where none is kept, its open connection.
+    fn settle(&mut self, held: Self) {
+        if !Arc::ptr_eq(&self.ids, &held.ids) {
+            return;
+        }
+        self.relist |= held.relist;
+        if held.failed {
+            self.failed = true;
+            self.stream = None;
+        }
+        if self.post.is_none() {
+            self.post = held.post;
+        }
+    }
+
     fn dial(&self, clock: &PageClock) -> Result<Persistent, Fault> {
         match &self.proxy {
             Some(proxy) if self.endpoint.secure() => tunnel(proxy, &self.endpoint, clock),
@@ -747,11 +853,58 @@ impl Session {
             return Err(Fault::Malformed);
         }
         self.target = target;
-        self.stream = Some(Stream::Legacy(stream));
+        let cancel = Cancel::default();
+        let clock = PageClock::new(Instant::now() + HELD, HELD, cancel.clone());
+        let answers = Arc::new(Waiting::default());
+        self.answers = answers.clone();
+        let reader = thread::Builder::new().spawn(move || {
+            let end = read_events(stream.reader(clock), b"message", |data| {
+                if let Some(reply) = reply(data) {
+                    if let Some(waiting) = answers.take(&reply["id"]) {
+                        let _ = waiting.send(reply);
+                    }
+                }
+                None::<()>
+            });
+            answers.end(end.err().unwrap_or(Fault::Malformed));
+        })?;
+        self.stream = Some(Stream::Legacy(Watch {
+            mark: Arc::default(),
+            cancel,
+            reader: Some(reader),
+        }));
         Ok(())
     }
 
+    /// The answer over the legacy stream to the request sent last, by `deadline`.
+    fn legacy_answer(&mut self, deadline: Instant) -> Result<Value, Fault> {
+        let clock = self.clock(deadline);
+        let answer = self.answer.take().ok_or(Fault::Dropped)?;
+        loop {
+            match answer.recv_timeout(clock.wait(deadline)?.min(PIPE_POLL)) {
+                Ok(answer) => return Ok(answer),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(self.answers.ended().unwrap_or(Fault::Dropped));
+                }
+            }
+        }
+    }
+
+    /// Sends `message`, or the GET that opens the session's stream, and takes its answer, all by
+    /// `deadline`.
     fn send(&mut self, message: Option<&Value>, deadline: Instant) -> Result<Value, Fault> {
+        self.send_until(message, deadline, deadline)
+    }
+
+    /// As [`Session::send`], with the head of the response by `deadline` and the answer by
+    /// `answered_by`.
+    fn send_until(
+        &mut self,
+        message: Option<&Value>,
+        deadline: Instant,
+        answered_by: Instant,
+    ) -> Result<Value, Fault> {
         let first = std::mem::take(&mut self.first_request);
         let clock = self.clock(deadline);
         let mut connection = match self.post.take() {
@@ -771,6 +924,11 @@ impl Session {
                 other => other?,
             },
         };
+        if self.config.legacy {
+            // The answer can come before the POST is acknowledged.
+            let id = message.and_then(|message| message.get("id"));
+            self.answer = id.map(|id| self.answers.enter(id));
+        }
         let (status, headers) = connection
             .request(self.request(message)?.as_bytes(), clock)
             .map_err(|error| {
@@ -850,7 +1008,10 @@ impl Session {
         }
         // Only a received HTTP response can trigger fallback. A lost connection
         // before the response head or a timeout is a transport failure.
-        match self.response(connection, status, &headers, message, probe, deadline) {
+        if (200..300).contains(&status) {
+            connection.hold(self.clock(answered_by));
+        }
+        match self.response(connection, status, &headers, message, probe, answered_by) {
             Err(Fault::Malformed | Fault::Dropped) if probe => Ok(Value::Null),
             result => result,
         }
@@ -936,13 +1097,7 @@ impl Session {
             return Ok(Value::Null);
         };
         let answer = if self.config.legacy {
-            let clock = self.clock(deadline);
-            let Some(Stream::Legacy(stream)) = &mut self.stream else {
-                return Err(Fault::Dropped);
-            };
-            read_events(stream.reader(clock), b"message", |data| {
-                matching_reply(data, &request["id"])
-            })?
+            self.legacy_answer(deadline)?
         } else {
             match event {
                 Some(reply) => reply,
@@ -975,15 +1130,8 @@ impl Session {
     /// keeps them too, by static reading; not measured). A stream the server ends is not opened
     /// again, which is not recorded either.
     fn watch(&self, mut connection: Persistent, length: Option<u64>, chunked: bool) -> Stream {
-        let Ok(mut lister) = session_for(self.name.clone(), self.config.clone()) else {
-            return Stream::Held(connection);
-        };
-        let cancel = Cancel::default();
-        lister.first_request = false;
-        lister.version.clone_from(&self.version);
-        lister.id.clone_from(&self.id);
-        lister.ids = self.ids.clone();
-        lister.cancel = cancel.clone();
+        let lister = self.fork();
+        let cancel = lister.cancel.clone();
         let mark = Arc::new(Mark {
             #[cfg(test)]
             first_change_pending: self.config.first_change_pending.clone(),
@@ -1033,13 +1181,8 @@ impl Session {
         }
     }
 
-    /// The tools the current session's stream listed again.
-    pub(super) fn relisted(&self) -> &Relisted {
-        &self.relisted
-    }
-
     /// Whether the session still serves calls: not failed by a 401 or 403 or a reconnect.
-    pub(super) fn live(&self) -> bool {
+    fn live(&self) -> bool {
         !self.failed
     }
 
@@ -1069,12 +1212,14 @@ fn session_not_found(bytes: &[u8]) -> bool {
     })
 }
 
-fn matching_reply(bytes: &[u8], id: &Value) -> Option<Value> {
+fn reply(bytes: &[u8]) -> Option<Value> {
     let reply = serde_json::from_slice::<Value>(bytes).ok()?;
-    (reply["jsonrpc"] == "2.0"
-        && reply["id"] == *id
-        && (reply.get("result").is_some() || reply.get("error").is_some()))
-    .then_some(reply)
+    (reply["jsonrpc"] == "2.0" && (reply.get("result").is_some() || reply.get("error").is_some()))
+        .then_some(reply)
+}
+
+fn matching_reply(bytes: &[u8], id: &Value) -> Option<Value> {
+    reply(bytes).filter(|reply| reply["id"] == *id)
 }
 
 fn answer(media: &str, bytes: &[u8], id: &Value) -> Result<Value, Fault> {
@@ -1175,9 +1320,30 @@ impl Exchange for Session {
         cancelled_question(method).filter(|_| self.config.unattended)
     }
 
+    /// A call given up between two requests sends nothing more.
+    fn pause(&mut self, time: Duration) -> Result<(), Error> {
+        thread::sleep(time);
+        match self.cancel.is_cancelled() {
+            true => Err(Error::Failed(CANCELLED.into())),
+            false => Ok(()),
+        }
+    }
+
+    /// Without a `deadline`, the server's own limit holds for the whole exchange. A server without
+    /// one has a limit for the head of its response alone
+    /// (fixtures/background/mcp-move-servers-120x40.json, http-default, http-events-default and
+    /// sse-default).
     fn exchange(&mut self, message: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
-        let deadline = deadline.unwrap_or_else(|| Instant::now() + self.config.timeout);
-        let result = self.send(Some(message), deadline).map_err(Error::Http)?;
+        let now = Instant::now();
+        let limit = deadline.or(self.config.timeout.map(|timeout| now + timeout));
+        let deadline = limit.unwrap_or(now + HEAD_LIMIT);
+        let answered_by = limit.unwrap_or(now + HELD);
+        let result = self.send_until(Some(message), deadline, answered_by);
+        if result.is_err() {
+            // Nothing waits for a late answer any more.
+            self.answers.take(&message["id"]);
+        }
+        let result = result.map_err(Error::Http)?;
         if !self.config.legacy && message["method"] == "notifications/initialized" {
             self.send(None, deadline).map_err(Error::Http)?;
         }
@@ -1233,7 +1399,38 @@ impl Protocol<Session> {
         Some(reason)
     }
 
+    /// Another hold on the session, for a call of its own: it takes the kept connection, and the
+    /// listing that waits for the next call.
+    fn hold(&mut self, home: &Home) -> Self {
+        let mut io = self.io.fork();
+        io.post = self.io.post.take();
+        io.relist = std::mem::take(&mut self.io.relist);
+        io.home = Some(home.clone());
+        Self {
+            io,
+            next_id: self.next_id,
+            meta: self.meta.clone(),
+        }
+    }
+
+    /// Starts a session in the place of the one that ended. A call's hold starts its server's,
+    /// unless another call did, and takes part in that.
     fn reconnect(&mut self) {
+        if let Some(home) = self.io.home.clone() {
+            let Some(session) = home.upgrade() else {
+                self.io.failed = true;
+                return;
+            };
+            let mut session = lock(&session);
+            if Arc::ptr_eq(&session.io.ids, &self.io.ids) {
+                session.reconnect();
+            }
+            let mut held = session.hold(&home);
+            held.io.cancel = self.io.cancel.clone();
+            held.io.apart = self.io.apart;
+            *self = held;
+            return;
+        }
         self.io.close();
         self.next_id = 0;
         self.io.first_request = true;
@@ -1244,7 +1441,24 @@ impl Protocol<Session> {
         }
     }
 
-    pub(super) fn call_http(
+    /// Gives up the call whose last request is `id`, which its cancel ended. The server is told by
+    /// a notification, or, in the modern revision, by the end of the request's own stream
+    /// (fixtures/background/mcp-move-servers-120x40.json, http-stop, http-esc and
+    /// http-modern-stop).
+    fn give_up(&mut self, id: u64) -> Error {
+        let reason = match self.io.apart && self.io.cancel.stopped() {
+            true => ABORTED,
+            false => USER_CANCEL,
+        };
+        self.io.cancel = Cancel::default();
+        if self.meta.is_none() {
+            let notice = super::cancellation(json!(id), reason);
+            let _ = (self.io).exchange(&notice, Some(Instant::now() + TOLD_LIMIT));
+        }
+        Error::Failed(CANCELLED.into())
+    }
+
+    fn call_http(
         &mut self,
         name: &str,
         arguments: Value,
@@ -1268,6 +1482,9 @@ impl Protocol<Session> {
                 id = self.next_id - 1;
             }
         }
+        if self.io.cancel.is_cancelled() && matches!(result, Err(Error::Http(_))) {
+            return Err(self.give_up(id));
+        }
         let plain_error = matches!(
             result,
             Err(Error::Http(
@@ -1284,14 +1501,16 @@ impl Protocol<Session> {
                 return Ok(result);
             }
             Err(Error::Http(Fault::Timeout)) => {
-                // A timed-out send already dropped its SSE response socket.
-                if self.meta.is_none() && !self.io.config.legacy {
+                // A timed-out send already dropped its SSE response socket, all that a server
+                // without a limit of its own is told (mcp-move-servers-120x40.json, http-default).
+                let limit = self.io.config.timeout;
+                if self.meta.is_none() && limit.is_some() {
                     let notice = super::cancellation(json!(id), super::TIMEOUT_REASON);
                     let _ = self.io.exchange(&notice, None);
                 }
                 format!(
                     "MCP server {server:?} tool {name:?} timed out after {}s",
-                    self.io.config.timeout.as_secs_f64()
+                    limit.unwrap_or(HEAD_LIMIT).as_secs_f64()
                 )
             }
             Err(Error::Http(Fault::Dropped)) =>
@@ -1306,7 +1525,7 @@ impl Protocol<Session> {
             }
             Err(Error::Rpc(_)) => return Err(Error::Failed(format!("MCP server {server:?} returned a JSON-RPC error"))),
             Err(_) if self.io.config.legacy => {
-                self.io.close();
+                self.io.stream = None;
                 self.io.failed = true;
                 return Err(Error::Failed(format!("MCP server {server:?} stream failed")));
             }
@@ -1329,6 +1548,7 @@ impl Protocol<Session> {
 mod tests {
     use super::*;
     use crate::adapters::output::mcp::{lock, Client, Config as EntryConfig, Entry, Scopes, Tool};
+    use crate::application::tools::mcp::{Answer as Called, Tasks};
 
     fn session(response: String) -> Session {
         let url = "http://localhost/mcp";
@@ -1357,7 +1577,11 @@ mod tests {
             listed: false,
             ids: Arc::default(),
             relisted: Relisted::default(),
+            answers: Arc::default(),
+            answer: None,
             cancel: Cancel::default(),
+            apart: false,
+            home: None,
         }
     }
 
@@ -1549,7 +1773,7 @@ mod tests {
     fn modern_timeout_only_closes_the_stream() {
         let (listener, mut protocol) = loopback();
         protocol.meta = Some(json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28"}));
-        protocol.io.config.timeout = Duration::from_millis(300);
+        protocol.io.config.timeout = Some(Duration::from_millis(300));
         let peer = thread::spawn(move || {
             let mut socket = accept(&listener);
             assert_eq!(read_post(&mut socket).1["method"], "tools/call");
@@ -2345,11 +2569,11 @@ mod tests {
         }
     }
 
-    fn protocol(peer: &Peer) -> &Protocol<Session> {
+    fn protocol(peer: &Peer) -> std::sync::MutexGuard<'_, Protocol<Session>> {
         let Transport::Http(protocol) = &peer.transport else {
             unreachable!()
         };
-        protocol
+        lock(protocol)
     }
 
     fn relisted_names(peer: &Peer) -> Option<Vec<String>> {
@@ -2604,10 +2828,299 @@ mod tests {
             assert!(peer.relisted.is_none(), "{late}");
             // The held listing is answered at the 401; give its list time to arrive.
             thread::sleep(Duration::from_millis(300));
-            protocol(&peer).io.relisted().store(Vec::new());
+            protocol(&peer).io.relisted.store(Vec::new());
             assert!(relisted_names(&peer).is_none(), "{late}");
             assert!(peer.call_tool("echo", json!({}), "t2").is_err(), "{late}");
             assert!(peer.relisted.is_none(), "{late}");
         }
+    }
+
+    /// Starts the call `id` of `echo` with `text` apart: where its answer comes.
+    fn start(
+        peer: &mut Peer,
+        (id, text): (&str, &str),
+        cancel: &Cancel,
+    ) -> std::sync::mpsc::Receiver<Called> {
+        let started = peer.start_call("peer", "echo", json!({"text":text}), id, cancel, Tasks::Off);
+        started.expect("the call runs apart")
+    }
+
+    /// The text a call that ran apart was answered with, within five seconds.
+    fn text(answer: &std::sync::mpsc::Receiver<Called>) -> Result<Value, String> {
+        match answer.recv_timeout(Duration::from_secs(5)) {
+            Ok(Called::Done(reply)) => reply.map(|reply| reply.content[0]["text"].clone()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn sent(server: &Streams, method: &str) -> Vec<Value> {
+        let posts = lock(&server.posts);
+        let sent = posts.iter().filter(|message| message["method"] == method);
+        sent.cloned().collect()
+    }
+
+    /// The text of a call, and the server's answer that echoes it.
+    fn echoed(message: &Value) -> (String, Value) {
+        let text = message["params"]["arguments"]["text"].as_str().unwrap();
+        let content = json!([{"type":"text","text":format!("ECHO:{text}")}]);
+        let answer = json!({"jsonrpc":"2.0","id":message["id"],"result":{"content":content}});
+        (text.to_owned(), answer)
+    }
+
+    /// mcp-move-servers-print.json, http, http-beside and http-reverse: a call over HTTP runs
+    /// apart, the next one is sent beside it on another connection, and each gets its own answer
+    /// also when the server answers the later one first.
+    #[test]
+    fn calls_over_http_run_beside_each_other() {
+        let second = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let answered = second.clone();
+        let server = Streams::start(
+            false,
+            Box::new(move |message, _| {
+                if message["method"] != "tools/call" {
+                    return standard(message, "s1", &["echo"]).unwrap();
+                }
+                let (text, answer) = echoed(message);
+                match text.as_str() {
+                    "hold" => return Reply::Hold,
+                    "one" => until(&answered),
+                    _ => {}
+                }
+                Reply::Json(answer, None)
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        let cancel = Cancel::default();
+        let first = start(&mut peer, ("t1", "one"), &cancel);
+        let held = start(&mut peer, ("t2", "hold"), &cancel);
+        wait(|| sent(&server, "tools/call").len() == 2);
+        let quick = start(&mut peer, ("t3", "two"), &cancel);
+        assert_eq!(text(&quick), Ok(json!("ECHO:two")));
+        // A call its caller waits for goes beside them too.
+        let waited = peer.call_tool("echo", json!({"text":"three"}), "t4");
+        assert_eq!(waited.unwrap().content[0]["text"], "ECHO:three");
+        assert!(first.try_recv().is_err(), "the first call waits");
+        second.store(true, Ordering::SeqCst);
+        assert_eq!(text(&first), Ok(json!("ECHO:one")));
+        assert!(
+            held.try_recv().is_err(),
+            "no other call's answer reaches it"
+        );
+    }
+
+    /// mcp-move-servers-120x40.json, http-stop, http-esc and http-modern-stop: a call over HTTP
+    /// that is stopped is cancelled alone, by a notification that names its request, or in the
+    /// modern revision by the end of its own response alone.
+    #[test]
+    fn the_stop_of_a_call_over_http_cancels_it_alone() {
+        let aborted = "AbortError: The operation was aborted.";
+        for (stop, modern, reason) in [
+            (true, false, aborted),
+            (false, false, "AbortError: user-cancel"),
+            (true, true, ""),
+        ] {
+            let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let released = release.clone();
+            let server = Streams::start(
+                false,
+                Box::new(move |message, _| match message["method"].as_str() {
+                    Some("tools/call") => {
+                        let (text, answer) = echoed(message);
+                        if text == "hold" {
+                            return Reply::Hold;
+                        }
+                        until(&released);
+                        Reply::Json(answer, None)
+                    }
+                    Some("server/discover") if modern => Reply::Json(
+                        json!({"jsonrpc":"2.0","id":message["id"],"result":{
+                            "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}}),
+                        None,
+                    ),
+                    Some("notifications/cancelled") => Reply::Accepted,
+                    _ => standard(message, "s1", &["echo"]).unwrap(),
+                }),
+            );
+            let (mut peer, _) = server.peer();
+            let (own, other) = (Cancel::default(), Cancel::default());
+            let stopped = start(&mut peer, ("t1", "hold"), &own);
+            wait(|| sent(&server, "tools/call").len() == 1);
+            let id = sent(&server, "tools/call")[0]["id"].clone();
+            let beside = start(&mut peer, ("t2", "one"), &other);
+            wait(|| sent(&server, "tools/call").len() == 2);
+            match stop {
+                true => own.stop(),
+                false => own.cancel(),
+            }
+            assert_eq!(text(&stopped), Err("MCP call cancelled".to_owned()));
+            let told = sent(&server, "notifications/cancelled");
+            let told: Vec<_> = told.iter().map(|told| &told["params"]).collect();
+            match modern {
+                true => assert!(told.is_empty(), "{told:?}"),
+                false => assert_eq!(told, [&json!({"requestId":id,"reason":reason})]),
+            }
+            assert!(beside.try_recv().is_err(), "the other call goes on");
+            release.store(true, Ordering::SeqCst);
+            assert_eq!(text(&beside), Ok(json!("ECHO:one")));
+        }
+    }
+
+    /// Two calls whose session expired connect again once, and each is made again in the new
+    /// session, which the next call uses too. Not recorded for two calls at once.
+    #[test]
+    fn two_calls_of_an_expired_session_share_the_next_one() {
+        let sessions = std::sync::atomic::AtomicU64::new(0);
+        let expired = std::sync::Barrier::new(2);
+        let server = Streams::start(
+            false,
+            Box::new(move |message, session| match message["method"].as_str() {
+                Some("initialize") => {
+                    let n = sessions.fetch_add(1, Ordering::SeqCst) + 1;
+                    standard(message, &format!("s{n}"), &[]).unwrap()
+                }
+                Some("tools/call") if session == Some("s1") => {
+                    expired.wait();
+                    Reply::NotFound
+                }
+                Some("tools/call") => Reply::Json(echoed(message).1, None),
+                _ => standard(message, "", &["echo"]).unwrap(),
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        let cancel = Cancel::default();
+        let first = start(&mut peer, ("t1", "one"), &cancel);
+        let second = start(&mut peer, ("t2", "two"), &cancel);
+        assert_eq!(text(&first), Ok(json!("ECHO:one")));
+        assert_eq!(text(&second), Ok(json!("ECHO:two")));
+        let third = start(&mut peer, ("t3", "three"), &cancel);
+        assert_eq!(text(&third), Ok(json!("ECHO:three")));
+        assert_eq!(sent(&server, "initialize").len(), 2);
+        assert_eq!(sent(&server, "tools/call").len(), 5);
+    }
+
+    /// mcp-move-servers-120x40.json, http-default and http-events-default: a call without a
+    /// `timeout` of its server waits only so long for the head of its response, and then for its
+    /// answer without a limit. Nothing is sent to the server about a call that found none.
+    #[test]
+    fn only_the_wait_for_a_responses_head_is_limited_by_itself() {
+        let (listener, mut protocol) = loopback();
+        let server = thread::spawn(move || {
+            let mut socket = accept(&listener);
+            let (_, call) = read_post(&mut socket);
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+            socket.get_mut().write_all(head.as_bytes()).unwrap();
+            thread::sleep(HEAD_LIMIT + Duration::from_millis(500));
+            let answer = echoed(&call).1;
+            write!(socket.get_mut(), "data: {answer}\n\n").unwrap();
+            drop(socket);
+            let mut socket = accept(&listener);
+            read_post(&mut socket);
+            assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+            listener
+        });
+        let late = protocol.call_http("echo", json!({"text":"late"}), "t1");
+        assert_eq!(late.unwrap().content[0]["text"], "ECHO:late");
+        let silent = protocol.call_http("echo", json!({"text":"silent"}), "t2");
+        let silent = silent.unwrap();
+        assert!(silent.is_error);
+        let why = silent.content[0]["text"].as_str().unwrap();
+        assert!(why.contains("timed out"), "{why}");
+        let next = server.join().unwrap().accept();
+        assert_eq!(next.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    }
+
+    /// mcp-move-servers-print.json, sse and sse-beside, and the shell's sse-stop: calls over the
+    /// legacy transport wait beside each other for their answers on its one stream, one is
+    /// stopped alone, and the end of the stream fails every call that waits.
+    #[test]
+    fn calls_over_a_legacy_stream_wait_beside_each_other() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let (forward, posts) = std::sync::mpsc::channel::<Value>();
+        let (opened, stream) = std::sync::mpsc::channel::<TcpStream>();
+        let accepting = thread::spawn(move || {
+            let mut stream = accept(&listener);
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                stream.read_line(&mut head).unwrap();
+            }
+            assert!(head.starts_with("GET /mcp "));
+            let open = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n\
+                        event: endpoint\ndata: /mcp\n\n";
+            stream.get_mut().write_all(open.as_bytes()).unwrap();
+            opened.send(stream.into_inner()).unwrap();
+            let end = Instant::now() + Duration::from_secs(15);
+            while Instant::now() < end {
+                let Ok((socket, _)) = listener.accept() else {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                socket.set_nonblocking(false).unwrap();
+                let forward = forward.clone();
+                thread::spawn(move || {
+                    let mut socket = BufReader::new(socket);
+                    while socket.fill_buf().is_ok_and(|buffer| !buffer.is_empty()) {
+                        let (_, message) = read_post(&mut socket);
+                        let accepted = "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n";
+                        if message["method"] == "stop" {
+                            return;
+                        }
+                        socket.get_mut().write_all(accepted.as_bytes()).unwrap();
+                        let _ = forward.send(message);
+                    }
+                });
+            }
+        });
+        let config = Config::parse("peer", &json!({"type":"sse","url":url})).unwrap();
+        let EntryConfig::Http(config) = config else {
+            unreachable!()
+        };
+        let connecting =
+            thread::spawn(move || connect("peer".into(), config, &mut BTreeMap::new()).unwrap());
+        let limit = Duration::from_secs(5);
+        let mut stream = stream.recv_timeout(limit).unwrap();
+        let mut answer = |message: &Value, result: Value| {
+            let answer = json!({"jsonrpc":"2.0","id":message["id"],"result":result});
+            write!(stream, "event: message\ndata: {answer}\n\n").unwrap();
+        };
+        let next = |method: &str| {
+            let message = posts.recv_timeout(limit).expect("a message");
+            assert_eq!(message["method"], method);
+            message
+        };
+        answer(
+            &next("initialize"),
+            json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},
+                "serverInfo":{"name":"peer","version":"1"}}),
+        );
+        next("notifications/initialized");
+        let tools = json!({"tools":[{"name":"echo","inputSchema":{}}]});
+        answer(&next("tools/list"), tools);
+        let (mut peer, _) = connecting.join().unwrap();
+        let (own, other) = (Cancel::default(), Cancel::default());
+        let mut calls = Vec::new();
+        for (id, cancel) in [("t1", &other), ("t2", &other), ("t3", &own), ("t4", &other)] {
+            let started = start(&mut peer, (id, id), cancel);
+            calls.push((started, next("tools/call")));
+        }
+        for (started, message) in [&calls[1], &calls[0]] {
+            let (text_of, echo) = echoed(message);
+            answer(message, echo["result"].clone());
+            assert_eq!(text(started), Ok(json!(format!("ECHO:{text_of}"))));
+        }
+        own.stop();
+        let told = next("notifications/cancelled");
+        assert_eq!(told["params"]["requestId"], calls[2].1["id"]);
+        assert_eq!(text(&calls[2].0), Err("MCP call cancelled".to_owned()));
+        assert!(calls[3].0.try_recv().is_err(), "the last call goes on");
+        let started = start(&mut peer, ("t5", "t5"), &other);
+        next("tools/call");
+        stream.shutdown(std::net::Shutdown::Both).unwrap();
+        for started in [&calls[3].0, &started] {
+            let failed = text(started).unwrap_err();
+            assert_eq!(failed, "MCP server \"peer\" stream failed");
+        }
+        drop(accepting);
     }
 }
