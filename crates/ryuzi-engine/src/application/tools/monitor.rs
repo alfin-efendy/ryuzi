@@ -283,12 +283,23 @@ pub fn end_summary(description: &str, code: i32, wrote: bool) -> String {
     }
 }
 
+/// How the shell's notices of a stop to the Model begin ([`Watch::shell_stop`]), which
+/// [`shown_event`] reads.
+const STOPPED: &str = "[Monitor stopped after suppressing ";
+const EXPIRED: &str = "[Monitor expired after ";
+const DELIVERED: &str = "Events delivered: ";
+const NONE_ARRIVED: &str = "No events arrived.";
+
 /// The notice a monitor sends when it is stopped at its timeout after `events` events; a monitor
 /// that sent none and whose command wrote to standard error names `errors`, the file that holds
 /// what it wrote (chunk-d822kf2c.js, `Xci`).
 pub fn expired(timeout_ms: f64, events: usize, errors: Option<&Path>) -> String {
+    let errors = errors.map(|file| file.display().to_string());
+    expired_after(&shown(timeout_ms), events, errors.as_deref())
+}
+
+fn expired_after(after: &str, events: usize, errors: Option<&str>) -> String {
     const AGAIN: &str = "Re-arm it if you still need the watch";
-    let after = shown(timeout_ms);
     if events > 0 {
         let noun = if events == 1 { "event" } else { "events" };
         return format!("[Monitor expired after {after} with {events} {noun} delivered. {AGAIN}.]");
@@ -296,8 +307,7 @@ pub fn expired(timeout_ms: f64, events: usize, errors: Option<&Path>) -> String 
     let errors = errors.map_or_else(String::new, |file| {
         format!(
             "Its command wrote to stderr, which isn't delivered as events and may mean it \
-             failed: see `{}`. ",
-            file.display()
+             failed: see `{file}`. "
         )
     });
     format!(
@@ -320,6 +330,29 @@ pub fn too_much(count: usize, seconds: u64) -> String {
         "[Monitor stopped \u{2014} too much output ({count} events suppressed over {seconds}s). \
          Restart with a more selective source.]"
     )
+}
+
+/// What the shell's row shows of a monitor's `event`: that of its stop, which the Model is told in
+/// Ryuzi's words ([`Watch::shell_stop`]), in the recorded ones
+/// (fixtures/background/bg-monitor-persistent-120x40.json, PER_END), and any other as it is.
+pub fn shown_event(event: &str) -> String {
+    let stop = || {
+        if let Some(rest) = event.strip_prefix(STOPPED) {
+            let (count, rest) = rest.split_once(" events in ")?;
+            let (seconds, _) = rest.split_once("s. Narrow ")?;
+            return Some(too_much(count.parse().ok()?, seconds.parse().ok()?));
+        }
+        let (after, rest) = event.strip_prefix(EXPIRED)?.split_once(". ")?;
+        if let Some(rest) = rest.strip_prefix(DELIVERED) {
+            let (events, _) = rest.split_once(". Run Monitor ")?;
+            return Some(expired_after(after, events.parse().ok()?, None));
+        }
+        let rest = rest.strip_prefix(NONE_ARRIVED)?;
+        let errors = rest.strip_prefix(" Check `");
+        let errors = errors.and_then(|rest| Some(rest.split_once("` for errors. ")?.0));
+        Some(expired_after(after, 0, errors))
+    };
+    stop().unwrap_or_else(|| event.to_owned())
 }
 
 /// `text` cut to its first `units` UTF-16 units and `mark`, when it is longer.
@@ -621,14 +654,14 @@ impl Watch {
     pub(super) fn shell_stop(&self, file: &Path) -> String {
         if let Some((count, seconds)) = self.halt {
             return format!(
-                "[Monitor stopped after suppressing {count} events in {seconds}s. \
+                "{STOPPED}{count} events in {seconds}s. \
                  Narrow the source before starting another watch.]"
             );
         }
         let after = shown(self.timeout_ms);
         if self.sent > 0 {
             return format!(
-                "[Monitor expired after {after}. Events delivered: {}. Run Monitor again to continue.]",
+                "{EXPIRED}{after}. {DELIVERED}{}. Run Monitor again to continue.]",
                 self.sent
             );
         }
@@ -641,7 +674,7 @@ impl Watch {
             String::new()
         };
         format!(
-            "[Monitor expired after {after}. No events arrived.{errors} \
+            "{EXPIRED}{after}. {NONE_ARRIVED}{errors} \
              To resume the watch, run Monitor again. Try a wider filter if you expected output.]"
         )
     }
@@ -1121,6 +1154,30 @@ mod tests {
         );
         assert_eq!(body(&errors, Some(&file)), errors);
         assert_eq!(body("a&b <c>", None), "a&amp;b &lt;c&gt;");
+    }
+
+    /// The row of a stop has the recorded words, though the Model is told it in others.
+    #[test]
+    fn a_stops_row_has_the_recorded_words() {
+        let file = Path::new(r"D:\t\a. b\b1.output");
+        for (sent, errors, halt) in [
+            (0, false, None),
+            (0, true, None),
+            (1, true, None),
+            (12, false, None),
+            (3, false, Some((40, 7))),
+        ] {
+            for timeout_ms in [1_000.0, 90_000.0] {
+                let mut watch = Watch::new(Instant::now(), timeout_ms);
+                (watch.sent, watch.errors, watch.halt) = (sent, errors, halt);
+                watch.stopped(file);
+                let told = watch.shell_stop(file);
+                assert_eq!(Some(shown_event(&told)), watch.last, "{told}");
+            }
+        }
+        for event in ["MON_1", "[Monitor expired after lunch]", "[Monitor stopped"] {
+            assert_eq!(shown_event(event), event);
+        }
     }
 
     /// Tells `watch` the pieces its command wrote, each with the milliseconds after `base` it
