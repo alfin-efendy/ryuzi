@@ -166,7 +166,9 @@ impl Conversation {
                     });
                     self.reprint |= banner.is_some();
                     self.prompts += 1;
-                    running.compacted(banner, summary, reply, transcript, &mut self.points);
+                    let points = &mut self.points;
+                    let place = running.compacted(banner, summary, reply, transcript, points);
+                    self.inserted.extend(place);
                 }
                 Event::Delta(Delta::BlockStart { thinking: true }) => {
                     running.thought = Some(String::new());

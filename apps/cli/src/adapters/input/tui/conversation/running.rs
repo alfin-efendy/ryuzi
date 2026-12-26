@@ -475,10 +475,11 @@ impl Running {
     }
 
     /// A compaction between the Turn's rounds left `summary` and what `reply` starts. The
-    /// fullscreen renderer keeps every row of the Turn; the classic one's screen starts at its
-    /// `banner` and the last round (fixtures/context/auto-compact-screen-120x40.json, the tool and
-    /// rounds launches). The `points` counted from the history it replaced: the journal restores
-    /// them.
+    /// fullscreen renderer keeps every row of the Turn ([`Calls::compacted`]); the classic one's
+    /// screen starts at its `banner` and the last round
+    /// (fixtures/context/auto-compact-screen-120x40.json, the tool and rounds launches). The
+    /// `points` counted from the history it replaced: the journal restores them. Gives the place
+    /// of an entry put above others.
     pub(super) fn compacted(
         &mut self,
         banner: Option<Entry>,
@@ -486,22 +487,18 @@ impl Running {
         reply: Option<Message>,
         transcript: &mut Vec<Entry>,
         points: &mut Vec<Point>,
-    ) {
-        if let Some(banner) = banner {
-            self.calls.collapse_call(transcript);
-            let end = transcript.len();
-            super::super::rewind::replace_compacted(
-                transcript,
-                points,
-                banner,
-                summary,
-                reply.as_ref(),
-                end,
-            );
-        }
-        for point in points {
+    ) -> Option<usize> {
+        for point in points.iter_mut() {
             point.history = None;
         }
+        let reply = reply.as_ref();
+        let Some(banner) = banner else {
+            return self.calls.compacted(summary, reply, transcript, points);
+        };
+        self.calls.collapse_call(transcript);
+        let end = transcript.len();
+        super::super::rewind::replace_compacted(transcript, points, banner, summary, reply, end);
+        None
     }
 
     pub(super) fn close_log(&self) -> Vec<Message> {
@@ -620,6 +617,40 @@ impl Calls {
             Event::Loaded(files) => self.attached(files, transcript),
             _ => {}
         }
+    }
+
+    /// Takes the `summary` of a compaction between the rounds of a Turn or after it, which keeps
+    /// what `reply` starts: it goes above that, live and as the records of a Session are read
+    /// (fixtures/context/compact-detail-thinking-120x40.json). Gives the place of an entry put
+    /// above others.
+    pub(super) fn compacted(
+        &mut self,
+        summary: String,
+        reply: Option<&Message>,
+        transcript: &mut Vec<Entry>,
+        points: &mut [Point],
+    ) -> Option<usize> {
+        use super::super::rewind;
+        // The round's last call is drawn under the entries until the next one: when these draw
+        // nothing else of the round, the summary goes above that call once it joins them.
+        let ran =
+            |call: &&mut Call| call.phase == Phase::Ran && rewind::makes_call(reply, &call.id);
+        let others = match self.call.as_mut().filter(ran) {
+            Some(call) => {
+                let others = reply.map(|reply| rewind::without_call(reply, &call.id));
+                if rewind::kept_from(transcript, others.as_ref()).0 == transcript.len() {
+                    call.summary = Some(summary);
+                    return None;
+                }
+                others
+            }
+            None => {
+                self.collapse_call(transcript);
+                reply.cloned()
+            }
+        };
+        let end = transcript.len();
+        rewind::insert_summary(transcript, points, summary, others.as_ref(), end)
     }
 
     /// Takes the whole of `call`, whose block stopped: it waits for its result.
@@ -757,7 +788,10 @@ impl Calls {
             }
         }
         self.collapse_call(transcript);
-        let calls = |m: &Folded| m.kind != grouped::Kind::Unshown && !m.is_thought();
+        let calls = |member: &Folded| {
+            use grouped::Kind::{Compacted, Unshown};
+            !matches!(member.kind, Unshown | Compacted) && !member.is_thought()
+        };
         if matches!(transcript.last(), Some(Entry::Group(members)) if members.iter().any(calls)) {
             next.hint.clone_from(&self.group_hint);
         }
@@ -824,7 +858,7 @@ impl Calls {
         if hook && *report == Report::Denied {
             let mut rows = call.not_run();
             rows.extend(denied_rows(None, content));
-            refuse(Entry::Rows(rows), None, transcript);
+            refuse(&call.id, Entry::Rows(rows), None, transcript);
             self.call = None;
             return;
         }
@@ -1131,14 +1165,19 @@ impl Calls {
                     && call.phase != Phase::Running
                     && call.declined.is_some() =>
             {
-                refuse(Entry::Rows(call.refused_after_declined()), None, transcript);
+                refuse(
+                    &call.id,
+                    Entry::Rows(call.refused_after_declined()),
+                    None,
+                    transcript,
+                );
                 self.call = None;
             }
             Report::Rejected
                 if call.tool == "Read"
                     || (call.pattern.is_some() && call.phase == Phase::Asking) =>
             {
-                refuse(call.rejected_read(), None, transcript);
+                refuse(&call.id, call.rejected_read(), None, transcript);
                 self.call = None;
             }
             Report::Rejected if tools::is_web_tool(&call.tool) => {
@@ -1154,7 +1193,12 @@ impl Calls {
                     _ => "Did not run 1 call",
                 };
                 let opened = call.expanded_title();
-                refuse(Entry::Rows(call.stopped(head)), opened, transcript);
+                refuse(
+                    &call.id,
+                    Entry::Rows(call.stopped(head)),
+                    opened,
+                    transcript,
+                );
                 self.call = None;
             }
             // A call refused with the user's words stays in its group, which the next call's
@@ -1173,7 +1217,7 @@ impl Calls {
                     _ => call.not_run(),
                 };
                 rows.extend(denied_rows(Some(*source), content));
-                refuse(Entry::Rows(rows), None, transcript);
+                refuse(&call.id, Entry::Rows(rows), None, transcript);
                 self.call = None;
             }
             // A missing Read counts as a failed member (result-kinds-120x40.json, missing).
@@ -1187,7 +1231,7 @@ impl Calls {
                 call.keep_result(content);
             }
             Report::Denied | Report::Refused => {
-                refuse(Entry::Rows(call.not_run()), None, transcript);
+                refuse(&call.id, Entry::Rows(call.not_run()), None, transcript);
                 self.call = None;
             }
         }
@@ -1203,7 +1247,7 @@ impl Calls {
     /// measured).
     pub(super) fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Declined) {
-            refuse(Entry::Rows(call.not_run()), None, transcript);
+            refuse(&call.id, Entry::Rows(call.not_run()), None, transcript);
             for left in call.after {
                 leave(left, transcript);
             }
@@ -1212,8 +1256,17 @@ impl Calls {
         if let Some(mut call) = self.call.take_if(|call| call.phase == Phase::Ran) {
             let joins = matches!(
                 transcript.last(),
-                Some(Entry::Group(members)) if !grouped::silent(members)
+                Some(Entry::Group(members))
+                    if !grouped::silent(members) && !grouped::closed(members)
             );
+            if let Some(summary) = call.summary.take() {
+                match transcript.last_mut() {
+                    Some(Entry::Group(members)) if joins && call.kind().is_some() => {
+                        members.push(grouped::Folded::compacted(&summary));
+                    }
+                    _ => transcript.push(Entry::Summary(summary)),
+                }
+            }
             call.record_run(transcript);
             if let Some(Entry::Group(_)) = transcript.last() {
                 let hint = call.group_hint();
@@ -1251,7 +1304,7 @@ impl Calls {
             tool if tool == tools::plan::ENTER.name => entry_rows(Entering::Interrupted),
             _ => Entry::Rows(call.not_run()),
         };
-        refuse(left, None, transcript);
+        refuse(&call.id, left, None, transcript);
         self.leave_loaded(transcript);
     }
 
@@ -1293,7 +1346,7 @@ impl Calls {
             true => entry_rows(Entering::Interrupted),
             false => Entry::Rows(call.stopped("No result recorded for 1 call")),
         };
-        refuse(left, call.expanded_title(), transcript);
+        refuse(&call.id, left, call.expanded_title(), transcript);
         self.leave_loaded(transcript);
     }
 
@@ -1415,6 +1468,8 @@ pub(super) struct Call {
     /// What the Task calls answered while this call is drawn leave after it
     /// ([`Calls::answered_beside`]).
     pub(super) after: Vec<Entry>,
+    /// The summary of a compaction that keeps this call, which goes above it.
+    summary: Option<String>,
     /// The calls of the group refused with the user's words: the first one's target, and how
     /// many.
     declined: Option<(Option<String>, usize)>,
@@ -1542,6 +1597,7 @@ impl Call {
             started,
             execution_started: None,
             after: Vec::new(),
+            summary: None,
             declined: None,
             change: None,
             hunks: Vec::new(),
@@ -2453,15 +2509,13 @@ pub(super) fn leave(entry: Entry, transcript: &mut Vec<Entry>) {
     }
 }
 
-/// Adds the rows a call that did not run leaves, on the row of the thinking before it where only
-/// thinking is there, with the call's row for the detailed transcript, `opened`, where that shows
-/// one (fixtures/terminal/thinking-with-calls-120x40.json, main-asks).
-pub(super) fn refuse(entry: Entry, opened: Option<String>, transcript: &mut Vec<Entry>) {
+/// Adds the rows the call `id`, which did not run, leaves, on the row of the thinking before it
+/// where only thinking is there, with the call's row for the detailed transcript, `opened`, where
+/// that shows one (fixtures/terminal/thinking-with-calls-120x40.json, main-asks).
+pub(super) fn refuse(id: &str, entry: Entry, opened: Option<String>, transcript: &mut Vec<Entry>) {
     match (transcript.last_mut(), entry) {
-        (Some(Entry::Group(members)), Entry::Rows(rows))
-            if members.iter().all(Folded::is_thought) =>
-        {
-            members.push(Folded::not_run(rows, opened));
+        (Some(Entry::Group(members)), Entry::Rows(rows)) if grouped::thoughts(members) => {
+            members.push(Folded::not_run(id, rows, opened));
         }
         (_, entry) => transcript.push(entry),
     }
