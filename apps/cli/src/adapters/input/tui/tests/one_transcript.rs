@@ -544,6 +544,186 @@ fn a_write_that_changes_nothing_leaves_an_empty_row() {
     }
 }
 
+/// What a Session shows, and offers for a restore: each prompt's line, the entries above it and its
+/// number.
+type Shown = (Vec<Entry>, Vec<(String, usize, usize)>);
+
+/// What a Session that `renderer` draws shows and offers once `turns` answered its `lines`, and
+/// once it is reopened. Lines given together wait in the queue of the first, `HELD`, whose reply
+/// takes an empty one's place; the request with `full` fills the window.
+fn session(
+    renderer: Renderer,
+    full: &str,
+    lines: &[&[&str]],
+    turns: Vec<Vec<Content>>,
+) -> [Shown; 2] {
+    let scratch = Scratch::new("one-session");
+    let ws = &scratch.0;
+    std::fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    let settings = r#"{"autoCompactWindow":100000}"#;
+    std::fs::write(ws.join(".ryuzi/settings.json"), settings).unwrap();
+    let store = store(&scratch);
+    let mut provider = anthropic().turns(turns);
+    provider.input_tokens = 10;
+    provider.prompt_tokens = [(full.to_owned(), 100_000)].into();
+    let held = provider.hold_prompt(HELD);
+    [(provider, lines), (anthropic(), &[])].map(|(provider, lines)| {
+        let mut boot = Boot::default();
+        let places = Places {
+            working: vec![ws.clone()],
+            home: None,
+        };
+        let files = vec![(
+            ws.join("one.txt"),
+            b"one
+"
+            .to_vec(),
+        )];
+        let provider = provider.shared();
+        let (mut shell, _) =
+            tool_shell_with(&mut boot, provider, allow_bash(), None, places, files, true);
+        shell.composer.set_renderer(renderer);
+        let classic = renderer == Renderer::Classic;
+        shell.conversation.set_classic(classic);
+        let (recorder, reopened) = match lines {
+            [] => {
+                let (journal, reopened) = store.open(&store.find(ID).unwrap()).unwrap();
+                (Recorder::reopened(journal, &reopened), reopened)
+            }
+            _ => (Recorder::new(store.create(ID)), Reopened::default()),
+        };
+        shell.transcript = shell.conversation.open_journal(recorder, &reopened);
+        for together in lines {
+            for line in *together {
+                shell.enter(line);
+            }
+            if together[0] == HELD {
+                held.send(text("Held.")).unwrap();
+            }
+            shell.wait(|shell| !shell.conversation.busy());
+        }
+        (
+            compared(&shell.transcript),
+            shell.conversation.shown_points(),
+        )
+    })
+}
+
+const HELD: &str = "Wait.";
+
+/// A Session of typed and queued prompts, commands and compactions reopens with the entries it
+/// showed, and offers the prompts since its last compaction at the same places.
+#[test]
+fn a_session_reopens_with_its_entries_and_its_points() {
+    let summary = || text("<summary>Summed.</summary>");
+    let read = |id: &str| vec![read_call(id, "one.txt")];
+    for renderer in [Renderer::Fullscreen, Renderer::Classic] {
+        let [prompts, automatic, rounds, manual] = [
+            session(
+                renderer,
+                "",
+                &[
+                    &["First."],
+                    &["!echo hi"],
+                    &["/context"],
+                    &[HELD, "Queued one.", "Queued two."],
+                    &["Last."],
+                ],
+                vec![
+                    text("One."),
+                    text("Shell."),
+                    vec![],
+                    text("Two."),
+                    text("Three."),
+                ],
+            ),
+            session(
+                renderer,
+                "Second.",
+                &[&["First."], &["Second."], &["Third."], &["Fourth."]],
+                vec![
+                    text("One."),
+                    text("Two."),
+                    summary(),
+                    text("Three."),
+                    text("Four."),
+                ],
+            ),
+            session(
+                renderer,
+                "Second.",
+                &[&["First."], &["Second."], &["Third."], &["Fourth."]],
+                vec![
+                    text("One."),
+                    read("r1"),
+                    summary(),
+                    read("r2"),
+                    text("Two."),
+                    text("Three."),
+                    text("Four."),
+                ],
+            ),
+            session(
+                renderer,
+                "",
+                &[&["First."], &["Second."], &["/compact"], &["Third."]],
+                vec![text("One."), text("Two."), summary(), text("Three.")],
+            ),
+        ];
+        let sessions = [(prompts, 5), (automatic, 2), (rounds, 2), (manual, 2)];
+        for ([mut live, reopened], offered) in sessions {
+            assert_eq!(reopened.0, live.0, "{renderer:?}");
+            live.1.drain(..live.1.len() - offered);
+            for (line, above, _) in &mut live.1 {
+                // A restore there leaves the summary of a reopened Session, which the live one
+                // makes its entries anew for (fixtures/context/compact-resume-120x40.json).
+                *above += usize::from(line == "/compact" && renderer == Renderer::Fullscreen);
+            }
+            assert_eq!(reopened.1, live.1, "{renderer:?}");
+        }
+    }
+}
+
+/// A restore to a command of shell mode takes its rows from the screen
+/// (fixtures/terminal/reopened-shell-commands-120x100.json, restore).
+#[test]
+fn a_restore_to_a_shell_command_takes_its_rows() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/reopened-shell-commands-120x100.json"
+    ))
+    .unwrap();
+    let recorded = |state: &str| -> Vec<String> {
+        serde_json::from_value(fixture["cases"][0][state].clone()).unwrap()
+    };
+    // Without the rows of the finished Turns, whose word and times differ.
+    let transcript = |rows: Vec<String>| -> Vec<String> {
+        let rows = rows.iter().map(|row| row.replace('\u{a0}', " "));
+        let rows = rows.skip_while(|row| row != "❯ First.");
+        rows.take_while(|row| !row.starts_with('─'))
+            .filter(|row| !row.is_empty() && !row.starts_with('✻'))
+            .collect()
+    };
+    let scratch = Scratch::new("restore-shell-command");
+    let mut boot = Boot::default();
+    let replies = ["REPLY_ONE.", "BANG_REPLY.", "REPLY_TWO."].map(text);
+    let (mut shell, record) = tool_shell(&mut boot, replies.to_vec(), allow_bash(), None);
+    let printed = (PathBuf::from("echo hi"), b"hi\n".to_vec());
+    record.files.lock().unwrap().push(printed);
+    (shell.conversation).open_journal(
+        Recorder::new(store(&scratch).create(ID)),
+        &Reopened::default(),
+    );
+    for line in ["First.", "!echo hi", "Second."] {
+        shell.prompt(line);
+    }
+    assert_eq!(transcript(shell.screen()), transcript(recorded("ended")));
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Up, Key::Enter, Key::Enter] {
+        shell.key(key);
+    }
+    assert_eq!(transcript(shell.screen()), transcript(recorded("restored")));
+}
+
 /// The calls that asked, answered in every way.
 #[test]
 fn a_call_that_asked_reopens_as_it_showed() {

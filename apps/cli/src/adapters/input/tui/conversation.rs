@@ -1147,6 +1147,13 @@ impl Conversation {
         self.panel = Some(Panel::Rewind(Picker::new(self.previous.clone(), changes)));
     }
 
+    /// The prompts a restore can go back to: the line, the entries above it, and its number.
+    #[cfg(test)]
+    pub(super) fn shown_points(&self) -> Vec<(String, usize, usize)> {
+        let shown = |point: &Point| (point.line.clone(), point.transcript, point.index);
+        self.points.iter().map(shown).collect()
+    }
+
     /// Says which renderer draws the Session.
     pub(super) fn set_classic(&mut self, classic: bool) {
         self.classic = classic;
