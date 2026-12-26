@@ -62,10 +62,6 @@ pub(super) fn answered(call: &ToolUse, result: &Value, ws: &str, run: &str) -> E
     };
     Event::Answered {
         id: call.id.clone(),
-        content: match report {
-            Report::Refused => content,
-            _ => String::new(),
-        },
         failed: result.outcome == crate::domain::action::Outcome::Ran(Some(true)),
         hook: false,
         report,
@@ -136,13 +132,11 @@ fn shown(shell: &Shell, renderer: &str) -> Vec<String> {
         "reader" => {
             let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
             let extra = reader::Extra {
-                call: conversation.reader_call(),
+                live: conversation.reader_live(now, WIDTH, shell.transcript.last()),
                 digits: "",
                 permission: false,
                 draft: (String::new(), String::new()),
                 question: None,
-                group: conversation.reader_group(now, WIDTH, shell.transcript.last()),
-                ran: conversation.reader_ran(),
             };
             reader::lines(&frame, &extra, WIDTH).0
         }
@@ -524,7 +518,6 @@ fn hidden_characters_are_visible_under_a_live_worktree_call() {
             Event::Running("a".into()),
             Event::Answered {
                 id: "a".into(),
-                content: String::new(),
                 failed,
                 hook: false,
                 report: Report::Worktree {

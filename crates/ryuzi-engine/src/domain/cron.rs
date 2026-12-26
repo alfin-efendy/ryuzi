@@ -348,6 +348,40 @@ fn every_minutes(cron: &str) -> bool {
         .is_some()
 }
 
+/// How the question at exit names the schedule of a job made at `made`: a recurring one's words
+/// with a small first letter, a one-shot one's as the time left, and a `wake_up`'s likewise
+/// (fixtures/background/exit-dialog-kinds-120x40.json; chunk-m684ghw1.js `noa`).
+pub fn at_exit(
+    cron: &str,
+    recurring: bool,
+    wake_up: bool,
+    (made, now): (i64, i64),
+    zone: Zone<'_>,
+) -> String {
+    let at = (!recurring).then(|| next(cron, made, true, zone)).flatten();
+    if let Some(at) = at {
+        let verb = if wake_up { "wakes" } else { "runs once" };
+        return format!("{verb} in {}", largest_unit((at - now).max(0)));
+    }
+    let words = human(cron);
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
+}
+
+/// A span of `ms` milliseconds in the largest unit it fills: `66d`, `3h`, `25m`, `40s`
+/// (chunk-k1v8mcjf.js `Mn`, `mostSignificantOnly`).
+fn largest_unit(ms: i64) -> String {
+    // Below a minute the seconds are cut, from there on rounded.
+    let rounding = if ms < MINUTE { 0 } else { 500 };
+    let seconds = (ms + rounding) / 1_000;
+    let units = [(86_400, 'd'), (3_600, 'h'), (60, 'm')];
+    let filled = units.iter().find(|(length, _)| seconds >= *length);
+    let (length, unit) = filled.copied().unwrap_or((1, 's'));
+    format!("{}{unit}", seconds / length)
+}
+
 /// When job `id`, made at or last run at `from`, runs next: a recurring job up to half its period
 /// late, at most 30 minutes, and an `*/N` job of a five-minute period 15 seconds early; a one-shot
 /// job at its minute, or up to 90 seconds early on a minute of :00 or :30
@@ -542,6 +576,41 @@ mod tests {
     /// 2026-12-22 05:19:32.714 local (UTC+7), when fixtures/background/cron-print.json, main,
     /// made its first job: its next run (rawSchedule) less 285 s.
     const MADE: i64 = 1_797_891_572_714;
+
+    /// exit-dialog-kinds-120x40.json: the words of long-words, two-kinds, oneshot and wakeup.
+    #[test]
+    fn the_question_at_exit_names_each_schedule() {
+        for (cron, words) in [
+            ("*/7 * * * *", "every 7 minutes"),
+            ("13 9 * * 1-5", "weekdays at 9:13 AM"),
+            ("0 9 1 * *", "0 9 1 * *"),
+        ] {
+            let named = at_exit(cron, true, false, (MADE, MADE), &bangkok);
+            assert_eq!(named, words, "{cron}");
+        }
+        let once = pinning(MADE + 66 * DAY + 3_600_000, &bangkok);
+        let named = |wake_up, now| at_exit(&once, false, wake_up, (MADE, now), &bangkok);
+        assert_eq!(named(false, MADE), "runs once in 66d");
+        let runs = next(&once, MADE, true, &bangkok).unwrap();
+        assert_eq!(named(true, runs - 25 * MINUTE), "wakes in 25m");
+        // Its minute has come, and it waits for the Turn to end.
+        assert_eq!(named(false, runs + 1), "runs once in 0s");
+    }
+
+    #[test]
+    fn a_span_is_named_by_its_largest_unit() {
+        for (ms, words) in [
+            (999, "0s"),
+            (59_999, "59s"),
+            (60_000, "1m"),
+            (3_599_499, "59m"),
+            (3_599_500, "1h"),
+            (86_399_000, "23h"),
+            (86_400_000, "1d"),
+        ] {
+            assert_eq!(largest_unit(ms), words, "{ms}");
+        }
+    }
 
     #[test]
     fn fields_take_every_recorded_form() {

@@ -6,6 +6,7 @@ use super::super::theme::THEMES;
 use super::option_clicks::{click, click_text, row_of, SCREEN};
 use super::*;
 use crate::domain::permission::Launch;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Publishes the frame of the open dialog at `shown`.
 pub(super) fn publish(shell: &mut Shell, shown: Instant) {
@@ -37,7 +38,7 @@ fn acts(shell: &mut Shell, cell: (usize, usize), shown: Instant) -> bool {
     before != after || !effects.is_empty()
 }
 
-fn themed(boot: &mut Boot) -> (Shell<'_>, Instant) {
+pub(super) fn themed(boot: &mut Boot) -> (Shell<'_>, Instant) {
     let (conversation, _) = talk(chat(&[anthropic().shared()]));
     let mut shell = shell(boot, conversation);
     shell.enter("/theme");
@@ -169,7 +170,7 @@ fn a_dialog_takes_no_click_before_it_settled() {
 }
 
 /// A published Model picker over five Models, its saved defaults and the time of its frame.
-fn listed(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
+pub(super) fn listed(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
     let (mut shell, _, saves) = model_picker::picker_with_output(boot, 0);
     model_picker::open(&mut shell);
     let shown = Instant::now();
@@ -370,7 +371,7 @@ const CELLS: [&str; 18] = [
 ];
 
 /// A published 'Switch model?' after one reply.
-fn switching(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
+pub(super) fn switching(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
     let (mut shell, _, saves) = model_picker::picker_with_output(boot, 5);
     shell.prompt("Hello");
     model_picker::open(&mut shell);
@@ -464,16 +465,42 @@ fn compare<O: PartialEq + std::fmt::Debug>(
     }
 }
 
+/// Ryuzi's own transfer consent, which the same rows draw, takes no click: a double click on one of
+/// its choices selects a word, as on any other text.
+#[test]
+fn a_double_click_on_a_transfer_choice_selects_a_word() {
+    let mut chat = chat(&[anthropic().shared(), openai().shared()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (conversation, _) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.prompt("Hello");
+    shell.enter("/model openai::openai-default");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    let open = shell.conversation.panel(WIDTH);
+    let row = row_of(&shell, "1. Yes, switch to");
+    let click = format!("[<0;9;{0}M[<0;9;{0}m", row + 1);
+    let mut parser = keys::Parser::default();
+    for after in [1000, 1200] {
+        let at = shown + Duration::from_millis(after);
+        permissions_answers::send(&mut shell, &mut parser, &click, at);
+    }
+    assert_eq!(shell.conversation.panel(WIDTH), open);
+    assert!(shell.selection.shown());
+}
+
 const TRUST: [&str; 2] = ["No, leave it out", "Yes, add it"];
 const ADD_DIR: [&str; 3] = ["1. Yes, for this session", "2. Yes, and remember", "3. No"];
 
 /// The /add-dir trust question.
-fn trusting(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn trusting(boot: &mut Boot) -> Shell<'_> {
     adding(boot, false).0
 }
 
 /// The choices after the trust question.
-fn choosing(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn choosing(boot: &mut Boot) -> Shell<'_> {
     adding(boot, true).0
 }
 
@@ -510,7 +537,7 @@ fn a_click_on_an_add_dir_choice_answers_as_enter_on_it_does() {
 }
 
 /// The destinations of a new rule.
-fn destinations(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn destinations(boot: &mut Boot) -> Shell<'_> {
     let none = (Launch::default(), Vec::new());
     let (mut shell, _, _) = panel::panel_shell(boot, Vec::new(), none, Vec::new(), None);
     shell.enter("/permissions");
@@ -541,8 +568,13 @@ fn a_click_on_a_destination_saves_as_enter_on_it_does() {
     );
 }
 
-/// The exit dialog over one background command.
-fn leaving(boot: &mut Boot) -> Shell<'_> {
+/// The exit dialog over one background command, in a Session that nothing keeps.
+pub(super) fn leaving(boot: &mut Boot) -> Shell<'_> {
+    leaving_from(boot, None)
+}
+
+/// The exit dialog over one background command, in a Session `journal` keeps.
+fn leaving_from<'a>(boot: &'a mut Boot, journal: Option<&Path>) -> Shell<'a> {
     let call = tool_call(
         "bg",
         "Bash",
@@ -550,7 +582,15 @@ fn leaving(boot: &mut Boot) -> Shell<'_> {
             "run_in_background": true}),
     );
     let turns = vec![vec![call], text("Started.")];
-    let (mut shell, _) = tool_shell(boot, turns, allow_bash(), None);
+    let (mut shell, _) = match journal {
+        Some(journal) => journal_shell(boot, turns, allow_bash(), None, journal),
+        None => tool_shell(boot, turns, allow_bash(), None),
+    };
+    // Answers when nothing looks any more.
+    shell.conversation.service = |_, _| {
+        thread::sleep(Duration::from_secs(1));
+        Err("no service in a test".into())
+    };
     shell.prompt("Go.");
     shell.key(Key::CtrlC);
     shell.key(Key::CtrlC);
@@ -569,10 +609,26 @@ fn a_click_on_an_exit_choice_answers_as_enter_on_it_does() {
         leaving,
         |shell, effects| (state(shell, effects), effects.contains(&Effect::Exit)),
     );
+    // Two tests run this at once.
+    static RUN: AtomicUsize = AtomicUsize::new(0);
+    let run = || RUN.fetch_add(1, Ordering::SeqCst);
+    let scratch = Scratch::new(&format!("click-exit-choices-{}", run()));
+    compare(
+        &[
+            "1. Exit and stop tasks",
+            "2. Move to background and exit",
+            "3. Stay",
+        ],
+        |boot| {
+            let journal = scratch.0.join(format!("session-{}.jsonl", run()));
+            leaving_from(boot, Some(&journal))
+        },
+        |shell, effects| (state(shell, effects), effects.contains(&Effect::Exit)),
+    );
 }
 
 /// The choices of /rewind for the last of `prompts` prompts; the second one changed a file.
-fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell<'a> {
+pub(super) fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell<'a> {
     let (mut shell, _) = panel::rewind_shell(boot, scratch, prompts);
     shell.enter("/rewind");
     for key in [Key::Up, Key::Enter] {
@@ -658,7 +714,7 @@ fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
 }
 
 /// The offer of a trial of the fullscreen renderer.
-fn offered(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn offered(boot: &mut Boot) -> Shell<'_> {
     let (conversation, _) = talk(chat(&[anthropic().shared()]));
     let mut shell = shell(boot, conversation);
     shell.conversation.offer_fullscreen();

@@ -4,6 +4,7 @@
 //! (chunk-cjkrppb5.js), and the question of a run that stopped.
 
 use super::super::super::Input;
+use super::super::background::told_row;
 use super::*;
 use crate::adapters::output::credentials::Memory;
 use crate::application::tools::{Offer, Question};
@@ -63,6 +64,15 @@ fn the_waiting_row_counts_sub_agents_and_runs() {
     );
 }
 
+/// What the records of a reopened Session tell of a call that ran.
+fn ran() -> Report {
+    Report::Ran {
+        grant: permission::Grant::Mode,
+        shell: None,
+        change: None,
+    }
+}
+
 /// The rows under the call of `entry`.
 fn rows_of(entry: Entry) -> Vec<String> {
     let Entry::Workflow { result, .. } = entry else {
@@ -79,18 +89,22 @@ fn a_script_that_did_not_compile_and_a_reopened_call_say_what_became_of_them() {
         grant: permission::Grant::Mode,
         record: json!({"status": "async_launched", "taskId": "w1", "error": "boom"}),
     };
-    let entry = entry(titles(), &report, uncompiled).unwrap();
-    assert_eq!(rows_of(entry), ["✘ boom"]);
+    let live = entry(titles(), &report, uncompiled, false);
+    assert_eq!(rows_of(live), ["✘ boom"]);
 
-    let reopened = |failed, content| rows_of(reopened(titles(), failed, content));
+    let reopened = |report, failed, content| rows_of(entry(titles(), &report, content, failed));
     assert_eq!(
-        reopened(Some(false), "launched"),
+        reopened(ran(), false, "launched"),
         ["/workflows to view dynamic workflow runs"]
     );
-    assert_eq!(reopened(Some(true), uncompiled), ["✘ boom"]);
-    assert_eq!(reopened(None, REJECTED), ["Dynamic workflow cancelled"]);
+    assert_eq!(reopened(ran(), true, uncompiled), ["✘ boom"]);
     assert_eq!(
-        reopened(None, "<tool_use_error>no such</tool_use_error>"),
+        reopened(Report::Rejected, false, REJECTED),
+        ["Dynamic workflow cancelled"]
+    );
+    let refused = "<tool_use_error>no such</tool_use_error>";
+    assert_eq!(
+        reopened(Report::Refused, false, refused),
         ["Error: no such"]
     );
 }
@@ -139,9 +153,9 @@ fn a_reopened_call_of_an_invalid_file_shows_its_live_row() {
         grant: permission::Grant::Mode,
         record: json!(format!("Error: {content}")),
     };
-    let live = rows_of(entry(titles(), &report, content).unwrap());
+    let live = rows_of(entry(titles(), &report, content, true));
     assert_eq!(live, ["Error: Invalid workflow script: no meta"]);
-    assert_eq!(rows_of(reopened(titles(), Some(true), content)), live);
+    assert_eq!(rows_of(entry(titles(), &ran(), content, true)), live);
 }
 
 /// Another Session taken up in the shell takes the rows of the runs that are over, and not those
@@ -173,15 +187,19 @@ fn a_reopened_end_reads_as_it_did_live() {
         let file = std::path::Path::new("w1.output");
         let summary = tools::monitor::escape(summary);
         let notice = bash::notice(sentence, "w1", "call", file, "failed", &summary, &[]);
-        ended_row(&bash::notification(&notice))
+        told_row(&bash::notification(&notice))
     };
     let failed = "Dynamic workflow \"a &lt; b\" failed: Error: \u{1b}[2J\n    at <anonymous>";
+    let shown = |row: &str| Some(Entry::Wrapped(row.to_owned()));
     assert_eq!(
-        row(tools::workflow::NOTICE, failed).as_deref(),
-        Some("● Dynamic workflow \"a &lt; b\" failed: Error: \\u{1b}[2J at <anonymous>")
+        row(tools::workflow::NOTICE, failed),
+        shown("● Dynamic workflow \"a &lt; b\" failed: Error: \\u{1b}[2J at <anonymous>")
     );
-    assert_eq!(row(bash::NOTICE, "Background command \"x\" failed"), None);
-    assert_eq!(ended_row("typed"), None);
+    assert_eq!(
+        row(bash::NOTICE, "Background command \"x & <y>\" failed"),
+        shown("● Background command \"x & <y>\" failed")
+    );
+    assert_eq!(told_row("typed"), None);
 }
 
 /// The row of a run's end is one row, live and reopened, whatever its name holds: a character
@@ -205,7 +223,8 @@ fn an_end_row_shows_the_same_live_and_reopened() {
     assert_eq!(end_row(&summary), shown);
     // workflow-browser-120x40.json, wb-r-continue: the reopened row keeps the run's time.
     let shown = format!("{shown} · 1m 5s");
-    assert_eq!(ended_row(&bash::notification(&notice)), Some(shown));
+    let told = told_row(&bash::notification(&notice));
+    assert_eq!(told, Some(Entry::Wrapped(shown)));
 }
 
 /// Ends that one Turn told together are a prompt of several blocks: a reopened Session shows
@@ -229,7 +248,7 @@ fn ends_told_together_are_each_a_row_in_a_reopened_session() {
         preview(&[prompt]),
         [
             Entry::Wrapped("● Dynamic workflow one completed".into()),
-            Entry::Row("● Background command two completed".into()),
+            Entry::Wrapped("● Background command two completed".into()),
             Entry::Submitted {
                 line: "typed".into(),
                 result: Vec::new()

@@ -1,0 +1,2519 @@
+{
+ "case": "reopened-call-kinds-120x100",
+ "family": "F05",
+ "status": "characterized",
+ "evidenceId": "5a1d7c38-3f0e-4b2b-9b4e-6d1f2f6f0c55",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+ "comparator": {
+  "product": "Claude Code",
+  "version": "2.1.337",
+  "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+ },
+ "summary": "The rows every kind of call leaves once its Turn ended, and those the same Session shows after it was opened again: they are the same, in the compact and in the detailed transcript, but for what reopenedDiffers lists. The loaded-* cases record the rows of the files a read attached, while their group is open and in each renderer.",
+ "conditions": [
+  "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root, on a drive other than the account's home",
+  "the scripts are answered by a mock Provider on 127.0.0.1; replies lists the calls and texts of each reply in order",
+  "the screen has 120 columns and 100 rows in the first five cases, so that one shows the whole transcript, and 40 rows in the loaded-* cases"
+ ],
+ "normalization": "{ws} is the workspace, {run} the folder of the run, {clock} a time of day, {t} and {g} a count of seconds, {rule} a horizontal rule, {right} the spaces before a label at the right edge, {blink} the two cells of a mark that blinks. The header, the composer and the spinner row are left out, and in shown the blank rows, the tips and the Turn before",
+ "cases": [
+  {
+   "case": "ran",
+   "about": "calls that run or that a rule, a hook or the tool refuses, over two Turns",
+   "replies": [
+    [
+     {
+      "tool": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate,CronList,CronDelete,Monitor,TaskStop,SendMessage"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Side task",
+       "prompt": "CHILD_ONE: say so.",
+       "subagent_type": "general-purpose",
+       "run_in_background": false
+      }
+     }
+    ],
+    [
+     {
+      "text": "KIND_AGENT."
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Later task",
+       "prompt": "CHILD_TWO: say so.",
+       "subagent_type": "general-purpose",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "KIND_LATER."
+     }
+    ],
+    [
+     {
+      "text": "KIND_LATER_TOLD."
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Side task",
+       "prompt": "CHILD_ONE: say so.",
+       "subagent_type": "no-such-agent",
+       "run_in_background": false
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "No prompt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "CronCreate",
+      "input": {
+       "cron": "23 14 2 3 *",
+       "prompt": "CRON_PING",
+       "recurring": false
+      }
+     }
+    ],
+    [
+     {
+      "tool": "CronList",
+      "input": {}
+     }
+    ],
+    [
+     {
+      "tool": "CronDelete",
+      "input": {
+       "id": "deadbeef"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Monitor",
+      "input": {
+       "description": "m",
+       "command": "sleep 60",
+       "timeout_ms": 90000
+      }
+     }
+    ],
+    [
+     {
+      "tool": "TaskStop",
+      "input": {
+       "task_id": "nothing9"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "SendMessage",
+      "input": {
+       "to": "nobody",
+       "summary": "hi",
+       "message": "Hello."
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "echo hookblocked",
+       "description": "Print hookblocked"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "rm denied.txt",
+       "description": "Remove a file"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "cat < secret.txt",
+       "description": "Print a secret"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\secret.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\child\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt",
+       "old_string": "absent",
+       "new_string": "x"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\new.txt",
+       "content": "new\n"
+      }
+     }
+    ],
+    [
+     {
+      "text": "KINDS_DONE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Do each kind.",
+    "",
+    "● Agent(Side task)",
+    "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+    "",
+    "● KIND_AGENT.",
+    "",
+    "✻ Waiting for 1 background agent to finish",
+    "",
+    "● Agent \"Side task\" finished · {t}s",
+    "",
+    "● Agent(Later task)",
+    "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+    "",
+    "● KIND_LATER.",
+    "",
+    "● Agent \"Later task\" finished · {t}s",
+    "",
+    "● KIND_LATER_TOLD.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Go on.",
+    "",
+    "● no-such-agent(Side task)",
+    "  ⎿  Error: Agent type 'no-such-agent' not found. Available agents: claude, claude-code-guide, Explore, general-purpose,",
+    "     Plan, statusline-setup",
+    "  ⎿  Invalid tool parameters",
+    "",
+    "● CronCreate(23 14 2 3 *: CRON_PING)",
+    "  ⎿  Scheduled 998fe2e2 (23 14 2 3 *, next run Tuesday, Mar 2, {clock})",
+    "",
+    "● CronList",
+    "  ⎿  998fe2e2 23 14 2 3 * (one-shot) [session-only], next run Tuesday, Mar 2, {clock}: CRON_PING",
+    "",
+    "● CronDelete(deadbeef)",
+    "  ⎿  Error: No scheduled job with id 'deadbeef'",
+    "",
+    "● Monitor(m)",
+    "  ⎿  Monitor started · task bbh0x845n · timeout 1m 30s",
+    "",
+    "● Stop Task",
+    "  ⎿  Error: No task found with ID: nothing9",
+    "  ⎿  Not sent — no agent named 'nobody' is reachable.",
+    "",
+    "  Read 2 files, did not run 2 other calls · 1 failed",
+    "  ⎿  $ echo hookblocked",
+    "  ⎿  3 actions not run · permission denied",
+    "",
+    "● Update(one.txt)",
+    "  ⎿  Couldn't edit file",
+    "",
+    "● Write(new.txt)",
+    "  ⎿  Wrote 1 line to new.txt",
+    "      1 new",
+    "",
+    "● KINDS_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And on.",
+    "",
+    "● ok",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock} · 1 monitor still running"
+   ],
+   "detail": [
+    "❯ Do each kind.",
+    "",
+    "● Agent(Side task)",
+    "  ⎿  Backgrounded agent",
+    "  ⎿  Prompt:",
+    "       CHILD_ONE: say so.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● KIND_AGENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Side task\" finished · {t}s",
+    "",
+    "● Agent(Later task)",
+    "  ⎿  Backgrounded agent",
+    "  ⎿  Prompt:",
+    "       CHILD_TWO: say so.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● KIND_LATER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Later task\" finished · {t}s",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● KIND_LATER_TOLD.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Go on.",
+    "",
+    "● no-such-agent(Side task)",
+    "  ⎿  Error: Agent type 'no-such-agent' not found. Available agents: claude, claude-code-guide, Explore, general-purpose,",
+    "     Plan, statusline-setup",
+    "  ⎿  Error: InputValidationError: Agent failed due to the following issue:",
+    "     The required parameter `prompt` is missing",
+    "",
+    "● CronCreate(23 14 2 3 *: CRON_PING)",
+    "  ⎿  Scheduled 998fe2e2 (23 14 2 3 *, next run Tuesday, Mar 2, {clock})",
+    "",
+    "● CronList",
+    "  ⎿  998fe2e2 23 14 2 3 * (one-shot) [session-only], next run Tuesday, Mar 2, {clock}: CRON_PING",
+    "",
+    "● CronDelete(deadbeef)",
+    "  ⎿  Error: No scheduled job with id 'deadbeef'",
+    "",
+    "● Monitor(m)",
+    "  ⎿  Monitor started · task bbh0x845n · timeout 1m 30s",
+    "",
+    "● Stop Task",
+    "  ⎿  Error: No task found with ID: nothing9",
+    "  ⎿  Not sent — no agent named 'nobody' is reachable.",
+    "",
+    "● Bash(echo hookblocked)",
+    "  ⎿  Error: PreToolUse:Bash hook error: [if grep -q hookblocked; then echo NO_HOOKED >&2; exit 2; fi; exit 0]: NO_HOOKED",
+    "",
+    "● Bash(rm denied.txt)",
+    "  ⎿  Error: Permission to use Bash with command rm denied.txt has been denied.",
+    "",
+    "● Bash(cat < secret.txt)",
+    "  ⎿  Error: Permission to use Bash with command cat < secret.txt has been denied.",
+    "",
+    "● Read({ws}\\secret.txt)",
+    "  ⎿  Error: File is in a directory that is denied by your permission settings.",
+    "",
+    "● Read({ws}\\child\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Update({ws}\\one.txt)",
+    "  ⎿  Error: String to replace not found in file.",
+    "     String: absent",
+    "",
+    "● Write({ws}\\new.txt)",
+    "  ⎿  Wrote 1 line to {ws}\\new.txt",
+    "      1 new",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● KINDS_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And on.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● ok",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock} · 1 monitor still running"
+   ],
+   "reopenedDiffers": [
+    {
+     "at": 7,
+     "live": [
+      "✻ Waiting for 1 background agent to finish"
+     ],
+     "reopened": [
+      "✻ {pastVerb} for {t}s · done {clock}"
+     ]
+    },
+    {
+     "at": 64,
+     "live": [
+      "✻ {pastVerb} for {t}s · done {clock} · 1 monitor still running"
+     ],
+     "reopened": [
+      "✻ {pastVerb} for {t}s · done {clock}",
+      "",
+      "● Background shell command didn't finish before the previous session ended"
+     ]
+    }
+   ],
+   "reopenedDetailDiffers": [
+    {
+     "at": 88,
+     "live": [
+      "✻ {pastVerb} for {t}s · done {clock} · 1 monitor still running"
+     ],
+     "reopened": [
+      "✻ {pastVerb} for {t}s · done {clock}",
+      "",
+      "● Background shell command didn't finish before the previous session ended"
+     ]
+    }
+   ],
+   "journal": [
+    {
+     "tool": "CronCreate",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "config",
+      "reasonType": "rule",
+      "ruleSource": "localSettings"
+     },
+     "toolUseResult": {
+      "id": "998fe2e2",
+      "humanSchedule": "23 14 2 3 *",
+      "recurring": false,
+      "durable": false,
+      "nextFireAt": 1803972180000
+     }
+    },
+    {
+     "tool": "CronList",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "config",
+      "reasonType": "rule",
+      "ruleSource": "localSettings"
+     },
+     "toolUseResult": {
+      "jobs": [
+       {
+        "id": "998fe2e2",
+        "cron": "23 14 2 3 *",
+        "humanSchedule": "23 14 2 3 *",
+        "prompt": "CRON_PING",
+        "durable": false,
+        "nextFireAt": 1803972180000
+       }
+      ]
+     }
+    },
+    {
+     "tool": "Monitor",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "config",
+      "reasonType": "rule",
+      "ruleSource": "localSettings"
+     },
+     "toolUseResult": {
+      "taskId": "bbh0x845n",
+      "timeoutMs": 90000,
+      "persistent": false
+     }
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "permission-rule",
+     "permissionDecision": {
+      "decision": "reject",
+      "source": "hook",
+      "reasonType": "hook",
+      "reasonCode": "hook:PreToolUse"
+     },
+     "toolUseResult": "Error: PreToolUse:Bash hook error: [if grep -q hookblocked; then echo NO_HOOKED >&2; exit 2; fi; exit 0]: NO_HOOKED\n"
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "permission-rule",
+     "permissionDecision": {
+      "decision": "reject",
+      "source": "config",
+      "reasonType": "subcommandResults",
+      "ruleSource": "localSettings",
+      "reasonCode": "rule:localSettings"
+     },
+     "toolUseResult": "Error: Permission to use Bash with command rm denied.txt has been denied."
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "permission-rule",
+     "permissionDecision": {
+      "decision": "reject",
+      "source": "config",
+      "reasonType": "subcommandResults",
+      "ruleSource": "localSettings",
+      "reasonCode": "rule:localSettings"
+     },
+     "toolUseResult": "Error: Permission to use Bash with command cat < secret.txt has been denied."
+    }
+   ]
+  },
+  {
+   "case": "asked",
+   "about": "calls that ask, each answered in another way",
+   "replies": [
+    [
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\new.txt",
+       "content": "new\nnote\n"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt",
+       "old_string": "alpha",
+       "new_string": "gamma"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "mkdir yeswords",
+       "description": "Make the folder yeswords"
+      }
+     }
+    ],
+    [
+     {
+      "text": "YES_WORDS."
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "mkdir nowords",
+       "description": "Make the folder nowords"
+      }
+     }
+    ],
+    [
+     {
+      "text": "NO_WORDS."
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "mkdir rejected",
+       "description": "Make the folder rejected"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "ping -n 30 127.0.0.1 >/dev/null; mkdir slow",
+       "description": "Make the folder slow"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which one?",
+         "header": "Choice",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Red",
+           "description": "The red one"
+          },
+          {
+           "label": "Blue",
+           "description": "The blue one"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    [
+     {
+      "text": "ASKED_DONE."
+     }
+    ],
+    [
+     {
+      "tool": "WebFetch",
+      "input": {
+       "url": "https://127.0.0.1:9/page.html",
+       "prompt": "What is it?"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "C:\\Windows\\win.ini"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "mkdir first",
+       "description": "Make the folder first"
+      }
+     },
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "mkdir second",
+       "description": "Make the folder second"
+      }
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Turn write.",
+    "",
+    "● Write(new.txt)",
+    "  ⎿  Rejected write to new.txt",
+    "      1 new",
+    "      2 note",
+    "",
+    "❯ Turn edit.",
+    "",
+    "● Update(one.txt)",
+    "  ⎿  Rejected update to one.txt",
+    "      1 -alpha",
+    "      1 +gamma",
+    "      2  beta",
+    "",
+    "❯ Turn yeswords.",
+    "",
+    "  Ran 1 shell command",
+    "",
+    "❯ and tell me",
+    "",
+    "● YES_WORDS.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn nowords.",
+    "",
+    "  Did not run 1 call",
+    "  ⎿  $ mkdir nowords",
+    "  ⎿  Not run · rejected",
+    "",
+    "● NO_WORDS.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn rejected.",
+    "",
+    "  Did not run 1 call",
+    "  ⎿  $ mkdir rejected",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn slow.",
+    "",
+    "  No result recorded for 1 call",
+    "  ⎿  $ ping -n 30 127.0.0.1 >/dev/null; mkdir slow",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn question.",
+    "",
+    "● Answered Claude's questions:",
+    "  ⎿  · Which one? → Red",
+    "",
+    "● ASKED_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn fetch.",
+    "",
+    "● Fetch(https://127.0.0.1:9/page.html)",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn outside.",
+    "",
+    "  Read 1 file",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn both.",
+    "",
+    "  Did not run 2 calls",
+    "  ⎿  $ mkdir first",
+    "  ⎿  Interrupted · What should Claude do instead?"
+   ],
+   "detail": [
+    "❯ Turn write.",
+    "",
+    "● Write({ws}\\new.txt)",
+    "  ⎿  Rejected write to {ws}\\new.txt",
+    "      1 new",
+    "      2 note",
+    "",
+    "❯ Turn edit.",
+    "",
+    "● Update({ws}\\one.txt)",
+    "  ⎿  Rejected update to {ws}\\one.txt",
+    "      1 -alpha",
+    "      1 +gamma",
+    "      2  beta",
+    "",
+    "❯ Turn yeswords.",
+    "",
+    "● Bash(mkdir yeswords)",
+    "  ⎿  Done",
+    "",
+    "❯ and tell me",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● YES_WORDS.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn nowords.",
+    "",
+    "● Bash(mkdir nowords)",
+    "  ⎿  Not run · rejected",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● NO_WORDS.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn rejected.",
+    "",
+    "● Bash(mkdir rejected)",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn slow.",
+    "",
+    "● Bash(ping -n 30 127.0.0.1 >/dev/null; mkdir slow)",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn question.",
+    "",
+    "● Answered Claude's questions:",
+    "  ⎿  · Which one? → Red",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● ASKED_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn fetch.",
+    "",
+    "● Fetch(url: \"https://127.0.0.1:9/page.html\", prompt: \"What is it?\")",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn outside.",
+    "",
+    "● Read(C:\\Windows\\win.ini)",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn both.",
+    "",
+    "● Bash(mkdir first)",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "● Bash(mkdir second)",
+    "  ⎿  Interrupted · What should Claude do instead?"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": [
+    {
+     "at": 74,
+     "live": [],
+     "reopened": [
+      "",
+      "{right}{clock} <synthetic>"
+     ]
+    }
+   ],
+   "journal": [
+    {
+     "tool": "Write",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Edit",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "user-rejected",
+     "permissionDecision": {
+      "decision": "reject",
+      "source": "user_reject",
+      "reasonCode": "unknown"
+     },
+     "userFeedback": "use another name",
+     "holdsPersonsWords": true,
+     "toolUseResult": "Error: The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nuse another name"
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "user-rejected",
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "AskUserQuestion",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "user_temporary",
+      "grantScope": "once",
+      "reasonCode": "unknown"
+     },
+     "toolUseResult": {
+      "questions": [
+       {
+        "question": "Which one?",
+        "header": "Choice",
+        "options": [
+         {
+          "label": "Red",
+          "description": "The red one"
+         },
+         {
+          "label": "Blue",
+          "description": "The blue one"
+         }
+        ],
+        "multiSelect": false
+       }
+      ],
+      "answers": {
+       "Which one?": "Red"
+      },
+      "annotations": {}
+     }
+    },
+    {
+     "tool": "WebFetch",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Read",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    }
+   ]
+  },
+  {
+   "case": "more",
+   "about": "web search, background agents, a declined question, a No with words before another No, a notebook's change refused",
+   "replies": [
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\child\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "MORE_READ."
+     }
+    ],
+    [
+     {
+      "tool": "WebSearch",
+      "input": {
+       "query": "QUERY_X"
+      }
+     }
+    ],
+    [
+     {
+      "text": "MORE_SEARCH."
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Task A",
+       "prompt": "CHILD_ONE: say so.",
+       "subagent_type": "general-purpose",
+       "run_in_background": true
+      }
+     },
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Task B",
+       "prompt": "CHILD_TWO: say so.",
+       "subagent_type": "general-purpose",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "MORE_AGENTS."
+     }
+    ],
+    [
+     {
+      "text": "MORE_TOLD."
+     }
+    ],
+    [
+     {
+      "text": "MORE_TOLD."
+     }
+    ],
+    [
+     {
+      "tool": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which one?",
+         "header": "Choice",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Red",
+           "description": "The red one"
+          },
+          {
+           "label": "Blue",
+           "description": "The blue one"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "mkdir one",
+       "description": "Make the folder one"
+      }
+     },
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "mkdir two",
+       "description": "Make the folder two"
+      }
+     }
+    ],
+    [
+     {
+      "text": "MORE_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "NotebookEdit",
+      "input": {
+       "notebook_path": "{run}\\ws\\nb.ipynb",
+       "cell_id": "c1",
+       "new_source": "print(2)"
+      }
+     }
+    ],
+    [
+     {
+      "text": "MORE_END."
+     }
+    ],
+    [
+     {
+      "text": "MORE_END."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Turn read.",
+    "",
+    "  Read 1 file",
+    "",
+    "● MORE_READ.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn search.",
+    "",
+    "● Web Search(\"QUERY_X\")",
+    "  ⎿  Did 1 search",
+    "",
+    "● MORE_SEARCH.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn agents.",
+    "",
+    "● 2 background agents launched (↓ to manage)",
+    "   ├ Task A",
+    "   └ Task B",
+    "",
+    "● MORE_AGENTS.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Task A\" finished · {t}s",
+    "",
+    "● Agent \"Task B\" finished · {t}s",
+    "",
+    "● MORE_TOLD.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn question.",
+    "",
+    "● MORE_TOLD.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn both.",
+    "",
+    "● Answered Claude's questions:",
+    "  ⎿  · Which one? → use another name",
+    "",
+    "  Did not run 2 calls",
+    "  ⎿  $ mkdir one",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn notebook.",
+    "",
+    "● MORE_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Turn read.",
+    "",
+    "● Read({ws}\\child\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● MORE_READ.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn search.",
+    "",
+    "● Web Search(\"QUERY_X\")",
+    "  ⎿  Did 1 search",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● MORE_SEARCH.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn agents.",
+    "",
+    "● Agent(Task A)",
+    "  ⎿  Backgrounded agent",
+    "  ⎿  Prompt:",
+    "       CHILD_ONE: say so.",
+    "",
+    "● Agent(Task B)",
+    "  ⎿  Backgrounded agent",
+    "  ⎿  Prompt:",
+    "       CHILD_TWO: say so.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● MORE_AGENTS.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Task A\" finished · {t}s",
+    "",
+    "● Agent \"Task B\" finished · {t}s",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● MORE_TOLD.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn question.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● MORE_TOLD.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn both.",
+    "",
+    "● Answered Claude's questions:",
+    "  ⎿  · Which one? → use another name",
+    "",
+    "● Bash(mkdir one)",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "● Bash(mkdir two)",
+    "  ⎿  Interrupted · What should Claude do instead?",
+    "",
+    "❯ Turn notebook.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● MORE_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": [],
+   "journal": [
+    {
+     "tool": "WebSearch",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "config",
+      "reasonType": "rule",
+      "ruleSource": "localSettings"
+     },
+     "toolUseResult": {
+      "query": "QUERY_X",
+      "results": [
+       {
+        "tool_use_id": "srvtoolu_1",
+        "content": [
+         {
+          "title": "A page",
+          "url": "https://example.invalid/a"
+         }
+        ]
+       },
+       "One page says so."
+      ],
+      "durationSeconds": 0.02387670000000071,
+      "searchCount": 1
+     }
+    },
+    {
+     "tool": "AskUserQuestion",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "user_temporary",
+      "grantScope": "once",
+      "reasonCode": "unknown"
+     },
+     "toolUseResult": {
+      "questions": [
+       {
+        "question": "Which one?",
+        "header": "Choice",
+        "options": [
+         {
+          "label": "Red",
+          "description": "The red one"
+         },
+         {
+          "label": "Blue",
+          "description": "The blue one"
+         }
+        ],
+        "multiSelect": false
+       }
+      ],
+      "answers": {
+       "Which one?": "use another name"
+      },
+      "annotations": {}
+     }
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Bash",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    }
+   ]
+  },
+  {
+   "case": "loaded",
+   "about": "files that reads attached",
+   "replies": [
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\child\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "LOADED_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\other\\file.txt"
+      }
+     },
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "LOADED_TWO."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\two.txt"
+      }
+     },
+     {
+      "tool": "AskUserQuestion",
+      "input": {
+       "questions": [
+        {
+         "question": "Which one?",
+         "header": "Choice",
+         "multiSelect": false,
+         "options": [
+          {
+           "label": "Red",
+           "description": "The red one"
+          },
+          {
+           "label": "Blue",
+           "description": "The blue one"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    [
+     {
+      "text": "LOADED_ASKED."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\three\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "LOADED_THREE."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\four\\file.txt"
+      }
+     },
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "echo four",
+       "description": "Print four"
+      }
+     },
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\new.txt",
+       "content": "new\n"
+      }
+     }
+    ],
+    [
+     {
+      "text": "LOADED_FOUR."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Turn one.",
+    "",
+    "  Read 1 file",
+    "  ⎿  Loaded child\\CLAUDE.md",
+    "",
+    "● LOADED_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn two.",
+    "",
+    "  Read 2 files",
+    "  ⎿  Loaded other\\CLAUDE.md",
+    "",
+    "● LOADED_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn question.",
+    "",
+    "  Read 1 file",
+    "",
+    "● Answered Claude's questions:",
+    "  ⎿  · Which one? → Red",
+    "",
+    "● LOADED_ASKED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn three.",
+    "",
+    "  Read 2 files",
+    "  ⎿  Loaded three\\CLAUDE.md",
+    "",
+    "● LOADED_THREE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn four.",
+    "",
+    "  Read 1 file, ran 1 shell command",
+    "",
+    "● Write(new.txt)",
+    "  ⎿  Wrote 1 line to new.txt",
+    "      1 new",
+    "  ⎿  Loaded four\\CLAUDE.md",
+    "",
+    "● LOADED_FOUR.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Turn one.",
+    "",
+    "● Read({ws}\\child\\file.txt)",
+    "  ⎿  Read 1 line",
+    "  ⎿  Loaded child\\CLAUDE.md",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● LOADED_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn two.",
+    "",
+    "● Read({ws}\\other\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Read({ws}\\one.txt)",
+    "  ⎿  Read 2 lines",
+    "  ⎿  Loaded other\\CLAUDE.md",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● LOADED_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn question.",
+    "",
+    "● Read({ws}\\two.txt)",
+    "  ⎿  Read 2 lines",
+    "",
+    "● Answered Claude's questions:",
+    "  ⎿  · Which one? → Red",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● LOADED_ASKED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn three.",
+    "",
+    "● Read({ws}\\three\\file.txt)",
+    "  ⎿  Read 1 line",
+    "  ⎿  Loaded three\\CLAUDE.md",
+    "",
+    "● Read({ws}\\one.txt)",
+    "  ⎿  Read 2 lines",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● LOADED_THREE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn four.",
+    "",
+    "● Read({ws}\\four\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Bash(echo four)",
+    "  ⎿  four",
+    "",
+    "● Write({ws}\\new.txt)",
+    "  ⎿  Wrote 1 line to {ws}\\new.txt",
+    "      1 new",
+    "  ⎿  Loaded four\\CLAUDE.md",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● LOADED_FOUR.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": [],
+   "journal": [
+    {
+     "tool": "AskUserQuestion",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "user_temporary",
+      "grantScope": "once",
+      "reasonCode": "unknown"
+     },
+     "toolUseResult": {
+      "questions": [
+       {
+        "question": "Which one?",
+        "header": "Choice",
+        "options": [
+         {
+          "label": "Red",
+          "description": "The red one"
+         },
+         {
+          "label": "Blue",
+          "description": "The blue one"
+         }
+        ],
+        "multiSelect": false
+       }
+      ],
+      "answers": {
+       "Which one?": "Red"
+      },
+      "annotations": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "told",
+   "about": "what the Session is told after a Turn: the ends of two background commands, a monitor's events and its end, the end of a background agent",
+   "replies": [
+    [
+     {
+      "tool": "ToolSearch",
+      "input": {
+       "query": "select:Monitor"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "sleep 4; echo over",
+       "description": "Wait <a> & go",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_START."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_COMMAND."
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "sleep 4; exit 3",
+       "description": "Fail & stop",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_FAILING."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_FAILED."
+     }
+    ],
+    [
+     {
+      "tool": "Monitor",
+      "input": {
+       "description": "watch <b> & c",
+       "timeout_ms": 90000,
+       "command": "sleep 4; echo MON_1 '&' '<x>'; sleep 5; echo MON_2; sleep 5"
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_WATCH."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_EVENT."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_EVENT."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_OVER."
+     }
+    ],
+    [
+     {
+      "tool": "Agent",
+      "input": {
+       "description": "Later <task> & more",
+       "prompt": "CHILD_TWO: say so.",
+       "subagent_type": "general-purpose",
+       "run_in_background": true
+      }
+     }
+    ],
+    [
+     {
+      "text": "TOLD_AGENT."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_AGENT_OVER."
+     }
+    ],
+    [
+     {
+      "text": "TOLD_MORE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Turn one.",
+    "",
+    "  Ran 1 shell command",
+    "",
+    "● TOLD_START.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Wait <a> & go\" completed (exit code 0)",
+    "",
+    "● TOLD_COMMAND.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn two.",
+    "",
+    "  Ran 1 shell command",
+    "",
+    "● TOLD_FAILING.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn three.",
+    "",
+    "● TOLD_FAILED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Fail & stop\" failed with exit code 3",
+    "",
+    "● Monitor(watch <b> & c)",
+    "  ⎿  Monitor started · task blea8cqdw · timeout 1m 30s",
+    "",
+    "● TOLD_WATCH.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: MON_1 & <x> · watch <b> & c",
+    "",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: MON_2 · watch <b> & c",
+    "",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor \"watch <b> & c\" stream ended",
+    "",
+    "● TOLD_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn four.",
+    "",
+    "● Agent(Later <task> & more)",
+    "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+    "",
+    "● TOLD_AGENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Later <task> & more\" finished · {t}s",
+    "",
+    "● TOLD_AGENT_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Turn one.",
+    "",
+    "● Bash(sleep 4; echo over)",
+    "  ⎿  Running in the background (↓ to manage)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_START.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Wait <a> & go\" completed (exit code 0)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_COMMAND.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn two.",
+    "",
+    "● Bash(sleep 4; exit 3)",
+    "  ⎿  Running in the background (↓ to manage)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_FAILING.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn three.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_FAILED.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Background command \"Fail & stop\" failed with exit code 3",
+    "",
+    "● Monitor(watch <b> & c)",
+    "  ⎿  Monitor started · task blea8cqdw · timeout 1m 30s",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_WATCH.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: \"watch <b> & c\"",
+    "  MON_1 & <x>",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor event: \"watch <b> & c\"",
+    "  MON_2",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_EVENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Monitor \"watch <b> & c\" stream ended",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn four.",
+    "",
+    "● Agent(Later <task> & more)",
+    "  ⎿  Backgrounded agent",
+    "  ⎿  Prompt:",
+    "       CHILD_TWO: say so.",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_AGENT.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "● Agent \"Later <task> & more\" finished · {t}s",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● TOLD_AGENT_OVER.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": [],
+   "journal": [
+    {
+     "tool": "Monitor",
+     "permissionDecision": {
+      "decision": "accept",
+      "source": "config",
+      "reasonType": "rule",
+      "ruleSource": "localSettings"
+     },
+     "toolUseResult": {
+      "taskId": "blea8cqdw",
+      "timeoutMs": 90000,
+      "persistent": false
+     }
+    }
+   ]
+  },
+  {
+   "case": "loaded-full",
+   "about": "a read that attached a file, a second reply's read; then a read and a command in one reply; while it runs",
+   "replies": [
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\three\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\four\\file.txt"
+      }
+     },
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "ping -n 4 127.0.0.1 >/dev/null; echo four",
+       "description": "Print the word four"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_TWO."
+     }
+    ],
+    [
+     {
+      "text": "OPEN_MORE."
+     }
+    ]
+   ],
+   "shown": [
+    [
+     "❯ Read them."
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading 1 file…"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading 1 file…",
+     "  ⎿  three\\file.txt"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading three\\file.txt",
+     "  ⎿  three\\file.txt",
+     "  ⎿  Loaded three\\CLAUDE.md"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading one.txt",
+     "  ⎿  one.txt",
+     "  ⎿  Loaded three\\CLAUDE.md"
+    ],
+    [
+     "❯ Read them.",
+     "  Read 2 files",
+     "  ⎿  Loaded three\\CLAUDE.md",
+     "● OPEN_ONE."
+    ],
+    [
+     "❯ Read them.",
+     "  Read 2 files",
+     "  ⎿  Loaded three\\CLAUDE.md",
+     "● OPEN_ONE.",
+     "✻ {pastVerb} for {t}s · done {clock}"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Reading 1 file, running 1 shell command…",
+     "  ⎿  four\\file.txt"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Reading 1 file, running 1 shell command…",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Printing the word four",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Printing the word four · {t}s",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Printing the word four · {t}s",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four ({t}s)",
+     "     (ctrl+b to run in background)"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Printing the word four",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four",
+     "  ⎿  Loaded four\\CLAUDE.md"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file, ran 1 shell command",
+     "  ⎿  Loaded four\\CLAUDE.md",
+     "● OPEN_TWO."
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file, ran 1 shell command",
+     "  ⎿  Loaded four\\CLAUDE.md",
+     "● OPEN_TWO.",
+     "✻ {pastVerb} for {t}s · done {clock}"
+    ]
+   ],
+   "ended": [
+    "❯ Read them.",
+    "",
+    "  Read 2 files",
+    "  ⎿  Loaded three\\CLAUDE.md",
+    "",
+    "● OPEN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And run.",
+    "",
+    "  Read 1 file, ran 1 shell command",
+    "  ⎿  Loaded four\\CLAUDE.md",
+    "",
+    "● OPEN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Read them.",
+    "",
+    "● Read({ws}\\three\\file.txt)",
+    "  ⎿  Read 1 line",
+    "  ⎿  Loaded three\\CLAUDE.md",
+    "",
+    "● Read({ws}\\one.txt)",
+    "  ⎿  Read 2 lines",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● OPEN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And run.",
+    "",
+    "● Read({ws}\\four\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+    "  ⎿  four",
+    "  ⎿  Loaded four\\CLAUDE.md",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● OPEN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": []
+  },
+  {
+   "case": "loaded-classic",
+   "about": "loaded-full with the classic renderer (tui: default)",
+   "replies": [
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\three\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\four\\file.txt"
+      }
+     },
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "ping -n 4 127.0.0.1 >/dev/null; echo four",
+       "description": "Print the word four"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_TWO."
+     }
+    ],
+    [
+     {
+      "text": "OPEN_MORE."
+     }
+    ]
+   ],
+   "shown": [
+    [
+     "❯ Read them.",
+     "{blink}Reading 1 file… (ctrl+o to expand)",
+     "  ⎿  three\\file.txt"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading 1 file… (ctrl+o to expand)",
+     "  ⎿  three\\file.txt",
+     "  ⎿  Loaded three\\CLAUDE.md"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading 2 files… (ctrl+o to expand)",
+     "  ⎿  one.txt",
+     "  ⎿  Loaded three\\CLAUDE.md"
+    ],
+    [
+     "❯ Read them.",
+     "  Read 2 files (ctrl+o to expand)",
+     "  ⎿  Loaded three\\CLAUDE.md",
+     "● OPEN_ONE."
+    ],
+    [
+     "❯ Read them.",
+     "  Read 2 files (ctrl+o to expand)",
+     "  ⎿  Loaded three\\CLAUDE.md",
+     "● OPEN_ONE.",
+     "✻ {pastVerb} for {t}s · done {clock}"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Reading 1 file… (ctrl+o to expand)",
+     "  ⎿  four\\file.txt"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Reading 1 file… (ctrl+o to expand)",
+     "  ⎿  four\\file.txt",
+     "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  Running…"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Reading 1 file… (ctrl+o to expand)",
+     "  ⎿  four\\file.txt",
+     "  Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  Running…"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "  Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  Running…"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  Running…"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "  Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  Running…"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  Running…"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "  Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  Running…"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  four",
+     "  ⎿  Loaded four\\CLAUDE.md"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  four",
+     "  ⎿  Loaded four\\CLAUDE.md",
+     "● OPEN_TWO."
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file (ctrl+o to expand)",
+     "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "  ⎿  four",
+     "  ⎿  Loaded four\\CLAUDE.md",
+     "● OPEN_TWO.",
+     "✻ {pastVerb} for {t}s · done {clock}"
+    ]
+   ],
+   "ended": [
+    "❯ Read them.",
+    "",
+    "  Read 2 files (ctrl+o to expand)",
+    "  ⎿  Loaded three\\CLAUDE.md",
+    "",
+    "● OPEN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And run.",
+    "",
+    "  Read 1 file (ctrl+o to expand)",
+    "",
+    "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+    "  ⎿  four",
+    "  ⎿  Loaded four\\CLAUDE.md",
+    "",
+    "● OPEN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Read them.",
+    "",
+    "● Read({ws}\\three\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Read({ws}\\one.txt)",
+    "  ⎿  Read 2 lines",
+    "  ⎿  Loaded three\\CLAUDE.md",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● OPEN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And run.",
+    "",
+    "● Read({ws}\\four\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+    "  ⎿  four",
+    "  ⎿  Loaded four\\CLAUDE.md",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● OPEN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": []
+  },
+  {
+   "case": "loaded-focus",
+   "about": "loaded-full with viewMode focus",
+   "replies": [
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\three\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\four\\file.txt"
+      }
+     },
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "ping -n 4 127.0.0.1 >/dev/null; echo four",
+       "description": "Print the word four"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_TWO."
+     }
+    ],
+    [
+     {
+      "text": "OPEN_MORE."
+     }
+    ]
+   ],
+   "shown": [
+    [
+     "❯ Read them."
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading 1 file…"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading 1 file…",
+     "  ⎿  three\\file.txt"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading three\\file.txt",
+     "  ⎿  three\\file.txt"
+    ],
+    [
+     "❯ Read them.",
+     "{blink}Reading one.txt",
+     "  ⎿  one.txt"
+    ],
+    [
+     "❯ Read them.",
+     "  Read 2 files",
+     "● OPEN_ONE.",
+     "✻ {pastVerb} for {t}s · done {clock}"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Reading 1 file, running 1 shell command…",
+     "  ⎿  four\\file.txt"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Reading 1 file, running 1 shell command…",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Printing the word four",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Printing the word four",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four",
+     "     (ctrl+b to run in background)"
+    ],
+    [
+     "❯ And run.",
+     "{blink}Printing the word four",
+     "  ⎿  $ ping -n 4 127.0.0.1 >/dev/null; echo four"
+    ],
+    [
+     "❯ And run.",
+     "  Read 1 file, ran 1 shell command",
+     "● OPEN_TWO.",
+     "✻ {pastVerb} for {t}s · done {clock}"
+    ]
+   ],
+   "ended": [
+    "❯ Read them.",
+    "",
+    "  Read 2 files",
+    "",
+    "● OPEN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And run.",
+    "",
+    "  Read 1 file, ran 1 shell command",
+    "",
+    "● OPEN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Read them.",
+    "",
+    "● Read({ws}\\three\\file.txt)",
+    "  ⎿  Read 1 line",
+    "  ⎿  Loaded three\\CLAUDE.md",
+    "",
+    "● Read({ws}\\one.txt)",
+    "  ⎿  Read 2 lines",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● OPEN_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ And run.",
+    "",
+    "● Read({ws}\\four\\file.txt)",
+    "  ⎿  Read 1 line",
+    "",
+    "● Bash(ping -n 4 127.0.0.1 >/dev/null; echo four)",
+    "  ⎿  four",
+    "  ⎿  Loaded four\\CLAUDE.md",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● OPEN_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": []
+  },
+  {
+   "case": "loaded-reader",
+   "about": "loaded-full with --ax-screen-reader",
+   "replies": [
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\three\\file.txt"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\one.txt"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Read",
+      "input": {
+       "file_path": "{run}\\ws\\four\\file.txt"
+      }
+     },
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "ping -n 4 127.0.0.1 >/dev/null; echo four",
+       "description": "Print the word four"
+      }
+     }
+    ],
+    [
+     {
+      "text": "OPEN_TWO."
+     }
+    ],
+    [
+     {
+      "text": "OPEN_MORE."
+     }
+    ]
+   ],
+   "shown": [
+    [
+     "you: Read them."
+    ],
+    [
+     "you: Read them.",
+     "tool: Reading 1 file… (ctrl+o to expand)"
+    ],
+    [
+     "you: Read them.",
+     "tool: Reading 1 file… (ctrl+o to expand)",
+     "three\\file.txt"
+    ],
+    [
+     "you: Read them.",
+     "tool: Reading 1 file… (ctrl+o to expand)",
+     "three\\file.txt",
+     "Loaded three\\CLAUDE.md"
+    ],
+    [
+     "you: Read them.",
+     "tool: Reading 2 files… (ctrl+o to expand)",
+     "one.txt",
+     "Loaded three\\CLAUDE.md"
+    ],
+    [
+     "you: Read them.",
+     "Read 2 files (ctrl+o to expand)",
+     "Loaded three\\CLAUDE.md",
+     "claude: OPEN_ONE."
+    ],
+    [
+     "you: Read them.",
+     "Read 2 files (ctrl+o to expand)",
+     "Loaded three\\CLAUDE.md",
+     "claude: OPEN_ONE.",
+     "{pastVerb} for {t}s · done {clock}"
+    ],
+    [
+     "you: And run."
+    ],
+    [
+     "you: And run.",
+     "tool: Reading 1 file… (ctrl+o to expand)"
+    ],
+    [
+     "you: And run.",
+     "tool: Reading 1 file… (ctrl+o to expand)",
+     "four\\file.txt"
+    ],
+    [
+     "you: And run.",
+     "tool: Reading 1 file… (ctrl+o to expand)",
+     "four\\file.txt",
+     "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "Running…"
+    ],
+    [
+     "you: And run.",
+     "Read 1 file (ctrl+o to expand)",
+     "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "Running…"
+    ],
+    [
+     "you: And run.",
+     "Read 1 file (ctrl+o to expand)",
+     "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "Waiting…"
+    ],
+    [
+     "you: And run.",
+     "Read 1 file (ctrl+o to expand)",
+     "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "four",
+     "Loaded four\\CLAUDE.md"
+    ],
+    [
+     "you: And run.",
+     "Read 1 file (ctrl+o to expand)",
+     "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "four",
+     "Loaded four\\CLAUDE.md",
+     "claude: OPEN_TWO."
+    ],
+    [
+     "you: And run.",
+     "Read 1 file (ctrl+o to expand)",
+     "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+     "four",
+     "Loaded four\\CLAUDE.md",
+     "claude: OPEN_TWO.",
+     "{pastVerb} for {t}s · done {clock}"
+    ]
+   ],
+   "ended": [
+    "you: Read them.",
+    "Read 2 files (ctrl+o to expand)",
+    "Loaded three\\CLAUDE.md",
+    "claude: OPEN_ONE.",
+    "{pastVerb} for {t}s · done {clock}",
+    "you: And run.",
+    "Read 1 file (ctrl+o to expand)",
+    "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+    "four",
+    "Loaded four\\CLAUDE.md",
+    "claude: OPEN_TWO.",
+    "{pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "you: Read them.",
+    "tool: Read({ws}\\three\\file.txt)",
+    "Read 1 line",
+    "tool: Read({ws}\\one.txt)",
+    "Read 2 lines",
+    "Loaded three\\CLAUDE.md",
+    "{clock} claude-opus-5-5",
+    "claude: OPEN_ONE.",
+    "{pastVerb} for {t}s · done {clock}",
+    "you: And run.",
+    "tool: Read({ws}\\four\\file.txt)",
+    "Read 1 line",
+    "tool: Bash (ping -n 4 127.0.0.1 >/dev/null; echo four)",
+    "four",
+    "Loaded four\\CLAUDE.md",
+    "{clock} claude-opus-5-5",
+    "claude: OPEN_TWO.",
+    "{pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": []
+  }
+ ]
+}

@@ -771,7 +771,7 @@ fn preview_rows(
         .records
         .split_inclusive(|r| matches!(r, Record::TurnEnded { .. }))
     {
-        for entry in conversation::preview(turn) {
+        for entry in conversation::previewed(turn, &saved.results) {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_))
                 || matches!(&entry, Entry::Group(members) if grouped::silent(members))
             {

@@ -498,21 +498,12 @@ fn the_exit_dialog_lists_a_moved_call() {
     let recording = case("exit-stop");
     let mut boot = Boot::default();
     let mut moved = moving(&mut boot, "exit", "none", one_call());
+    exit_kinds::keep(&mut moved.shell, &moved.dir);
     moved.shell.prompt("Run the slow tool.");
     moved.shell.key(Key::CtrlC);
     moved.shell.key(Key::CtrlC);
+    let want = exit_kinds::question(&recorded(&recording, "asked"));
+    assert!(want.iter().any(|row| row.starts_with("  MCP task · ")));
     let screen = moved.shell.screen();
-    let asked = recorded(&recording, "asked");
-    let want = |part: &str| {
-        asked
-            .iter()
-            .find(|(_, row)| row.contains(part))
-            .unwrap()
-            .1
-            .clone()
-    };
-    for part in ["Background work", "will stop when you exit", "MCP task · "] {
-        let row = want(part);
-        assert!(screen.contains(&row), "{part}: {screen:#?}");
-    }
+    assert_eq!(screen[HEIGHT - want.len()..], want);
 }

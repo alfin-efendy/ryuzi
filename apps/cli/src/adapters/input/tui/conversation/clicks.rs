@@ -57,6 +57,60 @@ impl Conversation {
         }
     }
 
+    /// When the open prompt, or the dialog with options to click, appeared; none before its first
+    /// frame. One that waits for a frame of its turned plan or of its moved focus has appeared.
+    pub fn appeared(&self) -> Option<Instant> {
+        let drawn = match &self.panel {
+            Some(Panel::Permission(prompt)) => prompt.drawn,
+            Some(Panel::Collect(dialog)) => dialog.drawn,
+            Some(Panel::Plan(dialog)) => dialog.first_frame.is_some() && !dialog.covered,
+            _ => {
+                let dialog = self.command_dialog()?;
+                return (self.dialog_shown)
+                    .filter(|&(shown, _)| shown == dialog)
+                    .map(|(_, at)| at);
+            }
+        };
+        self.prompt_appeared.filter(|_| drawn)
+    }
+
+    /// When the open prompt or dialog appeared, if its options take the pointer at `read`: not
+    /// before that, nor while they are disabled, as those of the question that trusts a directory
+    /// are at first (chunk-5evxgd5d.js `Ts`), nor when the screen shows too little of it to take
+    /// a click.
+    pub fn takes_pointer(&self, read: Instant) -> Option<Instant> {
+        let appeared = self.appeared()?;
+        let disabled = match &self.panel {
+            Some(Panel::Permissions { panel, .. }) => match panel.settle() {
+                (disabled, Clicked::Nothing) => disabled,
+                _ => Duration::ZERO,
+            },
+            _ => Duration::ZERO,
+        };
+        let cut = self.unread_plan() || self.history_frame() == Some(PromptFrame::Clipped);
+        let since = read.checked_duration_since(appeared)?;
+        (since >= disabled && !cut).then_some(appeared)
+    }
+
+    /// Whether the open plan prompt shows no line of its plan.
+    fn unread_plan(&self) -> bool {
+        matches!(&self.panel, Some(Panel::Plan(dialog)) if !dialog.visible.get())
+    }
+
+    /// Whether the options of the open question take no pointer, "Submit" among them.
+    pub fn options_rest(&self) -> bool {
+        matches!(&self.panel, Some(Panel::Collect(dialog)) if dialog.on_chat())
+    }
+
+    pub fn is_submit(&self, option: usize) -> bool {
+        matches!(&self.panel, Some(Panel::Collect(dialog)) if dialog.is_submit(option))
+    }
+
+    /// Whether `option` is a permission prompt's choice that Tab made an input.
+    pub fn is_input(&self, option: usize) -> bool {
+        matches!(&self.panel, Some(Panel::Permission(prompt)) if prompt.input(option).is_some())
+    }
+
     /// The cells of the options of the open panel, as its rows draw them on a screen `width`
     /// columns wide and `height` rows high.
     pub(in super::super) fn options(&self, width: usize, height: usize) -> Options {
@@ -86,7 +140,7 @@ impl Conversation {
                 panel.rows_in(width, self.host(), &mut options);
             }
             Some(Panel::BackgroundExit(dialog)) => {
-                dialog.rows_in(width, &mut options);
+                dialog.rows_in(width, height, &mut options);
             }
             Some(Panel::WorktreeExit(dialog)) => {
                 dialog.rows_in(width, &mut options);
@@ -115,21 +169,13 @@ impl Conversation {
         composer: &mut super::super::Composer,
         transcript: &mut Vec<Entry>,
     ) -> Clicked {
-        let dialog = self.command_dialog();
-        let appeared = match dialog {
-            Some(dialog) => (self.dialog_shown)
-                .filter(|&(shown, _)| shown == dialog)
-                .map(|(_, at)| at),
-            // Only a prompt has options outside a command's dialog.
-            None if matches!(
-                self.panel,
-                Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
-            ) =>
-            {
-                self.prompt_appeared
-            }
-            None => return Clicked::Nothing,
-        };
+        let prompt = matches!(
+            self.panel,
+            Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
+        );
+        if !prompt && !self.takes_clicks() || self.options_rest() {
+            return Clicked::Nothing;
+        }
         let Some(option) = self.options(width, height).at(cell) else {
             return Clicked::Nothing;
         };
@@ -138,10 +184,9 @@ impl Conversation {
             _ => (SETTLE, Clicked::Stray),
         };
         let settled = read
-            .zip(appeared)
+            .zip(self.appeared())
             .is_some_and(|(read, appeared)| read.saturating_duration_since(appeared) >= settle);
-        let unread = matches!(&self.panel, Some(Panel::Plan(dialog)) if !dialog.visible.get());
-        if self.undrawn_prompt() || !settled || unread {
+        if self.undrawn_prompt() || !settled || self.unread_plan() {
             return dropped;
         }
         match &mut self.panel {

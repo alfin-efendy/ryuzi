@@ -7,6 +7,32 @@ use crate::domain::action::Content;
 use crate::domain::journal::{PlanDecision, PlanReview};
 use crate::domain::permission::Source;
 
+/// The toolUseResult of a call the user refused or stopped.
+pub(super) const REJECTED_USE: &str = "User rejected tool use";
+
+/// The name of the settings a rule came from.
+fn rule_source(source: Source) -> &'static str {
+    match source {
+        Source::User => "userSettings",
+        Source::Project => "projectSettings",
+        Source::Local => "localSettings",
+        Source::CliArg => "cliArg",
+        Source::Session => "session",
+    }
+}
+
+/// The settings [`rule_source`] names `name`.
+pub(super) fn rule_source_from(name: &str) -> Option<Source> {
+    let sources = [
+        Source::User,
+        Source::Project,
+        Source::Local,
+        Source::CliArg,
+        Source::Session,
+    ];
+    (sources.into_iter()).find(|source| rule_source(*source) == name)
+}
+
 fn skill_decision(decision: SkillDecision) -> Value {
     match decision {
         SkillDecision::Config => json!({"decision":"accept","source":"config"}),
@@ -16,15 +42,13 @@ fn skill_decision(decision: SkillDecision) -> Value {
         SkillDecision::Saved => {
             json!({"decision":"accept","source":"user_permanent","reasonCode":"unknown"})
         }
-        SkillDecision::Rule(source) => {
-            let (source, rule) = match source {
-                Source::User => ("user_permanent", "userSettings"),
-                Source::Project => ("user_permanent", "projectSettings"),
-                Source::Local => ("user_permanent", "localSettings"),
-                Source::CliArg => ("user_temporary", "cliArg"),
-                Source::Session => ("user_temporary", "session"),
+        SkillDecision::Rule(rule) => {
+            let source = match rule {
+                Source::User | Source::Project | Source::Local => "user_permanent",
+                Source::CliArg | Source::Session => "user_temporary",
             };
-            json!({"decision":"accept","source":source,"reasonType":"rule","ruleSource":rule})
+            json!({"decision":"accept","source":source,"reasonType":"rule",
+                "ruleSource":rule_source(rule)})
         }
     }
 }
@@ -43,6 +67,11 @@ pub(super) fn encode_tool(
         object.insert("sourceToolUseID".into(), json!(id));
         return;
     }
+    if let ToolRecord::Words(id) = detail {
+        object.insert("holdsPersonsWords".into(), json!(true));
+        object.insert("sourceToolUseID".into(), json!(id));
+        return;
+    }
     let [Content::ToolResult(result)] = blocks else {
         return;
     };
@@ -55,10 +84,13 @@ pub(super) fn encode_tool(
     }
     object.insert("sourceToolAssistantUUID".into(), json!(assistant));
     let value = match detail {
-        ToolRecord::RejectedWrite => {
+        // fixtures/terminal/reopened-call-kinds-120x100.json, asked, journal.
+        ToolRecord::Rejected | ToolRecord::Stopped => {
             object.insert("toolDenialKind".into(), json!("user-rejected"));
-            object.insert("toolDenialBeforeRun".into(), json!(true));
-            json!("User rejected tool use")
+            if matches!(detail, ToolRecord::Rejected) {
+                object.insert("toolDenialBeforeRun".into(), json!(true));
+            }
+            json!(REJECTED_USE)
         }
         ToolRecord::Bash {
             source,
@@ -111,7 +143,7 @@ pub(super) fn encode_tool(
             json!(format!("Error: {}", result.content))
         }
         ToolRecord::Unknown => json!(format!("Error: {}", result.content)),
-        ToolRecord::Stop(value) | ToolRecord::Background(value) | ToolRecord::Sent(value) => value,
+        ToolRecord::Stop(value) | ToolRecord::Used(value) => value,
         ToolRecord::Denied => {
             object.insert("toolDenialKind".into(), json!("user-rejected"));
             object.insert(
@@ -130,7 +162,7 @@ pub(super) fn encode_tool(
             );
             json!(format!("Error: {}", result.content))
         }
-        ToolRecord::Body(_) | ToolRecord::Refused(_) => unreachable!(),
+        ToolRecord::Body(_) | ToolRecord::Words(_) | ToolRecord::Refused(_) => unreachable!(),
     };
     object.insert("toolUseResult".into(), value);
 }
@@ -141,7 +173,8 @@ pub(super) fn encode_tool(
 /// extensions/pretooluse-allow-protected-inside-print.json, -outside-print.json and
 /// pretooluse-allow-outside-print.json (hc-out-p) for the safety check;
 /// extensions/user-tool-hook-inputs-and-matchers-print.json (hk-pre-block, hk-pre-json-deny) for a
-/// hook's block; pretooluse-allow-reach-print.json (ha-two-hooks-b) for a hook's ask.
+/// hook's block; pretooluse-allow-reach-print.json (ha-two-hooks-b) for a hook's ask;
+/// terminal/reopened-call-kinds-120x100.json (journal) for a redirection a rule denies.
 fn refusal_members(refused: Refused) -> (&'static str, Value) {
     match refused {
         Refused::Unanswered => (
@@ -161,6 +194,14 @@ fn refusal_members(refused: Refused) -> (&'static str, Value) {
             "user-rejected",
             json!({"decision":"reject","source":"config","reasonCode":"hook:PreToolUse"}),
         ),
+        Refused::Redirection(source) => {
+            let source = rule_source(source);
+            (
+                "permission-rule",
+                json!({"decision":"reject","source":"config","reasonType":"subcommandResults",
+                    "ruleSource":source,"reasonCode":format!("rule:{source}")}),
+            )
+        }
     }
 }
 
@@ -204,7 +245,7 @@ pub(super) fn encode_review(
                 object.insert("userFeedback".into(), json!(words));
                 object.insert("holdsPersonsWords".into(), json!(true));
             } else {
-                object.insert("toolUseResult".into(), json!("User rejected tool use"));
+                object.insert("toolUseResult".into(), json!(REJECTED_USE));
                 object.insert("toolDenialBeforeRun".into(), json!(true));
             }
         }
@@ -271,7 +312,7 @@ mod tests {
             for record in &written {
                 match (&object, record == &result) {
                     (Some(used), true) => journal
-                        .append_tool(record, ToolRecord::Background(used.clone()))
+                        .append_tool(record, ToolRecord::Used(used.clone()))
                         .unwrap(),
                     _ => journal.append(record).unwrap(),
                 }
@@ -302,6 +343,78 @@ mod tests {
             assert_eq!(kept(&forked.location), object, "{id}");
             let (_, reopened) = store.open(&forked).unwrap();
             assert_eq!(reopened.records[..written.len()], written, "{id}");
+        }
+    }
+
+    /// What a transcript made from the records needs of a call beside its result's text comes back
+    /// as it was given ([`ToolRecord::kept`]): reopened, forked, rewound and read as an agent's view
+    /// reads it. The words of a Yes, and the images of an answer, stand beside the call they were
+    /// given to.
+    #[test]
+    fn what_the_journal_keeps_of_a_result_comes_back() {
+        let kinds = || {
+            vec![
+                ToolRecord::Rejected,
+                ToolRecord::Stopped,
+                ToolRecord::Refused(Refused::HookBlocked),
+                ToolRecord::Refused(Refused::Redirection(Source::Project)),
+                ToolRecord::Used(json!({"query":"q","searchCount":2})),
+                ToolRecord::Used(json!("Error: the job is gone")),
+                ToolRecord::Refused(Refused::SafetyCheck),
+            ]
+        };
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "p::m".into(),
+        };
+        let said = Content::Text("and then tell me".into());
+        let scratch = Scratch::new("kept-results");
+        let store = mode_store(&scratch);
+        let mut journal = store.create("kept");
+        let mut expected = crate::domain::journal::KeptResults::new();
+        for (turn, text) in ["First.", "Second."].into_iter().enumerate() {
+            journal.append(&submit(text)).unwrap();
+            for (at, detail) in kinds().into_iter().enumerate() {
+                let id = format!("t{turn}{at}");
+                let call = Content::ToolUse(ToolUse {
+                    id: id.clone(),
+                    name: "Bash".into(),
+                    input: Map::new(),
+                });
+                (journal.append(&Record::Message(Message::AssistantBlocks(vec![call])))).unwrap();
+                let result = Content::ToolResult(ToolResult::ran(&id, "Said.", None));
+                let result = Record::Message(Message::UserBlocks(vec![result]));
+                let kept = detail.kept();
+                journal.append_tool(&result, detail).unwrap();
+                if kept != Default::default() {
+                    expected.insert(id, kept);
+                }
+            }
+            let id = format!("t{turn}4");
+            let words = Record::Message(Message::UserBlocks(vec![said.clone()]));
+            journal.append_tool(&words, ToolRecord::Words(&id)).unwrap();
+            expected.get_mut(&id).unwrap().words = Some("and then tell me".into());
+            let done = Message::Assistant("Done.".into());
+            journal.append(&Record::Message(done)).unwrap();
+        }
+        drop(journal);
+        assert_eq!(expected.len(), 12, "a safety check's denial keeps nothing");
+        let saved = store.find("kept").unwrap();
+        assert_eq!(store.read(&saved).results, expected);
+        let fork = store.fork(&saved, "kept-fork", true).unwrap();
+        assert_eq!(fork.reopened.results, expected);
+        drop(fork);
+        let (mut journal, reopened) = store.open(&saved).unwrap();
+        assert_eq!(reopened.results, expected);
+        // The words are the Model's to read, and part of its history as before.
+        let sent = |message: &&Message| match message {
+            Message::UserBlocks(blocks) => blocks.contains(&said),
+            _ => false,
+        };
+        assert_eq!(reopened.history.iter().filter(sent).count(), 2);
+        let rewound = journal.rewind(1).unwrap();
+        for (id, kept) in expected.iter().filter(|(id, _)| id.starts_with("t0")) {
+            assert_eq!(rewound.results.get(id), Some(kept));
         }
     }
 

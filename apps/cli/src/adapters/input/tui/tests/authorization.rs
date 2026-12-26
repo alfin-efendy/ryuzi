@@ -218,14 +218,11 @@ fn exit_dialog_digits() {
     shell.key(Key::CtrlC);
     let screen = shell.screen();
     let recorded = &data["steps"][1]["rows"];
-    // Without a background session service, Stay is the second choice.
-    for i in [21, 23, 25, 30, 31, 33, 35] {
-        assert_eq!(screen[i + 1], recorded[i.to_string()]);
+    for i in [21, 23, 25, 30, 31, 33, 35, 36, 37, 39] {
+        assert_eq!(screen[i], recorded[i.to_string()]);
     }
-    assert!(screen[28].ends_with(" · 1 shell still running"));
-    assert_eq!(screen[30], "─".repeat(WIDTH));
-    assert_eq!(screen[37], "    2. Stay");
-    assert_eq!(screen[39], recorded["39"]);
+    assert!(screen[27].ends_with(" · 1 shell still running"));
+    assert_eq!(screen[29], "─".repeat(WIDTH));
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 10);
     let Some(Message::UserBlocks(blocks)) = requests[9].messages.last() else {

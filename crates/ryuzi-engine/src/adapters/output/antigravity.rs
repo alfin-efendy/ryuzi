@@ -1118,6 +1118,7 @@ impl Stream {
             thinking: thinking.clone(),
             origin: None,
             signature: String::new(),
+            took: None,
         });
         event(Event::Block(Box::new(self.part(Block::Thinking {
             thinking,

@@ -17,6 +17,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/option_hover.rs"]
+mod option_hover;
 
 use std::fs;
 
@@ -684,6 +686,67 @@ fn picker_rows_without_colours() {
             want,
             "down: row {index}"
         );
+    }
+}
+
+/// Case `name` of fixtures/terminal/option-hover-120x40.json: the picker's option under the
+/// pointer, after each recorded gesture. `settings` and `variable` are the case's own.
+fn pointed(name: &str, settings: &str, variable: Option<&'static str>) -> Capture {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    probe.write_settings(settings);
+    let mut steps = start();
+    steps.extend(open_picker());
+    steps.extend(option_hover::gestures(name));
+    steps.push(keys("esc", &["Esc"]));
+    steps.extend(closed());
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra: Vec<_> = (variable.into_iter())
+        .map(|name| (name, "1".to_owned()))
+        .collect();
+    let capture = match name.ends_with("-mono") {
+        true => probe.launch_with(&[], &ws, SIZE, &steps, &extra),
+        false => probe.launch_coloured(&[], &ws, SIZE, &steps, &extra),
+    };
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    option_hover::check(name, &capture);
+    // Neither the pointer nor a click without clicks saves a theme.
+    let saved = fs::read_to_string(probe.profile.join("settings.json")).unwrap();
+    assert_eq!(saved, settings, "{name}");
+    probe.assert_no_provider_request();
+    capture
+}
+
+/// R22: the theme under the pointer, with colours and without.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_pointer_marks_the_theme_under_it() {
+    for name in ["theme", "theme-mono"] {
+        let capture = pointed(name, SETTINGS, None);
+        assert!(capture.mouse_modes().contains(&"h1003".to_owned()));
+    }
+}
+
+/// R22: the classic renderer asks for no mouse report and marks nothing. Without clicks Ryuzi asks
+/// for no motion, so a terminal sends none; one written to its input marks the theme as recorded,
+/// and a click chooses none.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_pointer_marks_no_theme_in_classic_and_is_not_followed_without_clicks() {
+    let classic = SETTINGS.replacen('{', "{\n  \"tui\": \"default\",", 1);
+    for name in ["theme-classic", "theme-classic-mono"] {
+        let capture = pointed(name, &classic, None);
+        let set = |mode: &String| mode.starts_with('h');
+        assert!(!capture.mouse_modes().iter().any(set), "{name}");
+    }
+    for name in ["theme-clicksoff", "theme-clicksoff-mono"] {
+        let capture = pointed(name, SETTINGS, Some("RYUZI_DISABLE_MOUSE_CLICKS"));
+        let mut modes = capture.mouse_modes();
+        modes.retain(|mode| mode.starts_with('h'));
+        modes.dedup();
+        assert_eq!(modes[..2], ["h1000", "h1006"], "{name}");
+        let motion = |mode: &String| mode == "h1002" || mode == "h1003";
+        assert!(!modes.iter().any(motion), "{name}: {modes:?}");
     }
 }
 

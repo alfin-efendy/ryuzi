@@ -14,7 +14,7 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, row, sleep, text, wait_for,
+    checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, keys_apart, row, sleep, text, wait_for,
     wait_for_within, Capture, Probe, Step,
 };
 use regex::Regex;
@@ -2242,7 +2242,8 @@ fn the_list_views_a_run_and_goes_back() {
 }
 
 /// ticket 32 AC4, wb-w-turn and wb-w-turn-empty: while a Turn runs the panel opens at once, and
-/// closing it leaves a notice, whether that Turn goes on or ended under the panel.
+/// closing it leaves a notice, whether that Turn goes on or ended under the panel. Leaving the
+/// shell asks about the run, which still waits (exit-dialog-kinds-120x40.json, workflow).
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn workflows_opens_at_once_while_a_turn_runs() {
@@ -2254,6 +2255,12 @@ fn workflows_opens_at_once_while_a_turn_runs() {
         checkpoint(sleep("release", 100)),
         wait_for("answered", "✻ Waiting for 1 dynamic workflow to finish"),
         press("opened-escape", "Escape"),
+        keys_apart("leave", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for(
+            "question",
+            "
+  workflow · ",
+        ),
     ]);
     let mut asked = 0;
     let capture = case.launch(steps, |label| {
