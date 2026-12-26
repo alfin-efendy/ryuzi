@@ -19,6 +19,11 @@ use std::fs;
 use std::path::Path;
 use std::process::Stdio;
 
+#[path = "worktree_tools/resuming.rs"]
+mod resuming;
+#[path = "worktree_tools/sharing.rs"]
+mod sharing;
+
 const TOOLS: [&str; 2] = ["EnterWorktree", "ExitWorktree"];
 
 fn recording() -> Value {
@@ -376,6 +381,7 @@ fn head(recorded: &str) -> Option<String> {
         ("# Environment update\n - Primary working directory: ", ")"),
     ]
     .into_iter()
+    .filter(|_| !text.contains("\n - Is a git repository: "))
     .find(|(from, _)| text.starts_with(from))?;
     // A branch, a path and a count come before the mark.
     let after = match from {
@@ -1090,6 +1096,210 @@ fn worktree_tools_exit_remove_commit() {
     replay("exit-remove-commit");
 }
 
+/// AC2: a Session that was in a worktree is resumed there, and ExitWorktree brings it back.
+#[test]
+fn worktree_resume_kept() {
+    resuming::replay("print-kept");
+}
+
+/// AC2: the resumed Session still owns the worktree it made.
+#[test]
+fn worktree_resume_kept_then_removed() {
+    resuming::replay("print-kept-remove");
+}
+
+/// AC2: work in it is guarded as in the Session that made it.
+#[test]
+fn worktree_resume_kept_with_work_in_it() {
+    resuming::replay("print-kept-dirty");
+}
+
+/// AC2: the resumed Session is in a worktree for EnterWorktree too.
+#[test]
+fn worktree_resume_kept_makes_no_second_one() {
+    resuming::replay("print-kept-enter");
+}
+
+/// AC2: a resumed Session that stays there is resumed there again.
+#[test]
+fn worktree_resume_kept_twice() {
+    resuming::replay("print-kept-twice");
+}
+
+/// AC2: a worktree entered with `path` is entered again and not removed.
+#[test]
+fn worktree_resume_entered_with_path() {
+    resuming::replay("print-path");
+}
+
+/// AC2: a worktree another process holds is entered and not removed.
+#[test]
+fn worktree_resume_held_by_another_process() {
+    resuming::replay("print-held");
+}
+
+/// AC2: a worktree without a lock is entered, and removed as the Session's own.
+#[test]
+fn worktree_resume_without_its_lock() {
+    resuming::replay("print-unlocked");
+}
+
+/// AC2: the folder the resume is launched from does not matter.
+#[test]
+fn worktree_resume_from_another_folder() {
+    resuming::replay("print-elsewhere");
+}
+
+/// AC2: nor does the repository it is launched from.
+#[test]
+fn worktree_resume_from_another_repository() {
+    resuming::replay("print-other-repo");
+}
+
+/// AC2: also from the worktree itself, which ExitWorktree leaves.
+#[test]
+fn worktree_resume_from_the_worktree() {
+    resuming::replay("print-from-tree");
+}
+
+/// AC2: a worktree of a launch with -w is entered without -w.
+#[test]
+fn worktree_resume_of_a_launch_with_w() {
+    resuming::replay("print-w");
+}
+
+/// AC2: -w names the worktree the Session is in.
+#[test]
+fn worktree_resume_with_w() {
+    resuming::replay("print-w-again");
+}
+
+/// `-c` takes no Session that is in a worktree.
+#[test]
+fn worktree_resume_not_by_continue() {
+    resuming::replay("print-continue");
+}
+
+/// A fork starts where it is launched and is told so.
+#[test]
+fn worktree_resume_not_by_a_fork() {
+    resuming::replay("print-fork");
+}
+
+/// AC3: with the worktree gone the Session goes on in the launch folder and says so once.
+#[test]
+fn worktree_resume_gone() {
+    resuming::replay("print-gone");
+}
+
+/// AC3: the same when only the folder went.
+#[test]
+fn worktree_resume_folder_gone() {
+    resuming::replay("print-folder-gone");
+}
+
+/// AC3: a Session that left its worktree starts where it is launched.
+#[test]
+fn worktree_resume_left_with_keep() {
+    resuming::replay("print-left-keep");
+}
+
+/// AC3: the same when it removed the worktree.
+#[test]
+fn worktree_resume_left_with_remove() {
+    resuming::replay("print-left-remove");
+}
+
+/// AC4: a folder that belongs to the checkout around it is not entered.
+#[test]
+fn worktree_resume_plain_folder_in_its_place() {
+    resuming::replay("print-plain");
+}
+
+/// AC4: text output gives the refusal on stderr alone.
+#[test]
+fn worktree_resume_plain_folder_text() {
+    resuming::replay("print-plain-text");
+}
+
+/// AC4: so does json output.
+#[test]
+fn worktree_resume_plain_folder_json() {
+    resuming::replay("print-plain-json");
+}
+
+/// AC4: a folder behind a link is not entered.
+#[test]
+fn worktree_resume_link_in_its_place() {
+    resuming::replay("print-link-out");
+}
+
+/// AC4: nor is the worktree itself behind one.
+#[test]
+fn worktree_resume_worktree_behind_a_link() {
+    resuming::replay("print-link-moved");
+}
+
+/// AC4: a journal that names the checkout of the launch is refused.
+#[test]
+fn worktree_resume_changed_to_the_main_checkout() {
+    resuming::replay("print-changed-main");
+}
+
+/// A journal that names another worktree of the repository is followed, as recorded.
+#[test]
+fn worktree_resume_changed_to_another_worktree() {
+    resuming::replay("print-changed-far");
+}
+
+/// A journal that names a folder outside every repository is followed, as recorded.
+#[test]
+fn worktree_resume_changed_to_a_plain_folder() {
+    resuming::replay("print-changed-plain");
+}
+
+/// So is one that names another repository's main checkout.
+#[test]
+fn worktree_resume_changed_to_another_repository() {
+    resuming::replay("print-changed-other");
+}
+
+/// -w enters a worktree that is there.
+#[test]
+fn worktree_resume_w_names_a_worktree() {
+    resuming::replay("print-w-exists");
+}
+
+/// -w refuses a folder that is no worktree.
+#[test]
+fn worktree_resume_w_names_a_plain_folder() {
+    resuming::replay("print-w-exists-plain");
+}
+
+/// -w refuses a link.
+#[test]
+fn worktree_resume_w_names_a_link() {
+    resuming::replay("print-w-exists-link");
+}
+
+/// -w enters a worktree another process holds and leaves it its lock.
+#[test]
+fn worktree_resume_w_names_a_held_worktree() {
+    resuming::replay("print-w-exists-held");
+}
+
+/// -w takes over the lock of a process that ended.
+#[test]
+fn worktree_resume_w_names_a_worktree_of_an_ended_process() {
+    resuming::replay("print-w-exists-dead");
+}
+
+/// ExitWorktree removes the worktree of a launch with -w.
+#[test]
+fn worktree_resume_w_worktree_is_removed() {
+    resuming::replay("print-w-exit");
+}
+
 /// Additional ownership and working directory checks in the same disposable repositories.
 /// The offer case supplies the select call and the final reply.
 fn exercise(dirs: &FreshDirs, args: &[&str], calls: &[(&str, Value)]) -> Run {
@@ -1304,14 +1514,12 @@ fn worktree_tools_launch_with_w_already_entered() {
         &["-w", "launch"],
         &[
             ("EnterWorktree", json!({"name":"nested"})),
-            ("ExitWorktree", json!({"action":"remove"})),
             ("ExitWorktree", json!({"action":"keep"})),
         ],
     );
     assert!(content(result(&run, 0)).contains("Already in a worktree session."));
-    assert!(content(result(&run, 1)).contains("not the owner"));
     assert_eq!(
-        answer("launch", &run.records, "toolu_check_2")["tool_use_result"]["restoredCwd"],
+        answer("launch", &run.records, "toolu_check_1")["tool_use_result"]["restoredCwd"],
         json!(dirs.workspace)
     );
     assert!(folders_path(&dirs, "launch").join("README.md").is_file());

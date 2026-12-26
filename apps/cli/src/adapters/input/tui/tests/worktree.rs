@@ -2,6 +2,7 @@
 //! (fixtures/background/worktree-shell-120x40.json; F12 R58), with a worktree the in-memory
 //! effects make. apps/cli/tests/terminal_exit.rs runs the shell with git.
 use super::super::worktree_exit::{Dialog, Parting};
+use super::scheduled::{job, plant};
 use super::*;
 use crate::domain::worktree::leaving::{Head, Question, Seen, Standing};
 use serde_json::Value;
@@ -487,8 +488,6 @@ fn remove_is_the_second_choice() {
         (&[Key::Down, Key::Up, Key::Enter], &Parting::Kept),
         (&[Key::Char('2')], &removed),
         (&[Key::Down, Key::Char('1')], &Parting::Kept),
-        // Ctrl+C twice at the question ends the shell without an answer: nothing is deleted.
-        (&[Key::Down, Key::CtrlC, Key::CtrlC], &Parting::Kept),
     ] {
         let mut boot = Boot::default();
         let mut shell = working(&mut boot, Vec::new());
@@ -504,6 +503,19 @@ fn remove_is_the_second_choice() {
         let ending = answered(&mut shell, *last);
         assert_eq!(&parting(ending), chosen, "{keys:?}");
     }
+}
+
+/// Ctrl+C twice at the question ends the shell without an answer: nothing is deleted, unlocked
+/// or said of the worktree (fixtures/background/worktree-resume-120x40.json, ctrlc).
+#[test]
+fn two_ctrl_c_at_the_question_leave_the_worktree_as_it_is() {
+    let mut boot = Boot::default();
+    let mut shell = working(&mut boot, Vec::new());
+    assert!(exit(&mut shell).is_none());
+    for key in [Key::Down, Key::CtrlC] {
+        assert!(shell.key(key).is_empty(), "{key:?}");
+    }
+    assert_eq!(answered(&mut shell, Key::CtrlC).worktree, None);
 }
 
 /// busy-dirty: /exit asks while a Turn runs, which goes on and ends under the question.
@@ -588,7 +600,6 @@ fn session() -> worktree_rules::Session {
         repository: PathBuf::from(WORKSPACE),
         lock: None,
         made_from: Some("base".into()),
-        launched_from: None,
     }
 }
 
@@ -668,6 +679,135 @@ fn a_picked_session_leaves_the_worktree_of_the_one_before_it() {
         assert_eq!(status_folder(&mut shell), WORKSPACE);
         let ending = exit(&mut shell).expect("no question about the worktree");
         assert_eq!(ending.worktree, None);
+    }
+}
+
+/// Once the Session left the worktree of `-w`, /add-dir remembers a folder in the settings of the
+/// folder the shell was started in and does not make the removed one again. A Session picked with
+/// /resume takes no allow rule from there while nobody trusts it.
+#[test]
+fn the_launch_leaves_its_worktree_with_the_session() {
+    let scratch = Scratch::new("launch-leaves");
+    let [ws, tree, added] = ["ws", "tree", "added"].map(|name| scratch.0.join(name));
+    std::fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    let rule = r#"{"permissions":{"allow":["Bash(touch *)"]}}"#;
+    std::fs::write(ws.join(".ryuzi/settings.json"), rule).unwrap();
+    std::fs::create_dir(&added).unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, record) = worktree_shell(&mut boot, Vec::new());
+    shell.workspace.clone_from(&tree);
+    let files = SettingsFiles(tree.clone());
+    shell.conversation = shell.conversation.with_files(Box::new(files));
+    shell.launched_into = Some(worktree_rules::Session {
+        original: ws.clone(),
+        path: tree.clone(),
+        ..session()
+    });
+
+    shell.enter(&format!("/add-dir {}", added.display()));
+    for key in [Key::Down, Key::Enter, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    let saved = std::fs::read_to_string(ws.join(".ryuzi/settings.local.json")).unwrap();
+    assert!(saved.contains("additionalDirectories"), "{saved}");
+    assert!(!tree.exists());
+
+    let picked = Opened {
+        id: "picked".into(),
+        recorder: cleared_journal(&scratch),
+        reopened: Reopened::default(),
+    };
+    let source = Resume::Picker("/resume".into());
+    assert!(shell
+        .resume_selected(source, Some(picked), |_, _| panic!("no question"))
+        .unwrap());
+    let judged = record.judgement.lock().unwrap();
+    assert_eq!(judged.places.root(), Some(ws.as_path()));
+    assert_eq!(judged.policy.rules(permission::Kind::Allow), []);
+}
+
+/// The journal of a Session that worked in a worktree and is in none now, and the environment
+/// update that its next prompt carries (cut-gone).
+fn left_the_worktree() -> (Reopened, Message) {
+    let told = worktree_rules::moved_in(Path::new(TREE), Path::new(WORKSPACE), true);
+    let reopened = Reopened {
+        history: vec![user("Work in a worktree."), Message::System(told)],
+        ..Default::default()
+    };
+    let update = worktree_rules::moved_out(Path::new(WORKSPACE), Path::new(TREE));
+    (reopened, Message::System(update))
+}
+
+/// A resumed Session's next prompt tells where it works now (cut-gone). Esc before the reply gives
+/// that prompt back, and Enter sends the same request again, as it does without the update
+/// (tests/fixtures/terminal/esc-before-first-event-120x40.json).
+#[test]
+fn a_prompt_taken_back_leaves_the_move_to_the_next_one() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().gated(&["Done"]);
+    let (mut shell, record) = shell_answered_by(&mut boot, provider);
+    let scratch = Scratch::new("move-taken-back");
+    let (reopened, update) = left_the_worktree();
+    (shell.conversation).open_journal(cleared_journal(&scratch), &reopened);
+    shell.enter("Go on.");
+    shell.wait(|_| record.provider.requests().len() == 1);
+    shell.key(Key::Esc);
+    drop(release);
+    assert_eq!(shell.composer.draft().text(), "Go on.");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let sent = [user("Go on."), update];
+    assert!(requests[0].messages.ends_with(&sent), "{requests:#?}");
+    assert_eq!(requests[1].messages, requests[0].messages);
+}
+
+/// The first Turn has told it, and the journal keeps that, also when its request fails or a due
+/// job began it: no later prompt tells it again.
+#[test]
+fn a_failed_prompt_and_a_due_job_have_told_the_move() {
+    for due in [false, true] {
+        let mut boot = Boot::default();
+        let mut provider = anthropic().turns(vec![text("Done."); 2]);
+        provider.fail_prompt("First.", super::answered(400, "failed"));
+        let (mut shell, record) = shell_answered_by(&mut boot, provider);
+        let scratch = Scratch::new("move-told-once");
+        let (reopened, update) = left_the_worktree();
+        (shell.conversation).open_journal(cleared_journal(&scratch), &reopened);
+        if due {
+            plant(&record, job("Check.", 0.0));
+        } else {
+            shell.enter("First.");
+        }
+        shell.wait(|shell| record.provider.requests().len() == 1 && !shell.conversation.busy());
+        shell.prompt("Go on.");
+        let requests = record.provider.requests();
+        let told = |request: &Request| {
+            let told = request.messages.iter().filter(|told| **told == update);
+            told.count()
+        };
+        assert_eq!(requests.iter().map(told).collect::<Vec<_>>(), [1, 1]);
+        let journal = std::fs::read_to_string(scratch.0.join("new.jsonl")).unwrap();
+        assert_eq!(journal.matches("is not a git worktree now").count(), 1);
+    }
+}
+
+/// The printed command names a worktree only when `-w` takes its name (chunk-w5hzhzjk.js, static
+/// reading). A changed journal can name a folder whose name says something to a command line.
+#[test]
+fn the_printed_command_names_no_folder_that_w_refuses() {
+    let scratch = Scratch::new("hint-names");
+    let named = |folder: &str| {
+        let path = scratch.0.join(folder);
+        std::fs::create_dir_all(&path).unwrap();
+        let mut boot = Boot::default();
+        let (shell, record) = worktree_shell(&mut boot, Vec::new());
+        record.judgement.lock().unwrap().own_worktree = Some(path);
+        shell.conversation.own_worktree()
+    };
+    assert_eq!(named("feat+c12").as_deref(), Some("feat/c12"));
+    for folder in ["$(calc)", "a b", "-p"] {
+        assert_eq!(named(folder), None, "{folder}");
     }
 }
 

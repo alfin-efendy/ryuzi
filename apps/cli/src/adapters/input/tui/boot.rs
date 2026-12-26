@@ -67,6 +67,9 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
             if let Some((worktree, parting)) = ending.worktree {
                 parting.carry_out(&worktree);
             }
+            if let Some(short) = ending.agents {
+                return super::agent_view::from_shell(&short);
+            }
             ExitCode::from(ending.code)
         }
         Err(error) => {

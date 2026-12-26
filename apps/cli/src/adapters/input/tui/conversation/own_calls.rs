@@ -3,7 +3,8 @@
 //! grouped-other-tools-120x40.json).
 use super::running::{tool_error, unwrapped, Call};
 use super::*;
-use serde_json::{Map, Value};
+use crate::domain::worktree;
+use serde_json::{json, Map, Value};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The row of a call of `tool` with `input`, without its mark; None for a tool that has none of
@@ -89,6 +90,18 @@ fn error_lines(error: &str) -> (Vec<String>, Option<Vec<String>>) {
     (cut, Some(whole))
 }
 
+/// The rows under a move a reopened Session made, whose journal holds the result's text alone. The
+/// text of a removal names no branch.
+fn moved_before(content: &str) -> Option<Vec<String>> {
+    let (path, branch, back) = worktree::named(content)?;
+    let mut record = json!({"worktreePath": path, "worktreeBranch": branch});
+    if let Some(back) = back {
+        record["action"] = "keep".into();
+        record["restoredCwd"] = back.into();
+    }
+    moved(&record)
+}
+
 /// The rows under a move into or out of a worktree, from its record.
 fn moved(record: &Value) -> Option<Vec<String>> {
     let text = |key: &str| record[key].as_str().map(permission_rows::result_text);
@@ -137,12 +150,18 @@ impl Call {
             }
             Report::Ran { .. } if failed => Some(error(&tool_error(content))),
             Report::Ran { .. } => {
-                let (result, detail) = stopped(content)?;
+                let (result, detail, margin) = match moved_before(content) {
+                    Some(rows) => (rows, None, 0),
+                    None => {
+                        let (rows, detail) = stopped(content)?;
+                        (rows, detail, STOP_MARGIN)
+                    }
+                };
                 Some(Entry::OwnCall {
                     title,
                     result,
                     detail,
-                    margin: STOP_MARGIN,
+                    margin,
                     failed: false,
                 })
             }

@@ -30,7 +30,8 @@ use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
     self, plan, question, structured_output, team, Actions, Answer, Background, Cancel, Effects,
-    Notification, Question, Report, RunningShell, Step, TurnRequest, WaitingPrompt,
+    Notification, Question, Report, RunningShell, SharedJudgement, Step, TurnRequest,
+    WaitingPrompt,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
@@ -500,6 +501,13 @@ impl TurnLog {
                 }
                 record
             }
+            Some(tools::RecordDetail::Moved(stay)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.worktree(stay.as_ref())?;
+                    journal.message(&message)?;
+                }
+                Record::Message(message)
+            }
             Some(tools::RecordDetail::PlanWrite(change, owner)) => {
                 let record = Record::PlanWrite(message, owner);
                 if let Some(journal) = &mut recorder {
@@ -552,6 +560,8 @@ pub struct SessionHooks {
     commands: Arc<Mutex<dyn PromptHooks + Send>>,
     profile: PathBuf,
     workspace: PathBuf,
+    /// Where the Session works, a git worktree or not; `workspace` without it.
+    judgement: Option<SharedJudgement>,
     session: String,
     told: Arc<Mutex<Told>>,
 }
@@ -596,9 +606,21 @@ impl SessionHooks {
             commands: Arc::new(Mutex::new(commands)),
             profile,
             workspace,
+            judgement: None,
             session: session.to_owned(),
             told: Arc::default(),
         }
+    }
+
+    /// The hooks run where `judgement` says the Session works.
+    pub fn following(mut self, judgement: SharedJudgement) -> Self {
+        self.judgement = Some(judgement);
+        self
+    }
+
+    /// The launch's folder is `workspace` from now on.
+    pub fn set_workspace(&mut self, workspace: &Path) {
+        self.workspace = workspace.to_path_buf();
     }
 
     /// Names the Session the next Turns belong to. Another Session than before is told again
@@ -641,7 +663,8 @@ impl SessionHooks {
             told: self.told.clone(),
             transcript,
             profile: self.profile.clone(),
-            cwd: self.workspace.clone(),
+            workspace: self.workspace.clone(),
+            judgement: self.judgement.clone(),
             session: self.session.clone(),
             prompt_id,
             effort: effort.unwrap_or_else(|| "medium".into()),
@@ -720,7 +743,8 @@ pub struct TurnHooks {
     told: Arc<Mutex<Told>>,
     transcript: PathBuf,
     profile: PathBuf,
-    cwd: PathBuf,
+    workspace: PathBuf,
+    judgement: Option<SharedJudgement>,
     session: String,
     prompt_id: String,
     effort: String,
@@ -828,6 +852,15 @@ impl TurnHooks {
         told.submitted.take().unwrap_or_default()
     }
 
+    /// The folder `hook` runs in: the Session's as it is now. The hooks of a resume run before the
+    /// Session goes back to its worktree (measured on the pinned 2.1.337 on 2026-12-26).
+    fn folder(&self, hook: Hook<'_>) -> PathBuf {
+        let follow = !matches!(hook, Hook::SessionResume);
+        let judgement = self.judgement.as_ref().filter(|_| follow);
+        let works = judgement.and_then(|it| Some(tools::judged(it).places.root()?.to_path_buf()));
+        works.unwrap_or_else(|| self.workspace.clone())
+    }
+
     /// Runs `hook`, and sends what it reports to the Turn's client once the driver runs it.
     fn run(
         &self,
@@ -851,10 +884,11 @@ impl TurnHooks {
         notice: &mut dyn FnMut(String),
         progress: &mut dyn FnMut(HookProgress),
     ) -> Result<hooks::Responses, hooks::Blocked> {
+        let folder = self.folder(hook);
         let input = Input {
             session_id: &self.session,
             transcript_path: &self.transcript,
-            cwd: &self.cwd,
+            cwd: &folder,
             profile: &self.profile,
             hook,
         };
@@ -1012,7 +1046,7 @@ fn run<E: Effects>(
     };
     // A typed line asks by its words; an expanded command's line starts with `/` and asks for
     // nothing. A Turn that answers a Session handed over added these already.
-    let orchestration = match (session.orchestration.get(), &recorded_before) {
+    let mut orchestration = match (session.orchestration.get(), &recorded_before) {
         (Some(switches), None) if actions.is_some() => {
             let request = &outgoing.request;
             let line = match &recorded {
@@ -1031,6 +1065,13 @@ fn run<E: Effects>(
         _ => Vec::new(),
     };
     let resumed = recorded_before.is_some();
+    // A `!` command of the user leaves the update to the next prompt
+    // (fixtures/background/worktree-resume-120x40.json, kept).
+    let command = matches!(&recorded, Message::UserBlocks(blocks) if matches!(blocks.first(),
+        Some(Content::Text(text)) if text.starts_with("<bash-input>")));
+    if !resumed && !command {
+        orchestration.extend(outgoing.moved());
+    }
     let prepare = || -> Result<_, PromptFailure> {
         if let Some(context) = recorded_before {
             return Ok(context);
@@ -1087,6 +1128,9 @@ fn run<E: Effects>(
         notes.clear();
     }
     if !orchestration.is_empty() {
+        if !command {
+            outgoing.told_of_the_move();
+        }
         let added = orchestration.iter().cloned();
         let request = &mut outgoing.request;
         request.messages.extend(added.clone());

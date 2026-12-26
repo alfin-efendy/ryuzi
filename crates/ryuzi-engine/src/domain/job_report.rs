@@ -199,6 +199,16 @@ pub fn resumed(job: &mut Value) {
     }
 }
 
+/// Puts on the job's record that a Turn runs for `prompt`, which the job says until something
+/// comes of it.
+pub fn prompted(job: &mut Value, prompt: &str) {
+    resumed(job);
+    job["output"] = Value::Null;
+    if !prompt.trim().is_empty() {
+        job["detail"] = line(prompt).into();
+    }
+}
+
 /// The question of the name of the job that was asked `prompt` and first replied `reply`, none of
 /// `taken` to be used.
 pub fn name_question(prompt: &str, reply: &str, taken: &[String]) -> String {

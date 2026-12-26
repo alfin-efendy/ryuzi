@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::domain::observer::Item;
+use crate::domain::worktree::resuming::Stay;
 
 /// What a running Turn reports about its calls.
 #[derive(Debug)]
@@ -149,6 +150,8 @@ pub enum RecordDetail<'a> {
     Tool(super::super::session::ToolRecord<'a>),
     Report(&'a Report),
     Directories,
+    /// A move of the working directory, with the worktree the Session is in after it.
+    Moved(Option<Stay>),
     PlanWrite(&'a Change, Option<PlanFileId>),
     Review(crate::domain::journal::PlanReview),
     Exit(Option<String>, Mode),
@@ -1169,7 +1172,7 @@ pub fn run_with_hooks<E: Effects>(
         // (fixtures/background/worktree-tools-print.json, enter-named).
         for update in moves {
             let update = Message::System(update);
-            record(&update, None)?;
+            record(&update, Some(RecordDetail::Moved(actions.stay())))?;
             messages.push(update);
         }
         // Like the initial listing, these go to the Provider without a journal or screen event.

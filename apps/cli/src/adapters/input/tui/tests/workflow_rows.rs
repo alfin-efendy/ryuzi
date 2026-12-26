@@ -39,6 +39,7 @@ fn on(mode: &str, name: &str) -> (String, Option<String>) {
 fn the_runs_rows_follow_the_count_of_background_commands() {
     let mut boot = Boot::default();
     let (mut shell, _, _) = started(&mut boot, 1);
+    shell.conversation.service = |_, _| panic!("the Session was left");
     list(&mut shell, &["first-run", "second-run"]);
     let counted = |shell: &Shell<'_>| {
         let (mode, named) = selected(shell);
@@ -47,10 +48,16 @@ fn the_runs_rows_follow_the_count_of_background_commands() {
     };
     shell.key(Key::Down);
     counted(&shell);
+    // Left does nothing here, as on the agents' list.
+    shell.key(Key::Left);
+    counted(&shell);
     for name in ["first-run", "second-run", "second-run"] {
         shell.key(Key::Down);
         assert_eq!(selected(&shell), on(STOP, name));
+        shell.key(Key::Left);
+        assert_eq!(selected(&shell), on(STOP, name));
     }
+    assert!(!shell.conversation.modal());
     shell.key(Key::Up);
     assert_eq!(selected(&shell), on(STOP, "first-run"));
     shell.key(Key::Up);

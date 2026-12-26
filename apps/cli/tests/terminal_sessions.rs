@@ -4528,3 +4528,149 @@ fn a_picked_failed_edit() {
 fn a_picked_wrapped_write() {
     replayed::replay("wide", &["slash", "focus"]);
 }
+
+// fixtures/background/worktree-resume-120x40.json: a Session that was in a worktree, resumed (F12
+// R56 and R58).
+#[path = "terminal_sessions/worktree.rs"]
+mod worktree;
+
+/// cut: the window was closed in the worktree. `--resume` shows that folder in the header, and `!`
+/// commands, /status and the Bash tool work there; ExitWorktree brings the Session back. cut-w:
+/// the worktree of `-w`.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_session_goes_on_in_its_worktree() {
+    for case in ["cut", "cut-w"] {
+        worktree::replay(case);
+    }
+}
+
+/// /exit in a resumed Session: the question about the worktree, Keep, Remove, and no question for
+/// a worktree with nothing to lose. After Keep, `--resume` alone starts in the launch folder.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_resumed_session_is_asked_about_its_worktree() {
+    for case in ["cut-keep", "cut-exit", "cut-clean"] {
+        worktree::replay(case);
+    }
+}
+
+/// Ctrl+C twice at the question leaves the Session in its worktree.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_unanswered_question_leaves_the_session_in_its_worktree() {
+    worktree::replay("ctrlc");
+}
+
+/// The Session after /clear is in the worktree too.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_session_after_clear_goes_back_to_the_worktree() {
+    worktree::replay("cut-clear");
+}
+
+/// /resume in the shell does as `--resume`, also when the worktree is gone or replaced.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_goes_back_to_the_worktree() {
+    for case in ["cut-slash", "cut-slash-gone", "cut-slash-plain"] {
+        worktree::replay(case);
+    }
+}
+
+/// /resume of a Session in no worktree, from one in a worktree: it works where the shell was
+/// started, also with `-w`, and the end asks nothing about the worktree of the one before it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_leaves_the_worktree_of_the_session_before_it() {
+    for case in ["away-enter", "away-w", "away-w-kept"] {
+        worktree::replay(case);
+    }
+    worktree::start_hooks();
+}
+
+/// A Session picked from the list of `--resume` goes back to its worktree (not recorded: the
+/// comparator's list has no such Session, cut-picker).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_picked_session_goes_back_to_its_worktree() {
+    worktree::pick();
+}
+
+/// `-c` passes over a Session that is in a worktree.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn continue_takes_no_session_in_a_worktree() {
+    worktree::replay("cut-continue");
+}
+
+/// The worktree removed, or only its folder deleted: the launch folder, a notice that the next
+/// resume shows again, and the environment update with the next prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_worktree_that_is_gone_is_told_of() {
+    for case in ["cut-gone", "cut-folder-gone"] {
+        worktree::replay(case);
+    }
+}
+
+/// A plain folder in the worktree's place, and a link there, are not entered.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_folder_that_is_no_worktree_is_not_entered() {
+    for case in ["cut-plain", "cut-link"] {
+        worktree::replay(case);
+    }
+}
+
+/// A worktree another running process has locked is entered, and Remove leaves it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_worktree_held_by_another_process_is_not_removed() {
+    worktree::replay("cut-held");
+}
+
+/// After ExitWorktree the Session starts in the launch folder and says nothing.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_session_that_left_its_worktree_starts_in_the_launch_folder() {
+    worktree::replay("left");
+}
+
+/// The end of the shell ends the stay: after Keep, and for a worktree entered by `path`,
+/// `--resume` alone starts in the launch folder.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_kept_worktree_is_left_at_the_end_of_the_shell() {
+    for case in ["kept", "w", "path", "far"] {
+        worktree::replay(case);
+    }
+}
+
+/// The command of the last rows, `--worktree <name> --resume <id>`, goes on in the worktree and
+/// owns it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_printed_command_goes_on_in_the_worktree() {
+    for case in ["w-again", "w-again-leave", "w-again-clean"] {
+        worktree::replay(case);
+    }
+}
+
+/// `-w` with the name of a worktree that is there enters it; one that is gone is made again.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_launch_with_w_enters_the_worktree_of_that_name() {
+    for case in ["w-exists", "w-again-held", "w-again-gone"] {
+        worktree::replay(case);
+    }
+}
+
+/// `-w` refuses a plain folder and a link of that name.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_launch_with_w_refuses_a_folder_that_is_no_worktree() {
+    for case in ["w-again-plain", "w-again-link"] {
+        worktree::replay(case);
+    }
+}

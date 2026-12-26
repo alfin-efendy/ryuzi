@@ -73,7 +73,7 @@ fn reference(branch: &str) -> String {
 
 impl Git {
     fn standing(&self, session: &Session) -> Option<Standing> {
-        let start = format!("^{}", session.started_at()?);
+        let start = format!("^{}", session.made_from.as_deref()?);
         let own_branch = session.branch.as_deref()?;
         let own = reference(own_branch);
         // A user's display preference must never hide work from a removal.
@@ -294,11 +294,9 @@ mod tests {
     /// The person knows of the file and the commit: both go, with the branch.
     #[test]
     fn a_removal_takes_the_folder_and_the_branch() {
-        let mut bench = Bench::new("leaving-removes");
+        let bench = Bench::new("leaving-removes");
         fs::write(bench.path().join("dirty.txt"), "dirty\n").unwrap();
         bench.commit();
-        // As a launch with -w, whose worktree ExitWorktree does not remove.
-        bench.session.launched_from = bench.session.made_from.take();
         let told = bench.holds();
         assert_eq!(remove(&bench.session, Some(&told)), Ok(()));
         assert!(!bench.path().exists());

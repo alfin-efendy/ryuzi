@@ -184,6 +184,10 @@ impl Conversation {
                 true
             }
             Input::Key(Key::Esc) if focused => true,
+            Input::Key(Key::Left) if focused => {
+                self.shell_focus = true;
+                true
+            }
             _ => false,
         }
     }
@@ -228,6 +232,7 @@ impl Conversation {
                 self.workflows.unselect();
                 true
             }
+            Input::Key(Key::Left) if selected.is_some() => true,
             Input::Key(Key::Enter) => {
                 let Some(id) = selected else {
                     return false;
@@ -1235,7 +1240,9 @@ impl Conversation {
                     _ => {}
                 }
             }
-            Input::Key(Key::Left) if agents.view.is_some() && empty => {}
+            // Left does not leave the Session from here (agent-view-leaving-120x40.json, `listed`).
+            Input::Key(Key::Left) if empty && (agents.view.is_some() || agents.focus.is_some()) => {
+            }
             // The detailed transcript of a view leaves the list's pointer
             // (subagent-view-activity-120x40.json and teammate-view-tools-120x40.json).
             Input::Key(Key::CtrlO) if agents.view.is_some() => return false,

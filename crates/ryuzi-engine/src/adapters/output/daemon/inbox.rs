@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use super::super::{history, process};
 use super::pipe::{self, Connection, Listener};
+use super::{Keys, Profile};
 use crate::domain::cross_session::{Class, Inbound, Setting};
 use crate::domain::peer::{
     self, Delivery, Identity, IdleNotice, Outstanding, Owed, Subscribed, Unsent, Watch,
@@ -23,6 +24,8 @@ use crate::domain::peer::{
 
 /// How long a peer's inbox may take to accept a connection (chunk-cappy2yf.js `Ae`).
 const SEND_WAIT: Duration = Duration::from_secs(5);
+/// How long a Session has to take its person's reply.
+const TAKEN_WAIT: Duration = Duration::from_secs(10);
 /// How long an exiting Session spends on the notices it owes (chunk-nve6b5rm.js `Ce`).
 const EXIT_WAIT: Duration = Duration::from_secs(3);
 /// The most connections an inbox serves at once.
@@ -75,6 +78,11 @@ struct State {
     watch: Watch,
     outstanding: Outstanding,
     deliveries: VecDeque<Delivery>,
+    /// What the Session's person replied from the agent view, each with the number its connection
+    /// waits with until the Session took it.
+    replies: VecDeque<(u64, String)>,
+    /// The number of the last reply.
+    replied: u64,
     notices: Vec<IdleNotice>,
     owed: Vec<Owed>,
     /// The Session's permission-mode class, which its notices state.
@@ -106,11 +114,18 @@ impl State {
 
     /// Whether a message still has to reach the Model or a person.
     fn holding(&self) -> bool {
-        self.waiting || self.taken || !self.deliveries.is_empty()
+        self.waiting || self.taken || !self.deliveries.is_empty() || !self.replies.is_empty()
     }
 }
 
 impl Shared {
+    /// Whether `seal` is the profile's own for the reply `text` to this inbox.
+    fn sealed(&self, text: &str, seal: &str) -> bool {
+        let profile = self.sessions.parent().map(Profile::at);
+        let keys = profile.and_then(|profile| Keys::load(&profile).ok());
+        keys.is_some_and(|keys| keys.seal(&self.path, text) == seal)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -243,6 +258,17 @@ impl Handle {
         state.deliveries.drain(..).collect()
     }
 
+    /// The oldest reply the Session's person sent from the agent view ([`super::reply`]), who
+    /// is told that the Session took it.
+    pub fn take_reply(&self) -> Option<String> {
+        let mut state = self.0.state();
+        let (_, reply) = state.replies.pop_front()?;
+        state.taken = true;
+        drop(state);
+        self.0.changed.notify_all();
+        Some(reply)
+    }
+
     /// The idle notices that answered this Session's own requests, in the order they came.
     pub fn take_notices(&self) -> Vec<IdleNotice> {
         std::mem::take(&mut self.0.state().notices)
@@ -292,7 +318,8 @@ impl Handle {
     pub fn on_arrival(&self, waker: impl Fn() + Send + 'static) {
         let mut state = self.0.state();
         state.waker = Some(Box::new(waker));
-        if !state.deliveries.is_empty() || !state.notices.is_empty() {
+        let waits = !state.deliveries.is_empty() || !state.replies.is_empty();
+        if waits || !state.notices.is_empty() {
             state.wake();
         }
     }
@@ -551,6 +578,31 @@ fn send_before(
     deadline: Instant,
     shutdown: &OnceLock<Instant>,
 ) -> Result<(), Unsent> {
+    written(sessions, path, frame, deadline, shutdown).map(drop)
+}
+
+/// Gives the Session whose inbox is at `path` its person's reply, the sealed `frame`, and waits
+/// for its word, whether it took it. One it did not take is its person's again.
+pub fn give(sessions: &Path, path: &str, frame: &Value) -> Result<bool, Unsent> {
+    let deadline = Instant::now() + SEND_WAIT;
+    let mut connection = written(sessions, path, frame, deadline, &OnceLock::new())?;
+    let answer = connection.receive(Instant::now() + TAKEN_WAIT + SEND_WAIT);
+    let answer = answer.map_err(|error| match error.kind() {
+        ErrorKind::TimedOut => Unsent::Busy(error.to_string()),
+        // The Session ended first.
+        _ => Unsent::Gone(error.to_string()),
+    })?;
+    Ok(serde_json::from_str::<Value>(&answer).is_ok_and(|answer| answer["taken"] == true))
+}
+
+/// Writes `frame` to the inbox at `path` as [`send`] does, on the connection it returns.
+fn written(
+    sessions: &Path,
+    path: &str,
+    frame: &Value,
+    deadline: Instant,
+    shutdown: &OnceLock<Instant>,
+) -> Result<Connection, Unsent> {
     let waiting = || {
         let now = Instant::now();
         now < deadline && shutdown.get().is_none_or(|end| now < *end)
@@ -584,7 +636,7 @@ fn send_before(
         _ if error.raw_os_error() == Some(pipe::ERROR_PIPE_BUSY) => Unsent::Busy(error.to_string()),
         _ => Unsent::Other(error.to_string()),
     };
-    let connection = Connection::connect_while(path, waiting).map_err(unsent)?;
+    let mut connection = Connection::connect_while(path, waiting).map_err(unsent)?;
     if connection.server().ok() != Some(owner) {
         return Err(Unsent::Other(
             "Refusing to send: connected endpoint is not the expected process".into(),
@@ -592,7 +644,8 @@ fn send_before(
     }
     connection
         .write_while(text.as_bytes(), waiting)
-        .map_err(unsent)
+        .map_err(unsent)?;
+    Ok(connection)
 }
 
 /// Sends the notice `owed` from the inbox of `shared` before `deadline`.
@@ -717,10 +770,38 @@ fn serve(connection: Connection, shared: &Shared) {
             }
             continue;
         };
-        if !peer::is_auth(&frame) {
+        if let Some((text, seal)) = peer::reply(&frame) {
+            let taken = shared.sealed(text, seal) && offer(shared, text);
+            let _ = writeln!(lines.file, "{}", json!({"taken": taken}));
+        } else if !peer::is_auth(&frame) {
             handle(shared, &frame, identity);
         }
     }
+}
+
+/// Offers the Session its person's reply `text` until it takes it; whether it did. One it does
+/// not take in time is withdrawn, so that none is both given back and done.
+fn offer(shared: &Shared, text: &str) -> bool {
+    let deadline = Instant::now() + TAKEN_WAIT;
+    let mut state = shared.state();
+    if shared.shutdown.get().is_some() || state.replies.len() >= peer::QUEUED {
+        return false;
+    }
+    state.replied += 1;
+    let number = state.replied;
+    state.replies.push_back((number, text.to_owned()));
+    state.wake();
+    while let Some(at) = state.replies.iter().position(|(own, _)| *own == number) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || shared.shutdown.get().is_some() {
+            state.replies.remove(at);
+            return false;
+        }
+        state = (shared.changed.wait_timeout(state, left))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+    true
 }
 
 /// Admits the frame `frame` of a connection that proved `identity` (chunk-nve6b5rm.js `se`).
@@ -1165,6 +1246,79 @@ mod tests {
         assert!(!asked.handle.0.state().watch.has_subscribers());
         assert_eq!(asked.handle.0.state().watch.due(), None);
         assert!(asker.take_notices().is_empty(), "told twice");
+    }
+
+    /// What the person of a Session replies from the agent view reaches it as their own words, and
+    /// no peer's: a frame without the profile's seal for that text and that inbox is dropped.
+    #[test]
+    fn only_a_sealed_frame_is_its_persons_reply() {
+        let scratch = Scratch::new("inbox-reply");
+        let profile = Profile::at(&scratch.0);
+        let sessions = scratch.0.join("sessions");
+        let bind = || Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        let (inbox, other) = (bind(), bind());
+        let keys = Keys::load(&profile).unwrap();
+        let arrived = Arc::new(Mutex::new(0));
+        let count = Arc::clone(&arrived);
+        inbox.on_arrival(move || *count.lock().unwrap() += 1);
+        for seal in [
+            String::new(),
+            keys.seal(inbox.path(), "Another text."),
+            keys.seal(other.path(), "Go on."),
+        ] {
+            let frame = peer::reply_frame("Go on.", &seal);
+            assert_eq!(give(&sessions, inbox.path(), &frame), Ok(false));
+        }
+        assert_eq!(*arrived.lock().unwrap(), 0);
+        let frame = peer::reply_frame("Go on.", &keys.seal(inbox.path(), "Go on."));
+        thread::scope(|scope| {
+            let given = scope.spawn(|| give(&sessions, inbox.path(), &frame));
+            let reply = wait_until("the reply", || inbox.take_reply());
+            assert_eq!(reply, "Go on.");
+            assert_eq!(given.join().unwrap(), Ok(true));
+        });
+        assert_eq!(*arrived.lock().unwrap(), 1);
+        assert!(inbox.take_reply().is_none() && inbox.take_deliveries().is_empty());
+    }
+
+    /// A reply is its Session's once the Session took it, and never before: one that nothing
+    /// takes in time, that finds the inbox full or that waits as the Session ends is its
+    /// person's again, who is told so.
+    #[test]
+    fn a_reply_that_is_not_taken_is_given_back() {
+        let scratch = Scratch::new("inbox-untaken");
+        let sessions = scratch.0.join("sessions");
+        let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
+        let keys = Keys::load(&Profile::at(&scratch.0)).unwrap();
+        let path = inbox.path().to_owned();
+        let give = |text: &str| {
+            give(
+                &sessions,
+                &path,
+                &peer::reply_frame(text, &keys.seal(&path, text)),
+            )
+        };
+        assert_eq!(give("Too early."), Ok(false));
+        assert_eq!(inbox.take_reply(), None, "given back and kept");
+
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| give("Waiting."));
+            let arrived = || (!inbox.handle.0.state().replies.is_empty()).then_some(());
+            wait_until("the reply", arrived);
+            let more = (0..peer::QUEUED as u64).map(|number| (100 + number, String::new()));
+            inbox.handle.0.state().replies.extend(more);
+            assert_eq!(give("One too many."), Ok(false));
+            let ends = Instant::now();
+            drop(inbox);
+            assert!(matches!(
+                waiting.join().unwrap(),
+                Ok(false) | Err(Unsent::Gone(_))
+            ));
+            assert!(
+                ends.elapsed() < TAKEN_WAIT / 2,
+                "the end waited for the reply"
+            );
+        });
     }
 
     /// Writers that close their side as soon as they have written, as the reference's sender

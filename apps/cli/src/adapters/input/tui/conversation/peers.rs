@@ -540,6 +540,10 @@ impl Conversation {
 }
 
 impl Desk {
+    pub(super) fn take_reply(&self) -> Option<String> {
+        self.inbox.take_reply()
+    }
+
     /// Whether something still has to reach the Model or a person.
     fn waiting(&self) -> bool {
         !(self.held.is_empty() && self.messages.is_empty() && self.notices.is_empty())
