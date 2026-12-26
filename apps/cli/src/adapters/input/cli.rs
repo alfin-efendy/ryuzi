@@ -492,6 +492,10 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
 }
 
 fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
+    // The service and its workers write these words whole, so they are read as they stand.
+    if let Some(role) = background::role(args) {
+        return Ok(role);
+    }
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
     let args = without_screen_reader(&args);
@@ -585,7 +589,6 @@ fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
         })
     };
     match Some(args) {
-        Some(args) if let Some(role) = background::role(args) => Ok(role),
         Some(args) if let Some(launch) = background::parse(args) => launch,
         Some(args) if let Some(command) = background::command(args) => command,
         Some(["mcp", "serve"]) => Ok(Invocation::Mcp(mcp::Command::Serve)),
@@ -739,7 +742,7 @@ const COMBINED_FLAGS: [&str; 3] = ["-c", "-p", "-v"];
 /// `words` with each combined word split as the reference's parser splits it: a word whose
 /// first letter is a flag that takes no value is that flag, then a word of the letters after it,
 /// split again (`-pc` is `-p -c`, `-vx` is `-v -x`). A word that names an option stays whole,
-/// and so does every word after `--`.
+/// and so do the value an option requires and every word after `--`.
 fn split_combined(words: Vec<String>) -> Vec<String> {
     // A command parses its own arguments. Even a Combo name can look like a flag.
     if words
@@ -751,13 +754,7 @@ fn split_combined(words: Vec<String>) -> Vec<String> {
     let mut split = Vec::with_capacity(words.len());
     let mut words = words.into_iter();
     while let Some(mut word) = words.next() {
-        // The draft, the pipe path and the teammate values stay whole even when they look like
-        // combined flags.
-        if matches!(
-            word.as_str(),
-            "--prefill" | "--prefill-b64" | "--messaging-socket-path"
-        ) || hidden::TEAMMATE_OPTIONS.contains(&word.as_str())
-        {
+        if hidden::needs_value(&word) {
             split.push(word);
             split.extend(words.next());
             continue;
@@ -995,7 +992,7 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
     while let Some(word) = words.next() {
         match word {
             SCREEN_READER => continue,
-            // As in split_combined, keep the draft, the pipe path and the teammate values verbatim.
+            // The draft, the pipe path and the teammate values are kept verbatim.
             word if hidden::TEAMMATE_OPTIONS.contains(&word)
                 || matches!(
                     word,
@@ -2594,6 +2591,24 @@ mod tests {
                 append_file: Some("asp.txt".into()),
             }
         );
+    }
+
+    /// bg-launch-values-piped.json, `dash`: an option takes the next word as its value whatever it
+    /// starts with, so it is not split into flags.
+    #[test]
+    fn a_value_that_starts_like_combined_flags_stays_whole() {
+        let text = "-concise answers";
+        let Ok(Invocation::Interactive { system, .. }) = parsed(&["--append-system-prompt", text])
+        else {
+            panic!("no interactive launch");
+        };
+        assert_eq!(system.append.as_deref(), Some(text));
+        let Ok(Invocation::Background { options, .. }) =
+            parsed(&["--bg", "--append-system-prompt", text, "x"])
+        else {
+            panic!("no background launch");
+        };
+        assert_eq!(options.last().map(String::as_str), Some(text));
     }
 
     #[test]

@@ -177,7 +177,8 @@ fn server(probe: &Probe, name: &str) -> Value {
 
 /// AC2 against `add-dir-relative`, `mcp-strict`, `plugin-dir`, `append` and `allowed`: a folder
 /// and files named from the Workspace, only the server given, the plugin, the appended prompt and
-/// the allowed tools reach the Session. An option that takes several words ends at the next one.
+/// the allowed tools reach the Session. An option that takes several words ends at the next one,
+/// and a value that starts like a short option stays whole (`dash-joined`).
 #[test]
 fn folders_servers_plugins_prompts_and_tools_reach_the_first_request() {
     let probe = placed();
@@ -219,7 +220,7 @@ fn folders_servers_plugins_prompts_and_tools_reach_the_first_request() {
             "--strict-mcp-config",
             "--plugin-dir",
             r"..\plug",
-            "--append-system-prompt=BLO_APPENDED_TEXT",
+            "--append-system-prompt=-concise BLO_APPENDED_TEXT",
             "--allowedTools",
             "Write",
             "--bg",
@@ -236,7 +237,8 @@ fn folders_servers_plugins_prompts_and_tools_reach_the_first_request() {
     assert!(request.contains("mcp__blocfg__echo"), "{request}");
     assert!(!request.contains("mcp__blouser__"), "{request}");
     assert!(request.contains("blo-skill"), "{request}");
-    assert!(request.contains("BLO_APPENDED_TEXT"), "{request}");
+    let appended = "-concise BLO_APPENDED_TEXT";
+    assert!(request.contains(appended), "{request}");
     // The Write that `--allowedTools` allows runs without a question.
     wait_for(Duration::from_secs(60), "the allowed Write", || {
         fs::read_to_string(&written)
