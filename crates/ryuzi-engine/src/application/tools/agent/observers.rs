@@ -662,7 +662,7 @@ impl Pairing {
             });
         }
         drop(state);
-        // Print mode tells it with the run's; the shell counts no sub-agent's usage.
+        // Print mode tells it with the run's usage. The Session's total took each reply's already.
         if !observing.shell {
             observing.hub().usage.push(usage);
         }
