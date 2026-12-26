@@ -1,0 +1,207 @@
+//! What the shell's background agents run on (F12 R12), with the Anthropic adapter against a
+//! loopback server.
+
+use super::*;
+use crate::adapters::output::anthropic::Anthropic;
+use crate::domain::agent::{Agent, Definition, Source, Tools};
+use serde_json::json;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::mpsc;
+
+const MODEL: &str = "claude-opus-5-5";
+/// What the main conversation's requests hold and no agent's does.
+const MAIN: &str = "Start them.";
+
+/// A loopback Messages API: each request of the main conversation gets the next of `calls`, an
+/// Agent call, and then the text `LAUNCHED`; an agent's gets `DONE` once `open` was told so. Gives
+/// its base URL and the bodies it received.
+fn messages_api(calls: Vec<Value>, open: Receiver<()>) -> (String, Arc<Mutex<Vec<Value>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let bodies = Arc::<Mutex<Vec<Value>>>::default();
+    let (seen, open) = (bodies.clone(), Arc::new(Mutex::new(open)));
+    let calls = Arc::new(Mutex::new(calls.into_iter()));
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let (seen, open, calls) = (seen.clone(), open.clone(), calls.clone());
+            std::thread::spawn(move || {
+                let mut socket = socket.unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                let (mut line, mut length) = (String::new(), 0);
+                while reader.read_line(&mut line).unwrap() > 2 {
+                    if let Some((name, value)) = line.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().unwrap();
+                        }
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let main = body.to_string().contains(MAIN);
+                seen.lock().unwrap().push(body);
+                let call = main.then(|| calls.lock().unwrap().next()).flatten();
+                if !main {
+                    let _ = open.lock().unwrap().recv();
+                }
+                let reply = reply(call, if main { "LAUNCHED" } else { "DONE" });
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream";
+                let length = reply.len();
+                let _ = write!(
+                    socket,
+                    "{head}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{reply}"
+                );
+            });
+        }
+    });
+    (base, bodies)
+}
+
+/// The events of a reply that makes the Agent call with the input `call`, or says `text`.
+fn reply(call: Option<Value>, text: &str) -> String {
+    let (block, delta, stop) = match call {
+        Some(input) => (
+            json!({"type": "tool_use", "id": input["description"], "name": "Agent", "input": {}}),
+            json!({"type": "input_json_delta", "partial_json": input.to_string()}),
+            "tool_use",
+        ),
+        None => (
+            json!({"type": "text", "text": ""}),
+            json!({"type": "text_delta", "text": text}),
+            "end_turn",
+        ),
+    };
+    let usage = json!({"input_tokens": 12, "output_tokens": 1});
+    let events = [
+        json!({"type": "message_start", "message": {"id": "msg_1", "type": "message",
+            "role": "assistant", "model": MODEL, "content": [], "stop_reason": null,
+            "stop_sequence": null, "usage": usage}}),
+        json!({"type": "content_block_start", "index": 0, "content_block": block}),
+        json!({"type": "content_block_delta", "index": 0, "delta": delta}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": null},
+            "usage": {"output_tokens": 5}}),
+        json!({"type": "message_stop"}),
+    ];
+    let written = events.iter().map(|event| {
+        let kind = event["type"].as_str().unwrap();
+        format!("event: {kind}\ndata: {event}\n\n")
+    });
+    written.collect()
+}
+
+fn file_agent(name: &str, definition: Definition) -> Agent {
+    Agent {
+        name: name.into(),
+        description: format!("Described {name}"),
+        instructions: format!("BODY_{name}"),
+        tools: Tools::All,
+        disallowed_tools: Vec::new(),
+        source: Source::Project,
+        definition: Box::new(definition),
+    }
+}
+
+/// The Actions of a shell whose Agent tool starts `agents`, for its conversation.
+fn agent_actions(agents: Vec<Agent>) -> Actions<Box<dyn Effects + Send>> {
+    let mut actions = Actions::new(Policy::default(), read_places(), offline())
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    actions.enable_agents(&Default::default(), agents, None);
+    actions
+}
+
+fn offline() -> Box<dyn Effects + Send> {
+    Box::new(Offline {
+        ran: Arc::default(),
+        files: Files::default(),
+        gate: None,
+    })
+}
+
+/// The Model and the effort an agent's call names, or else its type's file, are on the request
+/// that goes out, and what they name of the agent is what its requests carry: its row in /tasks,
+/// what `subagentStatusLine` reads and its metadata.
+#[test]
+fn an_agents_model_and_effort_are_on_its_request() {
+    let (open, held) = mpsc::channel();
+    let calls = vec![
+        json!({"description": "Named", "prompt": "Work named.", "model": "haiku",
+            "effort": "low"}),
+        json!({"description": "Typed", "prompt": "Work typed.", "subagent_type": "typed"}),
+        json!({"description": "Plain", "prompt": "Work plain."}),
+    ];
+    let (base, bodies) = messages_api(calls, held);
+    let adapter = Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()));
+    let store = Memory::default().with("anthropic", Credential::api_key(ANTHROPIC_KEY));
+    let mut chat = Chat::new(vec![Arc::new(adapter)], Box::new(store));
+    chat.login("anthropic").unwrap();
+    chat.choose_headless(&format!("anthropic::{MODEL}"))
+        .unwrap();
+    let typed = Definition {
+        model: Some("sonnet".into()),
+        effort: Some("high".into()),
+        ..Definition::default()
+    };
+    let actions = agent_actions(vec![file_agent("typed", typed)]);
+    let conversation = (talk(chat).0).with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.conversation.background_agents(offline);
+    let scratch = Scratch::new("agent-choices");
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    );
+    let recorder = Recorder::new(Box::new(writer));
+    (shell.conversation).open_journal(recorder, &Reopened::default());
+    shell.enter(MAIN);
+    shell.wait(|s| !s.conversation.busy() && bodies.lock().unwrap().len() == 7);
+
+    let route = |prompt: &str| {
+        let bodies = bodies.lock().unwrap();
+        let agents = bodies.iter().filter(|b| !b.to_string().contains(MAIN));
+        let mut found = agents.filter(|b| b["messages"].to_string().contains(prompt));
+        let body = found.next().expect("the agent's request");
+        [&body["model"], &body["output_config"]["effort"]].map(|v| v.as_str().unwrap().to_owned())
+    };
+    let sent = [
+        ("Named", ["claude-haiku-5-5", "low"]),
+        ("Typed", ["claude-sonnet-5-5", "high"]),
+        ("Plain", [MODEL, "medium"]),
+    ];
+    shell.enter("/tasks");
+    let screen = shell.screen();
+    for (name, on) in sent {
+        assert_eq!(route(&format!("Work {}.", name.to_lowercase())), on);
+        let tasks = shell.conversation.agent_tasks();
+        let task = tasks.iter().find(|task| task.description == name).unwrap();
+        let told = [&task.model, &task.effort].map(|told| told.as_deref().unwrap());
+        assert_eq!(told, on);
+        let shown = on[0].replace(MODEL, "Opus 5.5");
+        let row = format!("◯ {name}   running · {shown} · {} effort", on[1]);
+        assert!(
+            screen.iter().any(|drawn| drawn.contains(&row)),
+            "{row}: {screen:#?}"
+        );
+        let file = format!("session/subagents/agent-{}.meta.json", task.id);
+        let meta = std::fs::read(scratch.0.join(file)).unwrap();
+        let meta: Value = serde_json::from_slice(&meta).unwrap();
+        assert_eq!(meta["effort"], on[1], "{meta}");
+        assert_eq!(meta["pickedEffortModel"], MODEL, "{meta}");
+        let (model, named) = match name {
+            "Named" => ("haiku", true),
+            _ => (on[0], false),
+        };
+        assert_eq!(meta["model"], model, "{meta}");
+        let marked = |member: &str| meta.get(member) == Some(&json!(true));
+        assert_eq!(marked("modelNotNamed"), !named, "{meta}");
+        assert_eq!(marked("launchedWithDefaults"), name == "Plain", "{meta}");
+        assert_eq!(meta.get("worktreePath"), None, "{meta}");
+    }
+    shell.key(Key::Esc);
+    drop(open);
+    shell.wait(|s| !s.conversation.agents_running() && !s.conversation.busy());
+}

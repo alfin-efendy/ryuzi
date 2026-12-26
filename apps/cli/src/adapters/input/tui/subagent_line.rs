@@ -1,5 +1,6 @@
 //! The `subagentStatusLine` command: a line of its own for each background agent of the panel
 //! (fixtures/terminal/subagent-status-line-120x40.json, chunk-7efwbsvy.js `Xht` and `GMe`).
+use super::background_panel::model_name;
 use super::shell::Shell;
 use crate::adapters::output::{hooks, journal};
 use crate::application::retry::Interrupt;
@@ -29,9 +30,23 @@ pub(super) struct AgentTask {
     pub description: String,
     /// Milliseconds since the Unix epoch.
     pub start: u64,
+    /// The Model its requests name.
     pub model: Option<String>,
+    /// The effort level its requests carry, if any.
+    pub effort: Option<String>,
     pub context_window: Option<u64>,
     pub tokens: u64,
+}
+
+impl AgentTask {
+    /// The Model and the effort it runs on, as a row of a panel names them.
+    pub fn runs_on(&self) -> String {
+        let model = model_name(self.model.as_deref().unwrap_or_default());
+        match &self.effort {
+            Some(level) => format!("{model} · {level} effort"),
+            None => model,
+        }
+    }
 }
 
 /// One agent's token readings (`tokenReadings`).

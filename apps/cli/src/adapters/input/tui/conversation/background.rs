@@ -4,15 +4,11 @@ use super::super::{background_panel, printable, Input};
 use super::subagent_view::{row_count, Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
-use crate::adapters::input::print;
+use crate::adapters::input::{agent_records, print};
 use crate::adapters::output::workflow::records;
-use crate::application::driver::launcher::{
-    Asked, ChildRequest, Handed, Keep, Nesting, Transcript,
-};
+use crate::application::driver::launcher::{Asked, ChildRequest, Handed, Keep, Nesting};
 use crate::application::tools::mcp_task::{is_moved_call, McpRow};
-use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 
 impl Conversation {
@@ -108,10 +104,7 @@ impl Conversation {
             .iter()
             .chain(self.agents.finished.iter().rev());
         let panel = background_panel::Panel::open(shells)
-            .with_agents(
-                agents.cloned().collect(),
-                self.chat.model_id().unwrap_or_default(),
-            )
+            .with_agents(agents.cloned().collect(), &self.agents.known)
             .with_calls(calls);
         self.agents.managed = true;
         self.panel = Some(Panel::Background(panel));
@@ -1084,53 +1077,21 @@ impl Conversation {
         self.start_team();
     }
 
-    /// What the shell keeps of each background agent a Turn on `outgoing` launched, its own
-    /// sub-agents included ([`AgentJournal`]): its conversation beside the Session's transcript,
-    /// and its metadata with its depth and, for a nested one, the agent that launched it
-    /// (fixtures/background/nested-agents-120x40.json, expected.files.metadata).
-    fn agent_keeper(&self, outgoing: &Outgoing) -> Option<Keep> {
+    /// What the shell keeps of each background agent it launches, its own sub-agents included:
+    /// its conversation and its metadata beside the Session's transcript ([`agent_records`]).
+    /// What cannot be written at its end is a notice.
+    fn agent_keeper(&self) -> Option<Keep> {
         let path = self.journal.as_ref()?.lock().ok()?.transcript_path()?;
-        let folder = path.with_extension("").join("subagents");
-        let cwd = self.places.as_ref()?.root()?.to_owned();
-        let mask = self.credential_mask().clone();
-        let model = outgoing.model();
         let send = self.agents.send.clone();
-        Some(Arc::new(move |task: &tools::Background| {
-            let agent = task.launched.clone()?;
-            let id = task.task.id.clone();
-            let mut meta = serde_json::json!({
-                "agentType": mask.redact(&agent.kind),
-                "isBuiltIn": agent.built_in,
-                "launchedWithDefaults": true,
-                "description": mask.redact(&task.shell.description),
-                "toolUseId": mask.redact(&task.call),
-                "spawnDepth": agent.depth,
-                "requestShape": "background",
-                "requestNonInteractive": true,
-                "model": model.id,
-                "modelNotNamed": true,
-                "pickedEffortModel": model.id,
-                "finished": false,
-            });
-            if let Some(parent) = &agent.parent {
-                meta["parentAgentId"] = mask.redact(parent).into();
-            }
-            let journal = AgentJournal {
-                path: folder.join(format!("agent-{id}.jsonl")),
-                id,
-                cwd: cwd.clone(),
-                prompt: agent.prompt,
-                resumed: agent.resumed,
-                model: model.clone(),
-                mask: mask.clone(),
-                meta,
-                send: send.clone(),
-                log: TurnLog::default(),
-                journal: None,
-                metadata: None,
-            };
-            Some(Box::new(journal) as Box<dyn Transcript>)
-        }))
+        let records = agent_records::Records {
+            folder: path.with_extension("").join("subagents"),
+            cwd: self.places.as_ref()?.root()?.to_owned(),
+            mask: self.credential_mask().clone(),
+            failed: Arc::new(move |id, why| {
+                let _ = send.send((id.to_owned(), driver::Event::Notice(why)));
+            }),
+        };
+        Some(records.keep())
     }
 
     /// Launches each background agent the running Turn handed over at its call, on the
@@ -1186,17 +1147,17 @@ impl Conversation {
             return;
         };
         let launcher = self.turns.launcher(shared, outgoing.clone());
-        let keep = self.agent_keeper(outgoing);
+        let keep = self.agent_keeper();
         self.agents.outgoing = Some(outgoing.clone());
         // Its row comes before the teammates'.
         let on = self.agents.pointed();
         self.agents.stopped.clear();
         let task = child.task.clone();
         let id = task.task.id.clone();
-        let journal = keep.as_ref().and_then(|keep| keep(&task));
+        let journal = keep.as_ref().and_then(|keep| keep(&task, outgoing));
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
-        let task_model = launched.and_then(|agent| agent.model.clone());
+        let route = launched.map(|agent| outgoing.agent_route(&agent.turn));
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
         } else {
@@ -1206,15 +1167,16 @@ impl Conversation {
         let start = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
-        if let Some(agent) = &task.launched {
+        if let (Some(agent), Some(route)) = (&task.launched, &route) {
             let row = AgentTask {
                 id: id.clone(),
                 kind: agent.kind.clone(),
                 status: "running",
                 description: task.shell.description.clone(),
                 start,
-                model: Some(outgoing.model().id),
-                context_window: self.chat.context_window(),
+                model: Some(route.model.id.clone()),
+                effort: route.effort.clone(),
+                context_window: outgoing.context_window(&route.model.id),
                 tokens: 0,
             };
             match self.agents.known.iter_mut().find(|known| known.id == id) {
@@ -1242,7 +1204,7 @@ impl Conversation {
             .with_hooks(self.turn_hooks())
             .with_nesting(nesting)
             .with_label_writer(self.chat.label_writer(outgoing));
-        let model = task_model.unwrap_or_else(|| outgoing.model().id);
+        let model = route.map_or_else(|| outgoing.model().id, |route| route.model.id);
         let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone(), look)));
         self.agents.said.insert(id, said.clone());
@@ -1454,122 +1416,6 @@ impl Conversation {
             return true;
         }
         changed || mates
-    }
-}
-
-/// What the shell keeps of a background agent, on the agent's own thread: its conversation in
-/// `subagents/agent-<id>.jsonl` beside the Session's transcript, opened with its prompt, and its
-/// metadata beside that, marked finished or stopped by the user once it ends. A run a message
-/// resumed goes on in both (agent-resume-120x40.json, transcript). What cannot be written then is
-/// a notice.
-struct AgentJournal {
-    id: String,
-    path: PathBuf,
-    cwd: PathBuf,
-    prompt: String,
-    /// What a run a message resumed adds to the conversation before its first request.
-    resumed: Option<Vec<Message>>,
-    model: ModelRef,
-    mask: crate::application::chat::CredentialMask,
-    meta: serde_json::Value,
-    send: Sender<Asked>,
-    log: TurnLog,
-    journal: Option<SharedRecorder>,
-    metadata: Option<(std::fs::File, serde_json::Value)>,
-}
-
-/// How long a resumed run waits for the run before it to give up its journal.
-const JOURNAL_WAIT: Duration = Duration::from_secs(5);
-
-impl AgentJournal {
-    /// Goes on in the journal and the metadata the runs before this one left, with `appended`,
-    /// the messages this run adds: the metadata is unfinished again, and no longer says that the
-    /// run before it was stopped.
-    fn reopen(&mut self, appended: &[Message]) -> Result<(), String> {
-        use crate::adapters::output::journal::{Entrypoint, OpenError, Writer};
-        let since = Instant::now();
-        let writer = loop {
-            match Writer::open(self.path.clone(), &self.cwd, Entrypoint::Shell) {
-                Ok((writer, _)) => break writer,
-                Err(OpenError::InUse(_)) if since.elapsed() < JOURNAL_WAIT => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(OpenError::InUse(pid)) => {
-                    return Err(format!(
-                        "process {pid} still writes {}",
-                        self.path.display()
-                    ))
-                }
-                Err(OpenError::Io(error)) => return Err(error.to_string()),
-            }
-        };
-        let mut recorder = Recorder::new(Box::new(writer));
-        recorder.protect(&self.mask);
-        for message in appended {
-            recorder.prompt_message(&[], message, &self.model, None)?;
-        }
-        let file = (std::fs::File::options().read(true).write(true))
-            .open(self.path.with_extension("meta.json"))
-            .map_err(|e| e.to_string())?;
-        let mut meta: serde_json::Value =
-            serde_json::from_reader(&file).map_err(|e| e.to_string())?;
-        if let Some(meta) = meta.as_object_mut() {
-            meta.remove("stoppedByUser");
-            meta.insert("finished".to_owned(), false.into());
-        }
-        self.metadata = Some((file, meta));
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
-        Ok(())
-    }
-}
-
-impl Transcript for AgentJournal {
-    fn open(&mut self) -> Result<(), String> {
-        use crate::adapters::output::journal::{Entrypoint, Writer};
-        if let Some(appended) = self.resumed.take().filter(|_| self.path.is_file()) {
-            return self.reopen(&appended);
-        }
-        let writer = Writer::create(self.path.clone(), &self.cwd, Entrypoint::Shell);
-        let mut recorder = Recorder::new(Box::new(writer));
-        recorder.protect(&self.mask);
-        let prompt = Message::User(std::mem::take(&mut self.prompt));
-        recorder.prompt_message(&[], &prompt, &self.model, None)?;
-        let mut file = std::fs::File::create_new(self.path.with_extension("meta.json"))
-            .map_err(|e| e.to_string())?;
-        serde_json::to_writer(&mut file, &self.meta).map_err(|e| e.to_string())?;
-        self.metadata = Some((file, self.meta.take()));
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
-        Ok(())
-    }
-
-    fn record(
-        &mut self,
-        message: &Message,
-        detail: Option<RecordDetail<'_>>,
-    ) -> Result<(), String> {
-        self.log.append(self.journal.as_ref(), message, detail)
-    }
-
-    fn ended(&mut self, stopped: bool) {
-        use std::io::Seek;
-        let Some((mut file, mut meta)) = self.metadata.take() else {
-            return;
-        };
-        if stopped {
-            meta.as_object_mut().unwrap().remove("finished");
-            meta["stoppedByUser"] = true.into();
-        } else {
-            meta["finished"] = true.into();
-        }
-        let result = file.rewind().and_then(|_| {
-            serde_json::to_writer(&mut file, &meta)?;
-            let size = file.stream_position()?;
-            file.set_len(size)
-        });
-        if let Err(error) = result {
-            let notice = driver::Event::Notice(error.to_string());
-            let _ = self.send.send((self.id.clone(), notice));
-        }
     }
 }
 

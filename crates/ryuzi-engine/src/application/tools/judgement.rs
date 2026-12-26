@@ -53,6 +53,9 @@ pub struct Judgement {
     /// The Agent tool print mode offers in the place of [`agent::SPEC`], as the switches of the
     /// agent types give it.
     pub(super) agent_spec: Option<ToolSpec>,
+    /// The Agent tool the shell offers in the place of [`agent::SHELL`], as the sub-agent
+    /// variables and coordinator mode leave its model member.
+    pub(super) agent_shell: Option<ToolSpec>,
     /// Workflow with the guidance the sub-agent variables give its agent() options.
     pub(super) workflow_spec: Option<ToolSpec>,
     /// With RYUZI_DISABLE_BACKGROUND_TASKS in print mode: Bash is offered without
@@ -494,7 +497,7 @@ impl Judgement {
         let mut spec = match self.background_agents {
             // A teammate's sub-agents run within their calls, and theirs too.
             _ if self.teammate.is_some() => Some(agent::WITHIN),
-            true => Some(agent::SHELL),
+            true => Some(self.agent_shell.unwrap_or(agent::SHELL)),
             false => self.agent_spec,
         };
         if self.teams {
@@ -760,6 +763,7 @@ impl<E: Effects> Actions<E> {
                 background_agents: false,
                 agent_list: String::new(),
                 agent_spec: None,
+                agent_shell: None,
                 workflow_spec: None,
                 no_background: false,
                 agent_tools: None,

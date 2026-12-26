@@ -108,8 +108,9 @@ pub struct Nesting<E> {
     pub ask: Option<Sender<Asked>>,
 }
 
-/// What a Client keeps of a sub-agent's run, made for its task, if it keeps anything.
-pub type Keep = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
+/// What a Client keeps of a sub-agent's run, made for its task and what its requests go out on,
+/// if it keeps anything.
+pub type Keep = Arc<dyn Fn(&Background, &Outgoing) -> Option<Box<dyn Transcript>> + Send + Sync>;
 
 impl<E> Clone for Nesting<E> {
     fn clone(&self) -> Self {
@@ -374,6 +375,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let child = id.clone();
         let worker = thread::spawn(move || {
             let id = child;
+            // What is kept of its run opens where it works.
+            worker.isolate_agent();
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
             let summarizing =
@@ -1130,7 +1133,7 @@ pub(super) fn start<E: Effects + Send + 'static>(
     let launcher = Launcher::arriving(
         starting.arrival.clone(),
         starting.arrived,
-        outgoing,
+        outgoing.clone(),
         session,
     );
     let effects = starting.nesting.effects.clone();
@@ -1142,7 +1145,8 @@ pub(super) fn start<E: Effects + Send + 'static>(
         let ask = (starting.nesting.ask.clone()).unwrap_or_else(|| mpsc::channel().0);
         let nesting = starting.nesting.clone();
         let mut child = child.with_hooks(hooks.clone()).with_nesting(nesting);
-        if let Some(kept) = (starting.nesting.keep.as_ref()).and_then(|keep| keep(&child.task)) {
+        let keep = starting.nesting.keep.as_ref();
+        if let Some(kept) = keep.and_then(|keep| keep(&child.task, &outgoing)) {
             child = child.with_transcript(kept);
         }
         launcher.launch(child, ask, cancel);

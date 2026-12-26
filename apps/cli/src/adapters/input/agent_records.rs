@@ -1,0 +1,226 @@
+//! What is kept of a sub-agent the Agent tool launched, on the sub-agent's own thread: its
+//! conversation in `subagents/agent-<id>.jsonl` beside the Session's transcript, opened with its
+//! prompt, and its metadata beside that, marked finished or stopped by the user once it ends
+//! (fixtures/background/nested-agents-120x40.json, expected.files.metadata). A run a message
+//! resumed goes on in both (agent-resume-120x40.json, transcript).
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::adapters::output::journal::{Entrypoint, OpenError, Writer};
+use crate::application::chat::{AgentRoute, CredentialMask, Outgoing};
+use crate::application::driver::launcher::{Keep, Transcript};
+use crate::application::driver::{SharedRecorder, TurnLog};
+use crate::application::session::Recorder;
+use crate::application::tools::agent::{Launched, OwnWorktree};
+use crate::application::tools::{Background, RecordDetail};
+use crate::domain::model::ModelRef;
+use crate::domain::session::Message;
+
+/// Told the ID of a sub-agent whose end could not be written, and why.
+type Failed = Arc<dyn Fn(&str, String) + Send + Sync>;
+
+/// Where a Session's sub-agents are kept.
+pub struct Records {
+    pub folder: PathBuf,
+    /// The Session's working folder, for a sub-agent without a worktree of its own.
+    pub cwd: PathBuf,
+    pub mask: CredentialMask,
+    pub failed: Failed,
+}
+
+impl Records {
+    /// Keeps each sub-agent it is given, on what its requests go out on.
+    pub fn keep(self) -> Keep {
+        Arc::new(move |task: &Background, outgoing: &Outgoing| {
+            let launched = task.launched.as_ref()?;
+            let route = outgoing.agent_route(&launched.turn);
+            let id = task.task.id.clone();
+            let kept = Kept {
+                path: self.folder.join(format!("agent-{id}.jsonl")),
+                id,
+                cwd: self.cwd.clone(),
+                worktree: launched.choices.worktree.clone(),
+                prompt: launched.prompt.clone(),
+                resumed: launched.resumed.clone(),
+                meta: metadata(task, launched, &route, &outgoing.model().id, &self.mask),
+                model: route.model,
+                mask: self.mask.clone(),
+                failed: self.failed.clone(),
+                log: TurnLog::default(),
+                journal: None,
+                metadata: None,
+            };
+            Some(Box::new(kept) as Box<dyn Transcript>)
+        })
+    }
+}
+
+/// The metadata of the sub-agent `task`, whose requests go out on `route` where the Session's
+/// name the Model ID `turn`: with its depth and, for a nested one, the agent that launched it.
+/// A Model its call named is told as it gave it (fixtures/background/subagent-scope-print.json,
+/// entriesAfterExit.metadata), any other as the one it runs on, marked. The effort is the level
+/// its requests carry (ADR 0096).
+fn metadata(
+    task: &Background,
+    launched: &Launched,
+    route: &AgentRoute,
+    turn: &str,
+    mask: &CredentialMask,
+) -> Value {
+    let mut meta = json!({
+        "agentType": mask.redact(&launched.kind),
+        "isBuiltIn": launched.built_in,
+    });
+    if !launched.choices.any {
+        meta["launchedWithDefaults"] = true.into();
+    }
+    for (name, value) in [
+        ("description", mask.redact(&task.shell.description)),
+        ("toolUseId", mask.redact(&task.call)),
+    ] {
+        meta[name] = value.into();
+    }
+    if let Some(parent) = &launched.parent {
+        meta["parentAgentId"] = mask.redact(parent).into();
+    }
+    for (name, value) in [
+        ("spawnDepth", json!(launched.depth)),
+        ("requestShape", json!("background")),
+        ("requestNonInteractive", json!(true)),
+    ] {
+        meta[name] = value;
+    }
+    let named = launched.choices.named.as_ref();
+    meta["model"] = json!(named.unwrap_or(&route.model.id));
+    if named.is_none() {
+        meta["modelNotNamed"] = true.into();
+    }
+    if let Some(effort) = &route.effort {
+        meta["effort"] = json!(effort);
+    }
+    meta["pickedEffortModel"] = turn.into();
+    meta["finished"] = false.into();
+    meta
+}
+
+/// One sub-agent's run, on its thread.
+struct Kept {
+    id: String,
+    path: PathBuf,
+    cwd: PathBuf,
+    worktree: OwnWorktree,
+    prompt: String,
+    /// What a run a message resumed adds to the conversation before its first request.
+    resumed: Option<Vec<Message>>,
+    model: ModelRef,
+    mask: CredentialMask,
+    meta: Value,
+    failed: Failed,
+    log: TurnLog,
+    journal: Option<SharedRecorder>,
+    metadata: Option<(std::fs::File, Value)>,
+}
+
+/// How long a resumed run waits for the run before it to give up its journal.
+const JOURNAL_WAIT: Duration = Duration::from_secs(5);
+
+impl Kept {
+    /// Goes on in the journal and the metadata the runs before this one left, with `appended`,
+    /// the messages this run adds: the metadata is unfinished again, and no longer says that the
+    /// run before it was stopped.
+    fn reopen(&mut self, appended: &[Message]) -> Result<(), String> {
+        let since = Instant::now();
+        let writer = loop {
+            match Writer::open(self.path.clone(), &self.cwd, Entrypoint::Shell) {
+                Ok((writer, _)) => break writer,
+                Err(OpenError::InUse(_)) if since.elapsed() < JOURNAL_WAIT => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(OpenError::InUse(pid)) => {
+                    return Err(format!(
+                        "process {pid} still writes {}",
+                        self.path.display()
+                    ))
+                }
+                Err(OpenError::Io(error)) => return Err(error.to_string()),
+            }
+        };
+        let mut recorder = Recorder::new(Box::new(writer));
+        recorder.protect(&self.mask);
+        for message in appended {
+            recorder.prompt_message(&[], message, &self.model, None)?;
+        }
+        let file = (std::fs::File::options().read(true).write(true))
+            .open(self.path.with_extension("meta.json"))
+            .map_err(|e| e.to_string())?;
+        let mut meta: Value = serde_json::from_reader(&file).map_err(|e| e.to_string())?;
+        if let Some(meta) = meta.as_object_mut() {
+            meta.remove("stoppedByUser");
+            meta.insert("finished".to_owned(), false.into());
+        }
+        self.metadata = Some((file, meta));
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        Ok(())
+    }
+}
+
+impl Transcript for Kept {
+    fn open(&mut self) -> Result<(), String> {
+        // Its worktree, if it has one, was made by now.
+        if let Some(folder) = self.worktree.folder() {
+            self.meta["worktreePath"] = folder.to_string_lossy().into();
+            self.cwd = folder;
+        }
+        if let Some(appended) = self.resumed.take().filter(|_| self.path.is_file()) {
+            return self.reopen(&appended);
+        }
+        let writer = Writer::create(self.path.clone(), &self.cwd, Entrypoint::Shell);
+        let mut recorder = Recorder::new(Box::new(writer));
+        recorder.protect(&self.mask);
+        let prompt = Message::User(std::mem::take(&mut self.prompt));
+        recorder.prompt_message(&[], &prompt, &self.model, None)?;
+        let mut file = std::fs::File::create_new(self.path.with_extension("meta.json"))
+            .map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut file, &self.meta).map_err(|e| e.to_string())?;
+        self.metadata = Some((file, self.meta.take()));
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        Ok(())
+    }
+
+    fn record(
+        &mut self,
+        message: &Message,
+        detail: Option<RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        self.log.append(self.journal.as_ref(), message, detail)
+    }
+
+    fn ended(&mut self, stopped: bool) {
+        use std::io::Seek;
+        let Some((mut file, mut meta)) = self.metadata.take() else {
+            return;
+        };
+        let members = meta.as_object_mut().unwrap();
+        if self.worktree.folder().is_none() {
+            members.shift_remove("worktreePath");
+        }
+        if stopped {
+            members.shift_remove("finished");
+            meta["stoppedByUser"] = true.into();
+        } else {
+            meta["finished"] = true.into();
+        }
+        let result = file.rewind().and_then(|_| {
+            serde_json::to_writer(&mut file, &meta)?;
+            let size = file.stream_position()?;
+            file.set_len(size)
+        });
+        if let Err(error) = result {
+            (self.failed)(&self.id, error.to_string());
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! The list and detail in fixtures/background. Shell commands, agents and the MCP calls moved
 //! to the background share a list.
 
+use super::subagent_line::AgentTask;
 use super::{conversation::duration, keys::Key, view, wrap};
 use crate::application::tools::mcp_task::McpRow;
 use crate::application::tools::{Background, RunningShell};
@@ -48,7 +49,8 @@ pub(super) struct Panel {
     agents: Vec<Background>,
     /// The moved MCP calls, newest first, listed after the commands and the agents.
     calls: Vec<McpRow>,
-    model: String,
+    /// The Model and the effort each agent runs on, by Task id.
+    runs_on: Vec<(String, String)>,
     /// The row the pointer is on: the number of rows for the one of earlier work, which the
     /// pointer reaches only past a moved call.
     selected: usize,
@@ -64,15 +66,17 @@ impl Panel {
             shells,
             agents: Vec::new(),
             calls: Vec::new(),
-            model: String::new(),
+            runs_on: Vec::new(),
             selected: 0,
             runtime: None,
             lines: Vec::new(),
         }
     }
 
-    pub fn with_agents(mut self, agents: Vec<Background>, model: &str) -> Self {
-        self.model = model_name(model);
+    /// Lists `agents` too, each with what `known` tells that it runs on.
+    pub fn with_agents(mut self, agents: Vec<Background>, known: &[AgentTask]) -> Self {
+        let runs_on = known.iter().map(|task| (task.id.clone(), task.runs_on()));
+        self.runs_on = runs_on.collect();
         self.shells.extend(agents.iter().map(|a| a.shell.clone()));
         self.agents = agents;
         self.detail = self.shells.len() == 1 && !self.completed(0);
@@ -121,6 +125,13 @@ impl Panel {
             .find(|a| &a.task.id == id)?
             .launched
             .as_ref()
+    }
+
+    /// The Model and the effort the agent at `index` runs on.
+    fn runs_on(&self, index: usize) -> &str {
+        let id = &self.shells[index].id;
+        let known = self.runs_on.iter().find(|(task, _)| task == id);
+        known.map_or("", |(_, runs_on)| runs_on)
     }
 
     fn completed(&self, index: usize) -> bool {
@@ -245,10 +256,8 @@ impl Panel {
                         ("◯", "running")
                     };
                     let label = plain(&shell.description);
-                    rows.push(format!(
-                        "  {mark} {icon} {label}   {status} · {}",
-                        self.model
-                    ));
+                    let runs_on = self.runs_on(index);
+                    rows.push(format!("  {mark} {icon} {label}   {status} · {runs_on}"));
                     continue;
                 }
                 if index == 0 && !self.calls.is_empty() {
@@ -304,7 +313,8 @@ impl Panel {
         if let Some(agent) = self.agent(self.selected) {
             let kind = plain(&agent.kind);
             let elapsed = duration(self.runtime.unwrap_or_default());
-            rows.push(format!("  {kind} · {elapsed} · {}", self.model));
+            let runs_on = self.runs_on(self.selected);
+            rows.push(format!("  {kind} · {elapsed} · {runs_on}"));
             rows.push(String::new());
             rows.push("  Prompt".into());
             for line in agent.prompt.lines() {

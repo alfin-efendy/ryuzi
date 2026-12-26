@@ -106,6 +106,43 @@ fn turn(
     )
 }
 
+/// A background sub-agent whose own call ran a sub-agent in a worktree goes on where it worked
+/// before, once that sub-agent has ended and its worktree is gone.
+#[test]
+fn a_caller_goes_on_in_its_own_folder_after_an_isolated_child() {
+    checkout(
+        "a_caller_goes_on_in_its_own_folder_after_an_isolated_child",
+        |root, parent| {
+            parent.enable_agents(&Default::default(), Vec::new(), None);
+            let outer = call(
+                "outer",
+                "Agent",
+                json!({"description": "Call one", "prompt": "Call one"}),
+            );
+            let mut calls = vec![outer];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let mut inner = vec![agent("inner", false)];
+            let mut asked = Vec::new();
+            worker.run_agent(
+                &cancel,
+                &mut |request, _, _| {
+                    asked.push(format!("{:?}", request.context.environment));
+                    Ok(reply(std::mem::take(&mut inner)))
+                },
+                &mut |_, _| Ok(()),
+                &mut |_, _| Answer::Yes,
+                &mut |_, _, _| None,
+            );
+            assert_eq!(asked.len(), 3);
+            assert_eq!(worker.places().root(), Some(root));
+        },
+    );
+}
+
 #[test]
 fn simultaneous_workers_keep_their_own_places_and_locks() {
     checkout(

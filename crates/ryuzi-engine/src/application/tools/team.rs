@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 use super::agent::Launched;
 use super::messaging::{exact, Spelling};
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
+use crate::application::chat::AgentTurn;
 use crate::domain::cross_session::same_name;
 use crate::domain::teammate::Mode;
 use crate::domain::turn::counting::Following;
@@ -308,6 +309,8 @@ impl Teammate {
                 denials: Vec::new(),
                 usage: Default::default(),
                 model: None,
+                turn: AgentTurn::new(self.id.clone()),
+                choices: Default::default(),
                 depth: 1,
                 parent: None,
                 stats: Default::default(),

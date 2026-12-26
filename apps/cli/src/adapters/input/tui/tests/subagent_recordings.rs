@@ -6,6 +6,7 @@ use crate::application::tools::{self, search};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
+mod choices;
 mod teammates;
 mod wraps;
 
