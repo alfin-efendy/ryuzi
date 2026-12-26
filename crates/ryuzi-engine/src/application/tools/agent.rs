@@ -3338,6 +3338,7 @@ fn drive<E: Effects>(
             // keep it says so at the Turn's next message.
             let _ = record(prompt, None);
         }
+        let listed = denials.len();
         let result = run_with_hooks(
             actions,
             &messages,
@@ -3449,6 +3450,11 @@ fn drive<E: Effects>(
             before,
             &mut refused,
         );
+        // The Turn lists those of the sub-agents within its calls too, in their order.
+        if let Ok(turn) = &result {
+            denials.truncate(listed);
+            denials.extend(turn.denials.iter().cloned());
+        }
         // Replies that stopped before they were finished end the sub-agent as a failed request
         // does, not as one with nothing to say.
         let result = result.and_then(|turn| {
