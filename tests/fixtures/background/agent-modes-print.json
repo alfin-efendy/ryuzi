@@ -334,6 +334,22 @@
       "isError": true
     }
   },
+  "planReminder": {
+    "note": "Which message of the sub-agent's last request says that plan mode is active, by the Session's mode and the one the type names: it follows the first tool round, and it names a plan file of the sub-agent's own as the one file it may write. Its text is left out. null: no message says it.",
+    "default-none": null,
+    "default-plan": {
+      "message": 5,
+      "of": 7,
+      "role": "system",
+      "planFile": "{run}\\profile\\plans\\{slug}-agent-{agentId}.md"
+    },
+    "plan-none": {
+      "message": 5,
+      "of": 7,
+      "role": "system",
+      "planFile": "{run}\\profile\\plans\\{slug}-agent-{agentId}.md"
+    }
+  },
   "deniedRecords": {
     "note": "The stream's system/permission_denied record of each refused Write, by the Session's mode and the one the type names: its reason, where it has one, and its message by the names in texts. Each has tool_name, tool_use_id and agent_id too.",
     "foreground": {
