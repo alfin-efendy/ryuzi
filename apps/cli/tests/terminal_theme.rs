@@ -24,7 +24,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     cell_styles, exit_by_ctrl_c_twice, header_row, keys, resize, row, substitute, text, wait_for,
-    wait_gone, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+    wait_for_rows, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -695,25 +695,27 @@ fn custom_fixture() -> Json {
 /// The comparator's syntax-highlight variable, and Ryuzi's name for it (ADR 0004).
 const SYNTAX_VARIABLE: (&str, &str) = ("CLAUDE_CODE_SYNTAX_HIGHLIGHT", "RYUZI_SYNTAX_HIGHLIGHT");
 
-/// As [`assert_shot`] for a shot of the custom themes fixture: `{profile}` is Ryuzi's profile
-/// folder, and the comparator's syntax-highlight variable is Ryuzi's. A row whose text one of
-/// them changes is compared over Ryuzi's own cells, each cell that shows a glyph taking the
-/// style of the fixture's first styled cell of that row.
+/// A row of the custom themes fixture with Ryuzi's `profile` folder for `{profile}` and Ryuzi's
+/// name for the comparator's syntax-highlight variable.
+fn custom_text(text: &str, profile: &std::path::Path) -> String {
+    text.replace("{profile}", &profile.display().to_string())
+        .replace(SYNTAX_VARIABLE.0, SYNTAX_VARIABLE.1)
+}
+
+/// As [`assert_shot`] for a shot of the custom themes fixture, its rows as [`custom_text`] gives
+/// them. A row that this changes is compared over Ryuzi's own cells, each cell that shows a glyph
+/// taking the style of the fixture's first styled cell of that row.
 fn assert_custom_shot(screen: &Json, shot: &Json, profile: &std::path::Path, context: &str) {
-    let profile = profile.display().to_string();
     let Json::Object(members) = &shot["rows"] else {
         panic!("{context}: rows")
     };
     let mut respelled = Vec::new();
     let mut rows = Vec::new();
-    for (index, text) in members {
-        let text = text.str();
-        if text.contains("{profile}") || text.contains(SYNTAX_VARIABLE.0) {
+    for (index, recorded) in members {
+        let text = custom_text(recorded.str(), profile);
+        if text != recorded.str() {
             respelled.push(index.parse::<usize>().unwrap());
         }
-        let text = text
-            .replace("{profile}", &profile)
-            .replace(SYNTAX_VARIABLE.0, SYNTAX_VARIABLE.1);
         rows.push((index.clone(), Json::String(text)));
     }
     let Json::Object(mut ryuzi) = shot.clone() else {
@@ -754,24 +756,29 @@ fn assert_custom_shot(screen: &Json, shot: &Json, profile: &std::path::Path, con
     }
 }
 
-/// A fixture launch's steps: for each shot, the text or keys that took it there, under the
-/// shot's step name; a key the fixture repeats (`downs`) is sent that many times.
-fn recorded_steps(shots: &[Json]) -> Vec<Step> {
+/// A fixture launch's steps: for each shot, the text or keys that took it there, then the wait
+/// for the shot's whole screen under the shot's step name; a key the fixture repeats (`downs`) is
+/// sent that many times. A key that the recording shows changing nothing has no frame of its own:
+/// the quiet after its `send-` step is all there is to wait for.
+fn recorded_steps(shots: &[Json], profile: &std::path::Path) -> Vec<Step> {
     let mut steps = Vec::new();
     for shot in shots {
         let label = shot["step"].str();
+        let screen: Vec<(usize, String)> = (0..SIZE.1)
+            .map(|index| {
+                let recorded = shot["rows"].get(&index.to_string());
+                let text = recorded.map_or(String::new(), |text| custom_text(text.str(), profile));
+                (index, expected_text(index, &text))
+            })
+            .collect();
         let input = &shot["input"];
         if let Some(typed) = input.get("text") {
-            match input.get("keys") {
-                Some(_) => steps.extend([
-                    text(&format!("type-{label}"), typed.str()),
-                    wait_for(&format!("typed-{label}"), typed.str()),
-                ]),
-                None => {
-                    steps.push(text(label, typed.str()));
-                    continue;
-                }
+            steps.push(text(&format!("type-{label}"), typed.str()));
+            if input.get("keys").is_none() {
+                steps.push(wait_for_rows(label, &screen, SIZE.1));
+                continue;
             }
+            steps.push(wait_for(&format!("typed-{label}"), typed.str()));
         }
         let count = input
             .get("downs")
@@ -787,17 +794,8 @@ fn recorded_steps(shots: &[Json]) -> Vec<Step> {
         let names: Vec<&str> = (0..count)
             .flat_map(|_| names.iter().map(String::as_str))
             .collect();
-        // Closing the custom theme editor redraws the transcript after the picker clears.
-        let wait = input
-            .get("waitFor")
-            .or_else(|| (label == "closed").then(|| &shot["rows"]["7"]));
-        match wait {
-            Some(shown) => {
-                steps.push(keys(&format!("send-{label}"), &names));
-                steps.push(wait_for(label, shown.str()));
-            }
-            None => steps.push(keys(label, &names)),
-        }
+        steps.push(keys(&format!("send-{label}"), &names));
+        steps.push(wait_for_rows(label, &screen, SIZE.1));
     }
     steps
 }
@@ -830,7 +828,7 @@ fn a_custom_theme_is_made_saved_and_chosen_from_the_picker() {
         ("relaunch", case["relaunch"].array()),
     ] {
         let mut steps = start();
-        steps.extend(recorded_steps(shots));
+        steps.extend(recorded_steps(shots, &probe.profile));
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &steps, &[]);
         for shot in shots {
@@ -865,7 +863,7 @@ fn ctrl_e_on_a_built_in_theme_does_nothing() {
     let shots = case["steps"].array();
     let mut steps = start();
     steps.extend(open_picker());
-    steps.extend(recorded_steps(shots));
+    steps.extend(recorded_steps(shots, &probe.profile));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &ws, &steps, &[]);
     for shot in shots {
@@ -921,7 +919,7 @@ fn the_themes_folder_lists_only_the_files_that_read() {
         if opened {
             steps.extend(open_picker());
         }
-        steps.extend(recorded_steps(shots));
+        steps.extend(recorded_steps(shots, &probe.profile));
         steps.push(keys("close", &["Esc"]));
         steps.extend(closed());
         steps.extend(exit_by_ctrl_c_twice());
@@ -959,7 +957,7 @@ fn ctrl_t_turns_syntax_highlighting_off_and_on() {
         assert_eq!(probe.settings(), case["userSettings"], "{name}: the seed");
         let shots = case["steps"].array();
         let mut steps = start();
-        steps.extend(recorded_steps(shots));
+        steps.extend(recorded_steps(shots, &probe.profile));
         steps.extend(exit_by_ctrl_c_twice());
         let capture = launch(&probe, &ws, &steps, &[]);
         for shot in shots {
@@ -987,7 +985,7 @@ fn the_syntax_highlight_variable_turns_highlighting_off() {
     let ws = workspace(&probe);
     let shots = case["steps"].array();
     let mut steps = start();
-    steps.extend(recorded_steps(shots));
+    steps.extend(recorded_steps(shots, &probe.profile));
     steps.extend(exit_by_ctrl_c_twice());
     let variable = [(SYNTAX_VARIABLE.1, "false".to_owned())];
     let capture = launch(&probe, &ws, &steps, &variable);
@@ -1450,7 +1448,7 @@ fn a_custom_theme_draws_the_frame_in_its_colours() {
     let (last, keyed) = shots[1..].split_last().unwrap();
     assert_eq!(last["step"].str(), "write");
     let mut steps = start();
-    steps.extend(recorded_steps(keyed));
+    steps.extend(recorded_steps(keyed, &probe.profile));
     steps.extend([
         text("type-write", "Write the note."),
         keys("send-write", &["Enter"]),
