@@ -296,37 +296,74 @@ fn a_sub_agents_message_resumes_an_ended_sibling_whose_end_comes_back_to_it() {
 }
 
 /// p-race: a message that reaches a sibling as its last reply comes resumes it once that end is
-/// taken up, framed as from its sender, and the main conversation hears of both ends.
+/// taken up, framed as from its sender, and the main conversation hears of both ends. So it does
+/// after /clear, through which the sub-agents run on.
 #[test]
 fn a_siblings_message_left_at_the_end_resumes_it_with_its_senders_name() {
+    for cleared in [false, true] {
+        let mut memory = Memory::default();
+        let (mut first, mut second, mut third) =
+            (Memory::default(), Memory::default(), Memory::default());
+        let mut actions = entered(&mut memory, Entrypoint::Shell);
+        let alpha = launch_named(&mut actions, "a", "alpha");
+        let (mut one, _cancel) = actions.next_agent(|| &mut first).unwrap();
+        let beta = launch_named(&mut actions, "b", "beta");
+        let (mut two, cancel) = actions.next_agent(|| &mut second).unwrap();
+        let told = two.run_agent(
+            &cancel,
+            &mut |_, _, _| {
+                let (answer, _) = send_from(&mut one, &alpha, "beta", "MARKER late.");
+                assert_eq!(answer["success"], true, "{answer}");
+                Ok(reply(vec![Content::Text("BETA 1.".into())], "end_turn"))
+            },
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::No,
+            &mut |_, _, _| None,
+        );
+        if cleared {
+            actions.clear_session();
+        }
+        actions.finish_agent(&beta, told);
+        assert_eq!(actions.notification_batch().len(), 1);
+        let again = actions.next_agent(|| &mut third);
+        let (mut again, cancel) = again.unwrap_or_else(|| panic!("cleared: {cleared}"));
+        let (requests, told) = run_told(&mut again, &cancel, 0, "BETA 2.");
+        let framed = holding(&requests[0], "MARKER");
+        assert_eq!(framed.len(), 1);
+        check_frame(&framed[0], "alpha", true);
+        actions.finish_agent(&beta, told);
+        assert_eq!(actions.notification_batch().len(), 1);
+    }
+}
+
+/// The sub-agents run on through /clear, and the conversation after it has what they send to
+/// `main` and the end of a run that one of them started and did not hear of (not recorded).
+#[test]
+fn clear_loses_no_message_and_no_end_of_a_sub_agent_that_runs() {
     let mut memory = Memory::default();
     let (mut first, mut second, mut third) =
         (Memory::default(), Memory::default(), Memory::default());
-    let mut actions = entered(&mut memory, Entrypoint::Print);
-    let alpha = launch_named(&mut actions, "a", "alpha");
-    let (mut one, _cancel) = actions.next_agent(|| &mut first).unwrap();
-    let beta = launch_named(&mut actions, "b", "beta");
-    let (mut two, cancel) = actions.next_agent(|| &mut second).unwrap();
-    let told = two.run_agent(
-        &cancel,
-        &mut |_, _, _| {
-            let (answer, _) = send_from(&mut one, &alpha, "beta", "MARKER late.");
-            assert_eq!(answer["success"], true, "{answer}");
-            Ok(reply(vec![Content::Text("BETA 1.".into())], "end_turn"))
-        },
-        &mut |_, _| Ok(()),
-        &mut |_, _| Answer::No,
-        &mut |_, _, _| None,
-    );
+    let mut actions = entered(&mut memory, Entrypoint::Shell);
+    let (Pair { alpha, beta }, mut one, cancel_one) =
+        beta_ended(&mut actions, &mut first, &mut second);
+    send_from(&mut one, &alpha, "beta", "MARKER again.");
+    let (mut again, cancel) = one.next_agent(|| &mut third).unwrap();
+    assert!(one.hand_over_agent(&actions.arrival()));
+    actions.take_arrivals();
+    let (_, told) = run_told(&mut again, &cancel, 0, "BETA 2.");
     actions.finish_agent(&beta, told);
-    assert_eq!(actions.notification_batch().len(), 1);
-    let (mut again, cancel) = actions.next_agent(|| &mut third).unwrap();
-    let (requests, told) = run_told(&mut again, &cancel, 0, "BETA 2.");
-    let framed = holding(&requests[0], "MARKER");
-    assert_eq!(framed.len(), 1);
-    check_frame(&framed[0], "alpha", true);
-    actions.finish_agent(&beta, told);
-    assert_eq!(actions.notification_batch().len(), 1);
+    actions.clear_session();
+    let (answer, _) = send_from(&mut one, &alpha, "main", "MARKER to main.");
+    assert_eq!(answer["message"], TO_MAIN, "{answer}");
+    let batch = actions.notification_batch();
+    assert_eq!(batch.len(), 1);
+    check_frame(&batch[0].prompt, "alpha", false);
+    actions.agents.stop(&alpha).unwrap();
+    drop(cancel_one);
+    let batch = actions.notification_batch();
+    let ended: Vec<&str> = (batch.iter().map(|told| told.ended.task.id.as_str())).collect();
+    assert_eq!(ended, [beta.as_str()]);
+    assert!(!actions.running());
 }
 
 /// What a sub-agent that TaskStop stopped has not heard of the runs its messages started is the

@@ -1430,9 +1430,9 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Resumes the sub-agent `agent`, named `to`, which ended as `was`, with `message` for the
-    /// SendMessage call `call`: it is queued and, for a Client that starts sub-agents at their calls, started.
-    /// What the send answers. With background tasks off it is to run within the call, which
-    /// answers once it has ([`super::agent::run_within`]).
+    /// SendMessage call `call`: it is queued and, for a Client that starts sub-agents at their
+    /// calls, started. What the send answers. With background tasks off it is to run within the
+    /// call, which answers once it has ([`super::agent::run_within`]).
     fn resume(
         &mut self,
         to: &str,
@@ -1443,12 +1443,12 @@ impl<E: Effects> Actions<E> {
     ) -> String {
         let id = &agent.id;
         let sender = self.agent_owner.as_ref().map(|own| own.id.clone());
-        // What it starts would go on without it.
-        if self.agents.is_stopped() {
-            agent.inbox.stays(was);
-            return local::failed("Not sent: you were stopped.");
-        }
-        match self.resumption(id, message, Some(call)) {
+        let queued = match self.agents.is_stopped() {
+            // What it starts would go on without it.
+            true => Err("you were stopped"),
+            false => self.resumption(id, &agent.inbox, message, Some(call)),
+        };
+        match queued {
             Ok(queued) if self.agents.foreground => {
                 self.agents.within = Some(queued);
                 String::new()

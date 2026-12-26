@@ -1057,7 +1057,8 @@ impl<E: Effects> Actions<E> {
             stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
             stats.absorb(&launched.stats);
         }
-        if let Some(continued) = self.continue_agent(id) {
+        let inbox = (end.ended.launched.as_ref()).map(|run| run.inbox.clone());
+        if let Some(continued) = inbox.and_then(|inbox| self.continue_agent(id, &inbox)) {
             // Of a completed run alone (chunk-60gqakxs.js, the note's `re`).
             if status == Status::Completed {
                 end.say_it_goes_on();

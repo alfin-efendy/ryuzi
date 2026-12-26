@@ -1094,12 +1094,13 @@ impl<E: Effects> Actions<E> {
     /// Drops the read state that belonged to the previous Session. Its grants stay, as the
     /// comparator keeps them through /clear: the mode, the Session's allow rules and every
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
-    /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
+    /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day). The sub-agents that run go
+    /// on unlisted, and what they send the main conversation reaches the next one.
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
         // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
         self.agents.team.stop_all();
-        self.agents.forget_agents();
+        self.agents.known = Default::default();
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         {
             let mut judged = self.judged();

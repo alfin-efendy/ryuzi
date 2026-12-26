@@ -135,17 +135,16 @@ pub(super) fn keep(mut child: Child, mut left: Left, apart: Apart) {
 }
 
 impl<E: Effects> Actions<E> {
-    /// Readies the ended sub-agent `id` to run again with `message` as its next prompt, asked for
-    /// by the SendMessage call `call`, or going on by itself from a run that ended with the
-    /// message waiting. Otherwise why it cannot.
+    /// Readies the ended sub-agent `id`, whose inbox is `inbox`, to run again with `message` as its
+    /// next prompt, asked for by the SendMessage call `call`, or going on by itself from a run
+    /// that ended with the message waiting. Otherwise why it cannot.
     pub(in super::super) fn resumption(
         &mut self,
         id: &str,
+        inbox: &Inbox,
         message: &Sent,
         call: Option<&str>,
     ) -> Result<Queued, &'static str> {
-        let inbox = self.agents.known.inbox(id);
-        let inbox = inbox.ok_or("nothing was kept of it")?;
         let kept = inbox.take_kept(WINDING_DOWN);
         let kept = kept.ok_or("nothing was kept of its last run to go on from")?;
         // It would work in a folder that is not there (chunk-r8434nwf.js, worktree_gone; read
@@ -204,7 +203,6 @@ impl<E: Effects> Actions<E> {
         if let Some(tap) = &child.tap {
             tap.again(id);
         }
-        let sender = (self.agent_owner.as_ref()).filter(|_| call.is_some());
         child.resumed = Some(Box::new(Resumed {
             messages,
             appended,
@@ -212,7 +210,7 @@ impl<E: Effects> Actions<E> {
             reads: ran.reads,
             continued: call.is_none(),
             worktree,
-            resumer: sender.and_then(|own| self.agents.known.inbox(&own.id)),
+            resumer: self.inbox().filter(|_| call.is_some()).cloned(),
             run: inbox.reopen(child.started),
         }));
         // The conversation sent it a message, so it has SendMessage now.
@@ -236,10 +234,9 @@ impl<E: Effects> Actions<E> {
     /// queued and, for a Client that starts sub-agents at once, started. One whose run failed goes
     /// on only with a message sent after that; what waited before waits for the next send
     /// (chunk-60gqakxs.js `Nqs`, chunk-apeq4vjx.js `jDe`; read from source, unmeasured).
-    pub(super) fn continue_agent(&mut self, id: &str) -> Option<Background> {
-        let inbox = self.agents.known.inbox(id)?;
+    pub(super) fn continue_agent(&mut self, id: &str, inbox: &Inbox) -> Option<Background> {
         let (message, was) = inbox.goes_on()?;
-        let Ok(queued) = self.resumption(id, &message, None) else {
+        let Ok(queued) = self.resumption(id, inbox, &message, None) else {
             // The next send is told why it cannot go on.
             inbox.wait_on(message);
             inbox.stays(was);

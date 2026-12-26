@@ -149,13 +149,6 @@ impl Known {
         let sub_agents = all.iter().filter(|agent| !agent.teammate);
         sub_agents.map(Listed::now).collect()
     }
-
-    /// Where messages to the sub-agent `id` wait.
-    pub(super) fn inbox(&self, id: &str) -> Option<Inbox> {
-        let all = self.all();
-        let agent = all.iter().find(|agent| agent.id == id)?;
-        Some(agent.inbox().clone())
-    }
 }
 
 /// Where a sub-agent stands: its depth, the sub-agent that launched it, if one did, and its
