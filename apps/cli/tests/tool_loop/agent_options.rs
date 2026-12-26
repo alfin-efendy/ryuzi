@@ -63,13 +63,13 @@ fn run_with(case: &Value, setup: Setup) -> ToolRun {
 }
 
 /// As [`run_with`], each queued reply opening with the directives `routes` gives at its index,
-/// if any (tools/mock-provider/README.md).
+/// if any (tools/mock-provider/README.md), and each call naming the run's workspace for `{ws}`.
 fn run_routed(case: &Value, setup: Setup, routes: &[&str]) -> ToolRun {
     let argv: Vec<&str> = (case["argv"].as_array().unwrap().iter())
         .map(|arg| arg.as_str().unwrap())
         .collect();
     let queue = case["queue"].as_array().cloned().unwrap_or_default();
-    ToolRun::new(&argv, &setup, |_| {
+    ToolRun::new(&argv, &setup, |workspace| {
         let scripts = queue.iter().enumerate().map(|(index, reply)| {
             let call = &reply["queuedToolUse"];
             let script = match call.is_null() {
@@ -78,7 +78,7 @@ fn run_routed(case: &Value, setup: Setup, routes: &[&str]) -> ToolRun {
                     &format!("msg_{index}"),
                     call["id"].as_str().unwrap(),
                     call["name"].as_str().unwrap(),
-                    &call["input"].to_string(),
+                    &with_workspace(&call["input"], workspace).to_string(),
                 ),
             };
             match routes.get(index) {
@@ -179,6 +179,15 @@ fn last_result(request: &Value) -> String {
 /// A recorded text with the run's workspace in the place of `{ws}`.
 fn in_workspace(text: &str, run: &ToolRun) -> String {
     text.replace("{ws}", &run.dirs.workspace.to_string_lossy())
+}
+
+/// A recorded value whose texts name `workspace` in the place of `{ws}`.
+fn with_workspace(value: &Value, workspace: &Path) -> Value {
+    let workspace = json!(workspace.to_string_lossy()).to_string();
+    let text = value
+        .to_string()
+        .replace("{ws}", workspace.trim_matches('"'));
+    serde_json::from_str(&text).unwrap()
 }
 
 /// AC1: a definition given as JSON is listed with its description and tools, its sub-agent gets
@@ -518,15 +527,26 @@ fn last_result_flag(request: &Value) -> bool {
     block["is_error"] == true
 }
 
-/// Ruling 05 (AC4): a definition whose permissionMode differs from the mode the sub-agent would
-/// run in (m-permissionMode: plan, in the default mode), or that has a hook (m-hooks), is not
-/// started until Ryuzi applies these members: the Agent call is refused and no sub-agent request
-/// is sent. The refusal is Ryuzi's own wording, compared by the facts it carries: the type, the
-/// member, that it is not supported yet, and that the member can be taken out of the definition.
+/// Ruling 05 (AC4): a definition that has a hook (m-hooks) is not started until Ryuzi runs hooks:
+/// the Agent call is refused and no sub-agent request is sent. The refusal is Ryuzi's own
+/// wording, compared by the facts it carries: the type, the member, that it is not supported yet,
+/// and that the member can be taken out of the definition. The mode and the skills a definition
+/// sets beside its hook, which Ryuzi applies, change nothing in it.
 #[test]
-fn a_definition_with_a_mode_in_force_it_differs_from_or_a_hook_is_refused() {
-    for (name, member) in [("m-permissionMode", "permissionMode"), ("m-hooks", "hooks")] {
-        let case = case(name);
+fn a_definition_with_a_hook_is_refused_whatever_else_it_sets() {
+    let hooks = case("m-hooks");
+    let definition: Value = serde_json::from_str(hooks["argv"][5].as_str().unwrap()).unwrap();
+    let mut all = def_json_with(
+        json!({
+            "hooks": definition["reviewer"]["hooks"],
+            "permissionMode": "acceptEdits",
+            "skills": ["probe-skill"],
+        }),
+        &[],
+    );
+    all["files"] = case("m2-skills")["files"].clone();
+    let mut refusals = Vec::new();
+    for (name, case) in [("m-hooks", hooks), ("all three members", all)] {
         let run = run(&case);
         assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
         assert_eq!(run.requests.len(), 2, "{name}: no sub-agent request");
@@ -535,14 +555,125 @@ fn a_definition_with_a_mode_in_force_it_differs_from_or_a_hook_is_refused() {
         assert!(last_result_flag(&main), "{name}: {refusal}");
         let first = refusal.split(". ").next().unwrap();
         assert!(first.contains("'reviewer'"), "{name}: {refusal}");
-        assert!(first.contains(member), "{name}: {refusal}");
+        assert!(first.contains("sets hooks"), "{name}: {refusal}");
         assert!(first.contains("not supported yet"), "{name}: {refusal}");
         assert!(
-            refusal.contains(&format!("Take {member} out of the definition")),
+            refusal.contains("Take hooks out of the definition"),
             "{name}: {refusal}"
         );
         assert_eq!(result(&run)["subagent_stats"]["spawned"], 0, "{name}");
+        refusals.push(refusal);
     }
+    assert_eq!(refusals[0], refusals[1]);
+}
+
+/// The m2 case `name` with the queue its recording leaves out: def-json's Agent call, the calls
+/// `calls` of the sub-agent, its final message and the main conversation's.
+fn queued(name: &str, calls: &[Value]) -> Value {
+    let mut queue = case("def-json")["queue"].as_array().unwrap().clone();
+    let calls = calls.iter().map(|call| json!({ "queuedToolUse": call }));
+    queue.splice(1..1, calls);
+    let mut case = case(name);
+    case["queue"] = Value::Array(queue);
+    case
+}
+
+/// The Write call of the m2 cases, as the denial of m2-write-base names it.
+fn recorded_write() -> Value {
+    let base = case("m2-write-base");
+    let denied = &base["expect"]["stream"]["result"]["permission_denials"][0];
+    json!({
+        "id": denied["tool_use_id"],
+        "name": denied["tool_name"],
+        "input": denied["tool_input"],
+    })
+}
+
+/// The kinds of the stream's records as the recording names them.
+fn kinds(run: &ToolRun) -> Vec<String> {
+    let records = records(run);
+    let kinds = records.iter().map(|record| {
+        let kind = record["type"].as_str().unwrap();
+        match (record["subtype"].as_str(), &record["parent_tool_use_id"]) {
+            (Some(subtype), _) => format!("{kind}/{subtype}"),
+            (None, Value::String(_)) => format!("{kind} (sub-agent)"),
+            (None, _) => kind.to_owned(),
+        }
+    });
+    kinds.collect()
+}
+
+/// Ticket 76 (AC1): the sub-agent of a definition runs in the permission mode it names. With
+/// acceptEdits its Write runs (m2-permissionMode); without the member, in the Session's default
+/// mode, the same Write is refused (m2-write-base).
+#[test]
+fn a_definitions_mode_decides_whether_its_sub_agent_writes() {
+    for name in ["m2-write-base", "m2-permissionMode"] {
+        let case = queued(name, &[recorded_write()]);
+        let run = run(&case);
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.requests.len(), 4, "{name}");
+        assert_eq!(
+            body(&run, 1)["messages"][0]["content"],
+            recorded(&case, 2)["firstMessage"]["string"],
+            "{name}"
+        );
+        let after = body(&run, 2);
+        let recorded = &recorded(&case, 3)["toolResults"][0];
+        let text = in_workspace(recorded["text"].as_str().unwrap(), &run);
+        assert_eq!(
+            last_result(&after),
+            text.replace("Claude requested", "Ryuzi requested"),
+            "{name}"
+        );
+        let refused = recorded["is_error"].as_bool().unwrap();
+        assert_eq!(last_result_flag(&after), refused, "{name}");
+        let written = std::fs::read_to_string(run.dirs.workspace.join("w.txt")).ok();
+        assert_eq!(written.as_deref(), (!refused).then_some("W05\n"), "{name}");
+        let stream = &case["expect"]["stream"];
+        let denials = &stream["result"]["permission_denials"];
+        assert_eq!(
+            result(&run)["permission_denials"],
+            with_workspace(denials, &run.dirs.workspace),
+            "{name}"
+        );
+        let stats = &result(&run)["subagent_stats"];
+        for (key, value) in stream["result"]["subagent_stats"].as_object().unwrap() {
+            assert_eq!(&stats[key], value, "{name}: {key}");
+        }
+    }
+}
+
+/// Ticket 76 (AC1): the sub-agent of a definition that names plan runs in a Session in the
+/// default mode, with the request it sends without the member (m-permissionMode).
+#[test]
+fn a_definition_in_plan_mode_sends_the_request_of_one_without_a_mode() {
+    let planning = case("m-permissionMode");
+    let run = run(&planning);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 3);
+    let without = self::run(&case("def-json"));
+    assert_eq!(child_request(&run), child_request(&without));
+    assert!(last_result(&body(&run, 2)).contains("\n  CHILD_DONE_05"));
+    let stream = &planning["expect"]["stream"];
+    assert_eq!(json!(kinds(&run)), stream["records"]);
+}
+
+/// Ticket 76 (AC2): a deny rule of the Session holds in the mode a definition names, also when
+/// that mode alone would let the call run.
+#[test]
+fn a_deny_rule_holds_in_a_definitions_mode() {
+    let mut case = queued("m2-permissionMode", &[recorded_write()]);
+    let rules = json!({"permissions": {"deny": ["Edit(w.txt)"]}});
+    case["files"][".claude/settings.json"] = json!(rules.to_string());
+    let run = run(&case);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 4);
+    let after = body(&run, 2);
+    assert!(last_result_flag(&after), "{}", last_result(&after));
+    assert!(!run.dirs.workspace.join("w.txt").exists());
+    let denials = result(&run)["permission_denials"].clone();
+    assert_eq!(denials.as_array().unwrap().len(), 1, "{denials}");
 }
 
 /// Ruling 05: a definition whose permissionMode is the mode the sub-agent runs in anyway runs.
@@ -582,11 +713,11 @@ fn child_request(run: &ToolRun) -> Value {
     serde_json::from_str(&parts.to_string().replace(&root, "{root}")).unwrap()
 }
 
-/// Ruling 05: skills and mcpServers are left out without a refusal: the sub-agent's request is
-/// the one the definition without them gives (m-skills, m-mcpServers against def-json). What
-/// the recording shows them do is the follow-up ticket's measure, not replayed here.
+/// A definition's mcpServers are left out without a refusal (ruling 05), and so is a name among
+/// its skills that is no skill, as recorded (m-skills): the sub-agent's request is the one the
+/// definition without the member gives (def-json).
 #[test]
-fn skills_and_tool_servers_leave_the_sub_agents_request_as_it_is_without_them() {
+fn an_unknown_skill_and_tool_servers_leave_the_sub_agents_request_as_it_is_without_them() {
     let without = run(&case("def-json"));
     let expected = child_request(&without);
     for name in ["m-skills", "m-mcpServers"] {
@@ -595,6 +726,91 @@ fn skills_and_tool_servers_leave_the_sub_agents_request_as_it_is_without_them() 
         assert_eq!(run.requests.len(), 3, "{name}");
         assert_eq!(child_request(&run), expected, "{name}");
     }
+}
+
+/// The texts of the blocks of the sub-agent's first message, or its one text.
+fn first_blocks(run: &ToolRun) -> Vec<String> {
+    match &body(run, 1)["messages"][0]["content"] {
+        Value::String(text) => vec![text.clone()],
+        blocks => (blocks.as_array().unwrap().iter())
+            .map(|block| block["text"].as_str().unwrap().to_owned())
+            .collect(),
+    }
+}
+
+/// The recorded blocks of the sub-agent's first message in `run`, whose skills are in Ryuzi's
+/// folder (ADR 0005).
+fn recorded_blocks(case: &Value, run: &ToolRun) -> Vec<String> {
+    let blocks = recorded(case, 2)["firstMessage"]["blocks"].as_array();
+    let texts = blocks.unwrap().iter().map(|block| {
+        let text = block["text"].as_str().unwrap();
+        in_workspace(&text.replace(".claude", ".ryuzi"), run)
+    });
+    texts.collect()
+}
+
+/// Ticket 76 (AC3): the sub-agent of a definition with a skill gets the skill's tags and its body
+/// after its prompt, in its first message (m2-skills).
+#[test]
+fn a_definitions_skill_follows_the_sub_agents_prompt() {
+    let case = queued("m2-skills", &[]);
+    let run = run(&case);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 3);
+    assert_eq!(first_blocks(&run), recorded_blocks(&case, &run));
+    let (child, recorded) = (body(&run, 1), recorded(&case, 2));
+    assert_eq!(tools_of(&child), built(&recorded["toolsOffered"]));
+    let messages = child["messages"].as_array().unwrap();
+    let roles: Vec<&Value> = messages.iter().map(|message| &message["role"]).collect();
+    assert_eq!(json!(roles), recorded["roles"]);
+    let stream = &case["expect"]["stream"];
+    assert_eq!(json!(kinds(&run)), stream["records"]);
+}
+
+/// Ticket 76 (AC3): each skill comes once, in the order of the member, and a name whose skill the
+/// Model cannot load is left out: no skill has it, only the person can start it (read from
+/// source: chunk-4zpg8dzx.js, chunk-wgycgjk1.js), or a rule of the Session denies it.
+#[test]
+fn a_definitions_skills_come_once_each_and_only_those_the_model_can_load() {
+    let mut case = queued("m2-skills", &[]);
+    let files = &mut case["files"];
+    for (name, front) in [
+        ("second", ""),
+        ("manual", "disable-model-invocation: true\n"),
+        ("denied", ""),
+    ] {
+        let text = format!("---\nname: {name}\ndescription: DESC\n{front}---\n{name} BODY\n");
+        files[format!(".claude/skills/{name}/SKILL.md")] = json!(text);
+    }
+    let rules = json!({"permissions": {"deny": ["Skill(denied)"]}});
+    files[".claude/settings.json"] = json!(rules.to_string());
+    let mut definition: Value =
+        serde_json::from_str(files["agents.json"].as_str().unwrap()).unwrap();
+    definition["reviewer"]["skills"] = json!([
+        "second",
+        "nosuch-skill",
+        "manual",
+        "denied",
+        "second",
+        "probe-skill"
+    ]);
+    files["agents.json"] = json!(definition.to_string());
+    let run = run(&case);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 3);
+    let recorded = recorded_blocks(&case, &run);
+    let second = |text: &str| {
+        let text = text.replace("PROBE_SKILL_BODY", "second BODY");
+        text.replace("probe-skill", "second")
+    };
+    let expected = [
+        recorded[0].clone(),
+        second(&recorded[1]),
+        format!("{}\n", second(&recorded[2])),
+        recorded[1].clone(),
+        recorded[2].clone(),
+    ];
+    assert_eq!(first_blocks(&run), expected);
 }
 
 /// A type named Explore that a definition gives hands back its final message alone, as the
@@ -643,35 +859,33 @@ fn empty_hooks_allow_a_child_but_unrecognized_modes_do_not() {
 
 #[test]
 fn neither_the_main_agent_nor_a_file_of_the_same_name_bypasses_a_guard() {
-    for (name, member) in [("m-permissionMode", "permissionMode"), ("m-hooks", "hooks")] {
-        let guarded = case(name);
-        let definition: Value = serde_json::from_str(guarded["argv"][5].as_str().unwrap()).unwrap();
-        for main in [false, true] {
-            let mut members = json!({(member): definition["reviewer"][member]});
-            let mut case = if main {
-                members["tools"] = json!(["Agent", "Read"]);
-                def_json_with(members, &["--agent", "reviewer"])
-            } else {
-                def_json_with(members, &[])
-            };
-            if !main {
-                case["files"] = json!({
-                    ".claude/agents/reviewer.md": "---\nname: reviewer\ndescription: File\n---\nFile prompt\n"
-                });
-            }
-            let run = run(&case);
-            assert_eq!(run.requests.len(), 2, "{name}, main={main}");
-            if main {
-                assert!(tools_of(&body(&run, 0)).contains(&"Agent".to_owned()));
-            }
-            let reply = body(&run, 1);
-            assert!(last_result_flag(&reply));
-            let refusal = last_result(&reply);
-            assert!(
-                refusal.contains("'reviewer'") && refusal.contains(member),
-                "{refusal}"
-            );
-            assert_eq!(result(&run)["subagent_stats"]["spawned"], 0);
+    let guarded = case("m-hooks");
+    let definition: Value = serde_json::from_str(guarded["argv"][5].as_str().unwrap()).unwrap();
+    for main in [false, true] {
+        let mut members = json!({"hooks": definition["reviewer"]["hooks"]});
+        let mut case = if main {
+            members["tools"] = json!(["Agent", "Read"]);
+            def_json_with(members, &["--agent", "reviewer"])
+        } else {
+            def_json_with(members, &[])
+        };
+        if !main {
+            case["files"] = json!({
+                ".claude/agents/reviewer.md": "---\nname: reviewer\ndescription: File\n---\nFile prompt\n"
+            });
         }
+        let run = run(&case);
+        assert_eq!(run.requests.len(), 2, "main={main}");
+        if main {
+            assert!(tools_of(&body(&run, 0)).contains(&"Agent".to_owned()));
+        }
+        let reply = body(&run, 1);
+        assert!(last_result_flag(&reply));
+        let refusal = last_result(&reply);
+        assert!(
+            refusal.contains("'reviewer'") && refusal.contains("hooks"),
+            "{refusal}"
+        );
+        assert_eq!(result(&run)["subagent_stats"]["spawned"], 0);
     }
 }

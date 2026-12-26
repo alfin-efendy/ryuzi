@@ -49,9 +49,12 @@ pub struct Definition {
     pub effort: Option<String>,
     pub isolation: Option<String>,
     pub background: bool,
-    /// The permission mode it names, as written; Ryuzi refuses a call of its type in another
-    /// mode until it applies the member (ruling 05).
+    /// The permission mode it names, as written, which its sub-agents run in where the mode of
+    /// the conversation that starts them lets it
+    /// ([`crate::domain::permission::DeclaredMode::within`]).
     pub permission_mode: Option<String>,
+    /// The skills its sub-agents start with, in its order (agent-options-print.json, m2-skills).
+    pub skills: Vec<String>,
     /// Whether it has hooks, which Ryuzi refuses a call of its type for until it runs them.
     pub hooks: bool,
     /// `observer`: the agent types that watch a conversation of this type, separated by commas.

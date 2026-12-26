@@ -67,6 +67,9 @@ pub struct Judgement {
     /// The Bash rules a workflow agent's call clamps its commands to (F12 R66): a command they
     /// do not admit is denied before the Session's rules judge it.
     pub(super) clamp: Option<permission::Clamp>,
+    /// The permission modes the definitions of this sub-agent and of those that started it name,
+    /// from the outermost one, which it runs in where the Session's mode lets it.
+    pub(super) declared_modes: Vec<permission::DeclaredMode>,
     /// Whether this sub-agent runs within its Agent call, or is a workflow's agent: it is offered
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
     /// workflow-agents-print.json, one).
@@ -772,6 +775,7 @@ impl<E: Effects> Actions<E> {
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
                 clamp: None,
+                declared_modes: Vec::new(),
                 foreground_child: false,
                 teammate: None,
                 teams: false,
@@ -1019,6 +1023,7 @@ impl<E: Effects> Actions<E> {
             child.mode_revision = session.mode_revision;
             child.root_granted = session.root_granted;
             child.plan.clone_from(&session.plan);
+            child.enter_declared_modes();
         }
         child
     }

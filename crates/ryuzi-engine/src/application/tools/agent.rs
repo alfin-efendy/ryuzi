@@ -33,6 +33,7 @@ use crate::domain::worktree;
 
 mod awaited;
 pub use awaited::Awaited;
+mod defined;
 mod denied;
 mod narrowed;
 mod nesting;
@@ -1106,7 +1107,9 @@ struct Child {
     resumed: Option<Box<resume::Resumed>>,
     /// The wait of its call, when that waits for it on a thread of its own.
     awaited: Option<Awaited>,
-    /// An observer's conversation so far with what it is sent now, in the place of the prompt.
+    /// What its conversation starts with in the place of the prompt: the prompt with the skills
+    /// of its definition ([`defined::opening`]), or an observer's conversation so far with what it
+    /// is sent now.
     opening: Vec<Message>,
     /// What watches its conversation.
     tap: Option<observers::Tap>,
@@ -2173,9 +2176,15 @@ fn prepare<E: Effects>(
     if forked && call.text("isolation") == Some("remote") {
         return Err(FORK_REMOTE.to_owned());
     }
-    if let Some(file) = &file {
-        unsupported(file, actions.judged().shell_mode())?;
-    }
+    // A teammate takes neither the mode nor the skills of its definition (chunk-8w67w3pp.js and
+    // chunk-azkw7jhh.js, read from source).
+    let own_mode = match &file {
+        Some(file) if teammate => {
+            defined::unsupported(file, actions.judged().shell_mode()).map(|()| None)?
+        }
+        Some(file) => defined::mode(file)?,
+        None => None,
+    };
     // A definition's isolation acts as the call's (agent-options-print.json, m-isolation), but
     // not for a teammate (chunk-g998fret.js, `spawnTeammate` before `Oe??g.isolation`).
     let defined = file.as_ref().map(|file| &file.definition);
@@ -2274,6 +2283,9 @@ fn prepare<E: Effects>(
     // Not inherited from a foreground parent: the call settles it once the child is prepared.
     child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
+    if let Some(mode) = own_mode {
+        child.declare_mode(mode);
+    }
     nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
     // The shell keeps questions to the main conversation (nested-agents-120x40.json).
     if child.entrypoint == Entrypoint::Shell {
@@ -2334,6 +2346,10 @@ fn prepare<E: Effects>(
     }
     let watched_as = call.text("name").unwrap_or(name);
     let watched = observers::watch_sub_agent(actions, file.as_ref(), name, &turn.id, watched_as);
+    let opening = match &file {
+        Some(file) if !teammate => defined::opening(actions, file, prompt),
+        _ => Vec::new(),
+    };
     Ok(Child {
         turn,
         call: call.id.clone(),
@@ -2365,7 +2381,7 @@ fn prepare<E: Effects>(
         continuable: continuable(actions),
         resumed: None,
         awaited: None,
-        opening: Vec::new(),
+        opening,
         tap: watched,
     })
 }
@@ -2397,23 +2413,6 @@ fn announce(child: &mut Child, foreground: bool) {
     if let Some(environment) = &mut Arc::make_mut(&mut child.context).environment {
         offer.append_listings(environment, offer.announcement().as_deref());
     }
-}
-
-/// Refuses a call of a type whose `--agents` definition sets a member Ryuzi does not apply yet
-/// and that would otherwise run unrestricted: a permission mode other than `mode`, the one its
-/// sub-agent runs in, or a hook (ruling 05 on agent-options-print.json, m2-permissionMode and
-/// m2-hooks).
-fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
-    let defined = &agent.definition;
-    let member = match &defined.permission_mode {
-        Some(named) if Mode::parse(named) != Some(mode) => "permissionMode",
-        _ if defined.hooks => "hooks",
-        _ => return Ok(()),
-    };
-    Err(format!(
-        "Agent type '{}' was not started: its definition sets {member}, which is not supported yet for a sub-agent. Take {member} out of the definition in --agents to run this type.",
-        agent.name
-    ))
 }
 
 /// The instructions of the default workflow agent type, before [`FRAME`]: Ryuzi's own words for
@@ -2972,8 +2971,8 @@ type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 /// Actions with the child's judgement in the place of the main conversation's, and counts how it
 /// ended. `apart` says that it runs on its own worker. Within a call of the shell's main
 /// conversation it runs on the Session's own judgement, which the person edits meanwhile, with the
-/// child's tools; one with a checkout of its own keeps its own places and follows that judgement,
-/// as a background one does.
+/// child's tools; one with a checkout or a permission mode of its own keeps its own judgement and
+/// follows that one, as a background one does.
 /// The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
 /// replies ask for is told to `observe` as the reply arrives, before the call runs
 /// (fixtures/background/task-records-print.json, task_progress).
@@ -3008,7 +3007,8 @@ fn drive<E: Effects>(
         (judged.capabilities.permission_question, judged.entrypoint)
     };
     let within = entrypoint == Entrypoint::Shell && actions.agents.live.is_none();
-    let (swap, follows) = (within && !child.isolated, within && child.isolated);
+    let own = child.isolated || defined::has_own_mode(&child.judgement);
+    let (swap, follows) = (within && !own, within && own);
     let print = entrypoint == Entrypoint::Print;
     let observe = RefCell::new(observe);
     let prior = child.resumed.as_ref().map_or(0, |resumed| resumed.calls);
