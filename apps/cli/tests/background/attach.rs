@@ -51,6 +51,8 @@ pub(super) struct Bench {
     pub(super) mock: MockProvider,
     pub(super) workspace: PathBuf,
     pub(super) term: shell::Probe,
+    /// Variables its processes take besides those of [`Bench::extra`] itself.
+    pub(super) more: Vec<(&'static str, String)>,
 }
 
 impl Bench {
@@ -78,15 +80,18 @@ impl Bench {
             mock,
             workspace,
             term,
+            more: Vec::new(),
         }
     }
 
     /// The Provider at the mock, and the Model the recordings' Turns name.
     pub(super) fn extra(&self) -> Vec<(&'static str, String)> {
-        vec![
+        let mut variables = vec![
             ("ANTHROPIC_BASE_URL", self.mock.base_url()),
             ("ANTHROPIC_MODEL", MAIN_MODEL.to_owned()),
-        ]
+        ];
+        variables.extend(self.more.iter().cloned());
+        variables
     }
 
     /// Runs Ryuzi in the Workspace with stdin a closed pipe and both streams piped.
