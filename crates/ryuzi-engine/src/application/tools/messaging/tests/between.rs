@@ -497,12 +497,36 @@ fn a_sibling_resumes_what_task_stop_stopped() {
 const TO_MAIN: &str = "Message queued for the main conversation's next turn.";
 
 /// The tool tells a sub-agent of the main conversation's name, which ListAgents lists nowhere
-/// (chunk-nkgzbsyw.js, the description's table of recipients).
+/// (chunk-nkgzbsyw.js, the description's table of recipients), with the tool search and without.
+/// No other conversation's definition says it, so that no request of a Session without sub-agents
+/// does, nor a teammate's, whose messages go to its lead.
 #[test]
-fn send_message_names_main_as_a_recipient() {
-    for tool in [SEND, SEND_TEAMED] {
-        let text = tool.description;
-        assert!(text.contains("main for the main conversation"), "{text}");
+fn send_message_names_main_to_a_sub_agent_alone() {
+    let mut memory = Memory::default();
+    let actions = entered(&mut memory, Entrypoint::Print);
+    for (teams, searching) in [(false, false), (false, true), (true, false), (true, true)] {
+        let offered = |agents: agent::Scope, teammate: Option<&str>| -> &'static str {
+            let mut judged = actions.judged().clone();
+            judged.agents = agents;
+            judged.teams = teams;
+            judged.teammate = teammate.map(str::to_owned);
+            judged.discovery.disabled = !searching;
+            let mut tools = match searching {
+                true => judged.pool(),
+                false => judged.offered(true),
+            };
+            tools.retain(|tool| tool.name == SEND.name);
+            assert_eq!(tools.len(), 1, "teams: {teams}, searching: {searching}");
+            tools[0].description
+        };
+        let child = || agent::Scope::Child(vec![SEND.name]);
+        let main = offered(agent::Scope::Main, None);
+        assert!(!main.contains("main conversation"), "{main}");
+        let own = offered(child(), None);
+        let named = "main for the main conversation, ";
+        assert!(own.contains(named), "{own}");
+        assert_eq!(own.replacen(named, "", 1), main);
+        assert_eq!(offered(child(), Some("mate")), main);
     }
 }
 

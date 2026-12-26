@@ -471,6 +471,13 @@ impl Judgement {
         self.teams && self.team_block.is_none()
     }
 
+    /// SendMessage as this conversation is offered it. A sub-agent reaches the main conversation by
+    /// its name, but a teammate its lead.
+    pub(super) fn send_spec(&self) -> ToolSpec {
+        let by_agent = matches!(self.agents, agent::Scope::Child(_)) && self.teammate.is_none();
+        messaging::send_spec(self.takes_protocol(), by_agent)
+    }
+
     /// Current definitions without a request's Model. Discovery keeps unloaded schemas out of the
     /// list while the existing permission checks still govern every call. With tool search
     /// off, server tools follow the built-in tools in server configuration order
@@ -508,10 +515,8 @@ impl Judgement {
         if self.teams {
             spec = Some(agent::teamed(spec.unwrap_or(agent::SPEC)));
         }
-        if self.takes_protocol() {
-            if let Some(send) = tools.iter_mut().find(|t| t.name == messaging::SEND.name) {
-                *send = messaging::SEND_TEAMED;
-            }
+        if let Some(send) = (tools.iter_mut()).find(|tool| tool.name == messaging::SEND.name) {
+            *send = self.send_spec();
         }
         if self.team_block.is_some() {
             spec = Some(super::team::nameless(spec.unwrap_or(agent::SPEC)));

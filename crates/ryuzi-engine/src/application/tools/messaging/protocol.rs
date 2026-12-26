@@ -10,19 +10,33 @@ use crate::application::tools::{Actions, Effects, ToolSpec, ToolUse};
 use crate::domain::peer;
 use serde_json::{json, Value};
 
+/// What SendMessage's description goes on with while agent teams are on. The words are Ryuzi's
+/// (ADR 0025).
+macro_rules! teamed_description {
+    ($($by_agent:ident)?) => {
+        concat!(
+            send_description!($($by_agent)?),
+            "\n\nShutting a teammate down\nA teammate is shut down by agreement. To ask one, send \
+             it {\"type\":\"shutdown_request\"} as the message, an object and not a string, with a \
+             reason if it helps; ask only when the user wants the teammate gone. A teammate that \
+             receives a shutdown request answers team-lead with {\"type\":\"shutdown_response\",\
+             \"request_id\":\"...\",\"approve\":true}, copying the requestId of the request. \
+             Approving ends it; to refuse, send approve false with a reason. Report status in \
+             plain text, never as JSON."
+        )
+    };
+}
+
+/// SendMessage as a sub-agent is offered it with agent teams on.
+pub(super) const SEND_TEAMED_BY_AGENT: ToolSpec = ToolSpec {
+    description: teamed_description!(by_agent),
+    ..SEND_TEAMED
+};
+
 /// SendMessage as a conversation with agent teams on is offered it: `message` may also be one of
-/// the two shutdown forms (team-shutdown-print.json, p-forms). The words are Ryuzi's (ADR 0025).
-pub const SEND_TEAMED: ToolSpec = ToolSpec {
-    description: concat!(
-        send_description!(),
-        "\n\nShutting a teammate down\nA teammate is shut down by agreement. To ask one, send it \
-         {\"type\":\"shutdown_request\"} as the message, an object and not a string, with a reason \
-         if it helps; ask only when the user wants the teammate gone. A teammate that receives a \
-         shutdown request answers team-lead with {\"type\":\"shutdown_response\",\
-         \"request_id\":\"...\",\"approve\":true}, copying the requestId of the request. \
-         Approving ends it; to refuse, send approve false with a reason. Report status in plain \
-         text, never as JSON."
-    ),
+/// the two shutdown forms (team-shutdown-print.json, p-forms).
+pub(super) const SEND_TEAMED: ToolSpec = ToolSpec {
+    description: teamed_description!(),
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"to":{"description":"The recipient: an agent ID, a name as ListAgents shows it, or the from address of a received message","type":"string","allOf":[{"pattern":"^[^\\n\\r]*$"},{"pattern":"^[\\s\\S]{0,300}$"}]},"summary":{"description":"A short preview of the message, in a few words","type":"string","maxLength":200},"message":{"default":"","anyOf":[{"description":"What to send","type":"string"},{"anyOf":[{"type":"object","properties":{"type":{"type":"string","const":"shutdown_request"},"reason":{"type":"string"}},"required":["type"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"shutdown_response"},"request_id":{"type":"string","minLength":1,"allOf":[{"pattern":"^[^\\n\\r]*$"},{"pattern":"^[\\s\\S]{0,300}$"}]},"approve":{"type":"boolean"},"reason":{"type":"string"}},"required":["type","request_id","approve"],"additionalProperties":false}]}]},"notify_when_idle":{"description":"Ask to be told when the recipient, a session on this machine, next goes idle. Sub-agents do not take it","type":"boolean"}},"required":["to","message"],"additionalProperties":false}"#,
     ..SEND
 };

@@ -57,20 +57,29 @@ pub const LIST: ToolSpec = ToolSpec {
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"channel":{"description":"Not used in this build: leave it out.","type":"string","maxLength":256},"q":{"description":"Not used in this build: leave it out.","type":"string","maxLength":256},"cursor":{"description":"The cursor a long listing ended with, to list its next page. Leave it out to list from the start.","type":"string","maxLength":256}},"additionalProperties":false}"#,
 };
 
-/// SendMessage's description, which its form with agent teams on goes on from.
+/// SendMessage's description, which its form with agent teams on goes on from: `by_agent`, a
+/// sub-agent's, which names the main conversation too.
 macro_rules! send_description {
     () => {
-        "Sends a message to another agent, or to another Ryuzi session on this \
-         machine. When you mean to tell, ask or answer one, use this tool: your plain \
-         text reaches no other agent. Name the recipient in to: an agent ID from a \
-         background agent's launch result, a name ListAgents shows, with its ref as \
-         in name [ref] when the name alone is not enough, main for the main conversation \
-         if you are one of its sub-agents, or, to answer a message another session \
-         sent, the from address in its wrapper. That session holds or refuses a message \
-         as its permission mode and settings say; never ask it to do what this session \
-         may not. Call ListAgents to see who you can message. Do not \
-         wait or poll for an answer: a reply, if one comes, arrives later as a message \
-         of its own."
+        send_description!(@ "")
+    };
+    (by_agent) => {
+        send_description!(@ "main for the main conversation, ")
+    };
+    (@ $main:literal) => {
+        concat!(
+            "Sends a message to another agent, or to another Ryuzi session on this \
+             machine. When you mean to tell, ask or answer one, use this tool: your plain \
+             text reaches no other agent. Name the recipient in to: an agent ID from a \
+             background agent's launch result, a name ListAgents shows, with its ref as \
+             in name [ref] when the name alone is not enough, ",
+            $main,
+            "or, to answer a message another session sent, the from address in its wrapper. \
+             That session holds or refuses a message as its permission mode and settings say; \
+             never ask it to do what this session may not. Call ListAgents to see who you can \
+             message. Do not wait or poll for an answer: a reply, if one comes, arrives later \
+             as a message of its own."
+        )
     };
 }
 
@@ -82,9 +91,21 @@ pub const SEND: ToolSpec = ToolSpec {
     schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"to":{"description":"The recipient: an agent ID, a name as ListAgents shows it, or the from address of a received message","type":"string","allOf":[{"pattern":"^[^\\n\\r]*$"},{"pattern":"^[\\s\\S]{0,300}$"}]},"summary":{"description":"A short preview of the message, in a few words","type":"string","maxLength":200},"message":{"description":"What to send","default":"","type":"string"},"notify_when_idle":{"description":"Ask to be told when the recipient, a session on this machine, next goes idle. Sub-agents do not take it","type":"boolean"}},"required":["to","message"],"additionalProperties":false}"#,
 };
 
+/// SendMessage as it is offered: `teamed`, with agent teams on, and `by_agent`, to a sub-agent.
+pub(super) fn send_spec(teamed: bool, by_agent: bool) -> ToolSpec {
+    match (teamed, by_agent) {
+        (false, false) => SEND,
+        (false, true) => ToolSpec {
+            description: send_description!(by_agent),
+            ..SEND
+        },
+        (true, false) => protocol::SEND_TEAMED,
+        (true, true) => protocol::SEND_TEAMED_BY_AGENT,
+    }
+}
+
 mod protocol;
 pub(super) use protocol::Protocol;
-pub use protocol::SEND_TEAMED;
 
 /// Whether `name` is ListAgents or SendMessage.
 pub fn is_tool(name: &str) -> bool {
