@@ -371,6 +371,60 @@ fn rewind_restores_the_files_of_the_picked_prompt() {
     }
 }
 
+/// Opens `/rewind` and picks `line`, the last prompt or command of these words.
+fn pick(shell: &mut Shell, line: &str) {
+    shell.enter("/rewind");
+    let marked = format!("  ❯ {line}");
+    let mut left = 10;
+    while !shell.screen().contains(&marked) {
+        assert!(left > 0, "{line}: {:#?}", shell.screen());
+        left -= 1;
+        shell.key(Key::Up);
+    }
+    shell.key(Key::Enter);
+}
+
+/// The entries above the submitted `line`.
+fn before<'a>(entries: &'a [Entry], line: &str) -> &'a [Entry] {
+    let sent = |entry: &Entry| match entry {
+        Entry::Submitted { line: sent, .. } | Entry::SlashPrompt { line: sent, .. } => sent == line,
+        _ => false,
+    };
+    &entries[..entries.iter().position(sent).unwrap()]
+}
+
+/// Picking the command that asked for the summary leaves the entries above the command. Only the
+/// reopened Session, which starts at the compaction, keeps the summary with them.
+#[test]
+fn rewind_to_the_compact_command_keeps_what_stands_above_it() {
+    for reopened in [false, true] {
+        let scratch = Scratch::new("compact-detail-command");
+        let summary = text("<summary>Condensed.</summary>");
+        let provider = anthropic().turns(vec![text("One."), text("Two."), summary, text("Three.")]);
+        let (mut first, mut second) = (Boot::default(), Boot::default());
+        let (mut shell, _) = small_shell(&mut first, &scratch.0, provider, Renderer::Fullscreen);
+        for line in ["Alpha.", "Bravo.", "/compact", "Charlie."] {
+            shell.prompt(line);
+        }
+        let live = shell.transcript.clone();
+        if reopened {
+            drop(shell);
+            shell = small_shell(&mut second, &scratch.0, anthropic(), Renderer::Fullscreen).0;
+            assert_eq!(shell.transcript, live);
+        }
+        pick(&mut shell, "/compact");
+        shell.key(Key::Enter);
+        let draft = shell.composer.draft();
+        assert_eq!(draft.text().trim_end(), "/compact", "{reopened}");
+        let mut kept = before(&live, "/compact").to_vec();
+        let entries = kept.len();
+        // The live Session goes back to the conversation as it was before the command.
+        kept.retain(|entry| reopened || !matches!(entry, Entry::Summary(_)));
+        assert_eq!(kept.len() + usize::from(!reopened), entries);
+        assert_eq!(shell.transcript, kept, "{reopened}");
+    }
+}
+
 fn rewind_to(start: Start, compactions: usize, reopened: bool, prompts: &[&str], picked: usize) {
     let case = format!("{start:?} {compactions} {reopened} {picked}");
     let scratch = Scratch::new("compact-detail-rewind");
@@ -422,24 +476,13 @@ fn rewind_to(start: Start, compactions: usize, reopened: bool, prompts: &[&str],
         assert_eq!(shell.transcript, live, "{case}");
     }
 
-    shell.enter("/rewind");
-    let marked = format!("  ❯ {}", prompts[picked]);
-    let mut left = 10;
-    while !shell.screen().contains(&marked) {
-        assert!(left > 0, "{case}: {:#?}", shell.screen());
-        left -= 1;
-        shell.key(Key::Up);
-    }
-    shell.key(Key::Enter);
+    let live = shell.transcript.clone();
+    pick(&mut shell, prompts[picked]);
     let both = "  ❯ 1. Restore code and conversation";
     assert!(shell.screen().iter().any(|row| row == both), "{case}");
     shell.key(Key::Enter);
     assert_eq!(shell.composer.draft().text(), prompts[picked], "{case}");
-    let lines = shell.transcript.iter().filter_map(|entry| match entry {
-        Entry::Submitted { line, .. } if line != "/compact" => Some(line.as_str()),
-        _ => None,
-    });
-    assert_eq!(lines.collect::<Vec<_>>(), prompts[..picked], "{case}");
+    assert_eq!(shell.transcript, before(&live, prompts[picked]), "{case}");
     let there: Vec<bool> = (0..prompts.len()).map(|n| file(n).exists()).collect();
     let want: Vec<bool> = (0..prompts.len()).map(|n| n < picked).collect();
     assert_eq!(there, want, "{case}");
