@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::super::messaging::{self, Sent, Status};
+use super::super::messaging::{self, Inbox, Sent, Status};
 use super::super::{
     judged, Actions, Answer, Background, Cancel, Effects, Inquiry, Meta, Notification, Reads,
     Report, SharedJudgement, Step, Told, ToolResult, TurnRequest, REJECTED,
@@ -82,9 +82,11 @@ pub(super) struct Resumed {
     pub(super) continued: bool,
     /// The worktree kept for it, where it goes on working.
     pub(super) worktree: Option<(PathBuf, String)>,
-    /// The sub-agent whose message started this run, if one's did, which hears of its end while
-    /// it runs itself (sub-agent-messages-print.json, p-ended-round).
-    pub(super) resumer: Option<String>,
+    /// The inbox of the sub-agent whose message started this run, if one's did, which hears of
+    /// its end while it runs itself (sub-agent-messages-print.json, p-ended-round).
+    pub(super) resumer: Option<Inbox>,
+    /// Which of the sub-agent's runs this is ([`Inbox::reopen`]).
+    pub(super) run: usize,
 }
 
 /// How a run that is kept ended.
@@ -202,6 +204,7 @@ impl<E: Effects> Actions<E> {
         if let Some(tap) = &child.tap {
             tap.again(id);
         }
+        let sender = (self.agent_owner.as_ref()).filter(|_| call.is_some());
         child.resumed = Some(Box::new(Resumed {
             messages,
             appended,
@@ -209,9 +212,8 @@ impl<E: Effects> Actions<E> {
             reads: ran.reads,
             continued: call.is_none(),
             worktree,
-            resumer: (self.agent_owner.as_ref())
-                .filter(|_| call.is_some())
-                .map(|own| own.id.clone()),
+            resumer: sender.and_then(|own| self.agents.known.inbox(&own.id)),
+            run: inbox.reopen(child.started),
         }));
         // The conversation sent it a message, so it has SendMessage now.
         child.continuable = true;
@@ -221,7 +223,6 @@ impl<E: Effects> Actions<E> {
             call.clone_into(&mut child.call);
         }
         child.place = self.agents.resumed_place();
-        inbox.reopen(child.started);
         Ok(Queued {
             call: child.call.clone(),
             description: child.description.clone(),
@@ -364,7 +365,7 @@ pub(in super::super) fn run_within<E: Effects>(
         Some(Err(_)) => Status::Failed,
         None => Status::Killed,
     };
-    let inbox = child.inbox.clone();
+    let (inbox, number) = (child.inbox.clone(), child.run());
     let record = match (&end, &run) {
         (Some(Ok(report)), Some(ran)) => {
             let to = call.text("to").unwrap_or_default();
@@ -390,7 +391,7 @@ pub(in super::super) fn run_within<E: Effects>(
         keep(child, left, None);
     }
     inbox.close();
-    inbox.finish(status);
+    inbox.finish(number, status);
     let Some(end) = end else {
         observe(Step::Stopped(&ended), Meta::Ordinary);
         return match cut {

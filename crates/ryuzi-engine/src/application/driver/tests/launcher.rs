@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use super::*;
 use crate::application::chat::{Catalog, Request};
 use crate::application::driver::launcher::{
-    Asked, ChildRequest, Completion, Launcher, Outcome, Transcript,
+    Asked, ChildRequest, Completion, Handed, Launcher, Nesting, Outcome, Resuming, Transcript,
 };
-use crate::application::tools::messaging::Status;
+use crate::application::tools::messaging::{Inbox, Status};
 use crate::application::tools::RecordDetail;
 use crate::domain::permission::{Kind, Source};
 use crate::domain::turn::Timeline;
@@ -1074,6 +1074,160 @@ fn a_run_that_a_message_started_outlives_its_sender() {
         let second = ("Agent \"beta\" finished".to_owned(), "send".to_owned());
         assert_eq!(ends(2), [first, second], "child: {own_child}");
         assert!(!actions.lock().unwrap().running());
+    }
+}
+
+/// The shell's side of the Session's sub-agents: each is launched beside the Turn at its call, and
+/// so is a run that the message of one of them starts.
+struct Beside {
+    handed: Receiver<Handed<Ran>>,
+    resumed: Resuming<Ran>,
+    ran: Ran,
+    ask: Sender<Asked>,
+    launched: Vec<(String, Inbox)>,
+}
+
+impl Beside {
+    fn new(handle: &Handle<Ran>, ran: &Ran, ask: Sender<Asked>) -> Self {
+        let (hand, handed) = mpsc::channel();
+        let effects = ran.clone();
+        let resumed = handle.hand_over_agents_at_launch(move || effects.clone(), hand);
+        Beside {
+            handed,
+            resumed: resumed.expect("the Session's Actions"),
+            ran: ran.clone(),
+            ask,
+            launched: Vec::new(),
+        }
+    }
+
+    /// Launches what was handed over since.
+    fn launch(&mut self, handle: &Handle<Ran>, actions: &SharedActions<Ran>) {
+        for handed in self.handed.try_iter().collect::<Vec<_>>() {
+            let task = &handed.child.task;
+            let inbox = task.launched.as_ref().unwrap().inbox.clone();
+            self.launched.push((task.shell.description.clone(), inbox));
+            let ran = self.ran.clone();
+            let child = handed.child.with_nesting(Nesting {
+                effects: Arc::new(move || ran.clone()),
+                main: None,
+                resumed: Some(self.resumed.clone()),
+                keep: None,
+                ask: None,
+            });
+            let launcher = handle.launcher(actions, handed.outgoing);
+            launcher.launch(child, self.ask.clone(), handed.cancel);
+        }
+    }
+}
+
+/// f12-background-and-delegated-work/94 AC3 in the shell, where the main conversation's Turn
+/// holds the Actions to its end: a sub-agent's message resumes a sibling that ended during that
+/// Turn at once, and the sender hears of the end of the run it started in its next tool round, or
+/// waits for it, all while the Turn goes on. The main conversation hears of the sibling's first
+/// end and of the sender's.
+#[test]
+fn a_sub_agent_resumes_an_ended_sibling_beside_the_main_turn() {
+    for waits in [false, true] {
+        let provider = Arc::new(Loopback::default());
+        let main = provider.conversation("Launch.");
+        let alpha = provider.conversation("Say A.");
+        let beta = provider.conversation("Say B.");
+        let again = provider.conversation("MARKER-94");
+        let told = provider.conversation("B again.");
+        let launches = [("alpha", "Say A."), ("beta", "Say B.")].map(|(name, prompt)| {
+            let input = serde_json::json!({"name": name, "description": name, "prompt": prompt});
+            call(&format!("call-{name}"), "Agent", input)
+        });
+        main.send((launches.into(), Usage::default())).unwrap();
+        let mut chat = signed_in_to(provider.clone());
+        let mut handle = Handle::new(environment());
+        let ran = Ran::default();
+        let actions = shell_actions(&ran);
+        handle.actions = Some(actions.clone());
+        let (ask, _asked) = mpsc::channel();
+        let mut beside = Beside::new(&handle, &ran, ask);
+        let input = turn(
+            &mut chat,
+            "Launch.",
+            Some((actions.clone(), None)),
+            &Kept::default(),
+        );
+        let submitted = handle.submit(input);
+        let mut until = |done: &dyn Fn(&Beside) -> bool| {
+            until(|| {
+                beside.launch(&handle, &actions);
+                done(&beside)
+            });
+        };
+
+        until(&|_| provider.sent("Say A.") == 1 && provider.sent("Say B.") == 1);
+        beta.send((vec![text("B done.")], Usage::default()))
+            .unwrap();
+        until(&|beside| beside.launched.iter().any(|(_, inbox)| inbox.past()));
+        let search = serde_json::json!({"query": "select:SendMessage"});
+        let sent = serde_json::json!({"to": "beta", "message": "MARKER-94"});
+        for reply in [
+            call("find", "ToolSearch", search),
+            call("send", "SendMessage", sent),
+        ] {
+            alpha.send((vec![reply], Usage::default())).unwrap();
+        }
+        until(&|_| provider.sent("MARKER-94") == 1);
+        assert!(actions.try_lock().is_err(), "the Turn goes on");
+        if waits {
+            alpha
+                .send((vec![text("A waits.")], Usage::default()))
+                .unwrap();
+            told.send((vec![text("A done.")], Usage::default()))
+                .unwrap();
+        }
+        again
+            .send((vec![text("B again.")], Usage::default()))
+            .unwrap();
+        if !waits {
+            until(&|beside| beside.launched[2].1.past());
+            for reply in [glob(), text("A done.")] {
+                alpha.send((vec![reply], Usage::default())).unwrap();
+            }
+        }
+        until(&|beside| {
+            let alpha = beside.launched.iter().find(|(name, _)| name == "alpha");
+            alpha.unwrap().1.past()
+        });
+        assert!(actions.try_lock().is_err(), "the Turn goes on");
+        // Its last request, a Turn of its own where it waited.
+        let last = provider.last.lock().unwrap()[if waits { "B again." } else { "Say A." }].clone();
+        let end = match last.last() {
+            Some(Message::User(end)) if waits => end,
+            Some(Message::System(end)) if !waits => end,
+            other => panic!("waits: {waits}: {other:?}"),
+        };
+        for said in ["B again.", "<tool-use-id>send</tool-use-id>"] {
+            assert!(end.contains(said), "{said}: {end}");
+        }
+
+        main.send((vec![text("Done.")], Usage::default())).unwrap();
+        loop {
+            match submitted.events.recv_timeout(WAIT).expect("an event") {
+                Event::End { result, .. } => break assert!(result.is_ok()),
+                Event::TakePrompts(reply) => reply.send(Ok(Vec::new())).unwrap(),
+                _ => {}
+            }
+        }
+        until(&|_| actions.lock().unwrap().agents.active().count() == 0);
+        let ends = actions.lock().unwrap().notification_batch();
+        let ends: Vec<(&str, &str)> = (ends.iter())
+            .map(|told| (told.summary.as_str(), told.ended.call.as_str()))
+            .collect();
+        let beta = ("Agent \"beta\" finished", "call-beta");
+        let alpha = ("Agent \"alpha\" finished", "call-alpha");
+        assert_eq!(ends.len(), 2, "waits: {waits}: {ends:?}");
+        assert!(ends.contains(&beta) && ends.contains(&alpha), "{ends:?}");
+        assert!(!actions.lock().unwrap().running(), "waits: {waits}");
+        let listed = actions.lock().unwrap().listed_agents();
+        let statuses: Vec<Status> = listed.iter().map(|agent| agent.status).collect();
+        assert_eq!(statuses, [Status::Completed, Status::Completed]);
     }
 }
 

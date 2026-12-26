@@ -9,7 +9,7 @@ use super::*;
 use crate::adapters::input::print;
 use crate::adapters::output::workflow::records;
 use crate::application::driver::launcher::{
-    Asked, ChildRequest, Handed, Keep, Nesting, Transcript,
+    Asked, ChildRequest, Handed, Keep, Nesting, Resuming, Transcript,
 };
 use crate::application::tools::mcp_task::{is_moved_call, McpRow};
 use crate::application::tools::RecordDetail;
@@ -650,9 +650,11 @@ pub(super) struct Agents {
     /// What the last agents were launched on, which one a message resumes outside a Turn is
     /// launched on too.
     outgoing: Option<Arc<Outgoing>>,
-    /// The background agents a Turn hands over at the calls that launch them, to launch at once
-    /// ([`Conversation::take_handed_agents`]).
+    /// The background agents a Turn hands over at the calls that launch them, and the agents that
+    /// another one's message resumes, to launch at once ([`Conversation::take_handed_agents`]).
     handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
+    /// What an agent hands over those with that its messages resume.
+    resuming: Option<Resuming<Box<dyn Effects + Send>>>,
     /// The description of each agent launched since their launch rows were last drawn.
     launched: Vec<String>,
     /// The Task ids of the agents whose calls wait for them, which may still go on in the
@@ -673,6 +675,7 @@ impl Default for Agents {
         let (send, events) = mpsc::channel();
         Self {
             handed: None,
+            resuming: None,
             launched: Vec::new(),
             awaited: Vec::new(),
             summaries: HashMap::new(),
@@ -791,8 +794,10 @@ impl Agents {
         self.factory.is_some()
     }
 
-    /// The agent `id` runs again: its ended row is not one of the finished ones anymore.
+    /// The agent `id` runs again: its ended row is not one of the finished ones anymore, nor one of
+    /// the running ones, where a Turn still kept its end from being taken up.
     fn runs_again(&mut self, id: &str) {
+        self.active.retain(|task| task.task.id != id);
         self.finished.retain(|task| task.task.id != id);
         self.stopped.retain(|(task, _)| task.task.id != id);
         self.failed_elapsed.remove(id);
@@ -803,6 +808,14 @@ impl Agents {
         // the person stopped has its row already.
         let launched = task.launched.as_ref();
         if launched.is_some_and(|agent| agent.continued.is_some() || agent.end.is_none()) {
+            return;
+        }
+        // One that a message resumed before that end was taken up has the row of its new run.
+        let later = |row: &tools::Background| {
+            let run = |task: &tools::Background| task.launched.as_ref().map(|agent| agent.run);
+            row.task.id == task.task.id && run(row) > run(&task)
+        };
+        if self.active.iter().any(later) {
             return;
         }
         // Its run had ended before the person's stop reached it.
@@ -949,7 +962,11 @@ impl Agents {
         }
         let earlier = (cancel.as_ref()).is_some_and(tools::Cancel::is_cancelled);
         let task = match actions {
-            Some(actions) => actions.agents.stop_by_person(&id)?,
+            Some(actions) => {
+                // It may have been handed over a moment ago.
+                actions.take_arrivals();
+                actions.agents.stop_by_person(&id)?
+            }
             None => {
                 if let Some(launched) = agent.launched.as_ref().filter(|_| !earlier) {
                     launched.inbox.stop_by_person();
@@ -1263,6 +1280,8 @@ impl Conversation {
     /// so each agent is stopped through its own handle, and its worker leaves Actions, with no
     /// notification, once the Turn lets go.
     pub(in super::super) fn stop_agents_by_chord(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        // One that a message resumes now is stopped too.
+        self.take_handed_agents();
         if self.agents.active.is_empty() && self.agents.mates.is_empty() {
             return false;
         }
@@ -1510,8 +1529,7 @@ impl Conversation {
         // is answered while the main conversation's follow-up is held).
         let (hand, handed) = mpsc::channel();
         let effects = factory.clone();
-        self.turns
-            .hand_over_agents_at_launch(move || effects(), hand);
+        self.agents.resuming = (self.turns).hand_over_agents_at_launch(move || effects(), hand);
         self.agents.handed = Some(handed);
         self.agents.factory = Some(factory);
         self.start_team();
@@ -1573,9 +1591,9 @@ impl Conversation {
         }))
     }
 
-    /// Launches each background agent the running Turn handed over at its call, on the
-    /// `Outgoing` it came with: it runs from now on, beside the Turn, and the footer lists it.
-    /// Reports whether it launched any.
+    /// Launches each background agent the running Turn handed over at its call, and each that
+    /// another one's message resumed, on the `Outgoing` it came with: it runs from now on, beside
+    /// the Turn, and the footer lists it. Reports whether it launched any.
     pub(super) fn take_handed_agents(&mut self) -> bool {
         let handed: Vec<_> = (self.agents.handed.iter())
             .flat_map(Receiver::try_iter)
@@ -1595,26 +1613,23 @@ impl Conversation {
     /// Launches each background agent handed over or still queued, as /subtask's fork is, on
     /// `outgoing`, then draws the launch rows of the agents launched since they were last drawn.
     pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Vec<Entry>) {
-        let handed: Vec<_> = (self.agents.handed.iter())
-            .flat_map(Receiver::try_iter)
-            .map(|handed| (handed.child, handed.cancel))
-            .collect();
-        let queued = match (&self.actions, &self.agents.factory) {
+        self.take_handed_agents();
+        let queued: Vec<_> = match (&self.actions, &self.agents.factory) {
             (Some((shared, _)), Some(factory)) => {
                 let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
                 std::iter::from_fn(|| ChildRequest::next(&mut actions, || factory())).collect()
             }
             _ => Vec::new(),
         };
-        for (child, cancel) in handed.into_iter().chain(queued) {
+        for (child, cancel) in queued {
             self.launch_agent(child, cancel, &outgoing);
         }
         self.draw_launches(transcript);
     }
 
     /// Launches `child`, stopped by `cancel`, whose requests go out on `outgoing`: the footer lists
-    /// it as running from now on. A message that resumes an agent outside a Turn launches it on
-    /// the same `outgoing`.
+    /// it as running from now on. A message of the main conversation that resumes an agent outside
+    /// a Turn launches it on the same `outgoing`; one of another agent resumes it on that one's.
     fn launch_agent(
         &mut self,
         child: ChildRequest<Box<dyn Effects + Send>>,
@@ -1627,7 +1642,6 @@ impl Conversation {
         };
         let launcher = self.turns.launcher(shared, outgoing.clone());
         let keep = self.agent_keeper(outgoing);
-        self.agents.outgoing = Some(outgoing.clone());
         // Its row comes before the teammates'.
         let on = self.agents.pointed();
         let task = child.task.clone();
@@ -1635,6 +1649,9 @@ impl Conversation {
         let journal = keep.as_ref().and_then(|keep| keep(&task));
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
+        if launched.is_none_or(|agent| agent.resumer.is_none()) {
+            self.agents.outgoing = Some(outgoing.clone());
+        }
         let mut started = task.shell.started;
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
@@ -1675,10 +1692,12 @@ impl Conversation {
         self.agents.point(on);
         self.agents.cancels.insert(id.clone(), cancel.clone());
         // Its own sub-agents' ends come back to it, and it waits for them
-        // (nested-agents-120x40.json).
+        // (nested-agents-120x40.json). The runs its messages start have rows of their own, and go
+        // on without it (sub-agent-senders-120x40.json, t-sender-panel).
         let nesting = Nesting {
             effects: factory.clone(),
             main: None,
+            resumed: self.agents.resuming.clone(),
             keep: keep.clone(),
             ask: Some(self.agents.send.clone()),
         };
@@ -1773,12 +1792,14 @@ impl Conversation {
         let went = self.agents.drop_stopped(now) || mates;
         let on = self.agents.pointed();
         let mut changed = self.agents.settle_awaited();
+        let mut noted = Vec::new();
         if let Some((shared, _)) = self
             .actions
             .as_ref()
             .filter(|_| !self.agents.active.is_empty())
         {
-            if let Ok(actions) = shared.try_lock() {
+            if let Ok(mut actions) = shared.try_lock() {
+                noted = actions.noted();
                 let count = self.agents.active.len();
                 self.agents
                     .active
@@ -1810,6 +1831,11 @@ impl Conversation {
                     self.agents.returning = on;
                 }
             }
+        }
+        // The agent whose message started a run hears of its end, not the main conversation.
+        for told in (noted.into_iter()).filter(|told| told.told == tools::Told::Ended) {
+            let elapsed = told.ended.shell.started.elapsed();
+            self.agents.finish(told.ended, elapsed);
         }
         // TaskStop or the stop chord may have removed a worker while its prompt was visible, and
         // a stopped run leaves its agent's question with nobody to answer it.

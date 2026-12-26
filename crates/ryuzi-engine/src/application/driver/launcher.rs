@@ -101,22 +101,42 @@ pub struct Seen {
 /// f12-background-and-delegated-work R6): the Effects each one's Actions run on; where their ends
 /// go, the main conversation's Actions, which take each over at its launch (print mode,
 /// subagent-limits-print.json, nested-bg), or, without, the launching sub-agent's own (the shell,
-/// nested-agents-120x40.json); what the Client keeps of each; and where each asks its Client.
-pub struct Nesting<E> {
+/// nested-agents-120x40.json); where the shell takes the runs that their messages start; what the
+/// Client keeps of each; and where each asks its Client.
+pub struct Nesting<E: Effects> {
     pub effects: Arc<dyn Fn() -> E + Send + Sync>,
     pub main: Option<(Sender<Arrived>, fn())>,
+    pub resumed: Option<Resuming<E>>,
     pub keep: Option<Keep>,
     pub ask: Option<Sender<Asked>>,
+}
+
+/// Where the runs that the messages of the shell's sub-agents start go
+/// ([`super::Handle::hand_over_agents_at_launch`]): to the main conversation's Actions, which
+/// hold each as one of theirs, and to the Client, which launches it.
+pub struct Resuming<E: Effects> {
+    pub(super) main: Sender<Arrived>,
+    pub(super) to: Sender<Handed<E>>,
+}
+
+impl<E: Effects> Clone for Resuming<E> {
+    fn clone(&self) -> Self {
+        Resuming {
+            main: self.main.clone(),
+            to: self.to.clone(),
+        }
+    }
 }
 
 /// What a Client keeps of a sub-agent's run, made for its task, if it keeps anything.
 pub type Keep = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
 
-impl<E> Clone for Nesting<E> {
+impl<E: Effects> Clone for Nesting<E> {
     fn clone(&self) -> Self {
         Nesting {
             effects: self.effects.clone(),
             main: self.main.clone(),
+            resumed: self.resumed.clone(),
             keep: self.keep.clone(),
             ask: self.ask.clone(),
         }
@@ -591,6 +611,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     return;
                 }
             }
+            if let Some(end) = end.as_mut().filter(|_| !cancel.is_cancelled()) {
+                end.settle();
+            }
             // A stopped sub-agent ends with no notification, as when its stop removed it: also
             // when it was stopped while the main conversation's Turn held the Actions.
             let outcome = |end: &Option<crate::application::tools::Notification>| {
@@ -624,6 +647,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 }
                             };
                             let end = end.filter(|_| !cancel.is_cancelled());
+                            // A run that a message started is held there from its hand-over on.
+                            parent.take_arrivals();
                             parent.finish_run(&id, end.clone(), &cancel);
                             break end;
                         },
@@ -1170,7 +1195,7 @@ pub(super) struct Launching {
 /// arrive, what they run with, the running Turn's (print mode's main conversation, `None`) or a
 /// launching sub-agent's, whether the main conversation's Actions take each over at its launch,
 /// and what their own sub-agents launch with.
-pub(super) struct Starting<E> {
+pub(super) struct Starting<E: Effects> {
     pub(super) session: Arc<SessionState>,
     pub(super) arrival: Sender<Arrived>,
     pub(super) arrived: fn(),
@@ -1183,7 +1208,8 @@ pub(super) struct Starting<E> {
 /// of its own on the Effects of `with` ([`Starting`]), with what the Session's running Turn
 /// launches with ([`SessionState::launching`]). Its end arrives for the main conversation's
 /// Actions to take up between their own steps. Nobody answers its questions: print mode asks
-/// none.
+/// none. In the shell a run that the sub-agent's message started is no part of its own: it goes
+/// where the main conversation's do ([`Resuming`]).
 pub(super) fn start<E: Effects + Send + 'static>(
     parent: &mut Actions<E>,
     with: &mut (dyn std::any::Any + Send),
@@ -1210,7 +1236,15 @@ pub(super) fn start<E: Effects + Send + 'static>(
         budget,
     );
     let effects = starting.nesting.effects.clone();
-    while let Some((child, cancel)) = ChildRequest::next(parent, || effects()) {
+    while let Some((mut child, cancel)) = ChildRequest::next(parent, || effects()) {
+        let launched = child.task.launched.as_ref();
+        let sent = launched.is_some_and(|run| run.resumer.is_some());
+        if let Some(resumed) = starting.nesting.resumed.as_ref().filter(|_| sent) {
+            child.parent_arrival = resumed.main.clone();
+            parent.hand_over_resumed(&resumed.main);
+            Handed::hand(child, cancel, launcher.outgoing.clone(), &resumed.to);
+            continue;
+        }
         // Before it starts, so that its end cannot come before it is held as running there.
         if starting.adopt && parent.hand_over_agent(&starting.arrival) {
             (starting.arrived)();
@@ -1231,7 +1265,7 @@ pub type KeepMate = dyn Fn(&Background, &Outgoing) -> (Box<dyn Transcript>, Foll
 
 /// What the shell's teammates start with ([`start_teammates`]): the Session, the Effects each
 /// one's Actions run on, what the Client keeps of each, and where each asks its Client.
-pub(super) struct Mating<E> {
+pub(super) struct Mating<E: Effects> {
     pub(super) session: Arc<SessionState>,
     pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
     pub(super) keep: Box<KeepMate>,
@@ -1265,13 +1299,28 @@ pub(super) fn start_teammates<E: Effects + Send + 'static>(
     }
 }
 
-/// A background sub-agent handed over at the Agent call that launched it, for its Client to
+/// A background sub-agent handed over at the call that launched or resumed it, for its Client to
 /// launch at once ([`Launcher::launch`]): the child, the handle that stops it, and the `Outgoing`
 /// of the Provider, account and Model that answer the Turn then ([`Outgoing::launching`]).
 pub struct Handed<E: Effects> {
     pub child: ChildRequest<E>,
     pub cancel: Cancel,
     pub outgoing: Arc<Outgoing>,
+}
+
+impl<E: Effects> Handed<E> {
+    /// Hands `child`, stopped by `cancel`, over on `to`.
+    fn hand(child: ChildRequest<E>, cancel: Cancel, outgoing: Arc<Outgoing>, to: &Sender<Self>) {
+        let handed = Handed {
+            child,
+            cancel,
+            outgoing,
+        };
+        if let Err(mpsc::SendError(gone)) = to.send(handed) {
+            // No Client takes it up: it never runs.
+            gone.cancel.stop();
+        }
+    }
 }
 
 /// What hands the shell's background sub-agents over at their calls ([`hand_over`]): the
@@ -1301,15 +1350,7 @@ pub(super) fn hand_over<E: Effects + Send + 'static>(
     };
     let effects = handing.effects.clone();
     while let Some((child, cancel)) = ChildRequest::next(parent, || effects()) {
-        let handed = Handed {
-            child,
-            cancel,
-            outgoing: outgoing.clone(),
-        };
-        if let Err(mpsc::SendError(gone)) = handing.to.send(handed) {
-            // No Client takes it up: it never runs.
-            gone.cancel.stop();
-        }
+        Handed::hand(child, cancel, outgoing.clone(), &handing.to);
     }
 }
 

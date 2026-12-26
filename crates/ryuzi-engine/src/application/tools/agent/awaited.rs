@@ -299,7 +299,9 @@ pub(super) fn run<E: Effects>(
         actions.agents.totals = Some(end.totals());
     }
     let status = tell_end(&ended, print, observe);
-    actions.agents.finish(&id, status);
+    if let Some(at) = actions.agents.newest(&id) {
+        actions.agents.finish(at, status);
+    }
     let stats = &mut actions.agents.stats;
     match status {
         Status::Completed => stats.completed += 1,

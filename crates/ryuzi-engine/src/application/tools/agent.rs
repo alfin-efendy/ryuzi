@@ -591,6 +591,10 @@ pub struct Runner {
     /// The inboxes that hold the ends of runs their sub-agents' messages started, for as long as
     /// each may still take them ([`Actions::finish_agent`]).
     lent: Vec<Inbox>,
+    /// The runs that messages of the shell's sub-agent whose Turn these Actions run started, which
+    /// the main conversation holds, until the sub-agent hears of their ends: the send of each and
+    /// what stops it ([`Actions::own_ends`]).
+    owed: Vec<(String, Cancel)>,
     /// The Session's teammates, which the main conversation's Actions, each teammate's and the
     /// shell share.
     pub team: Team,
@@ -658,7 +662,7 @@ impl Drop for Active {
         }
         // One that goes with the sub-agent that started its run.
         if let Some(launched) = self.task.launched.as_ref().filter(|_| !self.over) {
-            launched.inbox.finish(Status::Killed);
+            launched.inbox.finish(launched.run, Status::Killed);
         }
     }
 }
@@ -677,7 +681,7 @@ impl Runner {
     pub fn discard_launches(&mut self) {
         while let Some(queued) = self.queued.pop_front() {
             queued.child.inbox.close();
-            queued.child.inbox.finish(Status::Killed);
+            (queued.child.inbox).finish(queued.child.run(), Status::Killed);
         }
     }
 
@@ -685,7 +689,7 @@ impl Runner {
     pub(super) fn discard_resumed(&mut self) {
         while let Some(queued) = self.resumed.pop_front() {
             queued.child.inbox.close();
-            queued.child.inbox.finish(Status::Killed);
+            (queued.child.inbox).finish(queued.child.run(), Status::Killed);
         }
     }
 
@@ -710,12 +714,18 @@ impl Runner {
     }
 
     pub fn stop(&mut self, id: &str) -> Option<Background> {
-        let stopped = self.finish(id, Status::Killed)?;
+        let at = self.newest(id)?;
+        Some(self.stop_at(at))
+    }
+
+    fn stop_at(&mut self, at: usize) -> Background {
+        let stopped = self.finish(at, Status::Killed);
+        let id = &stopped.task.task.id;
         // Print mode takes over nested tasks. Their immediate parent may already have
         // finished, so checking parentAgentId alone would miss a grandchild.
         self.active
             .retain(|a| !a.ancestors.iter().any(|(parent, _)| parent == id));
-        Some(stopped.task.clone())
+        stopped.task.clone()
     }
 
     /// Stops the running sub-agent `id` for the person: no message resumes it
@@ -730,19 +740,23 @@ impl Runner {
 
     /// The handle that stops the running sub-agent `id`, once it was started.
     pub(super) fn cancel_of(&self, id: &str) -> Option<&Cancel> {
-        let active = self.active.iter().find(|a| a.task.task.id == id)?;
-        active.cancel.as_ref()
+        self.active[self.newest(id)?].cancel.as_ref()
     }
 
-    /// Removes the active sub-agent `id`, giving its listing the state `status`.
-    fn finish(&mut self, id: &str, status: Status) -> Option<Active> {
-        let index = self.active.iter().position(|a| a.task.task.id == id)?;
-        let mut active = self.active.remove(index);
+    /// Where the run of sub-agent `id` is among the active ones, the last one where a message
+    /// started it before the end of the one before was taken up.
+    fn newest(&self, id: &str) -> Option<usize> {
+        self.active.iter().rposition(|a| a.task.task.id == id)
+    }
+
+    /// Removes the active sub-agent at `at`, giving its listing the state `status`.
+    fn finish(&mut self, at: usize, status: Status) -> Active {
+        let mut active = self.active.remove(at);
         active.over = true;
         if let Some(launched) = &active.task.launched {
-            launched.inbox.finish(status);
+            launched.inbox.finish(launched.run, status);
         }
-        Some(active)
+        active
     }
 
     /// The sub-agents whose stop stops the run of `child`, which these Actions start: none for a
@@ -759,6 +773,17 @@ impl Runner {
     /// Whether the end of a run waits for the sub-agent whose message started it.
     pub(super) fn has_lent(&self) -> bool {
         self.lent.iter().any(Inbox::holds_ends)
+    }
+
+    /// Whether such an end is the main conversation's now, since that sub-agent is over.
+    pub(super) fn left_an_end(&self) -> bool {
+        self.lent.iter().any(Inbox::leaves_ends)
+    }
+
+    /// Whether the background sub-agent whose Turn these Actions run was stopped, itself or one
+    /// above it.
+    pub(super) fn is_stopped(&self) -> bool {
+        self.ancestors.iter().any(|(_, run)| run.is_cancelled())
     }
 }
 
@@ -812,8 +837,8 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Takes up the ends of the background sub-agents that arrived from their threads, in the
-    /// order they came ([`Actions::finish_agent`]).
-    pub(super) fn take_arrivals(&mut self) {
+    /// order they came ([`Actions::finish_agent`]), and the runs handed over here.
+    pub fn take_arrivals(&mut self) {
         while let Ok(arrived) = self.arrivals.1.try_recv() {
             self.take_arrival(arrived);
         }
@@ -847,18 +872,14 @@ impl<E: Effects> Actions<E> {
     /// p-ended-round; sub-agent-senders-print.json, p-sender-fg), or in the shell, once its Turn
     /// has ended, a Turn of its own ([`nesting::ends`]); its records are told now. Whether it did.
     fn lend(&mut self, end: &mut Notification) -> bool {
-        let launched = end.ended.launched.as_ref();
-        let Some(resumer) = launched.and_then(|launched| launched.resumer.as_deref()) else {
-            return false;
-        };
-        let Some(inbox) = self.agents.known.inbox(resumer) else {
-            return false;
-        };
-        end.ended.running = self.running_tasks();
-        if !inbox.tell(end) {
+        if !end.reach_sender() {
             return false;
         }
-        self.agents.lent.push(inbox);
+        let launched = end.ended.launched.as_ref();
+        self.agents
+            .lent
+            .extend(launched.and_then(|run| run.resumer.clone()));
+        end.ended.running = self.running_tasks();
         self.untold.push(end.clone());
         true
     }
@@ -886,11 +907,8 @@ impl<E: Effects> Actions<E> {
     fn take_arrival(&mut self, arrived: super::Arrived) {
         if let Some(active) = arrived.adopted {
             // A stop can beat a hand-over already in the channel.
-            if !active
-                .ancestors
-                .iter()
-                .any(|(_, cancel)| cancel.is_cancelled())
-            {
+            let above = active.ancestors.iter().map(|(_, cancel)| cancel);
+            if !above.chain(&active.cancel).any(Cancel::is_cancelled) {
                 // The records tell of a run that a sub-agent's message started
                 // (sub-agent-messages-print.json, p-ended, taskRecords).
                 let launched = active.task.launched.as_ref();
@@ -994,59 +1012,62 @@ impl<E: Effects> Actions<E> {
         Some((worker, task, cancel))
     }
 
-    /// Takes up the end of the run of sub-agent `id` that `run` stops
-    /// ([`Actions::finish_agent`]), unless a message has resumed the sub-agent since: a stopped
-    /// run's end can come after the next run of the same ID has started, which it leaves alone.
+    /// Takes up the end of the run of sub-agent `id` that `run` stops, as
+    /// [`Actions::finish_agent`] does. A message can have resumed the sub-agent since: the end of
+    /// a run leaves the next one of the same ID alone, and that of a stopped one changes nothing.
     pub fn finish_run(&mut self, id: &str, end: Option<Notification>, run: &Cancel) {
-        let now = self.agents.cancel_of(id);
-        if now.is_none_or(|now| now.same(run)) {
-            self.finish_agent(id, end);
-        }
+        let of = |active: &Active| (active.cancel.as_ref()).is_some_and(|own| own.same(run));
+        let at = self.agents.active.iter().position(of);
+        self.take_up_end(at, id, end);
     }
 
     /// Takes up the end of the sub-agent `id`'s run, none when it was stopped: its notification
     /// waits for the main conversation, or for the sub-agent whose message started that run.
     pub fn finish_agent(&mut self, id: &str, end: Option<Notification>) {
+        let mut active = self.agents.active.iter();
+        let at = active.position(|active| active.task.task.id == id);
+        self.take_up_end(at, id, end);
+    }
+
+    /// Takes up the end of the run of sub-agent `id` that is `at` this place among the active
+    /// ones, where it is one still.
+    fn take_up_end(&mut self, at: Option<usize>, id: &str, end: Option<Notification>) {
         self.take_back();
-        let Some(mut end) = end else {
-            self.agents.stop(id);
+        let Some(at) = at else {
             return;
         };
-        let status = match end.ended.launched.as_ref().and_then(|a| a.end.as_ref()) {
-            Some(Ok(_)) => Status::Completed,
-            Some(Err(_)) => Status::Failed,
-            None => Status::Killed,
+        let Some(mut end) = end else {
+            self.agents.stop_at(at);
+            return;
         };
-        if let Some(mut active) = self.agents.finish(id, status) {
-            // An ordinary completion leaves adopted descendants running.
-            active.cancel = None;
-            // The worker counted how it ended in statistics of its own; the Session's count
-            // it once its end is taken up. A resumed run is counted in neither
-            // (agent-resume-print.json, subagentStats).
-            let resumed = (end.ended.launched.as_ref()).is_some_and(|a| a.resumed.is_some());
-            let stats = &mut self.agents.stats;
-            match status {
-                Status::Completed if !resumed => stats.completed += 1,
-                Status::Failed if !resumed => stats.failed += 1,
-                _ => {}
+        let status = (end.ended.launched.as_ref()).map_or(Status::Killed, Launched::status);
+        // An ordinary completion leaves adopted descendants running.
+        self.agents.finish(at, status).cancel = None;
+        // The worker counted how it ended in statistics of its own; the Session's count
+        // it once its end is taken up. A resumed run is counted in neither
+        // (agent-resume-print.json, subagentStats).
+        let resumed = (end.ended.launched.as_ref()).is_some_and(|a| a.resumed.is_some());
+        let stats = &mut self.agents.stats;
+        match status {
+            Status::Completed if !resumed => stats.completed += 1,
+            Status::Failed if !resumed => stats.failed += 1,
+            _ => {}
+        }
+        if let Some(launched) = &end.ended.launched {
+            stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
+            stats.absorb(&launched.stats);
+        }
+        if let Some(continued) = self.continue_agent(id) {
+            // Of a completed run alone (chunk-60gqakxs.js, the note's `re`).
+            if status == Status::Completed {
+                end.say_it_goes_on();
             }
-            if let Some(launched) = &end.ended.launched {
-                stats.usage = std::mem::take(&mut stats.usage) + launched.usage.clone();
-                stats.absorb(&launched.stats);
+            if let Some(launched) = &mut end.ended.launched {
+                launched.continued = Some(Box::new(continued));
             }
-            if let Some(continued) = self.continue_agent(id) {
-                // Of a completed run alone (chunk-60gqakxs.js, the note's `re`).
-                if status == Status::Completed {
-                    end.notice = goes_on(&end.notice);
-                    end.prompt = bash::notification(&end.notice);
-                }
-                if let Some(launched) = &mut end.ended.launched {
-                    launched.continued = Some(Box::new(continued));
-                }
-            }
-            if !self.lend(&mut end) {
-                self.taken.push_back(end);
-            }
+        }
+        if !self.lend(&mut end) {
+            self.taken.push_back(end);
         }
     }
 
@@ -1251,8 +1272,12 @@ pub struct Launched {
     pub handed_back: Option<Value>,
     /// For a run a message resumed, what it added to the conversation before its first request.
     pub resumed: Option<Vec<Message>>,
-    /// The sub-agent whose message that was, if one's.
-    pub resumer: Option<String>,
+    /// The inbox of the sub-agent whose message that was, if one's.
+    pub resumer: Option<Inbox>,
+    /// Whether that sub-agent heard of the run's end ([`Notification::reach_sender`]).
+    pub heard: bool,
+    /// Which of the sub-agent's runs this is, from 0 for its launch.
+    pub run: usize,
     /// Once it ended: the task of the run that goes on at once with a message still waiting.
     pub continued: Option<Box<Background>>,
     /// The wait of its call, when that waits for it on a thread of its own, from where it may go
@@ -1264,6 +1289,52 @@ impl Launched {
     /// Whether it began in the foreground and went on in the background.
     pub fn moved(&self) -> bool {
         self.awaited.as_ref().is_some_and(Awaited::moved)
+    }
+
+    /// How it ended: killed, without an end.
+    fn status(&self) -> Status {
+        match &self.end {
+            Some(Ok(_)) => Status::Completed,
+            Some(Err(_)) => Status::Failed,
+            None => Status::Killed,
+        }
+    }
+}
+
+impl Notification {
+    /// What follows from a sub-agent's end before the main conversation's Actions take it up,
+    /// which a Turn may hold: a message resumes the sub-agent, and the one whose message started
+    /// the run hears of its end, with the note of one that goes on where another message waits
+    /// ([`Actions::finish_run`]).
+    pub(in crate::application) fn settle(&mut self) {
+        let Some(launched) = &self.ended.launched else {
+            return;
+        };
+        let status = launched.status();
+        let goes_on = launched.inbox.ended(launched.run, status);
+        if goes_on && status == Status::Completed {
+            self.say_it_goes_on();
+        }
+        self.reach_sender();
+    }
+
+    /// Tells the end of a run that a sub-agent's message started to that sub-agent, once, while it
+    /// runs itself ([`Inbox::tell`]). Whether it heard of it.
+    fn reach_sender(&mut self) -> bool {
+        let run = self.ended.launched.as_ref();
+        let heard = run.is_some_and(|run| {
+            run.heard || (run.resumer.as_ref()).is_some_and(|sender| sender.tell(self))
+        });
+        if let Some(run) = &mut self.ended.launched {
+            run.heard = heard;
+        }
+        heard
+    }
+
+    /// The run's sub-agent goes on at once with a message that still waited ([`goes_on`]).
+    fn say_it_goes_on(&mut self) {
+        self.notice = goes_on(&self.notice);
+        self.prompt = bash::notification(&self.notice);
     }
 }
 
@@ -1422,12 +1493,19 @@ impl Child {
                     .as_ref()
                     .map(|resumed| resumed.appended.clone()),
                 resumer: (self.resumed.as_ref()).and_then(|resumed| resumed.resumer.clone()),
+                heard: false,
+                run: self.run(),
                 continued: None,
                 awaited: self.awaited.clone(),
             }),
             owner: None,
             mcp: None,
         }
+    }
+
+    /// Which of the sub-agent's runs this is, from 0 for its launch.
+    fn run(&self) -> usize {
+        (self.resumed.as_ref()).map_or(0, |resumed| resumed.run)
     }
 
     /// The sub-agent as the records of its conversation name it.
@@ -3768,7 +3846,7 @@ pub(super) fn run_with_questions<E: Effects>(
     // One that leaves nothing to go on from.
     if run.is_none() || status == Status::Killed {
         inbox.close();
-        inbox.finish(status);
+        inbox.finish(child.run(), status);
     }
     let ended = ended?;
     let end = match &ended {
@@ -3811,8 +3889,9 @@ pub(super) fn run_with_questions<E: Effects>(
             file,
             worktree: kept,
         };
+        let number = child.run();
         resume::keep(child, left, apart);
-        inbox.finish(status);
+        inbox.finish(number, status);
     }
     Ok((result, ran))
 }

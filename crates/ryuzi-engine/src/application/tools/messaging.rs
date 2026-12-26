@@ -146,10 +146,12 @@ struct Shared {
 #[derive(Debug, Default)]
 struct Mail {
     waiting: Vec<Sent>,
-    /// The ends of the runs its messages started, for its next tool round (print mode).
+    /// The ends of the runs its messages started, for its next tool round.
     ends: Vec<Notification>,
     /// How its run stands, once it was started.
     run: Option<Run>,
+    /// How that run ended, before its end was taken up.
+    past: Option<Status>,
     /// The sub-agent's Bash call that runs now and that a message may move.
     movable: Option<String>,
     /// The call a message asked to move.
@@ -164,14 +166,42 @@ struct Mail {
     kept: Option<Box<Kept>>,
 }
 
-/// How a sub-agent's run stands: its state, when it started and ended, and whether ListAgents and
-/// /list-agents show it.
+impl Mail {
+    /// Whether the sub-agent takes nothing more: its run ended or was stopped.
+    fn over(&self) -> bool {
+        self.closed || self.run.is_some_and(|run| run.status != Status::Running)
+    }
+
+    /// Whether a run that ended as `was` goes on with a message that waits: a completed one does,
+    /// and a failed one with a message that came once it had ended; none does that the person
+    /// stopped.
+    fn goes_on(&self, was: Status) -> bool {
+        let on = match was {
+            Status::Completed => true,
+            Status::Failed => self.late,
+            Status::Running | Status::Idle | Status::Killed => false,
+        };
+        on && !self.stopped_by_person && !self.waiting.is_empty()
+    }
+}
+
+/// How a sub-agent's run stands: its number among the sub-agent's runs, its state, when it started
+/// and ended, and whether ListAgents and /list-agents show it.
 #[derive(Debug, Clone, Copy)]
 struct Run {
+    number: usize,
     status: Status,
     started: Instant,
     ended: Option<Instant>,
     shown: bool,
+}
+
+impl Run {
+    /// A message starts the next run, from the state given: every other one waits for that run.
+    fn claim(&mut self) -> Status {
+        self.number += 1;
+        std::mem::replace(&mut self.status, Status::Running)
+    }
 }
 
 impl PartialEq for Inbox {
@@ -195,6 +225,7 @@ impl Inbox {
     /// The sub-agent's first run started, which no listing shows yet.
     pub(super) fn begin(&self, started: Instant) {
         self.mail().run = Some(Run {
+            number: 0,
             status: Status::Running,
             started,
             ended: None,
@@ -214,12 +245,35 @@ impl Inbox {
         self.mail().run.map(|run| run.status)
     }
 
-    /// The end of the sub-agent's run was taken up, or nobody is left to take it up.
-    pub(super) fn finish(&self, status: Status) {
-        if let Some(run) = &mut self.mail().run {
-            run.status = status;
-            run.ended = Some(Instant::now());
+    /// The sub-agent's run `number` ended as `status`, which its own thread says before the end is
+    /// taken up: a message resumes the sub-agent from now on, unless another waits already.
+    /// Whether the run goes on with that one.
+    pub(in crate::application) fn ended(&self, number: usize, status: Status) -> bool {
+        let mut mail = self.mail();
+        let runs = |run: Run| run.number == number && run.status == Status::Running;
+        if !mail.run.is_some_and(runs) {
+            return false;
         }
+        mail.past = Some(status);
+        mail.goes_on(status)
+    }
+
+    /// Whether its run ended and nobody took that up yet.
+    #[cfg(test)]
+    pub fn past(&self) -> bool {
+        self.mail().past.is_some()
+    }
+
+    /// The end of the sub-agent's run `number` was taken up, or nobody is left to take it up. A
+    /// run that a message started since goes on.
+    pub(super) fn finish(&self, number: usize, status: Status) {
+        let mut mail = self.mail();
+        let Some(run) = (mail.run.as_mut()).filter(|run| run.number == number) else {
+            return;
+        };
+        run.status = status;
+        run.ended = Some(Instant::now());
+        mail.past = None;
     }
 
     /// It as one that ended this long ago.
@@ -230,12 +284,18 @@ impl Inbox {
     }
 
     /// Keeps `message` for the next tool round or, when the run ends first, for the run that
-    /// resumes it. Once the end of its run was taken up, the sub-agent is the sender's to resume,
-    /// from the state given, and other messages wait for that run from here on.
+    /// resumes it. Once its run ended with no message left, the sub-agent is the sender's to
+    /// resume, from the state given, and other messages wait for that run from here on.
     fn leave(&self, message: &Sent) -> Result<(), Status> {
         let mut mail = self.mail();
-        if let Some(run) = (mail.run.as_mut()).filter(|run| run.status != Status::Running) {
-            return Err(std::mem::replace(&mut run.status, Status::Running));
+        let past = mail.past.filter(|_| mail.waiting.is_empty());
+        if let Some(run) = &mut mail.run {
+            let taken_up = run.status != Status::Running;
+            if taken_up || past.is_some() {
+                let was = run.claim();
+                mail.past = None;
+                return Err(past.unwrap_or(was));
+            }
         }
         mail.late |= mail.closed;
         mail.waiting.push(message.clone());
@@ -246,6 +306,7 @@ impl Inbox {
     pub(super) fn stays(&self, was: Status) {
         if let Some(run) = &mut self.mail().run {
             run.status = was;
+            run.ended.get_or_insert_with(Instant::now);
         }
     }
 
@@ -255,29 +316,34 @@ impl Inbox {
         self.0.ended.notify_all();
     }
 
-    /// The sub-agent runs again from `started`, as the listings count it, which show it now.
-    pub(super) fn reopen(&self, started: Instant) {
+    /// The sub-agent runs again from `started`, as the listings count it, which show it now: the
+    /// number of that run, which a message claimed ([`Inbox::leave`], [`Inbox::goes_on`]).
+    pub(super) fn reopen(&self, started: Instant) -> usize {
         let mut mail = self.mail();
+        let number = mail.run.map_or(0, |run| run.number);
+        mail.past = None;
         mail.closed = false;
         mail.late = false;
         mail.movable = None;
         mail.moving = None;
         mail.run = Some(Run {
+            number,
             status: Status::Running,
             started,
             ended: None,
             shown: true,
         });
+        number
     }
 
     /// Keeps the end `told` of a run this sub-agent's message started for its next tool round.
     /// Whether it still runs to take it.
     pub(super) fn tell(&self, told: &Notification) -> bool {
         let mut mail = self.mail();
-        if !mail.closed {
+        if !mail.over() {
             mail.ends.push(told.clone());
         }
-        !mail.closed
+        !mail.over()
     }
 
     /// Whether an end waits for its next tool round.
@@ -293,7 +359,13 @@ impl Inbox {
     /// The ends that no tool round took before its run ended, or None while one still may.
     pub(super) fn left_ends(&self) -> Option<Vec<Notification>> {
         let mut mail = self.mail();
-        (mail.closed || mail.ends.is_empty()).then(|| std::mem::take(&mut mail.ends))
+        (mail.over() || mail.ends.is_empty()).then(|| std::mem::take(&mut mail.ends))
+    }
+
+    /// Whether [`Inbox::left_ends`] has any to give.
+    pub(super) fn leaves_ends(&self) -> bool {
+        let mail = self.mail();
+        mail.over() && !mail.ends.is_empty()
     }
 
     /// The person stopped the sub-agent: what waits is not delivered, and no message resumes it
@@ -309,20 +381,13 @@ impl Inbox {
     }
 
     /// Takes the first message that waits, with which the sub-agent whose end was just taken up
-    /// goes on, and the state it ended in: a completed run goes on, and a failed one with a message
-    /// that came once it had ended; none does that the person stopped.
+    /// goes on ([`Mail::goes_on`]), and the state it ended in.
     pub(super) fn goes_on(&self) -> Option<(Sent, Status)> {
         let mut mail = self.mail();
-        let was = mail.run?.status;
-        let on = match was {
-            Status::Completed => true,
-            Status::Failed => mail.late,
-            Status::Running | Status::Idle | Status::Killed => false,
-        };
-        if !on || mail.stopped_by_person || mail.waiting.is_empty() {
+        if !mail.goes_on(mail.run?.status) {
             return None;
         }
-        mail.run.as_mut()?.status = Status::Running;
+        let was = mail.run.as_mut()?.claim();
         Some((mail.waiting.remove(0), was))
     }
 
@@ -1378,6 +1443,11 @@ impl<E: Effects> Actions<E> {
     ) -> String {
         let id = &agent.id;
         let sender = self.agent_owner.as_ref().map(|own| own.id.clone());
+        // What it starts would go on without it.
+        if self.agents.is_stopped() {
+            agent.inbox.stays(was);
+            return local::failed("Not sent: you were stopped.");
+        }
         match self.resumption(id, message, Some(call)) {
             Ok(queued) if self.agents.foreground => {
                 self.agents.within = Some(queued);

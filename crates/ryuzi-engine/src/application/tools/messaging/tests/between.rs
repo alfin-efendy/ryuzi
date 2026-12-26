@@ -329,6 +329,40 @@ fn a_siblings_message_left_at_the_end_resumes_it_with_its_senders_name() {
     assert_eq!(actions.notification_batch().len(), 1);
 }
 
+/// What a sub-agent that TaskStop stopped has not heard of the runs its messages started is the
+/// main conversation's, once, and a message it still sends resumes nobody (not recorded).
+#[test]
+fn a_stopped_sub_agent_keeps_no_end_and_resumes_nobody() {
+    let mut memory = Memory::default();
+    let (mut first, mut second, mut third) =
+        (Memory::default(), Memory::default(), Memory::default());
+    let mut actions = entered(&mut memory, Entrypoint::Print);
+    let (Pair { alpha, beta }, mut one, _cancel) =
+        beta_ended(&mut actions, &mut first, &mut second);
+    send_from(&mut one, &alpha, "beta", "MARKER again.");
+    let (mut again, cancel) = one.next_agent(|| &mut third).unwrap();
+    assert!(one.hand_over_agent(&actions.arrival()));
+    actions.take_arrivals();
+    let (_, told) = run_told(&mut again, &cancel, 0, "BETA 2.");
+    actions.finish_agent(&beta, told);
+    assert_eq!(actions.notification_batch(), []);
+    assert!(actions.running() && !actions.awaits_agent_turn());
+
+    actions.agents.stop(&alpha).unwrap();
+    let (answer, record) = send_from(&mut one, &alpha, "beta", "MARKER.");
+    assert_eq!(answer["success"], false, "{answer}");
+    assert_eq!(record, None);
+    assert!(!one.agents.has_resumed());
+    let listed = actions.listed_agents();
+    assert_eq!(lookup(&listed, "beta").unwrap().status, Status::Completed);
+
+    assert!(actions.awaits_agent_turn());
+    let batch = actions.notification_batch();
+    let ended: Vec<&str> = (batch.iter().map(|told| told.ended.task.id.as_str())).collect();
+    assert_eq!(ended, [beta.as_str()]);
+    assert!(!actions.running());
+}
+
 /// Two agents that message an ended sub-agent at once resume it once: the second message waits
 /// for the run the first one started (not recorded).
 #[test]

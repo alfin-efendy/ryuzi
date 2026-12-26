@@ -304,6 +304,8 @@ impl Teammate {
                 handed_back: None,
                 resumed: None,
                 resumer: None,
+                heard: false,
+                run: 0,
                 continued: None,
                 awaited: None,
             }),

@@ -1,6 +1,5 @@
 //! Background shell commands and their Session notifications.
 
-use super::messaging::Inbox;
 use super::*;
 
 /// What the call that started the background command `began` gives besides its result text, in
@@ -328,6 +327,7 @@ impl<E: Effects> Actions<E> {
         (self.taken.iter())
             .any(|notification| notification.ended.launched.is_some() || notification.workflow)
             || self.agents.to_main.waiting() > 0
+            || self.agents.left_an_end()
             || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
@@ -1009,7 +1009,7 @@ impl<E: Effects> Actions<E> {
                 return Vec::new();
             }
             self.take_up_agents();
-            return self.inbox().map(Inbox::take_ends).unwrap_or_default();
+            return self.own_ends();
         }
         let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
             .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
@@ -1030,9 +1030,10 @@ impl<E: Effects> Actions<E> {
         std::mem::take(&mut self.untold)
     }
 
-    /// Between print mode's Turns, the starts and ends that no Turn of the main conversation is
-    /// to tell: those of the runs a sub-agent's messages started, which that sub-agent hears of
-    /// (sub-agent-messages-print.json, p-ended, taskRecords).
+    /// Between print mode's Turns, or while no Turn of the shell holds the Actions, the starts and
+    /// ends that no Turn of the main conversation is to tell: those of the runs a sub-agent's
+    /// messages started, which that sub-agent hears of (sub-agent-messages-print.json, p-ended,
+    /// taskRecords).
     pub fn noted(&mut self) -> Vec<Notification> {
         self.take_arrivals();
         std::mem::take(&mut self.untold)

@@ -359,10 +359,11 @@ pub(super) fn waits<E: Effects>(actions: &Actions<E>) -> bool {
 }
 
 /// The ends of the sub-agents that `actions`, a background sub-agent's, launched, of the runs its
-/// messages started (sub-agent-messages-120x40.json, t-ended), and of its commands that a message
-/// moved to the background (send-message-delivery-120x40.json, t-ping): those that arrived, or
-/// else, while one still runs, the next ones to arrive. None once none runs or `cancel` stopped
-/// the sub-agent. No lock is held while it waits.
+/// messages started (sub-agent-messages-120x40.json, t-ended), which the main conversation holds,
+/// and of its commands that a message moved to the background
+/// (send-message-delivery-120x40.json, t-ping): those that arrived, or else, while one still runs,
+/// the next ones to arrive. None once none runs or `cancel` stopped the sub-agent. No lock is held
+/// while it waits.
 pub(super) fn ends<E: Effects>(
     actions: &mut Actions<E>,
     cancel: &Cancel,
@@ -378,7 +379,7 @@ pub(super) fn ends<E: Effects>(
                 told.ended.launched.is_some() || forwarded.contains(&told.ended.task.id)
             });
         actions.taken.extend(rest);
-        let mut own = actions.inbox().map(Inbox::take_ends).unwrap_or_default();
+        let mut own = actions.own_ends();
         own.extend(ends);
         let ends = own;
         if !ends.is_empty() {
@@ -386,7 +387,9 @@ pub(super) fn ends<E: Effects>(
             forwarded.retain(|id| !ends.iter().any(|told| &told.ended.task.id == id));
             return Some(ends);
         }
-        let waits = !actions.agents.active.is_empty() || !actions.agents.forwarded.is_empty();
+        let agents = &actions.agents;
+        let waits =
+            !(agents.active.is_empty() && agents.owed.is_empty() && agents.forwarded.is_empty());
         if !waits || cancel.is_cancelled() {
             return None;
         }
@@ -421,6 +424,32 @@ impl<E: Effects> Actions<E> {
             return false;
         };
         to.send(Arrived::adopting(active)).is_ok()
+    }
+
+    /// Hands the run that a message of the shell's sub-agent whose Turn these Actions run started
+    /// last over to the main conversation's Actions, through their arrivals `to`: it goes on
+    /// without its sender (sub-agent-senders-120x40.json, t-sender-panel), which waits for its end
+    /// once its own Turn is over (sub-agent-messages-120x40.json, t-ended), unless a call waits for
+    /// the sender itself.
+    pub(in crate::application) fn hand_over_resumed(&mut self, to: &Sender<Arrived>) {
+        let waits = (self.agent_owner.as_ref()).is_some_and(|own| !own.foreground);
+        if let Some(active) = self.agents.active.last().filter(|_| waits) {
+            let send = active.task.call.clone();
+            let run = active.cancel.clone();
+            self.agents.owed.extend(run.map(|run| (send, run)));
+        }
+        self.hand_over_agent(to);
+    }
+
+    /// The ends that came of the runs which messages of the sub-agent whose Turn these Actions run
+    /// started: it waits for them no more, nor for those of runs that were stopped, which nobody
+    /// tells it.
+    pub(in super::super) fn own_ends(&mut self) -> Vec<Notification> {
+        let ends = self.inbox().map(Inbox::take_ends).unwrap_or_default();
+        self.agents.owed.retain(|(send, run)| {
+            !run.is_cancelled() && !ends.iter().any(|told| told.ended.call == *send)
+        });
+        ends
     }
 }
 

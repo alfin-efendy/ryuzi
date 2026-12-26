@@ -99,19 +99,19 @@ fn agent_entry(from: &str, body: &str) -> Entry {
     }
 }
 
-/// Whether the Turn that ends with the waiting row `row` is one that a sub-agent's message
-/// started after a row that says the same: the wait is then told once
-/// (fixtures/background/sub-agent-messages-120x40.json, t-main-idle).
+/// Whether the last row that ended a Turn says what the waiting row `row` says, and nobody typed
+/// a prompt since: the Turns that a sub-agent's message or end starts meanwhile do not tell the
+/// same wait again (fixtures/background/sub-agent-messages-120x40.json, t-main-idle, and
+/// sub-agent-senders-120x40.json, t-sender-panel).
 pub(super) fn still_waits(transcript: &[Entry], row: &str) -> bool {
-    let ended = |entry: &Entry| matches!(entry, Entry::Row(row) if row.starts_with("✻ "));
-    let Some(at) = transcript.iter().rposition(ended) else {
-        return false;
-    };
     let typed =
         |entry: &Entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. });
-    matches!(&transcript[at], Entry::Row(before) if before == row)
-        && matches!(transcript.get(at + 1), Some(Entry::AgentMessage { .. }))
-        && !transcript[at..].iter().any(typed)
+    let since = transcript.iter().rev().take_while(|entry| !typed(entry));
+    let mut ended = since.filter_map(|entry| match entry {
+        Entry::Row(row) if row.starts_with("✻ ") => Some(row),
+        _ => None,
+    });
+    ended.next().is_some_and(|before| before == row)
 }
 
 /// Why a message is held, as the row of a held message ends (chunk-7efwbsvy.js `Mko`).
