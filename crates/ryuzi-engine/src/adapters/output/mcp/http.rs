@@ -2390,6 +2390,8 @@ mod tests {
         Status(u16),
         /// Accepted, with the answer on every open stream: the legacy transport.
         Streamed(Value),
+        /// These bytes, and nothing more while the client keeps the connection.
+        Part(String),
     }
 
     type Answer = dyn Fn(&Value, Option<&str>) -> Reply + Send + Sync;
@@ -2583,6 +2585,11 @@ mod tests {
                     tell(streams, &answer);
                     ("202 Accepted".into(), String::new(), String::new())
                 }
+                Reply::Part(part) => {
+                    let _ = writer.write_all(part.as_bytes());
+                    while reader.read(&mut [0]).is_ok_and(|read| read > 0) {}
+                    return;
+                }
             };
             let head = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n",
@@ -2634,11 +2641,11 @@ mod tests {
     }
 
     /// What `read` gives of the server's session.
-    fn session_of<R>(peer: &Peer, read: impl FnOnce(&Session) -> R) -> R {
+    fn session_of<R>(peer: &Peer, read: impl FnOnce(&mut Session) -> R) -> R {
         let Transport::Http(session) = &peer.transport else {
             unreachable!()
         };
-        read(&lock(session).as_ref().unwrap().io)
+        read(&mut lock(session).as_mut().unwrap().io)
     }
 
     fn relisted_names(peer: &Peer) -> Option<Vec<String>> {
@@ -3057,10 +3064,137 @@ mod tests {
         let own = Cancel::default();
         let stopped = start(&mut peer, ("t1", "one"), &own);
         // The second request has the first one's wait behind it.
-        wait(|| sent(&server, "tools/call").len() == 2);
+        wait(|| sent(&server, "tools/call").len() > 1);
         own.stop();
         assert_eq!(text(&stopped), Err("MCP call cancelled".to_owned()));
         assert_eq!(sent(&server, "server/discover").len(), 1);
+    }
+
+    /// As over a stdio server's pipe: with calls beside each other, the tools listed again are
+    /// taken up once, by the first call answered after the list, never by one answered before it.
+    /// A listing that fails keeps them, and a later notification lists again.
+    #[test]
+    fn the_tools_listed_again_go_to_the_next_call_over_http_that_is_answered() {
+        let flag = || Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (answer, list) = (flag(), flag());
+        let (answered, listed) = (answer.clone(), list.clone());
+        let lists = AtomicU64::new(0);
+        let server = Streams::start(
+            false,
+            Box::new(move |message, _| match message["method"].as_str() {
+                Some("tools/call") => {
+                    let (text, answer) = echoed(message);
+                    if text == "beside" {
+                        until(&answered);
+                    }
+                    Reply::Json(answer, None)
+                }
+                Some("tools/list") => {
+                    let names: &[&str] = match lists.fetch_add(1, Ordering::SeqCst) {
+                        0 => &["echo"],
+                        1 => &["echo", "one"],
+                        2 => return Reply::Status(500),
+                        _ => {
+                            until(&listed);
+                            &["echo", "one", "two"]
+                        }
+                    };
+                    standard(message, "", names).unwrap()
+                }
+                _ => standard(message, "s1", &[]).unwrap(),
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        let cancel = Cancel::default();
+        let call = |peer: &mut Peer, id: &str| {
+            let answer = start(peer, (id, id), &cancel);
+            assert_eq!(text(&answer), Ok(json!(format!("ECHO:{id}"))));
+        };
+        let taken = |peer: &Peer| {
+            let tools = lock(&peer.apart).relisted.take()?;
+            Some(tools.into_iter().map(|tool| tool.name).collect::<Vec<_>>())
+        };
+        let beside = start_sent(&server, &mut peer, "beside", &Cancel::default()).0;
+        call(&mut peer, "before");
+        assert_eq!(taken(&peer), None);
+
+        for count in [2, 3, 4] {
+            server.notify(1);
+            wait(|| server.lists().len() == count);
+        }
+        // The last listing began once the failed one had ended.
+        let one = Some(vec!["echo".to_owned(), "one".to_owned()]);
+        assert_eq!(relisted_names(&peer), one);
+        answer.store(true, Ordering::SeqCst);
+        assert_eq!(text(&beside), Ok(json!("ECHO:beside")));
+        assert_eq!(taken(&peer), one);
+
+        call(&mut peer, "between");
+        assert_eq!(taken(&peer), None);
+        list.store(true, Ordering::SeqCst);
+        wait(|| relisted_names(&peer).is_some());
+        call(&mut peer, "after");
+        assert_eq!(taken(&peer).unwrap().len(), 3);
+    }
+
+    /// The connection of a response that was not read to its end serves no later call: that of a
+    /// call that was stopped or timed out before its response, inside its head, its body or an
+    /// event, and that of an event stream that goes on after the answer. The server reads on
+    /// there and answers nothing more, so a call sent over it would wait for ever.
+    #[test]
+    fn a_connection_with_an_unread_answer_serves_no_later_call() {
+        let object =
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 99\r\n\r\n";
+        let events = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+        let answer = r#"{"jsonrpc":"2.0","#;
+        for part in [
+            String::new(),
+            object[..30].to_owned(),
+            object.to_owned(),
+            format!("{object}{answer}"),
+            events.to_owned(),
+            format!("{events}data: {answer}"),
+        ] {
+            let cut = part.clone();
+            let server = Streams::start(
+                false,
+                Box::new(move |message, _| {
+                    if message["method"] != "tools/call" {
+                        return standard(message, "s1", &["echo"]).unwrap_or(Reply::Accepted);
+                    }
+                    let (text, answer) = echoed(message);
+                    match text.as_str() {
+                        "cut" => Reply::Part(cut.clone()),
+                        "open" => Reply::Part(format!("{events}data: {answer}\n\n")),
+                        _ => Reply::Json(answer, None),
+                    }
+                }),
+            );
+            let (mut peer, _) = server.peer();
+            let (own, other) = (Cancel::default(), Cancel::default());
+            let limit = |peer: &Peer, ms| {
+                let limit = Some(Duration::from_millis(ms));
+                session_of(peer, |session| session.config.timeout = limit);
+            };
+            for stop in [true, false] {
+                let (cut, end) = if stop {
+                    let cut = start_sent(&server, &mut peer, "cut", &own).0;
+                    own.stop();
+                    (text(&cut), Err("MCP call cancelled".to_owned()))
+                } else {
+                    limit(&peer, 100);
+                    let cut = text(&start(&mut peer, ("cut", "cut"), &other));
+                    limit(&peer, 30_000);
+                    let end = "MCP server \"peer\" tool \"echo\" timed out after 0.1s";
+                    (cut, Ok(json!(end)))
+                };
+                assert_eq!(cut, end, "{part:?}");
+                for id in ["open", "next"] {
+                    let later = text(&start(&mut peer, (id, id), &other));
+                    assert_eq!(later, Ok(json!(format!("ECHO:{id}"))), "{part:?}");
+                }
+            }
+        }
     }
 
     /// Two calls whose session expired connect again once, and each is made again in the new
@@ -3210,11 +3344,7 @@ mod tests {
     /// connected to it. `answer` answers what follows the handshake.
     fn legacy(answer: impl Fn(&Value) -> Reply + Send + Sync + 'static) -> (Streams, Peer) {
         let server = Streams::opening(
-            "event: endpoint
-data: /mcp
-
-"
-            .into(),
+            "event: endpoint\ndata: /mcp\n\n".into(),
             Box::new(move |message, _| match message["method"].as_str() {
                 Some("tools/call" | "notifications/cancelled") => answer(message),
                 _ => match standard(message, "", &["echo"]).unwrap() {

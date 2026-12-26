@@ -3812,6 +3812,214 @@ mod tests {
         assert_eq!(listed[0].name, "late");
     }
 
+    /// A stdio server's pipe with the test as the server: the messages it gets, until the test
+    /// drops them, and what it writes.
+    fn piped() -> (StdioProtocol, mpsc::Receiver<Value>, io::PipeWriter) {
+        struct Input(mpsc::Sender<Value>);
+        impl Write for Input {
+            fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+                let sent = self.0.send(serde_json::from_slice(line).unwrap());
+                sent.map_err(|_| io::ErrorKind::BrokenPipe)?;
+                Ok(line.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (send, sent) = mpsc::channel();
+        let (output, server) = io::pipe().unwrap();
+        let writer = |errors| PipeWriter::start(Input(send), errors);
+        let protocol = Protocol::new(io::BufReader::new(output), writer, workspace());
+        (protocol.unwrap(), sent, server)
+    }
+
+    /// How a request ended, with the names of the tools listed again that it took up.
+    type Ended = (Result<Value, Error>, Option<Vec<String>>);
+
+    /// Makes a call on a hold of its own: where its end comes.
+    fn ask(
+        protocol: &StdioProtocol,
+        cancel: &Cancel,
+        limit: Option<Duration>,
+    ) -> mpsc::Receiver<Ended> {
+        let mut hold = protocol.clone();
+        hold.io.cancel = Some(cancel.clone());
+        let (send, ended) = mpsc::channel();
+        thread::spawn(move || {
+            let reply = hold.request(
+                "tools/call",
+                None,
+                limit.map(|limit| Instant::now() + limit),
+            );
+            let listed = hold.io.listed.take();
+            let names = listed.map(|tools| tools.into_iter().map(|tool| tool.name).collect());
+            let _ = send.send((reply, names));
+        });
+        ended
+    }
+
+    /// The next of what `from` gives, within five seconds.
+    fn next<T>(from: &mpsc::Receiver<T>) -> T {
+        from.recv_timeout(Duration::from_secs(5)).expect("it comes")
+    }
+
+    fn reaches(state: impl Fn() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !state() {
+            assert!(Instant::now() < limit, "the expected state is not reached");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The answer to the `request` the server got, with its ID as the result.
+    fn echo(request: &Value) -> String {
+        format!(
+            "{}\n",
+            json!({"id":request["id"],"result":{"of":request["id"]}})
+        )
+    }
+
+    /// The end of a call that got its answer of [`echo`].
+    fn echoed(request: &Value) -> Ended {
+        (Ok(json!({"of":request["id"]})), None)
+    }
+
+    /// One request reads the server's output for all. However it leaves, by its answer, its
+    /// cancel or its time limit, the other one gets its own answer, and the late answer to a
+    /// request that was given up is skipped.
+    #[test]
+    fn a_request_that_leaves_hands_the_reading_to_the_other() {
+        for (limit, cancelled) in [
+            (None, false),
+            (None, true),
+            (Some(Duration::from_millis(200)), false),
+        ] {
+            let (protocol, sent, mut server) = piped();
+            let (own, other) = (Cancel::default(), Cancel::default());
+            let reading = ask(&protocol, &own, limit);
+            let first = next(&sent);
+            let waiting = ask(&protocol, &other, None);
+            let second = next(&sent);
+            let answers = echo(&first) + &echo(&second);
+            if cancelled {
+                own.cancel();
+            }
+            if cancelled || limit.is_some() {
+                let given_up = match cancelled {
+                    true => Error::Failed(CANCELLED.into()),
+                    false => Error::Timeout,
+                };
+                assert_eq!(next(&reading), (Err(given_up), None));
+                server.write_all(answers.as_bytes()).unwrap();
+            } else {
+                server.write_all(answers.as_bytes()).unwrap();
+                assert_eq!(next(&reading), echoed(&first));
+            }
+            assert_eq!(next(&waiting), echoed(&second));
+        }
+    }
+
+    /// The end of a server's pipe fails the requests that wait and every later one, and ends the
+    /// thread that reads the output, although holds on the pipe stay: when the output ends, and
+    /// when one request finds the input broken while another reads what the server writes on.
+    #[test]
+    fn the_end_of_a_servers_pipe_ends_its_requests_and_its_reader() {
+        for broken in [false, true] {
+            let (protocol, sent, mut server) = piped();
+            let cancel = Cancel::default();
+            let reading = ask(&protocol, &cancel, None);
+            next(&sent);
+            let (waiting, server) = if broken {
+                drop(sent);
+                let line = b"{\"id\":\"other\",\"result\":{}}\n";
+                let server = thread::spawn(move || while server.write_all(line).is_ok() {});
+                (ask(&protocol, &cancel, None), Some(server))
+            } else {
+                let waiting = ask(&protocol, &cancel, None);
+                next(&sent);
+                drop(server);
+                (waiting, None)
+            };
+            for ended in [&reading, &waiting] {
+                assert!(next(ended).0.is_err());
+            }
+            let closed = Error::Failed("MCP server closed its output".into());
+            assert_eq!(next(&ask(&protocol, &cancel, None)).0, Err(closed));
+            reaches(|| protocol.io.reader.is_finished());
+            reaches(|| server.as_ref().is_none_or(|server| server.is_finished()));
+        }
+    }
+
+    /// With calls beside each other, the tools listed again are taken up once, by the first call
+    /// answered after the list, never by one answered before it. A listing that fails keeps them,
+    /// and a later notification lists again.
+    #[test]
+    fn the_tools_listed_again_go_to_the_next_call_that_is_answered() {
+        let (protocol, sent, mut server) = piped();
+        let shared = protocol.io.shared.clone();
+        protocol.io.mark.update(|state| state.listed = true);
+        relist_stdio(protocol.clone());
+        let cancel = Cancel::default();
+        let call = || {
+            let ended = ask(&protocol, &cancel, None);
+            (ended, next(&sent))
+        };
+        let (first, second) = (call(), call());
+        let mut tell = |line: String| server.write_all(line.as_bytes()).unwrap();
+        let changed = json!({"method":"notifications/tools/list_changed"});
+        let list = |names: &[&str]| -> Value {
+            let tools = names.iter().map(|name| json!({"name":name}));
+            json!({"tools":tools.collect::<Vec<_>>()})
+        };
+        tell(echo(&first.1));
+        assert_eq!(next(&first.0), echoed(&first.1));
+
+        tell(format!("{changed}\n"));
+        let listing = next(&sent);
+        tell(format!(
+            "{}\n",
+            json!({"id":listing["id"],"result":list(&["one"])})
+        ));
+        reaches(|| shared.relisted.names().is_some());
+        tell(format!("{changed}\n"));
+        let failing = next(&sent);
+        let refused = json!({"id":failing["id"],"error":{"code":-32603,"message":"no"}});
+        tell(format!("{refused}\n{changed}\n"));
+        // The next listing begins once the failed one has ended.
+        let listing = next(&sent);
+        assert_eq!(listing["method"], "tools/list");
+        tell(echo(&second.1));
+        let names = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+        assert_eq!(next(&second.0), (echoed(&second.1).0, names(&["one"])));
+
+        tell(format!(
+            "{}\n",
+            json!({"id":listing["id"],"result":list(&["one", "two"])})
+        ));
+        reaches(|| shared.relisted.names().is_some());
+        for taken in [names(&["one", "two"]), None] {
+            let (ended, request) = call();
+            tell(echo(&request));
+            assert_eq!(next(&ended), (echoed(&request).0, taken));
+        }
+        protocol.io.mark.update(|state| state.closed = true);
+    }
+
+    /// The tools listed again once a call was answered are a later call's, also when the call
+    /// has not taken its answer from the request that read it yet
+    /// (fixtures/protocols/mcp-stdio-list-changed-print.json expected.rule).
+    #[test]
+    fn the_tools_listed_after_an_answer_are_a_later_calls() {
+        let mut pipe = recorded(b"", io::sink(), workspace()).io;
+        let id = json!(0);
+        let answer = pipe.shared.waiting.enter(&id);
+        pipe.dispatch(Ok(json!({"id":id,"result":{}}))).unwrap();
+        pipe.shared.relisted.store(Vec::new());
+        let (_, listed) = pipe.wait(&id, &answer, None).unwrap();
+        assert!(listed.is_none());
+        assert!(pipe.shared.relisted.names().is_some());
+    }
+
     /// A call cancelled after its server asked and before it is made again sends the server
     /// nothing more: no further request, and no cancellation of the one the server answered
     /// (chunk-841v65wt.js `ku` and `qu`; read from the source, not recorded).
