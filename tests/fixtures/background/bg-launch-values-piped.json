@@ -1,0 +1,1860 @@
+{
+  "case": "bg-launch-values-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "f12-92-review/home/run-1; f12-92-review/repository/run-1; f12-92-review/sentence-tools-first/run-1; f12-92-review/sentence-tools/run-1; f12-92-review/sentence-other-first/run-1; f12-92-review/sentence-other/run-1; f12-92-review/sentence-more/run-1; f12-92-review/values/run-1; f12-92-review/beside/run-1; f12-92-review/bg-as-value/run-1; f12-92-review/help-unknown/run-1",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "host": "Piped, as bg-launch-options-piped.json: stdin a pipe closed at once, stdout and stderr pipes, each launch in a hidden console and a kill-on-close job of its own (driver/f12_92_review.py, written here by driver/f12_92_review_fixture.py).",
+  "conditions": [
+    "The seeds of bg-launch-options-piped.json. One run per case, each with a home, a profile and a Workspace {run}\\ws of its own; the launches of a case share its profile and service, in the order listed. The home folder is {run}.",
+    "{run}\\extra is trusted, {run} and {run}\\other are not. {run}\\repo is a git repository without a commit that holds the folder inner; neither is trusted. {run}\\none does not exist and {run}\\flag.json is a file.",
+    "A launch labelled seed starts the service with an idle Session, so that no later one says that it starts one."
+  ],
+  "argv": [
+    "--bg",
+    "--allowedTools",
+    "Read",
+    "Write a test for Bash"
+  ],
+  "stdinUtf8": "",
+  "summary": "What `--bg` makes of values that need care. An added folder may be named from the home folder with `~`: the launch checks the trust of the folder the Session would take, and keeps it as an absolute path; one inside a repository is named with it. In a launch without a prompt, a sentence among several values of a list of tools ends the launch before anything is granted, and so do single words after its first value that are no tools; one that --add-dir or --mcp-config takes last is only noted, and the Session waits idle. That refusal comes before an added folder's, and both before the consent to bypassing permissions and an unknown option. A value that starts like a short option stays whole, `=` joins a value to --session-id and --worktree too, and the last of two permission modes counts for the consent. A `--bg`, `-p` or `--help` that is another option's value is no option.",
+  "expected": {
+    "launches": [
+      {
+        "case": "home",
+        "label": "untrusted",
+        "argv": [
+          "--add-dir",
+          "~/other",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\other. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "home",
+        "label": "untrusted-backslash",
+        "argv": [
+          "--add-dir",
+          "~\\other",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir={run}\\ws\\~\\other",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--add-dir={run}\\ws\\~\\other",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "home",
+        "label": "untrusted-second",
+        "argv": [
+          "--add-dir",
+          "{run}\\extra",
+          "~/other",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\other. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "home",
+        "label": "home-itself",
+        "argv": [
+          "--add-dir",
+          "~",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "home",
+        "label": "trusted",
+        "argv": [
+          "--add-dir",
+          "~/extra",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir={run}\\extra",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--add-dir={run}\\extra",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": [
+            "- {run}\\extra"
+          ]
+        }
+      },
+      {
+        "case": "repository",
+        "label": "inside",
+        "argv": [
+          "--add-dir",
+          "{run}\\repo\\inner",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\repo\\inner (part of the repository at {run}\\repo). Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "repository",
+        "label": "root",
+        "argv": [
+          "--add-dir",
+          "{run}\\repo",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\repo. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "repository",
+        "label": "missing",
+        "argv": [
+          "--add-dir",
+          "{run}\\none",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir={run}\\none",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--add-dir={run}\\none",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "repository",
+        "label": "file",
+        "argv": [
+          "--add-dir",
+          "{run}\\flag.json",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir={run}\\flag.json",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--add-dir={run}\\flag.json",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "sentence-tools-first",
+        "label": "cold",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "Write a test for Bash"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"Write a test for Bash\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-tools",
+        "label": "seed",
+        "argv": [
+          "--bg"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-tools",
+        "label": "tools-inside",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "Write a test for Bash"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"Write a test for Bash\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-tools",
+        "label": "no-tools-inside",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-tools",
+        "label": "long",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "fix the login bug that keeps the second page from opening"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug that keeps the second…\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-tools",
+        "label": "one-word",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "fix"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Read",
+          "fix"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Read",
+          "fix",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-tools",
+        "label": "alias",
+        "argv": [
+          "--bg",
+          "--allowed-tools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowed-tools, not as a prompt · put a prompt before --allowed-tools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowed-tools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-tools",
+        "label": "list-word",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read Grep",
+          "Write"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Read Grep",
+          "Write"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Read Grep",
+          "Write",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-tools",
+        "label": "rule-with-space",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Bash(git log:*)",
+          "Bash(npm run test)"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Bash(git log:*)",
+          "Bash(npm run test)"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Bash(git log:*)",
+          "Bash(npm run test)",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-tools",
+        "label": "only-sentence",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "fix the login bug"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "fix the login bug"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "fix the login bug",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-tools",
+        "label": "joined",
+        "argv": [
+          "--bg",
+          "--allowedTools=Read",
+          "fix the login bug"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools=Read",
+          "fix the login bug"
+        ],
+        "respawnFlags": [
+          "--allowedTools=Read",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "fix the login bug",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "fix the login bug",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "sentence-tools",
+        "label": "marked",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "--",
+          "fix the login bug"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Read",
+          "--",
+          "fix the login bug"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Read",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "fix the login bug",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "fix the login bug",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "sentence-tools",
+        "label": "before-bg",
+        "argv": [
+          "--allowedTools",
+          "Read",
+          "fix the login bug",
+          "--bg"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-other-first",
+        "label": "cold",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "look at the extra folder"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "\"look at the extra folder\" was read as a value of --add-dir, not as a prompt, so the session starts with no prompt: put a prompt before --add-dir or after --\nStarting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\look at the extra folder"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\look at the extra folder",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-other",
+        "label": "seed",
+        "argv": [
+          "--bg"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-other",
+        "label": "add-dir",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "look at the extra folder"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "\"look at the extra folder\" was read as a value of --add-dir, not as a prompt, so the session starts with no prompt: put a prompt before --add-dir or after --\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\look at the extra folder"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\look at the extra folder",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-other",
+        "label": "mcp-config",
+        "argv": [
+          "--bg",
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "use the server"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "\"use the server\" was read as a value of --mcp-config, not as a prompt, so the session starts with no prompt: put a prompt before --mcp-config or after --\n",
+        "sessionArgs": null,
+        "respawnFlags": [
+          "--mcp-config",
+          "{run}\\mcp.json",
+          "{run}\\ws\\use the server"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "failed",
+          "detail": "exit 1 before init — Error: Invalid MCP configuration: MCP config file not found: {run}\\ws\\use the server"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-other",
+        "label": "add-dir-marked",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "--",
+          "look at the extra folder"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir",
+          "{run}\\extra",
+          "--",
+          "look at the extra folder"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "look at the extra folder",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "look at the extra folder",
+          "extraFolders": [
+            "- {run}\\extra"
+          ]
+        }
+      },
+      {
+        "case": "sentence-more",
+        "label": "seed",
+        "argv": [
+          "--bg"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-more",
+        "label": "unquoted",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "fix",
+          "the",
+          "login",
+          "bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-more",
+        "label": "tools-unquoted",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Read",
+          "Grep",
+          "Glob",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-more",
+        "label": "sentence-first",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "fix the login bug",
+          "Read"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-more",
+        "label": "beside-prompt",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "BLO_PROMPT",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Read",
+          "fix the login bug",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "sentence-more",
+        "label": "capitals",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "Write Tests"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"Write Tests\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-more",
+        "label": "command",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "/code-review the last commit"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"/code-review the last commit\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-more",
+        "label": "no-space",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "バグを直して"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"バグを直して\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-more",
+        "label": "server-tool",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "mcp__blouser__echo Write"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Read",
+          "mcp__blouser__echo Write"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Read",
+          "mcp__blouser__echo Write",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-more",
+        "label": "two-lines",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "fix the bug\nin the login"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the bug in the login\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-more",
+        "label": "dir-beside-prompt",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT",
+          "--add-dir",
+          "{run}\\extra",
+          "look at the extra folder"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "BLO_PROMPT",
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\look at the extra folder"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\ws\\look at the extra folder",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": [
+            "- {run}\\extra"
+          ]
+        }
+      },
+      {
+        "case": "sentence-more",
+        "label": "dir-not-last",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "look at the extra folder",
+          "{run}\\plug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\plug. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "sentence-more",
+        "label": "dir-path",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\a folder with spaces"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\a folder with spaces"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\a folder with spaces",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "sentence-more",
+        "label": "dir-relative",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "..\\a folder with spaces"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\a folder with spaces"
+        ],
+        "respawnFlags": [
+          "--add-dir",
+          "{run}\\extra",
+          "{run}\\a folder with spaces",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "values",
+        "label": "dash-joined",
+        "argv": [
+          "--bg",
+          "--append-system-prompt=-concise BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--append-system-prompt=-concise BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--append-system-prompt=-concise BLO_APPENDED_TEXT",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": [],
+          "appendedLine": "-concise BLO_APPENDED_TEXT"
+        }
+      },
+      {
+        "case": "values",
+        "label": "dash",
+        "argv": [
+          "--bg",
+          "--append-system-prompt",
+          "-concise BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--append-system-prompt",
+          "-concise BLO_APPENDED_TEXT",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--append-system-prompt=-concise BLO_APPENDED_TEXT",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": [],
+          "appendedLine": "-concise BLO_APPENDED_TEXT"
+        }
+      },
+      {
+        "case": "values",
+        "label": "session-id-joined",
+        "argv": [
+          "--bg",
+          "--session-id=0c12c12c-1111-4222-8333-c12c12c00001",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "warning: --bg manages the session id; ignoring --session-id (use --resume <id> to continue an existing session)\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "values",
+        "label": "mode-twice-last-default",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "bypassPermissions",
+          "--permission-mode",
+          "default",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--permission-mode",
+          "bypassPermissions",
+          "--permission-mode",
+          "default",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--permission-mode",
+          "default",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": null,
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "values",
+        "label": "mode-twice-last-bypass",
+        "argv": [
+          "--bg",
+          "--permission-mode",
+          "default",
+          "--permission-mode",
+          "bypassPermissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "values",
+        "label": "model-empty",
+        "argv": [
+          "--bg",
+          "--model",
+          "",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "values",
+        "label": "model-twice",
+        "argv": [
+          "--bg",
+          "--model",
+          "claude-sonnet-4-6",
+          "--model",
+          "claude-opus-5-5",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "claude-sonnet-4-6",
+          "--model",
+          "claude-opus-5-5",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "beside",
+        "label": "seed",
+        "argv": [
+          "--bg"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}"
+        ],
+        "respawnFlags": [
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "beside",
+        "label": "print-as-value",
+        "argv": [
+          "--bg",
+          "--append-system-prompt",
+          "-p",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--append-system-prompt",
+          "-p",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--append-system-prompt=-p",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "beside",
+        "label": "help-as-value",
+        "argv": [
+          "--bg",
+          "--append-system-prompt",
+          "--help",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--append-system-prompt",
+          "--help",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--append-system-prompt=--help",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "beside",
+        "label": "tools-twice",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "--allowedTools",
+          "fix the login bug"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--allowedTools",
+          "Read",
+          "--allowedTools",
+          "fix the login bug"
+        ],
+        "respawnFlags": [
+          "--allowedTools",
+          "Read",
+          "--allowedTools",
+          "fix the login bug",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "working",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": null
+      },
+      {
+        "case": "beside",
+        "label": "tools-and-bypass",
+        "argv": [
+          "--bg",
+          "--dangerously-skip-permissions",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "beside",
+        "label": "tools-and-unknown",
+        "argv": [
+          "--bg",
+          "--nope",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "beside",
+        "label": "tools-and-folder",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "~/other",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "beside",
+        "label": "folder-and-unknown",
+        "argv": [
+          "--bg",
+          "--nope",
+          "BLO_PROMPT",
+          "--add-dir",
+          "~/other"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\other. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "beside",
+        "label": "folder-and-bypass",
+        "argv": [
+          "--bg",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT",
+          "--add-dir",
+          "~/other"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\other. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "beside",
+        "label": "worktree-joined",
+        "argv": [
+          "--bg",
+          "--worktree=blowt",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — Error: Can only use --worktree in a git repository, but {run}\\ws is not a git repository. Configure a WorktreeCreate hook to use --worktree with other VCS systems."
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "beside",
+        "label": "worktree",
+        "argv": [
+          "--bg",
+          "--worktree",
+          "blowt",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "",
+        "sessionArgs": null,
+        "respawnFlags": [],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "BLO_PROMPT",
+          "state": "failed",
+          "detail": "exit 1 before init — Error: Can only use --worktree in a git repository, but {run}\\ws is not a git repository. Configure a WorktreeCreate hook to use --worktree with other VCS systems."
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "bg-as-value",
+        "label": "model",
+        "argv": [
+          "--model",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "ok\n",
+        "stderrUtf8": "Claude Code doesn't recognize the model \"--bg\", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window.\n[claude-code:unrecognized_model] {\"model\":\"--bg\",\"query_source\":\"sdk\"}\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bg-as-value",
+        "label": "append",
+        "argv": [
+          "--append-system-prompt",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "ok\n",
+        "stderrUtf8": "",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "bg-as-value",
+        "label": "model-twice",
+        "argv": [
+          "--bg",
+          "--model",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": [
+          "--session-id",
+          "{S}",
+          "--model",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "respawnFlags": [
+          "--model=--bg"
+        ],
+        "job": {
+          "template": "bg",
+          "name": "ok",
+          "nameSource": "auto",
+          "intent": "BLO_PROMPT",
+          "state": "working",
+          "detail": "ok"
+        },
+        "footerMode": "auto mode on",
+        "firstRequest": {
+          "model": "--bg",
+          "effort": "high",
+          "prompt": "BLO_PROMPT",
+          "extraFolders": []
+        }
+      },
+      {
+        "case": "bg-as-value",
+        "label": "background",
+        "argv": [
+          "--model",
+          "--background",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "ok\n",
+        "stderrUtf8": "Claude Code doesn't recognize the model \"--background\", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window.\n[claude-code:unrecognized_model] {\"model\":\"--background\",\"query_source\":\"sdk\"}\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "bg-as-value",
+        "label": "allowed",
+        "argv": [
+          "--allowedTools",
+          "--bg",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      },
+      {
+        "case": "help-unknown",
+        "label": "unknown",
+        "argv": [
+          "agents",
+          "--nope",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "Usage: claude agents [options]\n\nManage background agents\n\nOptions:\n  --add-dir <directory>                 Another directory Claude can access in\n                                        dispatched sessions (repeatable)\n  --agent <agent>                       Default agent for sessions dispatched\n                                        from agent view. Overrides the 'agent'\n                                        setting.\n  --all                                 With --json: also include completed\n                                        background sessions\n  --allow-dangerously-skip-permissions  Make bypass-permissions mode available\n                                        to dispatched sessions without\n                                        defaulting to it\n  --cwd <path>                          Show only background sessions started\n                                        under <path>\n  --dangerously-skip-permissions        Alias for --permission-mode\n                                        bypassPermissions\n  --effort <level>                      Default effort level for sessions\n                                        dispatched from agent view\n  -h, --help                            Display help for command\n  --json                                Print active sessions (interactive and\n                                        background) as a JSON array and exit\n                                        (for scripts; works without a terminal)\n  --mcp-config <config>                 MCP server configuration to apply to\n                                        dispatched sessions (repeatable)\n  --model <model>                       Default model for sessions dispatched\n                                        from agent view\n  --permission-mode <mode>              Default permission mode for sessions\n                                        dispatched from agent view\n  --plugin-dir <path>                   Load plugins from this directory for the\n                                        agent view and dispatched sessions; a\n                                        folder of plugins loads each child\n                                        (repeatable)\n  --restricted                          Start dispatched sessions in restricted\n                                        mode\n  --setting-sources <sources>           Comma-separated list of setting sources\n                                        to load (user, project, local).\n  --settings <file-or-json>             Settings file or JSON string to apply to\n                                        the agent view and dispatched sessions\n  --strict-mcp-config                   Only use MCP servers from --mcp-config\n                                        in dispatched sessions\n",
+        "stderrUtf8": "",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "help-unknown",
+        "label": "model-value",
+        "argv": [
+          "agents",
+          "--model",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "'claude agents' requires an interactive terminal (output is piped or redirected) — use 'claude agents --json' for a machine-readable list.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "help-unknown",
+        "label": "bg-help",
+        "argv": [
+          "--bg",
+          "--help"
+        ],
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "sessionArgs": null,
+        "respawnFlags": [],
+        "job": {
+          "template": "bg",
+          "name": null,
+          "nameSource": null,
+          "intent": "",
+          "state": "done",
+          "detail": "(idle — send a prompt to start)"
+        },
+        "footerMode": null,
+        "firstRequest": null
+      },
+      {
+        "case": "help-unknown",
+        "label": "logs-two",
+        "argv": [
+          "logs",
+          "one",
+          "two",
+          "--help"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "warning: extra arguments ignored: two --help\nNo session matching 'one'. Run 'claude agents' to list running sessions.\nA name must be the only argument. Put a name with spaces in quotes.\n",
+        "serviceStarted": true,
+        "newJobs": 0
+      }
+    ]
+  },
+  "negativePaths": [],
+  "static": "The sentence is looked for by chunk-ahzt3rz5.js: a value after an option's first that has a space or a character outside ASCII, does not start like a path, an address or JSON, and has a word outside brackets that does not start as a tool's name does; for a list of tools also several words of which one is no rule. The operand of a launch, also one after `--`, ends the search. A tool list ends the launch (chunk-2h6ynjk2.js, chunk-06334fgv.js), another option's is noted before the service starts. The refusals come in the order the case beside shows, and not in the one that bg-launch-options-piped.json reads out of the source.",
+  "normalizations": [
+    "{run}, {short}, {S}, sessionArgs, respawnFlags, footerMode and firstRequest as in bg-launch-options-piped.json. In firstRequest prompt is the last text of the last user message, extraFolders the lines that name {run}\\extra and appendedLine the line of the system prompt that holds the appended text. serviceStarted is whether the profile has a service after a refused launch."
+  ],
+  "remeasure": null,
+  "coverage": "One run per case. Not covered: a list of tools whose brackets do not close or that names a path beside a tool, --disallowedTools and --tools with a sentence, --resume joined to its value with `=`, and a home folder that is a repository."
+}
