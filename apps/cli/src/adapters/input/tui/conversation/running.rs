@@ -753,8 +753,11 @@ impl Calls {
             }
         }
         self.collapse_call(transcript);
-        let calls = |members: &[Folded]| !grouped::silent(members) && !grouped::thoughts(members);
-        if matches!(transcript.last(), Some(Entry::Group(members)) if calls(members)) {
+        let calls = |member: &Folded| {
+            use grouped::Kind::{Compacted, Unshown};
+            !matches!(member.kind, Unshown | Compacted) && !member.is_thought()
+        };
+        if matches!(transcript.last(), Some(Entry::Group(members)) if members.iter().any(calls)) {
             next.hint.clone_from(&self.group_hint);
         }
         self.call = Some(next);
