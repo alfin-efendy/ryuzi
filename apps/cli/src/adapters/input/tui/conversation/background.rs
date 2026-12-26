@@ -89,10 +89,7 @@ impl Conversation {
     }
 
     /// The work that runs in the background, with the workflow `runs`.
-    fn work_with<'a>(
-        &self,
-        runs: impl Iterator<Item = &'a tools::workflow::Watch>,
-    ) -> Vec<Work> {
+    fn work_with<'a>(&self, runs: impl Iterator<Item = &'a tools::workflow::Watch>) -> Vec<Work> {
         let work = |kind, id: &str, about: &str| Work {
             kind,
             id: id.to_owned(),
