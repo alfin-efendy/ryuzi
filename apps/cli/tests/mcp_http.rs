@@ -1592,6 +1592,11 @@ fn fault(index: usize) -> Run {
         let params = &call["msg"]["params"];
         assert_eq!(params["arguments"]["text"], format!("hello {}", i + 1));
         assert_eq!(params["_meta"]["progressToken"], call["msg"]["id"]);
+        // The legacy transport names its session in the endpoint.
+        if index == 3 {
+            assert_eq!(call["target"], "/messages?sessionId=legacy-1");
+            continue;
+        }
         let session = if i == 1 && index == 4 { 2 } else { 1 };
         assert!(call["headers"].as_array().unwrap().contains(&json!([
             "mcp-session-id",
@@ -1608,6 +1613,15 @@ fn status_500() {
     let run = fault(2);
     assert_eq!(run.requests.len(), 7);
     assert_eq!(run.requests[6]["conn"], 2);
+}
+
+/// Over the legacy transport the refused call fails alone: the next one is posted to the same
+/// endpoint and answered on the same stream (the recording's peer).
+#[test]
+fn status_500_over_the_legacy_transport() {
+    let run = fault(3);
+    let streams = run.requests.iter().filter(|r| r["method"] == "GET");
+    assert_eq!(streams.count(), 1);
 }
 
 #[test]

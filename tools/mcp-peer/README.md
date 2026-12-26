@@ -18,7 +18,7 @@ Name the binary as a stdio server in an MCP configuration, for example `{"mcpSer
 | `--decision allow\|deny\|invalid` | What `approve` answers (default `allow`). |
 | `--fault N=KIND` | Repeatable. Replace the answer to this process's Nth `tools/call`, counting from 1. |
 | `--faults-once FILE` | Apply the faults only in the process that creates FILE. A process started after it, such as a client's restart of the server, has none. |
-| `--hold FILE` | Stdio only: answer no `tools/call` before FILE exists. The peer reads nothing while it waits. |
+| `--hold FILE` | Answer no `tools/call` before FILE exists. Over stdio the peer reads nothing while it waits; over HTTP it serves the other requests. |
 | `--declare-list-changed` | Answer `initialize` with `capabilities.tools.listChanged` true. |
 | `--declare-tasks` | Offer MCP Tasks: answer `initialize` with `capabilities.tasks` `{"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}}`, and list every tool with `execution.taskSupport` `optional`. The peer never creates a Task: a `tools/call` is answered as without it, and `tasks/get` and the other Task methods get -32601. |
 
@@ -44,6 +44,8 @@ Faults:
 | `exit` | No answer; the process exits with status 3. |
 | `hang` | No answer; the process keeps reading. A Streamable HTTP `POST` is held open until the client closes it; a legacy `POST` gets its 202 and no answer follows on the stream. |
 | `slow:MS` | The normal answer, MS milliseconds after the call arrives. |
+| `after` | Stdio only: the normal answer, right after the next call's. |
+| `free` | The normal answer at once, whatever `--hold` says. |
 | `status:CODE` | HTTP only: the status CODE (100 to 599) with the text body `mcp-peer status CODE`. |
 | `expire` | HTTP only: the session ends and the call gets 404 `Session not found` (-32001), as for an expired session; later requests naming that session get 404 too. Over the legacy transport its stream ends and the call gets 404 `Could not find session`. |
 | `drop` | HTTP only: the connection is closed without an answer. |
@@ -80,7 +82,7 @@ Streamable HTTP, on the path:
 - `DELETE`: 200 for a known session, whose `GET` streams then end; 404 for an unknown one; 400 without the header.
 - Other methods get 405.
 
-Legacy HTTP+SSE: `GET /sse` opens a stream whose first event is `endpoint` with data `/messages?sessionId=legacy-<n>`. A `POST` to that URL gets 202 `Accepted` at once, and its answer follows as a `message` event on the stream; with a `slow` fault the answer is sent from another thread, so later `POST`s are not held up. A `POST` naming no open stream gets 404 `Could not find session`, and a body that is not JSON gets 400 `Invalid message`.
+Legacy HTTP+SSE: `GET /sse` opens a stream whose first event is `endpoint` with data `/messages?sessionId=legacy-<n>`. A `POST` to that URL gets 202 `Accepted` at once, and its answer follows as a `message` event on the stream; with a `slow` fault or `--hold` the answer is sent from another thread, so later `POST`s are not held up. A `POST` naming no open stream gets 404 `Could not find session`, and a body that is not JSON gets 400 `Invalid message`.
 
 With `--auth`: `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource<path>` serve `{"resource", "authorization_servers": [<base>], "bearer_methods_supported": ["header"], "resource_name": "mcp-peer"}`; `/.well-known/oauth-authorization-server` (and any path below it) serves authorization server metadata naming `<base>/authorize`, `<base>/token` and `<base>/register`, with PKCE `S256` and token endpoint authentication `none`. `POST /register` answers 201 with the submitted metadata plus `client_id` `mcp-peer-client`; `POST /token` answers 400 `invalid_grant`. `/authorize` is not served (404), and so is every `/.well-known/` path without `--auth`.
 
