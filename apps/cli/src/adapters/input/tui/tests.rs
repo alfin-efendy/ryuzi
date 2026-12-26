@@ -113,6 +113,7 @@ mod subagent_recordings;
 mod table_wraps;
 mod thinking_count;
 mod thinking_with_calls;
+mod unfinished_reply;
 mod vim_turn_keys;
 mod window_activation;
 mod workflow_rows;

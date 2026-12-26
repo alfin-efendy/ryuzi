@@ -676,6 +676,30 @@ fn background() {
     );
 }
 
+/// A background sub-agent whose replies the Provider's safety check stopped goes on once, and
+/// then is told as failed with the reason, not as finished with no result
+/// (fixtures/print/unfinished-reply.json, sub-refusal-thinking-4, in the background).
+#[test]
+fn a_background_sub_agent_refused_twice_is_told_as_failed() {
+    let fixture = common::fixture("print/unfinished-reply.json");
+    let refused = ["msg_cut1: thinking, refusal", "msg_cut2: thinking, refusal"];
+    let child = refused.map(|script| fixture["scripts"][script].str().to_owned());
+    let run = launched(ARGS, &Setup::default(), unset(), &child);
+    let last = run.requests.len() - 1;
+    let prompt = last_prompt(&run, last);
+    assert!(prompt.contains("<status>failed</status>"), "{prompt}");
+    let reason = failure_reason(&run, last);
+    assert!(
+        reason.contains("Opus 5.5's safeguards flagged this message"),
+        "{reason}"
+    );
+    // The advice is for the Model that reads the notification, not a part of the reason.
+    let advice = "The Provider's safety check ended this agent.";
+    assert!(!reason.contains(advice), "{reason}");
+    assert!(prompt.contains(&format!("<note>{advice}")), "{prompt}");
+    assert_eq!(run.requests.len(), 5);
+}
+
 /// A mock started with `options` whose queue is a launch's: the Agent call without the
 /// run_in_background member, the main conversation's MAIN_DONE, the sub-agent's SUB_ALPHA done
 /// and, for the notification, NOTIFIED.

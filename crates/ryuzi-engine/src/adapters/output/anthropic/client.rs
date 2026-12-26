@@ -51,7 +51,7 @@ const OWN_HOST: &str = "api.anthropic.com";
 /// The SDK's message for a request whose response head did not come in time
 /// (chunk-apeq4vjx.js, `ion`).
 const TIMED_OUT: &str = "Request timed out";
-/// A token count waits as long as the SDK lets any request wait.
+/// A token count that is given no limit waits as long as the SDK lets any request wait.
 const COUNT_TIMEOUT: Duration = if cfg!(test) {
     Duration::from_secs(1)
 } else {
@@ -675,12 +675,12 @@ impl Anthropic {
                     }
                     return Err(error);
                 }
+                let mut stream = Stream::new(sent, model, request_id);
+                stream.search = request.search.map(|_| SearchResults::default());
+                stream.tools = request.tools.to_vec();
+                stream.tool_names = tool_names.clone();
                 match streaming {
                     Streaming::On => {
-                        let mut stream = Stream::new(sent, model, request_id);
-                        stream.search = request.search.map(|_| SearchResults::default());
-                        stream.tools = request.tools.to_vec();
-                        stream.tool_names = tool_names.clone();
                         let result = read_events(response.body(), |data| {
                             if interrupt.is_set() {
                                 return Err(TurnError::Interrupted);
@@ -703,15 +703,7 @@ impl Anthropic {
                         stream.finish(model)
                     }
                     Streaming::Off => {
-                        let reply = unstreamed(
-                            response.body(),
-                            sent,
-                            model,
-                            request_id,
-                            request.search.is_some(),
-                            delta,
-                            event,
-                        );
+                        let reply = unstreamed(response.body(), model, stream, delta, event);
                         if limit.expired() {
                             return Err(TurnError::Unreachable(Connection::Other(
                                 TIMED_OUT.into(),
@@ -848,6 +840,11 @@ impl Provider for Anthropic {
         }
     }
 
+    /// Subscription access is not an API key for the configured Messages endpoint.
+    fn counts_tokens(&self, key: &Credential) -> bool {
+        !key.is_plan()
+    }
+
     fn count_tokens(
         &self,
         model: &str,
@@ -855,9 +852,9 @@ impl Provider for Anthropic {
         tools: &[ToolSpec],
         key: &Credential,
         stop: &Interrupt,
+        limit: Option<Duration>,
     ) -> Result<Option<u64>, TurnError> {
-        // Subscription access is not an API key for the configured Messages endpoint.
-        if key.is_plan() {
+        if !self.counts_tokens(key) {
             return Ok(None);
         }
         super::super::credentials::Protected::open()
@@ -886,7 +883,7 @@ impl Provider for Anthropic {
                 path,
                 &headers,
                 body.as_bytes(),
-                COUNT_TIMEOUT,
+                limit.unwrap_or(COUNT_TIMEOUT),
                 Some(stop),
             )
         };
@@ -1200,7 +1197,7 @@ mod tests {
         let (done, counted) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let key = Credential::api_key("synthetic");
-            let count = client.count_tokens("fixture", &[], &[], &key, &Interrupt::default());
+            let count = client.count_tokens("fixture", &[], &[], &key, &Interrupt::default(), None);
             let _ = done.send(count.is_err());
         });
         let _silent = listener.accept().unwrap();
@@ -1209,6 +1206,54 @@ mod tests {
             Ok(true),
             "the token count was still waiting"
         );
+    }
+
+    /// A count that is given a limit gives up after it, and not after the adapter's own, which is
+    /// one second in the tests.
+    #[test]
+    fn a_token_count_gives_up_after_the_limit_it_is_given() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut client = Anthropic::new(|_| None);
+        client.endpoint = Ok(Endpoint::parse(&format!("http://{address}")).unwrap());
+        let (key, stop) = (Credential::api_key("synthetic"), Interrupt::default());
+        let limit = Duration::from_millis(2500);
+        let began = std::time::Instant::now();
+        let count = client.count_tokens("fixture", &[], &[], &key, &stop, Some(limit));
+        assert!(count.is_err());
+        assert!(began.elapsed() >= limit, "{:?}", began.elapsed());
+        drop(listener);
+    }
+
+    /// The interrupt ends a count whose request is out and whose answer does not come.
+    #[test]
+    fn a_token_count_ends_with_its_interrupt() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut client = Anthropic::new(|_| None);
+        client.endpoint = Ok(Endpoint::parse(&format!("http://{address}")).unwrap());
+        let stop = Interrupt::default();
+        let (done, counted) = std::sync::mpsc::channel();
+        let interrupt = stop.clone();
+        std::thread::spawn(move || {
+            let key = Credential::api_key("synthetic");
+            let limit = Some(Duration::from_secs(300));
+            let count = client.count_tokens("fixture", &[], &[], &key, &stop, limit);
+            let _ = done.send(count.is_err());
+        });
+        let _silent = listener.accept().unwrap();
+        interrupt.set();
+        assert_eq!(counted.recv_timeout(Duration::from_secs(30)), Ok(true));
+    }
+
+    /// A plan's access is no key for the count request: a route with one counts nothing.
+    #[test]
+    fn a_plan_counts_no_tokens() {
+        let mut plan = Credential::api_key("synthetic-plan");
+        plan.authorization = Some(json!({"plan_provider": "anthropic"}).into());
+        let client = Anthropic::new(|_| None);
+        assert!(!client.counts_tokens(&plan));
+        assert!(client.counts_tokens(&Credential::api_key("synthetic")));
     }
 
     const FREE_SESSION: &str = "ses_0123456789ababcdefghijklmn";

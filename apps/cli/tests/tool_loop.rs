@@ -26,6 +26,8 @@ mod budget;
 mod common;
 #[path = "common/mcp.rs"]
 mod mcp;
+#[path = "common/mcp_result.rs"]
+mod mcp_result;
 #[cfg(windows)]
 #[path = "common/notebook.rs"]
 mod notebook;

@@ -815,6 +815,12 @@ impl Conversation {
                 running.compacted(banner, summary, reply, transcript, &mut self.points);
                 continue;
             }
+            let now = Instant::now();
+            if let Event::GoingOn(why, notice) = event {
+                let model = self.chat.model_id();
+                running.going_on((why, notice), now, transcript, model, &self.preferences);
+                continue;
+            }
             let label = || {
                 let model = self.chat.model_id().unwrap_or_default();
                 format!("{} {model}", self.preferences.clock(true))
@@ -825,7 +831,6 @@ impl Conversation {
                 mcp: &self.mcp,
                 flat: self.flat,
             };
-            let now = Instant::now();
             (running.calls).tool_event(event, now, context, transcript, &mut self.usage);
         }
         running.end_block(transcript, self.chat.model_id(), &self.preferences);
@@ -1254,6 +1259,7 @@ pub(super) fn start(
         progress: Progress::default(),
         block: String::new(),
         reply: String::new(),
+        earlier: 0,
         waiting: None,
         thought: None,
         took: Duration::ZERO,

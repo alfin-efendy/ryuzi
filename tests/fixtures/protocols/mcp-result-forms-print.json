@@ -1,0 +1,2669 @@
+{
+  "case": "mcp-result-forms-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "f9d331b1-6d48-4bd1-a498-b846bedbcb6f",
+  "platform": "Windows",
+  "host": "none: piped stdout and stderr",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, workspace, app data and temporary directories per run. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "The profile's .claude.json starts with projects[\"{wsForward}\"].hasTrustDialogAccepted true and no other entry.",
+    "The user settings are in {profile}\\settings.json.",
+    "Each queue file in {root}\\out holds one six-event reply, in queue order, with output_tokens 5.",
+    "The mock Provider answers every POST /v1/messages/count_tokens with {\"input_tokens\": 12} and does not consume a queued reply for it. The count is the same for every text, so a count under, at and over the limit is made by moving the limit with MAX_MCP_OUTPUT_TOKENS (13, 12, 11) over a text that is long enough to be asked about."
+  ],
+  "settings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "argsNote": "Replay arguments for the captured queue. The mock command line was not logged. The first reply calls the tool; the second is the text Done.",
+    "countTokens": {
+      "path": "/v1/messages/count_tokens",
+      "answer": {
+        "input_tokens": 12
+      },
+      "consumesQueuedReply": false
+    }
+  },
+  "peer": {
+    "tool": "tools/probe/f11_14_peer.py",
+    "description": "A scripted MCP server, stdio or Streamable HTTP, that answers tools/call by tool name with sizes taken from the call's arguments. Every text is the 20-character unit MARK_nnnnnn_XXXXXXXX (nnnnnn counting from 000000) repeated and cut at the size.",
+    "toolsOffered": {
+      "text": "{chars}: one text block of exactly chars characters",
+      "two": "{first, second}: two text blocks of those sizes",
+      "err": "{chars}: one text block, isError true",
+      "image": "{chars}: one text block, then one image block (a 1x1 PNG, image/png)",
+      "lines": "{chars}: one text block of 99-character lines joined by LF, cut at chars"
+    },
+    "serverName": "probe",
+    "initialize": "server/discover answers -32601, then the legacy initialize handshake; capabilities {tools: {}}.",
+    "config": {
+      "stdio": {
+        "mcpServers": {
+          "probe": {
+            "command": "{python}",
+            "args": [
+              "-I",
+              "{root}\\f11_14_peer.py",
+              "--log",
+              "{root}\\out\\peer.jsonl"
+            ]
+          }
+        }
+      },
+      "http": {
+        "mcpServers": {
+          "probe": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerPort}/mcp"
+          }
+        }
+      }
+    },
+    "configNote": "{ws}\\mcp-config.json. The HTTP peer binds a free loopback port and answers POST /mcp with one JSON body, 202 to a notification, 405 to GET."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "argv": [
+    "-p",
+    "Call {tool}.",
+    "--mcp-config",
+    "mcp-config.json",
+    "--allowedTools",
+    "mcp__probe__{tool}",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "argvNote": "{tool} is the tool name of the case's peerCall without the mcp__probe__ prefix.",
+  "cases": [
+    {
+      "name": "c-two",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__two",
+        "input": {
+          "first": 100,
+          "second": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1963,
+          "sizeText": "290 characters",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-two-{ms}-{rand}.txt",
+          "format": "JSON array with schema: [{type: string, text: string}]",
+          "lineLengths": [
+            95,
+            14,
+            66,
+            47,
+            113,
+            315,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:a31b3a790949709b"
+        }
+      ],
+      "toolUseResult": {
+        "content": "string",
+        "kind": "as-the-model-got-it",
+        "characters": 1963
+      },
+      "savedFiles": [
+        {
+          "name": "mcp-probe-two-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 290,
+          "form": "the result's content array as two-space JSON, LF line breaks, no final newline",
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            },
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "pretty": true
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call two.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__two",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "c-two-small",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__two",
+        "input": {
+          "first": 60,
+          "second": 60
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 60
+            },
+            {
+              "type": "text",
+              "characters": 60
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1999,
+          "sizeText": "210 characters",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-two-{ms}-{rand}.txt",
+          "format": "JSON array with schema: [{type: string, text: string}]",
+          "lineLengths": [
+            95,
+            14,
+            66,
+            47,
+            113,
+            315,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:a31b3a790949709b"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-two-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 210,
+          "form": "the result's content array as two-space JSON, LF line breaks, no final newline",
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 60
+            },
+            {
+              "type": "text",
+              "characters": 60
+            }
+          ],
+          "pretty": true
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call two.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__two",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "p-two-blocks",
+      "transport": "stdio",
+      "environment": {},
+      "peerCall": {
+        "tool": "mcp__probe__two",
+        "input": {
+          "first": 30000,
+          "second": 30000
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 30000
+            },
+            {
+              "type": "text",
+              "characters": 30000
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "persisted-output",
+          "characters": 2348,
+          "tags": [
+            "<persisted-output>",
+            "</persisted-output>"
+          ],
+          "sizeText": "58.7KB",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\toolu_f11_p_two_blocks.json",
+          "previewCharacters": 2000,
+          "endsWith": "..\n</persisted-output>"
+        }
+      ],
+      "toolUseResult": {
+        "content": "blocks",
+        "blocks": [
+          {
+            "type": "text",
+            "role": "peer text",
+            "characters": 30000,
+            "isUnitText": true
+          },
+          {
+            "type": "text",
+            "role": "peer text",
+            "characters": 30000,
+            "isUnitText": true
+          }
+        ]
+      },
+      "savedFiles": [
+        {
+          "name": "toolu_f11_p_two_blocks.json",
+          "extension": ".json",
+          "bytes": 60090,
+          "form": "the result's content array as two-space JSON, LF line breaks, no final newline",
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 30000
+            },
+            {
+              "type": "text",
+              "characters": 30000
+            }
+          ],
+          "pretty": true
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call two.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__two",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "d-two",
+      "transport": "http",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__two",
+        "input": {
+          "first": 100,
+          "second": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1963,
+          "sizeText": "290 characters",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-two-{ms}-{rand}.txt",
+          "format": "JSON array with schema: [{type: string, text: string}]",
+          "lineLengths": [
+            95,
+            14,
+            66,
+            47,
+            113,
+            315,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:a31b3a790949709b"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-two-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 290,
+          "form": "the result's content array as two-space JSON, LF line breaks, no final newline",
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            },
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "pretty": true
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "GET",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call two.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__two",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "c-error",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__err",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": true,
+          "content": "string",
+          "kind": "plain",
+          "characters": 509
+        }
+      ],
+      "toolUseResult": {
+        "content": "string",
+        "kind": "error-text",
+        "startsWith": "Error: ",
+        "characters": 107
+      },
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call err.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__err",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "c-error-huge",
+      "transport": "stdio",
+      "environment": {},
+      "peerCall": {
+        "tool": "mcp__probe__err",
+        "input": {
+          "chars": 400000
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": true,
+          "content": "string",
+          "kind": "cut-in-the-middle",
+          "characters": 10450,
+          "head": 5000,
+          "cutLine": "... [{n} characters truncated] ...",
+          "omitted": 390000,
+          "tail": 5000,
+          "afterTail": [
+            0,
+            147,
+            259
+          ],
+          "afterTailIsSchemaHint": true
+        }
+      ],
+      "toolUseResult": {
+        "content": "string",
+        "kind": "error-text",
+        "startsWith": "Error: ",
+        "characters": 10048
+      },
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call err.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__err",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "d-error",
+      "transport": "http",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__err",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": true,
+          "content": "string",
+          "kind": "plain",
+          "characters": 509
+        }
+      ],
+      "toolUseResult": {
+        "content": "string",
+        "kind": "error-text",
+        "startsWith": "Error: ",
+        "characters": 107
+      },
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "GET",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call err.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__err",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "e-false",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "false"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        },
+        {
+          "request": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 44,
+              "isUnitText": true
+            },
+            {
+              "type": "text",
+              "role": "cut notice",
+              "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+              "limit": 11,
+              "characters": 311,
+              "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+            }
+          ]
+        }
+      ],
+      "toolUseResult": {
+        "content": "blocks",
+        "blocks": [
+          {
+            "type": "text",
+            "role": "peer text",
+            "characters": 44,
+            "isUnitText": true
+          },
+          {
+            "type": "text",
+            "role": "cut notice",
+            "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+            "limit": 11,
+            "characters": 311,
+            "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+          }
+        ]
+      },
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "e-false-huge",
+      "transport": "stdio",
+      "environment": {
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "false"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 400000
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 400000
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "persisted-output",
+          "characters": 2349,
+          "tags": [
+            "<persisted-output>",
+            "</persisted-output>"
+          ],
+          "sizeText": "390.7KB",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\toolu_f11_e_false_huge.json",
+          "previewCharacters": 2000,
+          "endsWith": "..\n</persisted-output>"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "toolu_f11_e_false_huge.json",
+          "extension": ".json",
+          "bytes": 400046,
+          "form": "the result's content array as two-space JSON, LF line breaks, no final newline",
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 400000
+            }
+          ],
+          "pretty": true
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "e-true",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "true"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1590,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            79,
+            47,
+            113,
+            177,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:5386332cb1824b03"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "e-false-two",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "false"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__two",
+        "input": {
+          "first": 100,
+          "second": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 44,
+              "isUnitText": true
+            },
+            {
+              "type": "text",
+              "role": "cut notice",
+              "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+              "limit": 11,
+              "characters": 311,
+              "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+            }
+          ]
+        }
+      ],
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call two.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__two",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "v-upper",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "FALSE"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        },
+        {
+          "request": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 44,
+              "isUnitText": true
+            },
+            {
+              "type": "text",
+              "role": "cut notice",
+              "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+              "limit": 11,
+              "characters": 311,
+              "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+            }
+          ]
+        }
+      ],
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "v-space",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": " false "
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        },
+        {
+          "request": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 44,
+              "isUnitText": true
+            },
+            {
+              "type": "text",
+              "role": "cut notice",
+              "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+              "limit": 11,
+              "characters": 311,
+              "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+            }
+          ]
+        }
+      ],
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "e-zero",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "0"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        },
+        {
+          "request": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 44,
+              "isUnitText": true
+            },
+            {
+              "type": "text",
+              "role": "cut notice",
+              "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+              "limit": 11,
+              "characters": 311,
+              "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+            }
+          ]
+        }
+      ],
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "e-word",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "no"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        },
+        {
+          "request": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 44,
+              "isUnitText": true
+            },
+            {
+              "type": "text",
+              "role": "cut notice",
+              "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+              "limit": 11,
+              "characters": 311,
+              "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+            }
+          ]
+        }
+      ],
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "v-off",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "off"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        },
+        {
+          "request": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "blocks",
+          "blocks": [
+            {
+              "type": "text",
+              "role": "peer text",
+              "characters": 44,
+              "isUnitText": true
+            },
+            {
+              "type": "text",
+              "role": "cut notice",
+              "startsWith": "\n\n[OUTPUT TRUNCATED - exceeded {limit} token limit]\n\n",
+              "limit": 11,
+              "characters": 311,
+              "digestWithLimitMasked": "sha256:ad1d581dc92faa73"
+            }
+          ]
+        }
+      ],
+      "savedFiles": [],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "v-one",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "1"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1586,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            79,
+            47,
+            113,
+            177,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:5386332cb1824b03"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "v-empty",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": ""
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1594,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            79,
+            47,
+            113,
+            177,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:5386332cb1824b03"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "v-yes",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "yes"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1586,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            79,
+            47,
+            113,
+            177,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:5386332cb1824b03"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "v-on",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "ENABLE_MCP_LARGE_OUTPUT_FILES": "on"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1582,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            79,
+            47,
+            113,
+            177,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:5386332cb1824b03"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "a-count-over",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1614,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            79,
+            47,
+            113,
+            177,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:5386332cb1824b03"
+        }
+      ],
+      "toolUseResult": {
+        "content": "string",
+        "kind": "as-the-model-got-it",
+        "characters": 1614
+      },
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "f-legacy",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "MCP_TRUNCATION_PROMPT_OVERRIDE": "legacy"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1598,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            79,
+            47,
+            113,
+            177,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:5386332cb1824b03"
+        }
+      ],
+      "toolUseResult": {
+        "content": "string",
+        "kind": "as-the-model-got-it",
+        "characters": 1598
+      },
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "f-other",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "MCP_TRUNCATION_PROMPT_OVERRIDE": "other"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__text",
+        "input": {
+          "chars": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "count_tokens",
+        "main"
+      ],
+      "countTokens": [
+        {
+          "request": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "tools": 0,
+          "role": "user",
+          "firstBlockIsUnitText": true
+        }
+      ],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1560,
+          "sizeText": "100 characters across 1 line",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-text-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            109,
+            14,
+            71,
+            438,
+            395,
+            0
+          ],
+          "maskedDigest": "sha256:a73593e68606fefa"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-text-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 100,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": true,
+          "lineFeeds": 0
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call text.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__text",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "f-none-lines",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__lines",
+        "input": {
+          "chars": 400
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1504,
+          "sizeText": "400 characters across 4 lines",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-lines-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            110,
+            14,
+            144,
+            47,
+            113,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:d1bcaafeef425a09"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-lines-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 400,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": null,
+          "lineFeeds": 4
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call lines.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__lines",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "f-legacy-lines",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "MCP_TRUNCATION_PROMPT_OVERRIDE": "legacy"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__lines",
+        "input": {
+          "chars": 400
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1512,
+          "sizeText": "400 characters across 4 lines",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-lines-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            110,
+            14,
+            144,
+            47,
+            113,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:d1bcaafeef425a09"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-lines-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 400,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": null,
+          "lineFeeds": 4
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call lines.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__lines",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "f-other-lines",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "MCP_TRUNCATION_PROMPT_OVERRIDE": "other"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__lines",
+        "input": {
+          "chars": 400
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1486,
+          "sizeText": "400 characters across 4 lines",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-lines-{ms}-{rand}.txt",
+          "format": "Plain text",
+          "lineLengths": [
+            110,
+            14,
+            86,
+            158,
+            383,
+            0
+          ],
+          "maskedDigest": "sha256:1a72bdcc7e680663"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-lines-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 400,
+          "form": "the text block's text as it is, UTF-8",
+          "isUnitText": null,
+          "lineFeeds": 4
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call lines.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__lines",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "f-legacy-two",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "MCP_TRUNCATION_PROMPT_OVERRIDE": "legacy"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__two",
+        "input": {
+          "first": 100,
+          "second": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 2005,
+          "sizeText": "290 characters",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-two-{ms}-{rand}.txt",
+          "format": "JSON array with schema: [{type: string, text: string}]",
+          "lineLengths": [
+            95,
+            14,
+            66,
+            47,
+            113,
+            315,
+            141,
+            193,
+            250,
+            0
+          ],
+          "maskedDigest": "sha256:a31b3a790949709b"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-two-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 290,
+          "form": "the result's content array as two-space JSON, LF line breaks, no final newline",
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            },
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "pretty": true
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call two.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__two",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    },
+    {
+      "name": "f-other-two",
+      "transport": "stdio",
+      "environment": {
+        "MAX_MCP_OUTPUT_TOKENS": "11",
+        "MCP_TRUNCATION_PROMPT_OVERRIDE": "other"
+      },
+      "peerCall": {
+        "tool": "mcp__probe__two",
+        "input": {
+          "first": 100,
+          "second": 100
+        }
+      },
+      "requestsInOrder": [
+        "main",
+        "main"
+      ],
+      "countTokens": [],
+      "toolResult": [
+        {
+          "is_error": null,
+          "content": "string",
+          "kind": "saved-with-guidance",
+          "characters": 1661,
+          "sizeText": "290 characters",
+          "savedPath": "{profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\mcp-probe-two-{ms}-{rand}.txt",
+          "format": "JSON array with schema: [{type: string, text: string}]",
+          "lineLengths": [
+            95,
+            14,
+            84,
+            237,
+            422,
+            0
+          ],
+          "maskedDigest": "sha256:19555eea0c5aa940"
+        }
+      ],
+      "savedFiles": [
+        {
+          "name": "mcp-probe-two-{ms}-{rand}.txt",
+          "extension": ".txt",
+          "bytes": 290,
+          "form": "the result's content array as two-space JSON, LF line breaks, no final newline",
+          "blocks": [
+            {
+              "type": "text",
+              "characters": 100
+            },
+            {
+              "type": "text",
+              "characters": 100
+            }
+          ],
+          "pretty": true
+        }
+      ],
+      "result": {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2
+      },
+      "peerReceived": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call"
+      ],
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "argv": [
+        "-p",
+        "Call two.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__two",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ]
+    }
+  ],
+  "rules": {
+    "layers": [
+      "1. The MCP layer (the reference's limit tso() and its saving). It looks at the result's content and decides keep, save or cut.",
+      "2. The generic layer: a tool result whose text is longer than 50000 characters is saved as <persisted-output>...</persisted-output> and a file toolu_<toolUseId>.json, whatever the first layer did (50000 stays, 50001 is saved; it asks nothing of the Provider). It applies to a result the first layer kept, and to a cut result that is still longer than 50000.",
+      "3. A tool result with isError true is not looked at by the first layer: no count_tokens request, no saving. A text over 10000 characters is cut in the middle (first 5000, a line '... [N characters truncated] ...', last 5000) by a third, generic rule."
+    ],
+    "limit": {
+      "variable": "MAX_MCP_OUTPUT_TOKENS",
+      "default": 25000,
+      "rule": "A value that reads as a number above 0 replaces the default (11.5 and ' 11 ' read as numbers). 0, a negative number and a word leave the default."
+    },
+    "estimate": {
+      "rule": "Each text block counts as round(characters / 4) tokens; an image block counts 1600. 'ask' means one POST /v1/messages/count_tokens request with the result as the only user message and no tools.",
+      "keepWithoutAsking": "estimate <= limit / 2",
+      "overWithoutAsking": "estimate of the text blocks alone > 4 * limit (an image block's 1600 does not count here: case i-text-under of mcp-result-image-print.json)",
+      "ask": "otherwise",
+      "askedResult": "count > limit: over; count <= limit: kept (a count exactly at the limit is kept).",
+      "countRequestBody": "messages[0] is role user; its content is the result's blocks as they are (text blocks as text, an image as an image block); tools is empty."
+    },
+    "whenOver": {
+      "default": "A result of text blocks is saved: a single text block as the text itself in mcp-<server>-<tool>-<ms>-<rand>.txt, several blocks as the two-space JSON of the content array in the same kind of name. The Model gets one string: guidance with the saved path, 'Error: result (<size>) exceeds maximum allowed tokens. Output has been saved to <path>.' and 'Format: <name>'.",
+      "sizeText": "A single text block: '<N> characters across <M> line(s)' (M counts the lines of the text; a final empty line is not counted) and format 'Plain text'. Several blocks: '<N> characters' (N is the size of the JSON file) and format 'JSON array with schema: [{type: string, text: string}]'.",
+      "promptValues": "MCP_TRUNCATION_PROMPT_OVERRIDE unset, empty or 'legacy' gives the longer guidance; any other value gives the shorter one. The two share the functional facts: the size text, the saved path and the format. The wording differs, and the saved file and its name do not.",
+      "filesOff": "ENABLE_MCP_LARGE_OUTPUT_FILES set to 0, false, no or off (any case, trimmed) does not save: the result is cut to 4 * limit characters (one peer text block of that size), then a text block that starts with the cut notice '\n\n[OUTPUT TRUNCATED - exceeded <limit> token limit]\n\n' and ends the guidance. Any other value, empty or unset saves as usual. When the first check asked and found the result over, it asks a second time (a second count_tokens request with the same body) before it cuts; when the estimate alone says over, or the count keeps the result, there is no second request.",
+      "withImage": "A result that holds an image is never saved by the first layer: the text is cut to 4 * limit characters, each image that does not fit is left out with '[Image left out: it did not fit in the tool output limit]' and saved as mcp-<server>-<tool>-<ms>-<rand>.png, and the cut notice block follows. An image that fits stays as an image block followed by '[Image: source: <path>]' (the base case of mcp-image-result-print.json). The cut notice shows only for the cut."
+    },
+    "transport": "A Streamable HTTP server and a stdio server behave the same in every case recorded (the same requests, results, files and names)."
+  },
+  "scope": "Recorded here: two text blocks, an error result, ENABLE_MCP_LARGE_OUTPUT_FILES values, MCP_TRUNCATION_PROMPT_OVERRIDE values, each with the guidance described by its facts, lengths and digest.",
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes except {wsForward}, the workspace with forward slashes.",
+    "{python} is the Python executable. {sshGuard} is the command for the git SSH stub. {dummyKey} replaces the API key, {mockPort} the mock port, {proxyPort} the unused proxy port and {peerPort} the port the HTTP peer bound.",
+    "{projectKey} is the workspace path with non-alphanumeric characters replaced by hyphens. {sessionId} is the session directory name. In a saved file's name {ms} is the 13-digit millisecond clock and {rand} six characters of [a-z0-9].",
+    "Character counts use Unicode code points. The peer's texts are ASCII, so characters equal bytes. 'First request' is the first POST /v1/messages; 'requestsInOrder' lists every POST the mock saw, main being /v1/messages and count_tokens being /v1/messages/count_tokens.",
+    "Prose: a saved-result text carries guidance sentences around its functional part. They are the reference's wording and are not stored. For each such text the fixture holds its length, the length of each line (lineLengths), the size text, the saved path, the format name and a digest of the text with the saved path masked (maskedDigest). Two cases with the same maskedDigest have the same text.",
+    "'toolResult' is what the last main request carried for the tool_use of the case: the content of the tool_result block as the Model gets it."
+  ],
+  "identity": {
+    "settled": {
+      "variables": "MAX_MCP_OUTPUT_TOKENS, ENABLE_MCP_LARGE_OUTPUT_FILES and MCP_TRUNCATION_PROMPT_OVERRIDE name no product; the recordings set them under these names (ADR 0004)."
+    }
+  },
+  "coverage": "The mock Provider's count is fixed at 12, so the count could not be moved: under, at and over the limit are made with MAX_MCP_OUTPUT_TOKENS 13, 12 and 11. A count that is over a default limit of 25000 (and so the reference saving a text of 50000 characters or fewer at the default limit) was not recorded: no text up to 50000 characters is saved at the default limit, and the mock cannot answer more than 12. Not recorded: the vendor flag that replaces the default limit (the reference reads it from a server answer a user cannot set), the 'persist byte limit' cut of a very large text, a count_tokens request that fails (the first layer then falls back to the estimate), a Provider route with no token count, a result of structuredContent, a text block with annotations or _meta, an image that is not image/png, and the picture from a Streamable HTTP server beyond the one case here (ticket 48 records pictures). One run for each case; b-zero, c-error-huge, a-ask, g-image, e-false and c-two were run twice with the same facts. The comparator's stream-json of these cases was not recorded, only its journal: `toolUseResult` is the member of that name in the journal's record of the result."
+}

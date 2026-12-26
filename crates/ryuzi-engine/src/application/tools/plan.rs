@@ -767,6 +767,7 @@ mod exit_plan_tests {
             model: "m".into(),
             text: String::new(),
             stop_reason: Some(stop.into()),
+            refused: false,
             usage: Usage::default(),
             timeline: Timeline {
                 sent: now,
@@ -1572,6 +1573,7 @@ mod exit_plan_tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         let result = turn

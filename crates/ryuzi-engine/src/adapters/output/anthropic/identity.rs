@@ -541,6 +541,7 @@ mod tests {
                 &[],
                 &Credential::api_key("synthetic"),
                 &Interrupt::default(),
+                None,
             )
             .unwrap();
         fetch_plan_account_uuid("synthetic", None, client.endpoint.as_ref().ok());
