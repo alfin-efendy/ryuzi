@@ -74,13 +74,19 @@ fn rules(rules: &[&str]) -> Vec<Rule> {
 }
 
 /// `entries` as they are compared: a reopened Session names a reply's time by its Turn's end, and
-/// keeps a thinking's time in milliseconds.
+/// keeps a thinking's time in milliseconds. What ran in the background is over in it, and so the
+/// Turn's end no longer says that it runs, as it does live once the last one ended.
 pub(super) fn compared(entries: &[Entry]) -> Vec<Entry> {
     let mut entries = entries.to_vec();
     for entry in &mut entries {
         match entry {
             Entry::Reply { label, .. } => *label = None,
             Entry::Agent { label, .. } => label.clear(),
+            Entry::Row(row) => {
+                if let Some(left) = row.strip_suffix(" · 1 shell still running") {
+                    *row = left.to_owned();
+                }
+            }
             Entry::Group(members) => {
                 for member in members {
                     if let grouped::Kind::Thought(took) = &mut member.kind {
