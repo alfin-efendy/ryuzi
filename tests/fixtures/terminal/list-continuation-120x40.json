@@ -1,0 +1,824 @@
+{
+ "case": "list-continuation-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "cc9fa4b6-92e9-45b8-a69f-69b160f96020",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--permission-mode",
+  "default"
+ ],
+ "conditions": [
+  "Stock f02-133 (driver/f02_133_lists.py, label f02-133, cases fullscreen, edges, classic and classic-edges). Fresh trusted workspace, seeded profile, loopback scripted Provider; a title request gets 'ok'.",
+  "Each turn types 'Show <name>.' and Enter; its reply is the member 'reply' of that name. A snapshot follows the reply's last line, end-<name>.",
+  "'fullscreen' is two launches (cases fullscreen and edges) with NO_COLOR and settings {\"theme\":\"auto\"}; 'classic' two launches (classic and classic-edges) with NO_COLOR and {\"theme\":\"auto\",\"tui\":\"default\"}.",
+  "'rows' are the screen's rows from the reply's first row to the row before the blank one above end-<name>, without trailing spaces; 'screenRow' is the screen row of the first."
+ ],
+ "fullscreen": [
+  {
+   "name": "bullets-short",
+   "reply": "- item one\n- item two\nplain line after the item\n\nend-bullets-short",
+   "screenRow": 8,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    plain line after the item"
+   ]
+  },
+  {
+   "name": "bullets-long",
+   "reply": "- item one\n- item two\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-bullets-long",
+   "screenRow": 18,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "    w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "    w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "numbers-short",
+   "reply": "1. item one\n2. item two\nplain line after the item\n\nend-numbers-short",
+   "screenRow": 28,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "     plain line after the item"
+   ]
+  },
+  {
+   "name": "numbers-long",
+   "reply": "1. item one\n2. item two\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-numbers-long",
+   "screenRow": 26,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "     w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "     w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "     w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "nested-short",
+   "reply": "- outer item\n  - inner item\nplain line after the item\n\nend-nested-short",
+   "screenRow": 28,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "      plain line after the item"
+   ]
+  },
+  {
+   "name": "nested-long",
+   "reply": "- outer item\n  - inner item\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-nested-long",
+   "screenRow": 26,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "      w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "      w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "      w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "nested-numbers",
+   "reply": "1. outer item\n   1. inner item\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-nested-numbers",
+   "screenRow": 26,
+   "rows": [
+    "● 1. outer item",
+    "     a. inner item",
+    "        w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "        w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "        w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "blank-bullets",
+   "reply": "- item one\n- item two\n\nplain line after the item\n\nend-blank-bullets",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "blank-bullets-long",
+   "reply": "- item one\n- item two\n\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-blank-bullets-long",
+   "screenRow": 25,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "",
+    "  w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "  w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "  w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "blank-numbers",
+   "reply": "1. item one\n2. item two\n\nplain line after the item\n\nend-blank-numbers",
+   "screenRow": 27,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "blank-nested",
+   "reply": "- outer item\n  - inner item\n\nplain line after the item\n\nend-blank-nested",
+   "screenRow": 27,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "heading",
+   "reply": "- item one\n- item two\n# A heading\nplain line after the item\n\nend-heading",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  A heading",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "fence",
+   "reply": "- item one\n- item two\n```\nlet code = 1;\n```\nplain line after the item\n\nend-fence",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  let code = 1;",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "quote",
+   "reply": "- item one\n- item two\n> quoted words\n\nplain line after the item\n\nend-quote",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ quoted words",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "rule",
+   "reply": "- item one\n- item two\n---\nplain line after the item\n\nend-rule",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ---",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "table",
+   "reply": "- item one\n- item two\n| a | b |\n|---|---|\n| 1 | 2 |\n\nplain line after the item\n\nend-table",
+   "screenRow": 24,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "table-nested",
+   "reply": "- outer item\n  - inner item\n| a | b |\n|---|---|\n| 1 | 2 |\n\nplain line after the item\n\nend-table-nested",
+   "screenRow": 24,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "lines",
+   "reply": "- item one\n- item two\nfirst line\nsecond line with **bold** and `code`\n- item three\nthird line\n\nend-lines",
+   "screenRow": 25,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    first line",
+    "    second line with bold and code",
+    "  - item three",
+    "    third line"
+   ]
+  },
+  {
+   "name": "then-number",
+   "reply": "- item one\n- item two\nplain line after the item\n3. item three\n\nend-then-number",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    plain line after the item",
+    "  3. item three"
+   ]
+  },
+  {
+   "name": "indents",
+   "reply": "- item one\n  two spaces\n      six spaces\n- item two\n one space\n\nend-indents",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "    two spaces",
+    "    six spaces",
+    "  - item two",
+    "     one space"
+   ]
+  },
+  {
+   "name": "break",
+   "reply": "- item one  \nplain line after the item  \nand one more\n\nend-break",
+   "screenRow": 28,
+   "rows": [
+    "● - item one",
+    "    plain line after the item",
+    "    and one more"
+   ]
+  },
+  {
+   "name": "after-fence",
+   "reply": "- item one\n  ```\n  let code = 1;\n  ```\nplain line after the item\n\nend-after-fence",
+   "screenRow": 28,
+   "rows": [
+    "● - item one",
+    "  let code = 1;",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "quote-long",
+   "reply": "- item one\n- item two\n> w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-quote-long",
+   "screenRow": 8,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "  w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "  w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "quote-line",
+   "reply": "- item one\n- item two\n> quoted words\nplain line after the item\n\nend-quote-line",
+   "screenRow": 20,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ quoted words",
+    "  ▎ plain line after the item"
+   ]
+  },
+  {
+   "name": "quote-item",
+   "reply": "- item one\n- item two\n> quoted words\n- item three\n\nend-quote-item",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ quoted words",
+    "  - item three"
+   ]
+  },
+  {
+   "name": "table-wide",
+   "reply": "- item one\n- item two\n| Name | Text |\n|---|---|\n| one | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde |\n\nend-table-wide",
+   "screenRow": 20,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  | Name | Text",
+    "",
+    "                                                      |",
+    "  |------|--------------------------------------------------------------------------------------------------------------",
+    "  ----------------------------------------------------------------------------------------------------------------------",
+    "  -----------------------------------------------------|",
+    "  | one  | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "  w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "  w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde |"
+   ]
+  },
+  {
+   "name": "table-item",
+   "reply": "- item one\n- item two\n| a | b |\n|---|---|\n| 1 | 2 |\n- item three\n\nend-table-item",
+   "screenRow": 24,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |",
+    "",
+    "  - item three"
+   ]
+  },
+  {
+   "name": "table-line",
+   "reply": "- item one\n- item two\nplain line after the item\n| a | b |\n|---|---|\n| 1 | 2 |\n\nend-table-line",
+   "screenRow": 25,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    plain line after the item",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |"
+   ]
+  },
+  {
+   "name": "table-numbers",
+   "reply": "1. item one\n2. item two\n| a | b |\n|---|---|\n| 1 | 2 |\n\nend-table-numbers",
+   "screenRow": 26,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |"
+   ]
+  },
+  {
+   "name": "nested-quote",
+   "reply": "- outer item\n  - inner item\n> quoted words\n\nend-nested-quote",
+   "screenRow": 28,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "  ▎ quoted words"
+   ]
+  },
+  {
+   "name": "nested-outer",
+   "reply": "- outer item\n  - inner item\n  two spaces\n- outer two\n\nend-nested-outer",
+   "screenRow": 27,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "      two spaces",
+    "  - outer two"
+   ]
+  },
+  {
+   "name": "heading-item",
+   "reply": "- # Title words\nplain line after the item\n\nend-heading-item",
+   "screenRow": 29,
+   "rows": [
+    "● - Title words",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "indent-seven",
+   "reply": "- item one\n       seven spaces\n   three spaces\n\nend-indent-seven",
+   "screenRow": 28,
+   "rows": [
+    "● - item one",
+    "     seven spaces",
+    "     three spaces"
+   ]
+  },
+  {
+   "name": "number-start",
+   "reply": "1. item one\n2. item two\n- a bullet\nplain line after the item\n\nend-number-start",
+   "screenRow": 27,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "  - a bullet",
+    "    plain line after the item"
+   ]
+  }
+ ],
+ "classic": [
+  {
+   "name": "bullets-short",
+   "reply": "- item one\n- item two\nplain line after the item\n\nend-bullets-short",
+   "screenRow": 7,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    plain line after the item"
+   ]
+  },
+  {
+   "name": "bullets-long",
+   "reply": "- item one\n- item two\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-bullets-long",
+   "screenRow": 17,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "    w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "    w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "numbers-short",
+   "reply": "1. item one\n2. item two\nplain line after the item\n\nend-numbers-short",
+   "screenRow": 27,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "     plain line after the item"
+   ]
+  },
+  {
+   "name": "numbers-long",
+   "reply": "1. item one\n2. item two\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-numbers-long",
+   "screenRow": 25,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "     w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "     w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "     w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "nested-short",
+   "reply": "- outer item\n  - inner item\nplain line after the item\n\nend-nested-short",
+   "screenRow": 27,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "      plain line after the item"
+   ]
+  },
+  {
+   "name": "nested-long",
+   "reply": "- outer item\n  - inner item\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-nested-long",
+   "screenRow": 25,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "      w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "      w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "      w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "nested-numbers",
+   "reply": "1. outer item\n   1. inner item\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-nested-numbers",
+   "screenRow": 25,
+   "rows": [
+    "● 1. outer item",
+    "     a. inner item",
+    "        w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "        w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "        w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "blank-bullets",
+   "reply": "- item one\n- item two\n\nplain line after the item\n\nend-blank-bullets",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "blank-bullets-long",
+   "reply": "- item one\n- item two\n\nw01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-blank-bullets-long",
+   "screenRow": 24,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "",
+    "  w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "  w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "  w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "blank-numbers",
+   "reply": "1. item one\n2. item two\n\nplain line after the item\n\nend-blank-numbers",
+   "screenRow": 26,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "blank-nested",
+   "reply": "- outer item\n  - inner item\n\nplain line after the item\n\nend-blank-nested",
+   "screenRow": 26,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "heading",
+   "reply": "- item one\n- item two\n# A heading\nplain line after the item\n\nend-heading",
+   "screenRow": 25,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  A heading",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "fence",
+   "reply": "- item one\n- item two\n```\nlet code = 1;\n```\nplain line after the item\n\nend-fence",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  let code = 1;",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "quote",
+   "reply": "- item one\n- item two\n> quoted words\n\nplain line after the item\n\nend-quote",
+   "screenRow": 25,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ quoted words",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "rule",
+   "reply": "- item one\n- item two\n---\nplain line after the item\n\nend-rule",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ---",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "table",
+   "reply": "- item one\n- item two\n| a | b |\n|---|---|\n| 1 | 2 |\n\nplain line after the item\n\nend-table",
+   "screenRow": 23,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "table-nested",
+   "reply": "- outer item\n  - inner item\n| a | b |\n|---|---|\n| 1 | 2 |\n\nplain line after the item\n\nend-table-nested",
+   "screenRow": 23,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |",
+    "",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "lines",
+   "reply": "- item one\n- item two\nfirst line\nsecond line with **bold** and `code`\n- item three\nthird line\n\nend-lines",
+   "screenRow": 24,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    first line",
+    "    second line with bold and code",
+    "  - item three",
+    "    third line"
+   ]
+  },
+  {
+   "name": "then-number",
+   "reply": "- item one\n- item two\nplain line after the item\n3. item three\n\nend-then-number",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    plain line after the item",
+    "  3. item three"
+   ]
+  },
+  {
+   "name": "indents",
+   "reply": "- item one\n  two spaces\n      six spaces\n- item two\n one space\n\nend-indents",
+   "screenRow": 25,
+   "rows": [
+    "● - item one",
+    "    two spaces",
+    "    six spaces",
+    "  - item two",
+    "     one space"
+   ]
+  },
+  {
+   "name": "break",
+   "reply": "- item one  \nplain line after the item  \nand one more\n\nend-break",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "    plain line after the item",
+    "    and one more"
+   ]
+  },
+  {
+   "name": "after-fence",
+   "reply": "- item one\n  ```\n  let code = 1;\n  ```\nplain line after the item\n\nend-after-fence",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "  let code = 1;",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "quote-long",
+   "reply": "- item one\n- item two\n> w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde\n\nend-quote-long",
+   "screenRow": 7,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "  w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "  w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde"
+   ]
+  },
+  {
+   "name": "quote-line",
+   "reply": "- item one\n- item two\n> quoted words\nplain line after the item\n\nend-quote-line",
+   "screenRow": 19,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ quoted words",
+    "  ▎ plain line after the item"
+   ]
+  },
+  {
+   "name": "quote-item",
+   "reply": "- item one\n- item two\n> quoted words\n- item three\n\nend-quote-item",
+   "screenRow": 26,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  ▎ quoted words",
+    "  - item three"
+   ]
+  },
+  {
+   "name": "table-wide",
+   "reply": "- item one\n- item two\n| Name | Text |\n|---|---|\n| one | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde |\n\nend-table-wide",
+   "screenRow": 19,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  | Name | Text",
+    "",
+    "                                                      |",
+    "  |------|--------------------------------------------------------------------------------------------------------------",
+    "  ----------------------------------------------------------------------------------------------------------------------",
+    "  -----------------------------------------------------|",
+    "  | one  | w01-abcde w02-abcde w03-abcde w04-abcde w05-abcde w06-abcde w07-abcde w08-abcde w09-abcde w10-abcde w11-abcde",
+    "  w12-abcde w13-abcde w14-abcde w15-abcde w16-abcde w17-abcde w18-abcde w19-abcde w20-abcde w21-abcde w22-abcde",
+    "  w23-abcde w24-abcde w25-abcde w26-abcde w27-abcde w28-abcde |"
+   ]
+  },
+  {
+   "name": "table-item",
+   "reply": "- item one\n- item two\n| a | b |\n|---|---|\n| 1 | 2 |\n- item three\n\nend-table-item",
+   "screenRow": 23,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |",
+    "",
+    "  - item three"
+   ]
+  },
+  {
+   "name": "table-line",
+   "reply": "- item one\n- item two\nplain line after the item\n| a | b |\n|---|---|\n| 1 | 2 |\n\nend-table-line",
+   "screenRow": 24,
+   "rows": [
+    "● - item one",
+    "  - item two",
+    "    plain line after the item",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |"
+   ]
+  },
+  {
+   "name": "table-numbers",
+   "reply": "1. item one\n2. item two\n| a | b |\n|---|---|\n| 1 | 2 |\n\nend-table-numbers",
+   "screenRow": 25,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "  | a   | b   |",
+    "  |-----|-----|",
+    "  | 1   | 2   |"
+   ]
+  },
+  {
+   "name": "nested-quote",
+   "reply": "- outer item\n  - inner item\n> quoted words\n\nend-nested-quote",
+   "screenRow": 27,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "  ▎ quoted words"
+   ]
+  },
+  {
+   "name": "nested-outer",
+   "reply": "- outer item\n  - inner item\n  two spaces\n- outer two\n\nend-nested-outer",
+   "screenRow": 26,
+   "rows": [
+    "● - outer item",
+    "    - inner item",
+    "      two spaces",
+    "  - outer two"
+   ]
+  },
+  {
+   "name": "heading-item",
+   "reply": "- # Title words\nplain line after the item\n\nend-heading-item",
+   "screenRow": 28,
+   "rows": [
+    "● - Title words",
+    "  plain line after the item"
+   ]
+  },
+  {
+   "name": "indent-seven",
+   "reply": "- item one\n       seven spaces\n   three spaces\n\nend-indent-seven",
+   "screenRow": 27,
+   "rows": [
+    "● - item one",
+    "     seven spaces",
+    "     three spaces"
+   ]
+  },
+  {
+   "name": "number-start",
+   "reply": "1. item one\n2. item two\n- a bullet\nplain line after the item\n\nend-number-start",
+   "screenRow": 26,
+   "rows": [
+    "● 1. item one",
+    "  2. item two",
+    "  - a bullet",
+    "    plain line after the item"
+   ]
+  }
+ ],
+ "coverage": [
+  "Recorded at 120x40 only, with NO_COLOR: no cell styles.",
+  "'heading-item' also shows that an item whose text is a heading is drawn without its '#'; the ticket builds only that the line after it leaves the list.",
+  "Not recorded: a list inside a quote (ticket 133's out of scope), an indented paragraph after a blank line in an item, a heading, rule or HTML indented into an item, a line after a table's rows, and the text a selection copies."
+ ]
+}

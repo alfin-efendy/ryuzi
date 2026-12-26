@@ -2357,14 +2357,8 @@ fn ctrl_o_reads_a_teammates_message() {
         assert_eq!(under[0], "$", "{step}: {under:#?}");
     }
     let detail = ("teammate", "detail");
-    let under = assert_span(&capture, "detail", detail, "@ alpha", 7, &ws);
-    // The long line stands without the indent of the list the reference keeps it in: Ryuzi's
-    // Markdown ends the list at a line that is not indented.
-    let recorded = recorded_lines(detail.0, detail.1);
-    for (actual, want) in under[..2].iter().zip(&recorded[15..17]) {
-        assert_eq!(actual, want.trim_start(), "{under:#?}");
-    }
-    assert_eq!(under[2..4], recorded[17..19], "{under:#?}");
+    // The message to its last line, the one the list's last item keeps, and the notice under it.
+    assert_span(&capture, "detail", detail, "@ alpha", 11, &ws);
 }
 
 /// A Workflow's call is read after `tool:`, or `tool error:` when it launched none, its row after
