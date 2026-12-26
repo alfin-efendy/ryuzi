@@ -212,7 +212,7 @@ const REQUIRED: [ToolSpec; 3] = [
 ];
 
 const HEADING: &str = "Agent types the Agent tool can start:";
-const GENERAL: &str = "general-purpose";
+pub const GENERAL: &str = "general-purpose";
 const GENERAL_LINE: &str = "- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";
 const FORK: &str = "fork";
 /// The tools Explore and Plan leave out (subagent-types-print.json, types-fg: the general-purpose

@@ -903,6 +903,9 @@ pub enum Entry {
         done: Option<String>,
         result: Option<String>,
         prompt: String,
+        /// The sub-agent's own calls with their results, as the screen-reader mode reads them in
+        /// the detailed transcript; none in a reopened Session, whose record keeps them apart.
+        calls: Vec<String>,
         label: String,
     },
     ApprovedPlan {
@@ -5911,6 +5914,7 @@ pub(super) mod tests {
             done: None,
             result: None,
             prompt: "Look.".into(),
+            calls: Vec::new(),
             label: "label".into(),
         };
         let between = Entry::ToolError(vec!["Error: InputValidationError: bad".into()]);

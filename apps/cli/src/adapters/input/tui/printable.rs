@@ -463,6 +463,7 @@ macro_rules! strings {
                 done: _,
                 result,
                 prompt,
+                calls,
                 label,
             } => {
                 $each(row, Source::Output);
@@ -470,6 +471,9 @@ macro_rules! strings {
                     $each(result, Source::Output);
                 }
                 $each(prompt, Source::Output);
+                for line in calls {
+                    $each(line, Source::Output);
+                }
                 $each(label, Source::Output);
             }
             // A sub-agent's prompt is the main Model's text, as an agent row's prompt is.

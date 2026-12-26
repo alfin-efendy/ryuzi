@@ -16027,6 +16027,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
         done: None,
         result: Some(p()),
         prompt: p(),
+        calls: v(),
         label: p(),
     };
     let entries = [

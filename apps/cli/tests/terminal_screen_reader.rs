@@ -59,6 +59,7 @@ fn ours(line: &str, workspace: &Path) -> String {
         .replace("claude: ", &format!("{COMMAND}: "))
         .replace("Claude wants", &format!("{PRODUCT} wants"))
         .replace("Claude's", &format!("{PRODUCT}'s"))
+        .replace("should Claude", &format!("should {PRODUCT}"))
         .replace("{workspacePath}", &workspace.display().to_string())
 }
 
@@ -2255,9 +2256,10 @@ fn toggle(tag: &str) -> [Step; 4] {
     ]
 }
 
-/// The lines of the recorded snapshot `label` of the launch `name`, its blank rows among them.
-fn recorded_lines(name: &str, label: &str) -> Vec<String> {
-    let fixture = common::fixture(BACKGROUND);
+/// The lines of the snapshot `label` of the launch `name` in `recording`, its blank rows among
+/// them.
+fn recorded_lines(recording: &str, name: &str, label: &str) -> Vec<String> {
+    let fixture = common::fixture(recording);
     let Json::Object(rows) = &snapshot(recorded(&fixture, name), label)["rows"] else {
         panic!("rows is an object")
     };
@@ -2270,19 +2272,30 @@ fn recorded_lines(name: &str, label: &str) -> Vec<String> {
     lines
 }
 
-/// A run's tokens are the Provider's: their number is not compared.
+/// A run's tokens are the Provider's, and a plan's file has a name and a folder of its own: they
+/// are not compared.
 fn untold(line: &str) -> String {
-    let counted = line.strip_suffix(" tokens");
-    match counted.and_then(|line| line.rsplit_once(' ')) {
-        Some((head, _)) => format!("{head} N tokens"),
-        None => line.to_owned(),
-    }
+    let own = regex::Regex::new(r"[\d,.k]+ tokens|(?:~|[A-Z]:).*\.md").unwrap();
+    own.replace_all(line, "N").into_owned()
 }
 
 /// From the only line that starts with `from`, the screen after `step` shows `count` lines of the
 /// recorded snapshot `label` of the launch `name`: the lines under them, with no row of an earlier
 /// frame left on the screen.
 fn assert_span(
+    capture: &Capture,
+    step: &str,
+    recorded: (&str, &str),
+    from: &str,
+    count: usize,
+    ws: &Path,
+) -> Vec<String> {
+    assert_read(BACKGROUND, capture, step, recorded, from, count, ws)
+}
+
+/// As [`assert_span`], of a launch in `recording`.
+fn assert_read(
+    recording: &str,
     capture: &Capture,
     step: &str,
     (name, label): (&str, &str),
@@ -2300,7 +2313,7 @@ fn assert_span(
         let under = lines.split_off(count.min(lines.len()));
         (lines, under)
     };
-    let (want, _) = span(recorded_lines(name, label), from);
+    let (want, _) = span(recorded_lines(recording, name, label), from);
     let shown: Vec<String> = capture.screen(step)["rows"]
         .array()
         .iter()
@@ -2371,11 +2384,10 @@ fn ctrl_o_reads_a_teammates_message() {
     steps.extend(toggle(""));
     let teams = [("RYUZI_EXPERIMENTAL_AGENT_TEAMS", "1")];
     let (capture, ws) = background_run(&replies, "Agent", &teams, steps);
-    let row = "Message from @alpha";
     for step in ["before", "back"] {
         // Its rows to the last under the footer, then the draft's. The notice of a teammate that
         // started stands above that for a time, which the recording's snapshots come after.
-        let under = assert_span(&capture, step, ("teammate", "before"), row, 7, &ws);
+        let under = assert_span(&capture, step, ("teammate", "before"), PROMPT, 10, &ws);
         let under: Vec<&str> = under.iter().map(String::as_str).collect();
         let under = under
             .strip_prefix(&["1 teammate started"])
@@ -2383,6 +2395,7 @@ fn ctrl_o_reads_a_teammates_message() {
         assert_eq!(under[0], "$", "{step}: {under:#?}");
     }
     let detail = ("teammate", "detail");
+    assert_span(&capture, "detail", detail, PROMPT, 4, &ws);
     // The message to its last line, the one the list's last item keeps, and the notice under it.
     assert_span(&capture, "detail", detail, "@ alpha", 11, &ws);
 }
@@ -2479,4 +2492,292 @@ fn ctrl_o_reads_a_wait_while_it_waits_and_after_it_ended() {
     }
     let detail = ("waiting", "detail");
     assert_span(&capture, "detail", detail, PROMPT, 14, &ws);
+}
+
+const TABLES: &str = "terminal/screen-reader-tables-120x40.json";
+/// What only a sub-agent's requests hold: the start of its instructions.
+const CHILD: &str = "You are a sub-agent:";
+/// The table of the recorded replies, plans and messages.
+const TABLE: &str = "| Name | State | Note |\n|:-----|:-----:|-----:|\n| Alpha | ready | |\n\
+    | Beta | It works. | **bold** and `code` |\n| Gamma | short |\n| Delta | long | kept | |\n\
+    | Really? | Yes! | more… |\n| | | |\n| (see this.) | \"end.\" | [link](https://example.com/a) |";
+
+/// A table in a reply is read as one line for each row
+/// (fixtures/terminal/screen-reader-tables-120x40.json, cells).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_replys_table_is_read_as_a_sentence_for_each_row() {
+    let reply = format!("Before the table.\n\n{TABLE}\n\nAfter the table. CELLS-DONE");
+    let mut steps = ended("go", "CELLS-DONE").to_vec();
+    steps.extend(toggle(""));
+    let (capture, ws) = background_run(&[lead_says("", &reply)], "Agent", &[], steps);
+    for (step, label, count) in [
+        ("go", "go", 10),
+        ("detail", "detail", 11),
+        ("back", "go", 10),
+    ] {
+        let recorded = ("cells", label);
+        assert_table(&capture, step, recorded, PROMPT, count, &ws);
+    }
+}
+
+/// A table in a teammate's message is read as one in a reply (the same recording, teammate).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_o_reads_the_table_in_a_teammates_message() {
+    let spawn = tool_call(
+        "Agent",
+        r#"{"description":"Worker Alpha","prompt":"MATE_ALPHA: report back to the team lead.","subagent_type":"general-purpose","name":"alpha"}"#,
+    );
+    let message = quote(&format!("MATE-FIRST line.\n\n{TABLE}\n\nMATE-LAST line."));
+    let send = tool_call(
+        "SendMessage",
+        &format!(r#"{{"to":"team-lead","summary":"alpha reports","message":{message}}}"#),
+    );
+    let done = text_script("msg_f02134_m", "ALPHA-ONE");
+    let replies = [
+        format!("@unless {MATE}\n\n{spawn}"),
+        format!("@match {MATE}\n@delay 500\n\n{send}"),
+        format!("@match {MATE}\n\n{done}"),
+        lead_says("@delay 4000\n", "SPAWNED"),
+        lead_says("", "NOTED-ONE"),
+    ];
+    let mut steps = ended("before", "NOTED-ONE").to_vec();
+    steps.extend(toggle(""));
+    let teams = [("RYUZI_EXPERIMENTAL_AGENT_TEAMS", "1")];
+    let (capture, ws) = background_run(&replies, "Agent", &teams, steps);
+    for (step, label, count) in [("before", "before", 7), ("detail", "detail", 16)] {
+        let recorded = ("teammate", label);
+        assert_table(&capture, step, recorded, PROMPT, count, &ws);
+    }
+}
+
+/// The plan of `text` asked for in plan mode, then the steps `answer` and Ctrl+O twice.
+fn plan_run(text: &str, answer: Vec<Step>) -> (Capture, PathBuf) {
+    let probe = Probe::new();
+    let ws = workspace(&probe);
+    let write = format!(
+        r#"{{"file_path":"{{{{plan_file}}}}","content":{}}}"#,
+        quote(text)
+    );
+    let replies = [
+        tool_use_script("msg_f02134_w", "toolu_f02134_w", "Write", &write),
+        tool_use_script("msg_f02134_x", "toolu_f02134_x", "ExitPlanMode", "{}"),
+        text_script("msg_f02134_d", "PLAN-DONE"),
+    ];
+    let mut args: Vec<String> = vec!["--reply".into(), "ok".into(), "--target-tools".into()];
+    for (index, script) in replies.into_iter().enumerate() {
+        let file = queue(&probe, &format!("reply-{index}"), script);
+        args.extend(["--queue-events".into(), file]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let mut steps = send("plan", "Plan it.");
+    steps.push(wait_for_within("ask", "ctrl+g to edit", 30_000));
+    steps.extend(answer);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "plan", "--ax-screen-reader"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    mock.finish();
+    (capture, ws)
+}
+
+/// A plan is read whole at its dialog, its tables as those of a reply, and so is the plan that was
+/// approved or rejected (the same recording, plan-yes, plan-no, plan-long and plan-wide).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_plans_table_is_read_in_its_dialog_and_its_transcript() {
+    let plan = format!("# Plan\n\nFirst this.\n\n{TABLE}\n\nThen that.\n");
+    let mut approve = vec![keys("one", &["1"]), keys("yes", &["Enter"])];
+    approve.extend(done("done", "PLAN-DONE"));
+    approve.extend(toggle(""));
+    let (capture, ws) = plan_run(&plan, approve);
+    // From the dialog's title to its second choice.
+    let asked = "Permission Required";
+    assert_table(&capture, "ask", ("plan-yes", "ask"), asked, 16, &ws);
+    for (step, count) in [("done", 14), ("detail", 15), ("back", 14)] {
+        let approved = "Approved Claude's plan";
+        let recorded = ("plan-yes", step);
+        assert_table(&capture, step, recorded, approved, count, &ws);
+    }
+    let reject = || {
+        let mut steps = vec![
+            keys("no", &["Escape"]),
+            wait_gone("done", "Select with numbers"),
+        ];
+        steps.extend(toggle(""));
+        steps
+    };
+    let rejected = "Rejected Claude's plan:";
+    let (capture, ws) = plan_run(&plan, reject());
+    for step in ["done", "detail", "back"] {
+        assert_table(&capture, step, ("plan-no", "done"), rejected, 12, &ws);
+    }
+    let words = |word: &str, count: usize| {
+        let words: Vec<String> = (1..=count).map(|n| format!("{word}{n:02}")).collect();
+        words.join(" ")
+    };
+    let wide = format!(
+        "# Wide plan\n\n{}\n\n- {}\n- short\n\n> quoted\n\n| Key | Value |\n|---|---|\n| wide | {} |\n\n\
+         WIDE-END.\n",
+        words("prose", 25),
+        words("item", 30),
+        words("cell", 30)
+    );
+    let (capture, ws) = plan_run(&wide, reject());
+    assert_table(&capture, "ask", ("plan-wide", "ask"), asked, 17, &ws);
+    assert_table(&capture, "done", ("plan-wide", "done"), rejected, 13, &ws);
+    // Its first rows leave the screen.
+    let paragraphs: String = (1..=30)
+        .map(|n| format!("Paragraph {n} of the plan.\n\n"))
+        .collect();
+    let long = format!(
+        "# Long plan\n\n1. first\n   - inner one\n   - inner two\n2. second\n\n* starred\n\n{paragraphs}\
+         | Step | File |\n|---|---|\n| one | a.rs |\n\nPLAN-END.\n"
+    );
+    let (capture, ws) = plan_run(&long, reject());
+    let from = "Paragraph 20 of the plan.";
+    assert_table(&capture, "ask", ("plan-long", "ask"), from, 26, &ws);
+    assert_table(&capture, "done", ("plan-long", "done"), from, 24, &ws);
+}
+
+/// [`assert_read`] of [`TABLES`].
+fn assert_table(
+    capture: &Capture,
+    step: &str,
+    recorded: (&str, &str),
+    from: &str,
+    count: usize,
+    ws: &Path,
+) -> Vec<String> {
+    assert_read(TABLES, capture, step, recorded, from, count, ws)
+}
+
+/// A reply of the lead that calls Agent with `more` besides its description.
+fn agent_call(more: &str) -> String {
+    let input = format!(r#"{{"description":"Worker Alpha",{more}}}"#);
+    format!("@unless {CHILD}\n\n{}", tool_call("Agent", &input))
+}
+
+const SAY: &str = r#""prompt":"SUB_ONE: say one word.","subagent_type":"general-purpose""#;
+
+/// The call of a sub-agent is read by its name after `tool:` with what it does under it, and
+/// Ctrl+O reads its prompt, its own calls and its answer (the same recording, agent-ok and
+/// agent-background).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agents_call_is_read_while_it_runs_and_once_it_ended() {
+    let answer = "SUB-ANSWER first.\n\n| Part | Count |\n|---|---|\n| one | 1 |\n";
+    let bash = r#"{"command":"mkdir made","description":"Make a folder"}"#;
+    let replies = [
+        agent_call(
+            r#""prompt":"SUB_ONE: say **one** word.\n\nThen stop.","subagent_type":"general-purpose""#,
+        ),
+        format!("@match {CHILD}\n@delay 5000\n\n{}", tool_call("Bash", bash)),
+        format!(
+            "@match {CHILD}\n@delay 5000\n\n{}",
+            text_script("msg_f02134_a", answer)
+        ),
+        lead_says("", "LEAD-DONE"),
+    ];
+    let mut steps = vec![
+        wait_for("early", "Initializing…"),
+        wait_for_within("working", "Bash (mkdir made)\nRunning…", 30_000),
+    ];
+    steps.extend(ended("ended", "LEAD-DONE"));
+    steps.extend(toggle(""));
+    let alone = [("RYUZI_DISABLE_BACKGROUND_TASKS", "1")];
+    let allow = r#"Agent","Bash(mkdir made)"#;
+    let (capture, ws) = background_run(&replies, allow, &alone, steps);
+    for (step, count) in [
+        ("early", 3),
+        ("working", 4),
+        ("ended", 5),
+        ("detail", 14),
+        ("back", 5),
+    ] {
+        let recorded = ("agent-ok", step);
+        assert_table(&capture, step, recorded, PROMPT, count, &ws);
+    }
+
+    let done = text_script("msg_f02134_b", "SUB-ANSWER");
+    let replies = [
+        agent_call(&format!(r#"{SAY},"run_in_background":true"#)),
+        format!("@match {CHILD}\n@delay 5000\n\n{done}"),
+        lead_says("", "LAUNCHED-ONE"),
+        lead_says("", "NOTIFIED-ONE"),
+    ];
+    let mut steps = vec![wait_for_within("launched", "LAUNCHED-ONE", 30_000)];
+    steps.extend(ended("ended", "NOTIFIED-ONE"));
+    steps.extend(toggle(""));
+    let (capture, ws) = background_run(&replies, "Agent", &[], steps);
+    for (step, count) in [("launched", 4), ("ended", 4), ("detail", 7), ("back", 4)] {
+        let recorded = ("agent-background", step);
+        assert_table(&capture, step, recorded, PROMPT, count, &ws);
+    }
+}
+
+/// A sub-agent's call that failed is a `tool error:` with why under it, and Ctrl+O reads its
+/// prompt before that (the same recording, agent-refused, agent-stopped and agent-unknown).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_sub_agents_call_that_failed_is_read_as_a_tool_error() {
+    let alone = [("RYUZI_DISABLE_BACKGROUND_TASKS", "1")];
+    let refused = "@status 400";
+    let nobody = SAY.replace("general-purpose", "nobody");
+    // The words after these are Ryuzi's own.
+    for (name, call, child, error, detailed) in [
+        (
+            "agent-refused",
+            agent_call(SAY),
+            Some(format!("@match {CHILD}\n{refused}\n\n")),
+            "Error: Agent terminated early due to an API error: API Error: 400 ",
+            4,
+        ),
+        (
+            "agent-unknown",
+            agent_call(&nobody),
+            None,
+            "Error: Agent type 'nobody' not found. Available agents: ",
+            2,
+        ),
+    ] {
+        let mut replies = vec![call];
+        replies.extend(child);
+        replies.push(lead_says("", "LEAD-DONE"));
+        let mut steps = ended("ended", "LEAD-DONE").to_vec();
+        steps.extend(toggle(""));
+        let (capture, ws) = background_run(&replies, "Agent", &alone, steps);
+        for (step, count) in [("ended", 2), ("detail", detailed), ("back", 2)] {
+            let under = assert_table(&capture, step, (name, step), PROMPT, count, &ws);
+            assert!(under[0].starts_with(error), "{name}, {step}: {under:#?}");
+        }
+    }
+
+    let done = text_script("msg_f02134_s", "SUB-ANSWER");
+    let replies = [
+        agent_call(SAY),
+        format!("@match {CHILD}\n@delay 20000\n\n{done}"),
+        lead_says("", "LEAD-DONE"),
+    ];
+    let mut steps = vec![
+        wait_for("early", "Initializing…"),
+        keys("stop", &["Escape"]),
+        wait_for("ended", "Interrupted · "),
+    ];
+    steps.extend(toggle(""));
+    let (capture, ws) = background_run(&replies, "Agent", &alone, steps);
+    for (step, count) in [("early", 3), ("ended", 4), ("detail", 5), ("back", 4)] {
+        let recorded = ("agent-stopped", step);
+        assert_table(&capture, step, recorded, PROMPT, count, &ws);
+    }
 }

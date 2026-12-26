@@ -233,6 +233,7 @@ impl<'a> Replay<'a> {
                     digits: "",
                     permission: false,
                     draft: (String::new(), String::new()),
+                    plan: None,
                     question: None,
                 };
                 reader::lines(&frame, &extra, WIDTH).0

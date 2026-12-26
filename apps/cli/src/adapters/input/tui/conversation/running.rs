@@ -584,8 +584,15 @@ impl Calls {
             }
             Event::AgentReply(text, calls) => {
                 if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
-                    call.result = Some(web_permission_text(&text, false).into_owned());
+                    call.result = Some(web_permission_text(&text, call.flat).into_owned());
                     call.agent_calls = calls;
+                }
+            }
+            // Only the screen-reader mode reads them.
+            Event::AgentAnswered(lines) => {
+                let agent = |call: &&mut Call| call.flat && call.tool == "Agent";
+                if let Some(call) = self.call.as_mut().filter(agent) {
+                    call.agent_answered.extend(lines);
                 }
             }
             Event::AgentDone(done) => {
@@ -867,7 +874,19 @@ impl Calls {
         // A teammate's launch shows its call alone
         // (fixtures/background/team-in-process-120x40.json, t-life `go`).
         if call.agent.is_some() && !failed && content.starts_with(tools::team::SPAWNED) {
-            transcript.push(Entry::Rows(vec![format!("● {}", call.agent_title())]));
+            let title = call.agent_title();
+            transcript.push(match call.flat {
+                // The screen-reader mode reads it as a call
+                // (terminal/screen-reader-background-entries-120x40.json, teammate).
+                true => Entry::OwnCall {
+                    title,
+                    result: Vec::new(),
+                    detail: None,
+                    margin: 0,
+                    failed: false,
+                },
+                false => Entry::Rows(vec![format!("● {title}")]),
+            });
             self.call = None;
             return;
         }
@@ -888,9 +907,23 @@ impl Calls {
         // (fixtures/background/agent-shell-offer-120x40.json, fork-false and fork-remote).
         if call.agent.is_some() && *report == Report::Refused && !disabled(unwrapped(content)) {
             let error = web_permission_text(unwrapped(content), false);
-            transcript.push(Entry::Answered {
-                row: format!("● {}", call.agent_title()),
-                result: vec![format!("Error: {error}")],
+            let row = format!("● {}", call.agent_title());
+            let result = format!("Error: {error}");
+            transcript.push(match call.flat {
+                // (terminal/screen-reader-tables-120x40.json, agent-unknown).
+                true => Entry::Agent {
+                    managed: false,
+                    row,
+                    done: None,
+                    result: Some(result),
+                    prompt: String::new(),
+                    calls: Vec::new(),
+                    label: String::new(),
+                },
+                false => Entry::Answered {
+                    row,
+                    result: vec![result],
+                },
             });
             self.call = None;
             return;
@@ -900,9 +933,10 @@ impl Calls {
             self.call = None;
             return;
         }
-        if let (Some((prompt, label)), Report::Ran { .. }) = (call.agent.take(), report) {
+        let ran = matches!(report, Report::Ran { .. });
+        if let Some((prompt, label)) = call.agent.take_if(|_| ran) {
             let result = if failed {
-                let shown = web_permission_text(content, false);
+                let shown = web_permission_text(content, call.flat);
                 Some(match content {
                     // The person stopped the sub-agent alone (fixtures/background/
                     // agent-switch-rows-120x40.json, row-x).
@@ -922,6 +956,7 @@ impl Calls {
                 done: call.done.take(),
                 result,
                 prompt,
+                calls: std::mem::take(&mut call.agent_answered),
                 label,
             });
             self.call = None;
@@ -1183,17 +1218,12 @@ impl Calls {
                 self.call = None;
             }
             Report::Rejected => {
-                let head = match call.phase {
-                    Phase::Running | Phase::Stopped => "No result recorded for 1 call",
-                    _ => "Did not run 1 call",
+                let left = match call.phase {
+                    Phase::Running | Phase::Stopped => call.unfinished(),
+                    _ => Entry::Rows(call.stopped("Did not run 1 call")),
                 };
                 let opened = call.expanded_title();
-                refuse(
-                    &call.id,
-                    Entry::Rows(call.stopped(head)),
-                    opened,
-                    transcript,
-                );
+                refuse(&call.id, left, opened, transcript);
                 self.call = None;
             }
             // A call refused with the user's words stays in its group, which the next call's
@@ -1334,12 +1364,12 @@ impl Calls {
     /// The Turn ended, or its Session, with no result of the call `id`
     /// (fixtures/sessions/killed-action-continue-120x40.json).
     pub(super) fn unrecorded(&mut self, id: &str, transcript: &mut Vec<Entry>) {
-        let Some(call) = self.take(id, transcript) else {
+        let Some(mut call) = self.take(id, transcript) else {
             return;
         };
         let left = match call.tool == tools::plan::ENTER.name {
             true => entry_rows(Entering::Interrupted),
-            false => Entry::Rows(call.stopped("No result recorded for 1 call")),
+            false => call.unfinished(),
         };
         refuse(&call.id, left, call.expanded_title(), transcript);
         self.leave_loaded(transcript);
@@ -1429,6 +1459,10 @@ pub(super) struct Call {
     /// Prompt and time/model label for the detailed transcript.
     agent: Option<(String, String)>,
     agent_calls: Vec<String>,
+    /// The sub-agent's answered calls with their results ([`super::super::reader::child_lines`]).
+    agent_answered: Vec<String>,
+    /// The type of sub-agent the call names, but for the general one.
+    agent_kind: Option<String>,
     /// What the sub-agent that ran within the call came to ([`Call::agent_done`]).
     pub(super) done: Option<String>,
     /// An Agent call of the fork type.
@@ -1488,6 +1522,9 @@ impl Call {
         if let Some(title) = &self.own {
             return super::super::reader::own_title(title);
         }
+        if self.tool == "Agent" {
+            return super::super::reader::own_title(&self.agent_title());
+        }
         let target = [
             &self.command,
             &self.file,
@@ -1507,7 +1544,7 @@ impl Call {
 }
 
 /// The interruption a call that did not end in a result leaves.
-pub(super) const INTERRUPTION: &str = "Interrupted · What should Ryuzi do instead?";
+pub(in super::super) const INTERRUPTION: &str = "Interrupted · What should Ryuzi do instead?";
 
 /// How many calls of a group the user refused with words: '1 action not run · rejected'
 /// (fixtures/authorization/bash-prompt-amend-120x40.json); the plural is not measured.
@@ -1568,6 +1605,8 @@ impl Call {
             result: None,
             agent: None,
             agent_calls: Vec::new(),
+            agent_answered: Vec::new(),
+            agent_kind: None,
             done: None,
             forks: false,
             move_drawn: false,
@@ -1618,6 +1657,9 @@ impl Call {
             self.workflow = Some(super::workflows::titles(call));
         }
         self.forks = call.name == "Agent" && tools::agent::names_fork(call);
+        self.agent_kind = (call.text("subagent_type"))
+            .filter(|kind| call.name == "Agent" && !["", tools::agent::GENERAL].contains(kind))
+            .map(|kind| web_permission_text(kind, false).into_owned());
         self.own = own_calls::title(&call.name, &call.input);
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
@@ -1666,10 +1708,16 @@ impl Call {
     }
 
     /// An Agent call's row: a fork's names its type
-    /// (fixtures/background/agent-shell-offer-120x40.json, fork-unset and worktree-clean).
+    /// (fixtures/background/agent-shell-offer-120x40.json, fork-unset and worktree-clean). The
+    /// screen-reader mode names any type but the general one
+    /// (fixtures/terminal/screen-reader-tables-120x40.json, agent-unknown).
     fn agent_title(&self) -> String {
         let description = web_permission_text(self.description.as_deref().unwrap_or(""), false);
-        let kind = if self.forks { "fork" } else { "Agent" };
+        let named = self.agent_kind.as_deref().filter(|_| self.flat);
+        let kind = match self.forks {
+            true => "fork",
+            false => named.unwrap_or("Agent"),
+        };
         format!("{kind}({description})")
     }
 
@@ -1694,6 +1742,35 @@ impl Call {
             came if came.is_empty() => "Done".into(),
             came => format!("Done ({came})"),
         }
+    }
+
+    /// What the sub-agent of a running call does, as the screen-reader mode reads it under the
+    /// call: `Initializing…` until its first call, then its reply's calls and `Running…`
+    /// (fixtures/terminal/screen-reader-tables-120x40.json, agent-ok).
+    pub(super) fn agent_state(&self) -> String {
+        if self.agent_calls.is_empty() {
+            return "Initializing…".to_owned();
+        }
+        let calls = self.agent_calls.iter();
+        let mut lines: Vec<String> = calls
+            .map(|call| super::super::reader::own_title(call))
+            .collect();
+        lines.push("Running…".to_owned());
+        lines.join("\n")
+    }
+
+    /// The lines of a sub-agent's own call and what answered it.
+    pub(super) fn agent_answered(
+        call: &ToolUse,
+        content: &str,
+        failed: bool,
+    ) -> Option<Vec<String>> {
+        let title = Self::agent_progress(&Content::ToolUse(call.clone()))?;
+        let output = match failed || call.name == "Bash" {
+            true => web_permission_text(unwrapped(content), true),
+            false => "".into(),
+        };
+        Some(super::super::reader::child_lines(&title, &output, failed))
     }
 
     pub(super) fn agent_progress(block: &Content) -> Option<String> {
@@ -2118,6 +2195,23 @@ impl Call {
         rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
         rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
         rows
+    }
+
+    /// What a call that ran and got no result leaves. The screen-reader mode reads a sub-agent's as
+    /// a failed call (fixtures/terminal/screen-reader-tables-120x40.json, agent-stopped).
+    fn unfinished(&mut self) -> Entry {
+        match self.agent.take().filter(|_| self.flat) {
+            Some((prompt, label)) => Entry::Agent {
+                managed: false,
+                row: format!("● {}", self.agent_title()),
+                done: None,
+                result: Some(INTERRUPTION.to_owned()),
+                prompt,
+                calls: std::mem::take(&mut self.agent_answered),
+                label,
+            },
+            None => Entry::Rows(self.stopped("No result recorded for 1 call")),
+        }
     }
 
     /// A rejected Read or search leaves its summary and the interruption without its target

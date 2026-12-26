@@ -382,9 +382,10 @@ fn a_tables_control_characters_go_before_its_columns_are_measured() {
     }
 }
 
-/// Out of the ticket's scope: the screen-reader mode reads a table as before.
+/// The screen-reader mode draws no table: it reads each row as words, which wrap as a paragraph's
+/// do (fixtures/terminal/screen-reader-tables-120x40.json, bare).
 #[test]
-fn the_screen_reader_keeps_natural_widths() {
+fn the_screen_reader_reads_a_wide_row_as_words() {
     let long = "word ".repeat(40);
     let source = format!(
         "| a | b |
@@ -398,9 +399,9 @@ fn the_screen_reader_keeps_natural_widths() {
         ..Default::default()
     };
     let read = reader::lines(&frame, &reader::Extra::default(), 120).0;
-    // The reader wraps its own lines: the row's words stay together, with no border between.
     assert!(
-        read.join(" ").contains(&format!("{} │", long.trim_end())),
+        read.join(" ")
+            .contains(&format!("a: 1. b: {}.", long.trim_end())),
         "{read:#?}"
     );
 }

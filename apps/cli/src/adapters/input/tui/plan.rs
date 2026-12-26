@@ -131,6 +131,22 @@ impl Dialog {
         self.approval.plan.as_deref()
     }
 
+    /// The plan as the dialog shows it: the CR of an edited CRLF line as U+FFFD, the file's bytes
+    /// intact for the transcript.
+    fn displayed(&self) -> std::borrow::Cow<'_, str> {
+        let plan = self.approval.plan.as_deref().unwrap_or_default();
+        match self.edited && plan.contains('\r') {
+            true => plan.replace('\r', "\u{fffd}").into(),
+            false => plan.into(),
+        }
+    }
+
+    /// The whole plan for the screen-reader mode, which reads it as Markdown.
+    pub fn read(&self) -> Option<String> {
+        let plan = self.has_plan().then(|| self.displayed())?;
+        Some(plan.into_owned())
+    }
+
     pub fn editor_path(&self) -> Option<&Path> {
         self.approval.path.as_deref().filter(|_| self.has_plan())
     }
@@ -207,15 +223,7 @@ impl Dialog {
         ];
         let first = lines.len();
         let body_width = width.saturating_sub(5).max(1);
-        let plan = self.approval.plan.as_deref().unwrap_or_default();
-        // The dialog shows the CR of an edited CRLF line as U+FFFD.
-        // Keep the file bytes intact for the transcript.
-        let display = if self.edited && plan.contains('\r') {
-            std::borrow::Cow::Owned(plan.replace('\r', "�"))
-        } else {
-            std::borrow::Cow::Borrowed(plan)
-        };
-        for line in markdown::rows(&display, body_width) {
+        for line in markdown::rows(&self.displayed(), body_width) {
             if line.is_empty() {
                 lines.push(String::new());
             } else {

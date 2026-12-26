@@ -3964,6 +3964,7 @@ impl Shell<'_> {
                     permission: numbered == Some(true),
                     draft: (draft.text(), before),
                     question: self.conversation.reader_question(),
+                    plan: self.conversation.reader_plan(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);
