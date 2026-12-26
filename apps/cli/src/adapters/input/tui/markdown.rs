@@ -682,8 +682,8 @@ struct Open {
 /// in the list, as a letter in a list nested once and a roman numeral in one nested twice
 /// (chunk-8ztk2q1k.js, x4i; reply-wrap-and-markdown.json, md-lists). When `continued`, the lines
 /// directly after an item's text belong to it ([`held`]): text stands under the item's, a block
-/// quote and a table at the list's edge, and a blank row parts a table from the next item
-/// (list-continuation-120x40.json).
+/// quote and a table at the list's edge, and a blank row parts a table from the next item of an
+/// open list (list-continuation-120x40.json; chunk-jqy333nh.js, `Ki` and `io`).
 fn list(
     lines: &[&str],
     at: usize,
@@ -700,9 +700,7 @@ fn list(
             .iter()
             .take_while(|list| list.content <= spaces)
             .count();
-        if std::mem::take(&mut after_table) {
-            rows.push((Vec::new(), false, None));
-        }
+        let parted = std::mem::take(&mut after_table);
         open.truncate(depth + 1);
         if open
             .get(depth)
@@ -712,6 +710,9 @@ fn list(
         }
         match open.get_mut(depth) {
             Some(list) => {
+                if parted {
+                    rows.push((Vec::new(), false, None));
+                }
                 if let Some((_, next)) = &mut list.numbers {
                     *next += 1;
                 }
@@ -744,12 +745,12 @@ fn list(
             let continued =
                 continued && !blank(text) && !interrupts_item(text) && quote(text).is_none();
             let mut body = vec![text.to_owned()];
-            let mut deep = indented(text);
+            let mut closed = indented(text) || text.trim_start().starts_with('#');
             while let Some(line) = held(lines, next, &open).filter(|_| continued) {
-                if line.lazy && deep || line.starts_quote() || line.starts_table(lines, next) {
+                if line.lazy && closed || line.starts_quote() || line.starts_table(lines, next) {
                     break;
                 }
-                deep = line.deep;
+                closed = line.deep || line.text.trim_start().starts_with('#');
                 body.push(line.text);
                 next += 1;
             }
@@ -883,7 +884,7 @@ fn held(lines: &[&str], at: usize, open: &[Open]) -> Option<Held> {
     let deep = spaces >= 4;
     let ends = match deep {
         true => starts_item(rest),
-        false => interrupts_item(rest) || lazy && rest.starts_with('#'),
+        false => interrupts_item(rest) || lazy && (rest.starts_with('#') || starts_tag(rest)),
     };
     if rest.is_empty() || ends {
         return None;
@@ -898,24 +899,29 @@ fn held(lines: &[&str], at: usize, open: &[Open]) -> Option<Held> {
     })
 }
 
-/// Whether `text` starts with a list's marker, also one without text after it.
+/// Whether `text` starts with a list's marker, also one without text or with a tab after it.
 fn starts_item(text: &str) -> bool {
-    item(&format!("{text} ")).is_some()
+    item(&format!("{} ", text.replacen('\t', " ", 1))).is_some()
 }
 
-/// Whether `text` starts a block that is no part of an item's text: an item, a heading, a fence,
-/// a rule or HTML (chunk-3ng23a62.js, `Yr`). A block quote and a table are the item's own.
+/// Whether `text` starts with markup, which ends an item only on a line that starts before the
+/// item's text (chunk-3ng23a62.js, `Yr`).
+fn starts_tag(text: &str) -> bool {
+    text.strip_prefix('<').is_some_and(|tag| {
+        tag.starts_with("!--")
+            || tag.starts_with(|c: char| c.is_ascii_alphabetic()) && tag.contains('>')
+    })
+}
+
+/// Whether `text` starts a block that is no part of an item's text: an item, a heading, a fence
+/// or a rule (chunk-3ng23a62.js, `Yr`). A block quote and a table are the item's own.
 fn interrupts_item(text: &str) -> bool {
     let rule = ['-', '_', '*'].iter().any(|&mark| {
         text.starts_with(mark)
             && text.matches(mark).count() >= 3
             && text.chars().all(|c| c == mark || c == ' ')
     });
-    let tag = text.strip_prefix('<').is_some_and(|tag| {
-        tag.starts_with("!--")
-            || tag.starts_with(|c: char| c.is_ascii_alphabetic()) && tag.contains('>')
-    });
-    rule || tag || starts_item(text) || heading(text).is_some() || fence(text).is_some()
+    rule || starts_item(text) || heading(text).is_some() || fence(text).is_some()
 }
 
 /// The rows of the block quote an item holds from `at`, and the line after it. The line after

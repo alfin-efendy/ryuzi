@@ -166,3 +166,43 @@ fn html_and_a_bare_marker_are_no_lines_of_an_item() {
     let drawn = classic("- item one\n<b is less");
     assert_eq!(drawn[1], "    <b is less", "{drawn:#?}");
 }
+/// Markup ends the item only on a line without an indent, not in the item's own text or on a line
+/// indented into it. After a '#' that is no heading, the next line without an indent leaves the
+/// list (chunk-3ng23a62.js, `ze` and `ni`; not recorded).
+#[test]
+fn an_items_own_markup_and_hash_decide_whether_the_next_line_is_held() {
+    for (reply, last) in [
+        ("- <b>bold</b> words\nplain line", "    plain line"),
+        ("- <https://example.com/x>\nplain line", "    plain line"),
+        ("- one\n  <b>bold</b> words\nplain line", "    plain line"),
+        ("- #12 is fixed\nplain line", "  plain line"),
+        ("- one\n  #12 is fixed\nplain line", "  plain line"),
+    ] {
+        let drawn = classic(reply);
+        assert_eq!(drawn.last().unwrap(), last, "{reply}: {drawn:#?}");
+    }
+}
+
+/// A marker with a tab after it starts an item too, so its line is no text of the item before it
+/// (chunk-3ng23a62.js, `Yr`; not recorded).
+#[test]
+fn a_marker_and_a_tab_are_no_line_of_an_item() {
+    for line in ["-\titem two", "2.\titem two"] {
+        let drawn = classic(&format!("- item one\n{line}"));
+        assert!(!drawn[1].starts_with("    "), "{line}: {drawn:#?}");
+    }
+}
+
+/// The blank row under a table stands before the next item of an open list, not before a list
+/// that starts there (chunk-jqy333nh.js, `Ki` and `io`; not recorded).
+#[test]
+fn a_list_that_starts_after_an_items_table_has_no_blank_row_above_it() {
+    for (line, row) in [
+        ("  - inner item", "    - inner item"),
+        ("1. a number", "  1. a number"),
+    ] {
+        let table = "| a | b |\n|---|---|\n| 1 | 2 |";
+        let drawn = classic(&format!("- item one\n{table}\n{line}"));
+        assert_eq!(drawn[3..], ["  | 1   | 2   |", row], "{drawn:#?}");
+    }
+}
