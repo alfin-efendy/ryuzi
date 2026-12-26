@@ -2351,11 +2351,15 @@ impl Shell<'_> {
     /// Asks about the work that ends with the shell, `typed` being the line of the command that
     /// ends it. Whether there is any to ask about.
     fn ask_exit(&mut self, typed: Option<String>) -> bool {
-        let (asked, printed, typed) = match typed {
+        let by_command = typed.is_some();
+        // Typed while something runs, the command leaves no line
+        // (exit-dialog-kinds-120x40.json, busy-slash-stay, compacting and classic-busy).
+        let line = typed.filter(|_| !self.conversation.busy());
+        let (asked, printed, typed) = match (self.composer.classic, by_command) {
             // The classic renderer prints the command above the question.
-            typed if self.composer.classic => (Asked::Classic, typed, None),
-            None => (Asked::ByKey, None, None),
-            typed => (Asked::ByCommand, None, typed),
+            (true, _) => (Asked::Classic, line, None),
+            (_, true) => (Asked::ByCommand, None, line),
+            (_, false) => (Asked::ByKey, None, None),
         };
         let asks = self.conversation.ask_background_exit(asked, typed);
         let result = Vec::new();

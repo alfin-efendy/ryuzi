@@ -13,6 +13,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 const DAY: i64 = 24 * 3_600_000;
 
+/// The question's last row.
+const HINT: &str = "  Enter to confirm · Esc to cancel";
+
 /// The recorded screen `label` of `case`, by row.
 fn recorded(case: &str, label: &str) -> Vec<(usize, String)> {
     let fixture: Value = serde_json::from_str(include_str!(
@@ -327,6 +330,53 @@ fn work_of_the_running_turn_is_listed() {
     asks_as(&shell, "busy-own", "asked");
     assert!(shell.key(Key::Esc).is_empty());
     assert!(shell.conversation.turn_running());
+}
+
+/// busy-slash-stay: `/exit` typed during a Turn leaves no line when the person stays.
+#[test]
+fn an_exit_typed_during_a_turn_leaves_no_line() {
+    let scratch = Scratch::new("exit-kinds-line");
+    let mut boot = Boot::default();
+    let calls = vec![shell_call("bg", "Held shell")];
+    let (mut shell, _reply) = working(&mut boot, &scratch, calls);
+    assert!(!leaves(&mut shell));
+    asks_as(&shell, "busy-slash-stay", "asked");
+    assert!(shell.key(Key::Esc).is_empty());
+    let stayed = recorded("busy-slash-stay", "esc");
+    assert!(!stayed.iter().any(|(_, row)| row == "❯ /exit"));
+    assert!(!echoed(&shell));
+}
+
+/// classic-busy and classic-idle: the classic renderer prints `/exit` above the question, unless a
+/// Turn runs.
+#[test]
+fn the_classic_renderer_prints_the_command_when_nothing_runs() {
+    let scratch = Scratch::new("exit-kinds-classic");
+    let mut boot = Boot::default();
+    let calls = vec![shell_call("bg", "Held shell")];
+    let (mut shell, reply) = working(&mut boot, &scratch, calls);
+    shell.composer.set_renderer(Renderer::Classic);
+    let mut reply = Some(reply);
+    for (case, lines) in [("classic-busy", 0), ("classic-idle", 1)] {
+        assert!(!leaves(&mut shell));
+        let mut screen = vec![String::new(); HEIGHT];
+        for (at, row) in recorded(case, "asked") {
+            screen[at] = row;
+        }
+        let at = |words: &str| screen.iter().position(|row| row == words).unwrap();
+        let question = at("  Background work is running") - 2..=at(HINT);
+        let rows = shell.conversation.panel(WIDTH).unwrap();
+        assert_eq!(rows, screen[question], "{case}");
+        let echoed = screen.iter().filter(|row| *row == "❯ /exit").count();
+        assert_eq!(echoed, lines, "{case}");
+        assert!(shell.key(Key::Esc).is_empty());
+        let entries = shell.transcript.iter();
+        let printed = entries
+            .filter(|entry| matches!(entry, Entry::Submitted { line, .. } if line == "/exit"));
+        assert_eq!(printed.count(), lines, "{case}");
+        drop(reply.take());
+        shell.wait(|shell| !shell.conversation.busy());
+    }
 }
 
 /// Gives `shell` a journal, as [`journal_shell`] does.
