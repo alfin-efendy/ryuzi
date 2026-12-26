@@ -969,6 +969,12 @@ impl Probe {
             !extra.iter().any(|(added, _)| added == name) && !unset.contains(name)
         });
         environment.extend(extra.iter().cloned());
+        let run = RUNS.fetch_add(1, Ordering::Relaxed);
+        let harness = self.root.join(format!("harness-{run}"));
+        let interrupts = harness.join("interrupts.log");
+        if steps.iter().any(|step| step.0.contains("\"Ctrl+C\"")) {
+            environment.push(("INTERRUPT_READ_LOG", path(&interrupts)));
+        }
         let env: Vec<String> = environment
             .iter()
             .map(|(name, value)| format!("{}: {}", quote(name), quote(value)))
@@ -991,8 +997,6 @@ impl Probe {
             rows = size.1,
             steps = steps.join(",\n"),
         );
-        let run = RUNS.fetch_add(1, Ordering::Relaxed);
-        let harness = self.root.join(format!("harness-{run}"));
         fs::create_dir(&harness).unwrap();
         let scenario_path = harness.join("scenario.json");
         fs::write(&scenario_path, scenario).unwrap();
@@ -1043,6 +1047,7 @@ impl Probe {
             inputs: read("input.jsonl").lines().map(Json::parse).collect(),
             chunks: read("chunks.jsonl").lines().map(Json::parse).collect(),
             raw: fs::read(out.join("raw.vt")).unwrap(),
+            interrupts: fs::read_to_string(&interrupts).unwrap_or_default(),
         };
         let failures = capture.result["stepFailures"].array();
         assert!(
@@ -1143,6 +1148,9 @@ pub struct Capture {
     inputs: Vec<Json>,
     chunks: Vec<Json>,
     raw: Vec<u8>,
+    /// What the shell wrote to `INTERRUPT_READ_LOG`
+    /// (crates/ryuzi-engine/src/adapters/output/process.rs, `report_interrupt_read`).
+    interrupts: String,
 }
 
 impl Capture {
@@ -1194,9 +1202,30 @@ impl Capture {
         }
     }
 
-    /// The last input writes with their harness times, the last output's time, how the program
-    /// ended and the screen before that: what tells a harness that stalled between two writes
-    /// from a program that did not act on them.
+    /// The Ctrl+C presses the shell read, in harness times: when each arrived at its console, how
+    /// long it was held back there and when the shell took it up. A press the harness wrote that
+    /// is not among them never reached the shell, or the shell is still busy with something else.
+    fn interrupt_reads(&self) -> String {
+        let start = self.result["startedAtUnixMs"].integer();
+        let reads: Vec<String> = (self.interrupts.lines())
+            .filter_map(|line| {
+                let mut fields = line.split(' ').map(str::parse::<i64>);
+                let mut next = || fields.next()?.ok();
+                let (arrived, taken, held) = (next()? - start, next()? - start, next()?);
+                Some(format!(
+                    "at {arrived} ms (held back {held} ms, taken up at {taken} ms)"
+                ))
+            })
+            .collect();
+        match reads.as_slice() {
+            [] => "none".into(),
+            reads => reads.join(", "),
+        }
+    }
+
+    /// The last input writes with their harness times, the Ctrl+C presses the shell read, the last
+    /// output's time, how the program ended and the screen before that: what tells a harness that
+    /// stalled between two writes from a program that did not act on them.
     fn last_writes(&self) -> String {
         let writes: Vec<String> = self
             .inputs
@@ -1224,8 +1253,10 @@ impl Capture {
             rows
         });
         format!(
-            "last writes: {}; last output at {output} ms; exit: {:?}; screen:\n{}",
+            "last writes: {}; Ctrl+C read by the shell: {}; last output at {output} ms; exit: \
+             {:?}; screen:\n{}",
             writes.join(", "),
+            self.interrupt_reads(),
             self.result["exit"],
             screen.join("\n")
         )
