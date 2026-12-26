@@ -1,5 +1,7 @@
 //! Read both keys on the console clock, then vary only when the shell gets to handle them.
 use super::*;
+use crate::adapters::input::tui::{dialogs::second_press, onboarding};
+use std::sync::mpsc::Sender;
 
 fn dispatch(shell: &mut Shell<'_>, console: &mut Console, now: Instant) -> Vec<Effect> {
     let Some(Event::Input(input)) = console.next(None).unwrap() else {
@@ -51,6 +53,14 @@ fn ctrl_c_cancels_after_the_offer_hint_expires() {
     assert!(!shell.conversation.modal());
 }
 
+/// Sends `text`, which arrived at the console at `arrived` and was taken from it `held` ms later.
+fn send_held(wake: &Sender<Received>, frame: u64, text: &str, arrived: Instant, held: u64) {
+    let mut read = Read::new(false, text == "\x03");
+    read.at = arrived + Duration::from_millis(held);
+    let text = Received::Text(frame, text.into(), read.since(arrived));
+    wake.send(text).unwrap();
+}
+
 #[test]
 fn exit_window_uses_reads() {
     for gap in [800, 801, 799] {
@@ -75,12 +85,8 @@ fn exit_window_leaves_out_what_held_a_read_back() {
         let mut console = console();
         let start = Instant::now() - Duration::from_secs(10);
         for (press, held) in [(0, held[0]), (gap, held[1])] {
-            let woke = start + Duration::from_millis(press);
-            let mut read = Read::new(false, true);
-            read.at = woke + Duration::from_millis(held);
-            let read = read.since(woke);
-            let text = Received::Text(0, "\x03".into(), read);
-            console.wake.send(text).unwrap();
+            let press = start + Duration::from_millis(press);
+            send_held(&console.wake, 0, "\x03", press, held);
         }
         assert!(dispatch(&mut shell, &mut console, Instant::now()).is_empty());
         let effects = dispatch(&mut shell, &mut console, Instant::now());
@@ -100,6 +106,90 @@ fn a_read_counts_from_the_wake() {
         Some(Event::Input(Input::Key(Key::CtrlC)))
     );
     assert_eq!(console.last_read, woke);
+}
+
+/// A read that is held back also takes what comes in meanwhile, so silence starts at its end: an
+/// interrupt right after it is still the paste's text, and one a second later abandons the paste.
+#[test]
+fn a_held_back_read_is_no_silence_in_a_paste() {
+    for (silence, input) in [
+        (0, Input::Paste("draft\x03".into())),
+        (1000, Input::Key(Key::CtrlC)),
+    ] {
+        let mut console = console();
+        let start = Instant::now() - Duration::from_secs(10);
+        send_held(&console.wake, 0, "\x1b[200~draft", start, 1200);
+        let next = start + Duration::from_millis(1200 + silence);
+        send_held(&console.wake, 0, "\x03", next, 0);
+        send_held(&console.wake, 0, "\x1b[201~", next, 0);
+        assert_eq!(console.next(None).unwrap(), Some(Event::Input(input)));
+    }
+}
+
+/// A consent question takes no key that arrived in the quiet after its frame, or in the quiet
+/// after an unfinished key was given up, however late the console hands either over.
+#[test]
+fn consent_keeps_its_quiet_when_a_read_is_held_back() {
+    let shown = Instant::now() - Duration::from_secs(10);
+    for (reads, taken) in [
+        (vec![("\r", 10, 2000)], false),
+        (vec![("\r", 300, 2000)], true),
+        (vec![("\x1b[", 1000, 400), ("\r", 1460, 0)], false),
+        (vec![("\x1b[", 1000, 400), ("\r", 1700, 0)], true),
+    ] {
+        let mut console = console();
+        console.history_frame_time = Some(shown);
+        console.history_frame().unwrap();
+        for (text, arrived, held) in &reads {
+            let arrived = shown + Duration::from_millis(*arrived);
+            send_held(&console.wake, 1, text, arrived, *held);
+        }
+        console.wake.send(Received::Closed).unwrap();
+        let answer = console.next(None).ok().flatten();
+        let enter = Event::Input(Input::Key(Key::Enter));
+        assert_eq!(answer, taken.then_some(enter), "{reads:?}");
+    }
+}
+
+/// The hint of a start-up dialog's first Ctrl+C goes after 800 ms, while the second press can
+/// still be held back at the console. The two are paired by when they arrived.
+#[test]
+fn start_up_dialogs_pair_presses_by_their_arrival() {
+    let asked = |console: &mut Console, dialog| {
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        let answer = ask_on(console, &dialog, &mut terminal);
+        matches!(answer, Ok(Answer::Erase(ending)) if ending.code == 1)
+    };
+    let first_run = |console: &mut Console| loop {
+        match onboarding::next_key(console) {
+            Ok(Some(Key::CtrlC)) if second_press(console) => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    };
+    let screens: [&dyn Fn(&mut Console) -> bool; 3] = [
+        &|console| asked(console, Dialog::Transfer("openai")),
+        &|console| asked(console, Dialog::ProjectMcp("example")),
+        &first_run,
+    ];
+    for (screen, ends_on) in screens.iter().enumerate() {
+        for (gap, ends) in [(309, true), (799, true), (800, false)] {
+            let mut console = console();
+            let first = Instant::now() - Duration::from_millis(600);
+            send_held(&console.wake, 1, "\x03", first, 0);
+            let wake = console.wake.clone();
+            let second = std::thread::spawn(move || {
+                let taken = first + Duration::from_millis(1000);
+                std::thread::sleep(taken.saturating_duration_since(Instant::now()));
+                let arrived = first + Duration::from_millis(gap);
+                send_held(&wake, 1, "\x03", arrived, 1000 - gap);
+                wake.send(Received::Closed).unwrap();
+            });
+            let ended = ends_on(&mut console);
+            second.join().unwrap();
+            assert_eq!(ended, ends, "screen {screen}, {gap} ms");
+        }
+    }
 }
 
 #[test]

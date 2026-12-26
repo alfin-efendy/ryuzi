@@ -133,7 +133,12 @@ pub struct Console {
     /// When the last text arrived at the console: the time of its keys, by which two presses are
     /// paired.
     pub(in super::super) last_read: Instant,
-    pub(in super::super) dialog_interrupt: Option<Instant>,
+    /// When the last text was taken from the console. Input that came in while the read was held
+    /// back is in it, so silence starts here.
+    pub(super) taken: Instant,
+    /// The first Ctrl+C of a start-up dialog, and whether its hint is still shown. The hint goes
+    /// with the exit window, but a second press that arrived inside it can still be held back.
+    pub(in super::super) dialog_interrupt: Option<(Instant, bool)>,
 }
 
 impl Console {
@@ -180,6 +185,7 @@ impl Console {
             input_frame: 0,
             frame: 0,
             last_read: Instant::now(),
+            taken: Instant::now(),
             dialog_interrupt: None,
         };
         write(&format!("{}{SHELL_MODES}\x1b[?25l", title(COMMAND)))?;
@@ -237,7 +243,7 @@ impl Console {
                     let at = read.at;
                     let partial = read.partial;
                     let arrived = read.arrived();
-                    let gap = arrived.saturating_duration_since(self.last_read);
+                    let gap = arrived.saturating_duration_since(self.taken);
                     // Compare reads before joining a queued suffix to a lone Escape.
                     if self.held.is_some_and(|until| at >= until)
                         && self.parser.holding()
@@ -250,7 +256,7 @@ impl Console {
                         } else {
                             self.parser.reset();
                         }
-                        self.parser.key_read(self.last_read);
+                        self.parser.key_read(self.taken);
                         self.buffered.push_front(Received::Text(frame, text, read));
                         return Ok(Some(Event::Input(Input::Key(Key::Esc))));
                     }
@@ -259,6 +265,7 @@ impl Console {
                         self.expire_history();
                     }
                     self.last_read = arrived;
+                    self.taken = at;
                     if Parser::interrupts(&text) {
                         process::report_interrupt_read(arrived, read.waited);
                     }
@@ -293,7 +300,7 @@ impl Console {
                         // A discarded paste can outlast any quiet interval. Its
                         // terminator (or abandonment) starts a new one.
                         if frame < self.discard_before
-                            || at < ready
+                            || arrived < ready
                             || (self.held.is_none() && self.parser.continues_history(&text))
                         {
                             self.parser.note_history(&text, at);
@@ -453,7 +460,7 @@ impl Console {
     fn expire_history(&mut self) {
         self.parser.expire_history();
         self.held = None;
-        self.history_ready = Some(self.last_read + HISTORY_QUIET);
+        self.history_ready = Some(self.taken + HISTORY_QUIET);
     }
 
     /// All queued inputs share a read, including a split input's first read.
@@ -767,6 +774,7 @@ pub(super) fn console() -> Console {
         input_frame: 0,
         frame: 0,
         last_read: Instant::now(),
+        taken: Instant::now(),
         dialog_interrupt: None,
     }
 }
