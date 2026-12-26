@@ -347,6 +347,61 @@ fn an_exit_typed_during_a_turn_leaves_no_line() {
     assert!(!echoed(&shell));
 }
 
+/// compacting: the question stands over a compaction as over a Turn, and the Ctrl+C that stops it
+/// does not count toward the exit.
+#[test]
+fn a_compaction_goes_on_under_the_question() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().gated(&["The reply."]);
+    let provider = provider.shared();
+    let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&provider))).0);
+    shell.login_recording("anthropic");
+    for prompt in ["One.", "Two."] {
+        (0..3).for_each(|_| release.send(()).unwrap());
+        shell.prompt(prompt);
+    }
+    list_workflow(&mut shell);
+    shell.enter("/compact");
+    assert!(shell.key(Key::CtrlD).is_empty());
+    assert_eq!(shell.key(Key::CtrlD), [Effect::Exit]);
+    assert!(shell.leave(None, WIDTH).is_none());
+    assert!(shell.key(Key::Esc).is_empty());
+    assert!(!leaves(&mut shell));
+    assert!(shell.key(Key::Esc).is_empty());
+    assert!(!echoed(&shell));
+    assert!(shell.conversation.busy());
+    ask(&mut shell);
+    assert!(!shell.conversation.background_exit_open());
+}
+
+/// shell-mode-ctrlc: nor does the Ctrl+C that stops a command of shell mode, which comes back as a
+/// draft.
+#[test]
+fn a_shell_mode_command_is_stopped_before_the_exit_is_armed() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().shared(),
+        allow_bash(),
+        Some(("wait", Arc::new(AtomicBool::new(false)))),
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    list_workflow(&mut shell);
+    shell.key(Key::Char('!'));
+    shell.enter("wait");
+    shell.wait(|_| record.ran() == ["wait"]);
+    assert!(shell.key(Key::CtrlC).is_empty());
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.composer.draft().text(), "wait");
+    assert!(shell.key(Key::CtrlC).is_empty());
+    let armed = recorded("shell-mode-ctrlc", "press-c-asked-2").pop();
+    assert!(shell.screen().contains(&armed.unwrap().1));
+    assert!(shell.key(Key::CtrlC).is_empty());
+    assert!(shell.conversation.background_exit_open());
+}
+
 /// classic-busy and classic-idle: the classic renderer prints `/exit` above the question, unless a
 /// Turn runs.
 #[test]

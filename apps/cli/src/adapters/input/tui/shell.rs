@@ -1131,12 +1131,13 @@ impl Shell<'_> {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
-            // (fixtures/terminal/ctrlc-during-turn-120x40.json). Otherwise, also while a
-            // stopped Turn still winds down
-            // (fixtures/background/second-interrupt-120x40.json), and as the second press after
-            // one that armed the exit (a dialog's), the double press.
+            // (fixtures/terminal/ctrlc-during-turn-120x40.json). A compaction and a command of
+            // shell mode are stopped alike (fixtures/background/exit-dialog-kinds-120x40.json,
+            // compacting and shell-mode-ctrlc). Otherwise, also while a stopped Turn still winds
+            // down (fixtures/background/second-interrupt-120x40.json), and as the second press
+            // after one that armed the exit (a dialog's), the double press.
             "app:interrupt"
-                if self.conversation.turn_running()
+                if self.conversation.busy()
                     && !self.conversation.stopping()
                     && self.export.is_none()
                     && !self.conversation.modal()
