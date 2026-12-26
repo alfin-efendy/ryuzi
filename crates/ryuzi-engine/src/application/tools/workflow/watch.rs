@@ -53,7 +53,7 @@ impl PartialEq for Watch {
 impl Eq for Watch {}
 
 impl Watch {
-    /// The watch of a run without agents that stands as `state` says.
+    /// The watch of a run without agents, described by its name, that stands as `state` says.
     #[cfg(any(test, feature = "testing"))]
     pub fn standing(task: &str, name: &str, state: State) -> Watch {
         let now = Instant::now();
@@ -63,7 +63,7 @@ impl Watch {
         }
         Watch {
             id: task.to_owned(),
-            description: String::new(),
+            description: name.to_owned(),
             task: task.to_owned(),
             name: name.to_owned(),
             started: now,
@@ -85,6 +85,16 @@ impl Watch {
 
     pub fn state(&self) -> State {
         self.ended.get().map_or(State::Running, |(state, _)| *state)
+    }
+
+    /// When the run started.
+    pub fn since(&self) -> Instant {
+        self.started
+    }
+
+    /// What its meta says it does.
+    pub fn about(&self) -> &str {
+        &self.description
     }
 
     /// When the run ended.

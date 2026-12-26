@@ -109,28 +109,6 @@ pub fn about(name: &str) -> &'static str {
     }
 }
 
-/// The rows under a worktree call that ran, by the object of its record. A worktree that could
-/// not be removed is said to be kept.
-pub fn shown_rows(record: &Value) -> Vec<String> {
-    let text = |key: &str| record[key].as_str();
-    let branch = text("worktreeBranch");
-    let path = text("worktreePath").unwrap_or_default();
-    let Some(original) = text("restoredCwd") else {
-        let on = branch.map_or_else(String::new, |branch| format!(" on branch {branch}"));
-        return vec![format!("Switched to worktree{on}"), path.to_owned()];
-    };
-    let refused = worktree::not_removed(Path::new(path), Path::new(original));
-    let done = match text("action") {
-        Some("remove") if text("message") != Some(&refused) => "Removed",
-        _ => "Kept",
-    };
-    let on = branch.map_or_else(String::new, |branch| format!(" (branch {branch})"));
-    vec![
-        format!("{done} worktree{on}"),
-        format!("Returned to {original}"),
-    ]
-}
-
 impl<E: Effects> Actions<E> {
     /// The launch entered this worktree with `-w`, before the Workspace opened.
     pub fn started_in_worktree(&mut self, session: worktree::Session) {

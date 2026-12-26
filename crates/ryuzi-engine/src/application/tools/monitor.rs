@@ -248,6 +248,13 @@ pub fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// The text a notification holds as `text` ([`escape`]).
+pub fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 /// An event's `text` as its notification holds it ([`escape`]), the path `exact` left as it is
 /// written.
 pub fn body(text: &str, exact: Option<&Path>) -> String {
@@ -1076,6 +1083,9 @@ mod tests {
             "Monitor event: \"d &lt;x&gt; &amp; \"q\"\""
         );
         assert_eq!(escape("<a> & b"), "&lt;a&gt; &amp; b");
+        for text in ["<a> & b", "&lt; &amp;gt; &", ""] {
+            assert_eq!(unescape(&escape(text)), text);
+        }
         assert_eq!(end_summary("m", 0, true), "Monitor \"m\" stream ended");
         assert_eq!(
             end_summary("m", 0, false),

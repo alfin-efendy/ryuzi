@@ -295,6 +295,9 @@ pub(super) fn run<E: Effects>(
         }
         return Ok(alone.then(|| ToolResult::ran(&call.id, INTERRUPTED, Some(true))));
     };
+    if let Some(Ok(end)) = ended.launched.as_ref().and_then(|agent| agent.end.as_ref()) {
+        actions.agents.totals = Some(end.totals());
+    }
     let status = tell_end(&ended, print, observe);
     actions.agents.finish(&id, status);
     let stats = &mut actions.agents.stats;

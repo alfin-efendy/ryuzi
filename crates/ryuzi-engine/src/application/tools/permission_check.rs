@@ -264,7 +264,7 @@ fn unoffered_background(call: &ToolUse, judged: &Judgement) -> Option<String> {
 /// notebook_path and new_source must be strings, cell_id a string when given, cell_type 'code' or
 /// 'markdown', edit_mode 'replace', 'insert' or 'delete', and no other member is taken
 /// (fixtures/authorization/notebook-edit-more-print.json, expected.schema).
-fn notebook_edit(call: &ToolUse) -> Option<notebook::Edit<'_>> {
+pub(super) fn notebook_edit(call: &ToolUse) -> Option<notebook::Edit<'_>> {
     const MEMBERS: [&str; 5] = [
         "notebook_path",
         "cell_id",
@@ -1773,20 +1773,28 @@ impl<E: Effects> Actions<E> {
     }
 }
 
-/// Whether `content`, the result of a Write or an Edit (`tool`) that did not run, is the error of
-/// a refusal: an input check's, or a change that no longer applies. A deny rule's denial, which two
-/// rules mark as a check's error, a rejection and an interruption are not. A reopened Session tells
-/// them apart by this text alone.
-pub fn refused_change(tool: &str, content: &str) -> bool {
+/// How a call of `tool` that did not run was refused, by the text of its result alone, which is
+/// what the journal keeps: with the user's words, by a rule or a mode, two of whose texts are
+/// marked as an input check's, or by a check before those.
+pub fn refusal(tool: &str, content: &str) -> Report {
+    if content.starts_with(DECLINED) {
+        return Report::Declined;
+    }
     let denied = [Denial::Path, Denial::ReadRule]
         .iter()
         .any(|denial| denial_text(tool, denial) == content);
-    // A count of matches starts the text of [`many_matches`].
-    !denied
-        && (content.starts_with("<tool_use_error>")
-            || content == STALE
-            || content == NOT_APPLIED
-            || content.starts_with("Found "))
+    // Texts of checks that are not marked. A count of matches starts that of [`many_matches`].
+    let unmarked = match tool {
+        "Write" | "Edit" | "NotebookEdit" => {
+            content == STALE || content == NOT_APPLIED || content.starts_with("Found ")
+        }
+        "Read" | "Agent" => !content.starts_with("Permission to use "),
+        _ => content.starts_with("Task #") && content.ends_with(" not found"),
+    };
+    match !denied && (content.starts_with("<tool_use_error>") || unmarked) {
+        true => Report::Refused,
+        false => Report::Denied,
+    }
 }
 
 /// The text a denial gives the Model.
@@ -2579,5 +2587,33 @@ mod tests {
         ];
         let others: Vec<_> = others.into_iter().filter(allowed).collect();
         assert!(others.is_empty(), "{rule:?} allows {others:?}");
+    }
+
+    /// A reopened Session tells by the result's text alone how a call that did not run was refused:
+    /// two denials are marked as an input check's error, and some checks' errors are not marked.
+    #[test]
+    fn a_result_tells_how_its_call_was_refused() {
+        let told = |tool: &str, content: &str| match refusal(tool, content) {
+            Report::Refused => "refused",
+            Report::Denied => "denied",
+            Report::Declined => "declined",
+            other => panic!("{tool}: {other:?}"),
+        };
+        for tool in ["Read", "Write", "Edit", "Bash", "WebFetch"] {
+            for denial in [Denial::Path, Denial::ReadRule, Denial::DontAsk] {
+                let text = denial_text(tool, &denial);
+                assert_eq!(told(tool, &text), "denied", "{text}");
+            }
+            let check = "<tool_use_error>InputValidationError: x</tool_use_error>";
+            assert_eq!(told(tool, check), "refused");
+        }
+        for tool in ["Write", "Edit", "NotebookEdit"] {
+            assert_eq!(told(tool, STALE), "refused");
+            assert_eq!(told(tool, NOT_APPLIED), "refused");
+        }
+        assert_eq!(told("Read", MISSING_FILE), "refused");
+        assert_eq!(told("TaskUpdate", "Task #7 not found"), "refused");
+        assert_eq!(told("Bash", STALE), "denied");
+        assert_eq!(told("AskUserQuestion", DECLINED), "declined");
     }
 }

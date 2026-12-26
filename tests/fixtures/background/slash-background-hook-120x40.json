@@ -1,0 +1,391 @@
+{
+ "case": "slash-background-hook-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "t-load-flakes/slash-background-hook-120x40",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+ "conditions": [
+  "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5; driver/t_load_flakes_hook.py on the harness, one case at a time, each run once.",
+  "Each case is a fresh run directory: its own home, profile, AppData, temporary directory and workspace {ws}, the workspace trusted and onboarding done. The mock Provider on loopback answers claude-opus-5-5 from a queue and every other Model with 'ok'.",
+  "Every launch is a ConPTY of 120x40 with --session-id and --model claude-opus-5-5. Typed text is one write; a snapshot follows a pause.",
+  "The profile's settings hold one UserPromptSubmit command hook, given as `hook` of each scenario."
+ ],
+ "comparatorEnvironment": {
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+  "WT_SESSION": "{dummyGuid}",
+  "HOME": "{home}",
+  "USERPROFILE": "{home}",
+  "APPDATA": "{home}\\AppData\\Roaming",
+  "LOCALAPPDATA": "{home}\\AppData\\Local",
+  "TEMP": "{temp}",
+  "TMP": "{temp}",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+  "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "NO_COLOR": "1",
+  "GIT_ALLOW_PROTOCOL": "file",
+  "GIT_TERMINAL_PROMPT": "0",
+  "GIT_SSH_COMMAND": "{sshStub}"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--session-id",
+  "{id}",
+  "--model",
+  "claude-opus-5-5"
+ ],
+ "stdinUtf8": null,
+ "summary": "/background while a UserPromptSubmit hook still looks at the prompt. It never waits for the hook. With no prompt before this one it says on the notice row that there is nothing to background, and the Turn goes on. Later in a conversation it hands the Session over at once: the prompt is in neither journal and is not sent, and the background Session waits for a prompt.",
+ "normalizations": [
+  "A row not listed is blank. {short} is the background Session's short id (8 hex characters, new at each handoff), {S} its Session id, {clock} a time of day, {done} a turn's completion row, {spinner} a spinner row, {pid} a process id, {startedMs} a time in milliseconds, <run> the run directory.",
+  "{hookSpinner} is the spinner row while the hook runs."
+ ],
+ "scenarios": {
+  "firstPrompt": {
+   "note": "the hook of the Session's first prompt sleeps 12 s; /background about 8 s into it",
+   "hook": "echo ran >> hook-runs.txt; sleep 12; echo HOOK-CONTEXT",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "aaaaaaaa-0000-4000-8000-0000000000aa",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "Say hello.",
+      "Enter",
+      "/background",
+      "Enter"
+     ],
+     "exit": "terminated by the harness",
+     "note": "the notice was up from 12.3 s to 18.8 s of the capture and gone at 20.2 s, after the Turn's end",
+     "steps": [
+      {
+       "label": "hello-after1",
+       "buffer": "alternate",
+       "cursorRow": 34,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "34": "{hookSpinner}",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       }
+      },
+      {
+       "label": "bg-after1",
+       "buffer": "alternate",
+       "cursorRow": 34,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "34": "{hookSpinner}",
+        "35": "                                                                      Nothing to background yet. Send a message first.",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       }
+      },
+      {
+       "label": "bg-after2-idle",
+       "buffer": "alternate",
+       "cursorRow": 34,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "34": "{hookSpinner}",
+        "35": "                                                                      Nothing to background yet. Send a message first.",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       }
+      },
+      {
+       "label": "bg-after2",
+       "buffer": "alternate",
+       "cursorRow": 35,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● FIRST-DONE",
+        "14": "{done}",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+       }
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exit": 0,
+     "note": "no Session",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 1,
+       "rows": {
+        "0": "[]"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "aaaaaaaa-0000-4000-8000-0000000000aa",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        "FIRST-DONE"
+       ]
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "messages": [
+      "Say hello."
+     ]
+    }
+   ],
+   "hookRuns": 1
+  },
+  "laterPrompt": {
+   "note": "the hook passes the first prompt at once and sleeps 40 s for the second; /background about 7 s into it",
+   "hook": "echo ran >> hook-runs.txt; sleep $(test -e first && echo 40 || { touch first; echo 0; }); echo HOOK-CONTEXT",
+   "launches": [
+    {
+     "n": 1,
+     "argv": [
+      "--session-id",
+      "bbbbbbbb-0000-4000-8000-0000000000bb",
+      "--model",
+      "claude-opus-5-5"
+     ],
+     "input": [
+      "Say hello.",
+      "Enter",
+      "Say it again.",
+      "Enter",
+      "/background",
+      "Enter"
+     ],
+     "exit": 0,
+     "note": "the shell ended within 1.3 s",
+     "steps": [
+      {
+       "label": "again-after1",
+       "buffer": "alternate",
+       "cursorRow": 33,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● FIRST-DONE",
+        "14": "{done}",
+        "16": "❯ Say it again.",
+        "33": "{hookSpinner}",
+        "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+       }
+      },
+      {
+       "label": "bg-after1-idle",
+       "buffer": "alternate",
+       "cursorRow": 39,
+       "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ Say hello.",
+        "12": "● FIRST-DONE",
+        "14": "{done}",
+        "38": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "39": "  · Moving to the background…"
+       }
+      },
+      {
+       "label": "exit",
+       "buffer": "main",
+       "cursorRow": 5,
+       "rows": {
+        "0": "backgrounded · {short}",
+        "1": "  claude agents             list sessions",
+        "2": "  claude attach {short}    open in this terminal",
+        "3": "  claude logs {short}      show recent output",
+        "4": "  claude stop {short}      stop this session"
+       }
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "argv": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "input": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exit": 0,
+     "note": "the copy waits for a prompt",
+     "steps": [
+      {
+       "label": "out",
+       "buffer": "main",
+       "cursorRow": 13,
+       "rows": {
+        "0": "[",
+        "1": "  {",
+        "2": "    \"pid\": {pid},",
+        "3": "    \"id\": \"{short}\",",
+        "4": "    \"cwd\": \"<run>\\\\ws\",",
+        "5": "    \"kind\": \"background\",",
+        "6": "    \"startedAt\": {startedMs},",
+        "7": "    \"sessionId\": \"{S}\",",
+        "8": "    \"name\": \"Say hello.\",",
+        "9": "    \"status\": \"idle\",",
+        "10": "    \"state\": \"blocked\"",
+        "11": "  }",
+        "12": "]"
+       }
+      }
+     ]
+    }
+   ],
+   "journals": [
+    {
+     "session": "{S}",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        "FIRST-DONE"
+       ]
+      }
+     ]
+    },
+    {
+     "session": "bbbbbbbb-0000-4000-8000-0000000000bb",
+     "records": [
+      {
+       "type": "user",
+       "content": "Say hello."
+      },
+      {
+       "type": "assistant",
+       "content": [
+        "FIRST-DONE"
+       ]
+      },
+      {
+       "type": "continued-in",
+       "continuedInSessionId": "{S}"
+      }
+     ]
+    }
+   ],
+   "requests": [
+    {
+     "messages": [
+      "Say hello."
+     ]
+    }
+   ],
+   "hookRuns": 2,
+   "job": {
+    "state": "working",
+    "tempo": "blocked",
+    "detail": "FIRST-DONE",
+    "needs": "send a prompt to start",
+    "intent": "Say hello.",
+    "respawnFlags": [
+     "--reply-on-resume",
+     "--permission-mode",
+     "auto",
+     "--model",
+     "claude-opus-5-5"
+    ]
+   }
+  }
+ }
+}

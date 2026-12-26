@@ -77,9 +77,9 @@ pub(super) fn message_entry(content: &str) -> Entry {
     }
 }
 
-/// The rows a prompt the journal kept shows when it brought another Session's message or idle
-/// notice, or a sub-agent's messages: the message's row, none for a notice; None for any other
-/// prompt.
+/// The rows of the message `text`, as the Model is sent it, when it comes and in a reopened
+/// Session: one of another Session's message, one of each of a sub-agent's messages and none of an
+/// idle notice. None for any other text.
 pub(super) fn replayed(text: &str) -> Option<Vec<Entry>> {
     if text.starts_with(cross_session::NOTICE) {
         return Some(Vec::new());
@@ -92,7 +92,7 @@ pub(super) fn replayed(text: &str) -> Option<Vec<Entry>> {
 }
 
 /// The row of the message `body` of this conversation's sub-agent `from`.
-pub(super) fn agent_entry(from: &str, body: &str) -> Entry {
+fn agent_entry(from: &str, body: &str) -> Entry {
     Entry::AgentMessage {
         name: web_permission_text(from, false).into_owned(),
         body: legible(body),

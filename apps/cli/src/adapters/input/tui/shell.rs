@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
 
+use super::background_exit::Asked;
 use super::boot::{count_offer, Boot};
 use super::building::{shown_folder, Housekeeping};
 use super::cancellation::{Action, Cancellation, Dismiss};
@@ -137,6 +138,8 @@ pub(super) struct Shell<'a> {
     /// seconds to show when every key asked.
     pub(super) read_size: Option<(usize, usize)>,
     pub(super) list_start: Option<usize>,
+    /// The pointer over the options of an open prompt or dialog.
+    pub(super) pointer: super::option_hover::Pointer,
     pub(super) boot: &'a mut Boot,
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
@@ -292,6 +295,7 @@ pub(super) struct Shown {
     pub(super) panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
+    mark: Option<super::option_hover::Mark>,
     detailed: bool,
     show_all: bool,
     scroll: usize,
@@ -387,6 +391,7 @@ impl Shell<'_> {
             self.cancellation = Cancellation::default();
         }
         self.conversation.forget_dialog();
+        self.follow_options(width, height);
         // The detailed transcript and back closes what clicks opened
         // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
         if detailed != self.conversation.detailed() {
@@ -438,7 +443,7 @@ impl Shell<'_> {
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
             let after_prompt = before_prompt.is_none().then_some(read);
-            match self.mouse(mouse, after_prompt, now, width, height) {
+            match self.mouse(mouse, read, after_prompt, now, width, height) {
                 Some(entered) => {
                     self.composer.cancel_chord();
                     input = entered;
@@ -451,7 +456,9 @@ impl Shell<'_> {
             return Vec::new();
         }
         let panel = self.export.is_some() || self.conversation.panel_open();
-        if input == Input::Key(Key::CtrlC) && self.conversation.powerup_open() {
+        if input == Input::Key(Key::CtrlC)
+            && (self.conversation.powerup_open() || self.conversation.moves_out())
+        {
             return Vec::new();
         }
         if input == Input::Key(Key::CtrlC)
@@ -478,7 +485,7 @@ impl Shell<'_> {
             // (fixtures/background/second-interrupt-120x40.json).
             let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
             if self.composer.interrupt(read, modal) {
-                if self.conversation.ask_background_exit() {
+                if self.ask_exit(None) {
                     return Vec::new();
                 }
                 return vec![Effect::Exit];
@@ -619,6 +626,10 @@ impl Shell<'_> {
                     .finish_model_pick(&mut self.transcript, &mut self.composer);
                 if self.conversation.exit_confirmed() {
                     return vec![Effect::Exit];
+                }
+                if self.conversation.move_chosen() {
+                    self.conversation.move_out(&self.session, &self.workspace);
+                    return Vec::new();
                 }
                 match self.conversation.offer_answer.take() {
                     Some(fullscreen_offer::Answer::Try) => return vec![Effect::TryFullscreen],
@@ -762,7 +773,7 @@ impl Shell<'_> {
                 self.conversation.command_at(self.queue.len());
             }
             match effect {
-                Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
+                Effect::Exit if ctrl_c && self.ask_exit(None) => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
@@ -939,6 +950,10 @@ impl Shell<'_> {
             && self.conversation.detailed()
         {
             focused.push(Context::Transcript);
+            // There Ctrl+B turns a page, and Ctrl+X Ctrl+B moves the running command.
+            if self.conversation.turn_running() {
+                focused.push(Context::Task);
+            }
         }
         if !self.composer.classic
             && (focused.contains(&Context::Chat) || focused.contains(&Context::Transcript))
@@ -1124,12 +1139,13 @@ impl Shell<'_> {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
-            // (fixtures/terminal/ctrlc-during-turn-120x40.json). Otherwise, also while a
-            // stopped Turn still winds down
-            // (fixtures/background/second-interrupt-120x40.json), and as the second press after
-            // one that armed the exit (a dialog's), the double press.
+            // (fixtures/terminal/ctrlc-during-turn-120x40.json). A compaction and a command of
+            // shell mode are stopped alike (fixtures/background/exit-dialog-kinds-120x40.json,
+            // compacting and shell-mode-ctrlc). Otherwise, also while a stopped Turn still winds
+            // down (fixtures/background/second-interrupt-120x40.json), and as the second press
+            // after one that armed the exit (a dialog's), the double press.
             "app:interrupt"
-                if self.conversation.turn_running()
+                if self.conversation.busy()
                     && !self.conversation.stopping()
                     && self.export.is_none()
                     && !self.conversation.modal()
@@ -1245,18 +1261,23 @@ impl Shell<'_> {
     }
 
     /// A plain click still belongs to the draft, a result, the jump pill or an option of an open
-    /// prompt or dialog, which takes none read before its frame (`after_prompt` is when a later
-    /// one was read).
+    /// prompt or dialog, which takes none read before its frame (`after_prompt` is `read`, when
+    /// the event was read, for a later one).
     /// Text selection spans the entire fullscreen frame, even under a dialog. Returns the input
     /// the event stands for: a paste, or the Enter that chooses a clicked option.
     fn mouse(
         &mut self,
         mouse: Mouse,
+        read: Instant,
         after_prompt: Option<Instant>,
         now: Instant,
         width: usize,
         height: usize,
     ) -> Option<Input> {
+        let cell = (mouse.row, mouse.column);
+        if mouse.action != MouseAction::Move {
+            self.pointer.other_report(cell);
+        }
         // The right button acts in both renderers and under both mouse variables, which only
         // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
         // mouse-off and clicks-off).
@@ -1272,8 +1293,11 @@ impl Shell<'_> {
             MouseAction::Press | MouseAction::Release => self.right_press = None,
             _ => {}
         }
+        // Without clicks a terminal reports no motion, and one that comes all the same still marks
+        // the option under it (fixtures/terminal/option-hover-120x40.json, theme-clicksoff).
+        let clicks = terminal::mouse_mode() != terminal::MouseMode::Scroll;
         if self.composer.classic
-            || terminal::mouse_mode() == terminal::MouseMode::Scroll
+            || !clicks && mouse.action != MouseAction::Move
             || width == 0
             || height == 0
         {
@@ -1283,7 +1307,11 @@ impl Shell<'_> {
         let view = frame.transcript_view(width, height)?;
         let target = frame.target(&view, width, height, mouse);
         if mouse.action == MouseAction::Move {
-            self.expanded.hover.update(target);
+            let row = frame.panel_row(mouse.row, height);
+            if clicks {
+                self.expanded.hover.update(target);
+            }
+            self.point_at(cell, row, read, (width, height));
             return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
@@ -1294,17 +1322,12 @@ impl Shell<'_> {
                 frame.link_at(&view, (width, height), at, &self.conversation)
             })
             .flatten();
-        // A list paged by the wheel or PageDown shows the whole list's rows from `list_start`.
-        let paged = self.list_start.and_then(|start| {
-            let rows = self.conversation.list_rows(width, self.composer.classic)?;
-            Some(start.min(rows.len().saturating_sub(height)))
-        });
         let option = (self.export.is_none())
             .then(|| frame.panel_row(mouse.row, height))
             .flatten()
-            .map(|row| match paged {
-                Some(start) => (row + start, usize::MAX),
-                None => (row, height),
+            .map(|row| {
+                let (first, tall) = self.option_rows(width, height);
+                (row + first, tall)
             });
         let (_, skipped, shown) = &view;
         let cell = Cell {
@@ -1560,13 +1583,19 @@ impl Shell<'_> {
     /// Runs `/background`, typed as `line` with `prompt`.
     fn background(&mut self, line: String, prompt: &str) {
         self.begin_submission();
-        self.conversation.background(
+        let notice = self.conversation.background(
             line,
             prompt,
             &self.session,
             &self.workspace,
             &mut self.transcript,
         );
+        if let Some(notice) = notice {
+            // Recorded up for more than 6.5 s, and gone by the Turn's end 8.4 s after the command.
+            let period = std::time::Duration::from_secs(8);
+            self.composer
+                .post_key_notice(notice, Instant::now(), period);
+        }
     }
 
     /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
@@ -2341,15 +2370,57 @@ impl Shell<'_> {
         }
     }
 
-    /// The ending when the person leaves, `typed` being the line of the command that said so. The
-    /// Session's worktree goes with it, or stays: there is no ending while the shell asks which
-    /// (fixtures/background/worktree-shell-120x40.json). A background Session leaves its worktree
-    /// to its job.
+    /// Asks about the work that ends with the shell, `typed` being the line of the command that
+    /// ends it. Whether there is any to ask about.
+    fn ask_exit(&mut self, typed: Option<String>) -> bool {
+        let by_command = typed.is_some();
+        // Typed while something runs, the command leaves no line
+        // (exit-dialog-kinds-120x40.json, busy-slash-stay, compacting and classic-busy).
+        let line = typed.filter(|_| !self.conversation.busy());
+        let (asked, printed) = match (self.composer.classic, by_command) {
+            // The classic renderer prints the command above the question.
+            (true, _) => (Asked::Classic, line.clone()),
+            (_, true) => (Asked::ByCommand, None),
+            (_, false) => (Asked::ByKey, None),
+        };
+        let asks = self.conversation.ask_background_exit(asked, line);
+        let result = Vec::new();
+        let printed = printed.map(|line| Entry::Submitted { line, result });
+        self.transcript.extend(printed.filter(|_| asks));
+        asks
+    }
+
+    /// The ending once the service answered a handoff: under the block of the Session it holds or
+    /// as the agent view, or with the reason under the resume hint where the person had chosen to
+    /// exit (fixtures/background/exit-dialog-kinds-120x40.json, fail-daemon).
+    pub(super) fn handed_off(&self, answer: HandedOff, columns: usize) -> Ending {
+        match answer {
+            HandedOff::Block(block) => Ending {
+                block: Some(block),
+                ..quit(0)
+            },
+            HandedOff::View(short) => Ending {
+                agents: Some(short),
+                ..quit(0)
+            },
+            HandedOff::Failed(reason) => {
+                let mut ending = self.exit(columns);
+                ending.message.push(reason);
+                ending
+            }
+        }
+    }
+
+    /// The ending when the person leaves, `typed` being the line of the command that said so.
+    /// There is none while the shell asks about the work that ends with it, or what becomes of
+    /// the Session's worktree (fixtures/background/worktree-shell-120x40.json). A background
+    /// Session leaves its worktree to its job.
     pub(super) fn leave(&mut self, typed: Option<String>, columns: usize) -> Option<Ending> {
         let ending = self.exit(columns);
         let worktree = self.conversation.worktree();
         let Some(session) = worktree.filter(|_| !self.conversation.hosted) else {
-            return Some(ending);
+            let asks = !self.conversation.hosted && self.ask_exit(typed);
+            return (!asks).then_some(ending);
         };
         let parting = if self.conversation.worktree_exit_open() {
             // Ctrl+C twice at the question ends the shell without an answer: the worktree stays
@@ -2940,17 +3011,8 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
-            // The service holds the handed-over Session: the shell ends.
-            if let Some(handed) = self.departed(Instant::now()) {
-                let (block, agents) = match handed {
-                    HandedOff::Block(block) => (Some(block), None),
-                    HandedOff::View(short) => (None, Some(short)),
-                };
-                return Ok(Ending {
-                    block,
-                    agents,
-                    ..quit(0)
-                });
+            if let Some(answer) = self.departed(Instant::now()) {
+                return Ok(self.handed_off(answer, drawing.size()?.0));
             }
         }
     }
@@ -3178,6 +3240,17 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> (Shown, Frame<'_>) {
+        self.frame_at(message, width, height, Instant::now())
+    }
+
+    /// [`Self::frame`] as it is drawn at `now`.
+    pub(super) fn frame_at(
+        &self,
+        message: Option<&'static str>,
+        width: usize,
+        height: usize,
+        now: Instant,
+    ) -> (Shown, Frame<'_>) {
         let mut plan = None;
         let (panel, panel_cursor, panel_inverse) = match &self.export {
             Some(dialog) => {
@@ -3193,7 +3266,7 @@ impl Shell<'_> {
         };
         // The history search takes the place of the draft and its footer
         // (fixtures/terminal/composer-history-search-120x40.json).
-        let search = match (&panel, self.composer.search_rows(width, Instant::now())) {
+        let search = match (&panel, self.composer.search_rows(width, now)) {
             (None, Some((rows, cursor))) => Some((rows, cursor)),
             _ => None,
         };
@@ -3265,17 +3338,17 @@ impl Shell<'_> {
             && !self.conversation.detailed()
             && self.conversation.agent_view().is_none()
         {
-            true => self.conversation.live(Instant::now()),
+            true => self.conversation.live(now),
             false => None,
         };
         let mut group = if self.composer.classic {
             self.conversation
-                .classic_group(Instant::now(), width, self.transcript.last())
+                .classic_group(now, width, self.transcript.last())
         } else if live.is_some_and(|live| live.call == view::LiveCall::Other) {
             // The summary counts the call.
             None
         } else {
-            self.conversation.group(Instant::now(), width)
+            self.conversation.group(now, width, self.transcript.last())
         };
         let mut placeholder = self.conversation.placeholder();
         let mut queued = false;
@@ -3328,20 +3401,18 @@ impl Shell<'_> {
         let agent = self.conversation.agent_view();
         let mut agent_hint = None;
         let mut agent_head = None;
-        let mut spinner = self.conversation.spinner(Instant::now());
+        let mut spinner = self.conversation.spinner(now);
         let mut tip = self.conversation.tip();
         if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let name = self.conversation.viewed_name().unwrap_or(&child.kind);
                 let name = conversation::web_permission_text(name, false);
                 agent_hint = Some(format!("Message @{name}…"));
-                let rows = self.conversation.agent_spinner(Instant::now());
+                let rows = self.conversation.agent_spinner(now);
                 (spinner, tip) = rows.map_or((None, None), |(row, tip)| (Some(row), tip));
                 let detailed = self.conversation.detailed();
                 let verbose = detailed || self.verbose();
-                let running = self
-                    .conversation
-                    .agent_running(Instant::now(), width, verbose);
+                let running = self.conversation.agent_running(now, width, verbose);
                 let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
                 let entries = self.conversation.agent_entries(counted);
                 agent_head = self.conversation.teammate_head(width);
@@ -3448,11 +3519,12 @@ impl Shell<'_> {
             panel,
             panel_cursor,
             panel_inverse,
+            mark: None,
             detailed: self.conversation.detailed(),
             show_all: self.conversation.show_all,
             group,
             live,
-            shell: self.conversation.shell_seconds(Instant::now()),
+            shell: self.conversation.shell_seconds(now),
             colours: self.conversation.colours(),
             bar: self.conversation.session_color.clone(),
             plain_code: self.conversation.plain_code(),
@@ -3477,7 +3549,7 @@ impl Shell<'_> {
             };
             conversation::web_permission_text(&title, false).into_owned()
         });
-        let frame = Frame {
+        let mut frame = Frame {
             workspace: &self.shown,
             head: agent_head,
             message,
@@ -3506,6 +3578,7 @@ impl Shell<'_> {
             plan,
             panel_cursor: shown.panel_cursor,
             panel_inverse: shown.panel_inverse,
+            mark: None,
             detailed: shown.detailed,
             show_all: shown.show_all,
             focus,
@@ -3526,6 +3599,8 @@ impl Shell<'_> {
             hover: shown.hover,
             layout: Some(&self.expanded.layout),
         };
+        shown.mark = self.mark(&frame, width, height);
+        frame.mark.clone_from(&shown.mark);
         (shown, frame)
     }
 
@@ -3539,8 +3614,7 @@ impl Shell<'_> {
     /// that call's rows stand for until the group ends (fixtures/terminal/grouped-bash-120x40.json,
     /// m4-active). The classic renderer prints the group once it ended.
     fn drawn_entries(&self) -> usize {
-        let open =
-            self.conversation.folding() && matches!(self.transcript.last(), Some(Entry::Group(_)));
+        let open = self.conversation.folding(self.transcript.last());
         self.transcript.len() - usize::from(open)
     }
 
@@ -3681,7 +3755,10 @@ impl Shell<'_> {
                     terminal::write(&format!("\x1b7{links}\x1b8"))?;
                 }
                 // A menu, small screen or scroll position can hide the group's last row.
-                let hint = conversation::MOVE_HINT;
+                let hint = match self.conversation.detailed() {
+                    true => conversation::MOVE_CHORD_HINT,
+                    false => conversation::MOVE_HINT,
+                };
                 if shown
                     .group
                     .as_ref()
@@ -3730,7 +3807,7 @@ impl Shell<'_> {
                         matches!(entry, Entry::Group(members) if !grouped::silent(members))
                             && !frame.detailed
                             && self.conversation.turn_running()
-                            && !self.conversation.folding()
+                            && !self.conversation.folding(self.transcript.last())
                             && (switching || drawing.printed < self.transcript.len())
                     })
                     .map(|entry| {
@@ -3839,17 +3916,15 @@ impl Shell<'_> {
                     .as_ref()
                     .map_or("", |state| state.digits.as_str());
                 let extra = reader::Extra {
-                    call: self.conversation.reader_call(),
-                    digits,
-                    permission: numbered == Some(true),
-                    draft: (draft.text(), before),
-                    question: self.conversation.reader_question(),
-                    group: self.conversation.reader_group(
+                    live: self.conversation.reader_live(
                         Instant::now(),
                         width,
                         self.transcript.last(),
                     ),
-                    ran: self.conversation.reader_ran(),
+                    digits,
+                    permission: numbered == Some(true),
+                    draft: (draft.text(), before),
+                    question: self.conversation.reader_question(),
                 };
                 let rendering = Instant::now();
                 let (lines, caret) = reader::lines(&frame, &extra, width);

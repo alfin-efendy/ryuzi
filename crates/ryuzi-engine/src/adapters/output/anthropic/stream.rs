@@ -405,6 +405,7 @@ impl Stream {
                                 thinking: block.text.clone(),
                                 origin: None,
                                 signature: block.signature.clone(),
+                                took: None,
                             });
                             Block::Thinking {
                                 thinking: block.text,

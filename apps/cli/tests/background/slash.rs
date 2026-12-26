@@ -12,15 +12,20 @@ use super::attach::Bench;
 use super::*;
 use common::json::Json;
 use common::shell::{
-    self, checkpoint, keys, row, sleep, text, wait_exit, wait_for, Capture, Step, PRODUCT,
+    self, checkpoint, keys, row, sleep, text, wait_exit, wait_for, wait_gone, Capture, Step,
+    PRODUCT,
 };
 
 const OPEN: &str =
     include_str!("../../../../tests/fixtures/background/agent-view-open-120x40.json");
 const BACKGROUND: &str =
     include_str!("../../../../tests/fixtures/background/slash-background-120x40.json");
+const HOOK: &str =
+    include_str!("../../../../tests/fixtures/background/slash-background-hook-120x40.json");
 const STOP: &str = include_str!("../../../../tests/fixtures/background/slash-stop-120x40.json");
 const DAEMON: &str = include_str!("../../../../tests/fixtures/background/slash-daemon-120x40.json");
+const EXIT: &str =
+    include_str!("../../../../tests/fixtures/background/exit-dialog-kinds-120x40.json");
 
 const SIZE: (usize, usize) = (120, 40);
 
@@ -89,13 +94,49 @@ fn slash(label: &str, line: &str) -> [Step; 2] {
     ]
 }
 
+/// Waits until the shell shows that its Turn runs. The shell shows it before it sends the Turn's
+/// request, which [`handed_over_once_asked`] waits for after this step.
+fn running() -> Step {
+    checkpoint(wait_for("running", "esc to interrupt"))
+}
+
+/// [`handed_over`], the steps after [`running`] written only once the mock has the shell's request.
+fn handed_over_once_asked(
+    bench: &Bench,
+    args: &[&str],
+    steps: Vec<Step>,
+    mut check: impl FnMut(),
+) -> (Capture, Owned) {
+    handed_over_at(bench, args, steps, |label| match label {
+        "running" => wait_for_value(Duration::from_secs(60), "the shell's request", || {
+            (main_requests_of(bench) == 1).then_some(())
+        }),
+        "check" => check(),
+        _ => {}
+    })
+}
+
 /// Runs the shell with `args` through `steps`, which end it, then `check` while the pseudo
 /// console, and with it a service the shell started, still lives.
 fn handed_over(
     bench: &Bench,
     args: &[&str],
-    mut steps: Vec<Step>,
+    steps: Vec<Step>,
     mut check: impl FnMut(),
+) -> (Capture, Owned) {
+    handed_over_at(bench, args, steps, |label| {
+        if label == "check" {
+            check();
+        }
+    })
+}
+
+/// [`handed_over`], which gives `at` the label of each step taken, the last one `check`.
+fn handed_over_at(
+    bench: &Bench,
+    args: &[&str],
+    mut steps: Vec<Step>,
+    mut at: impl FnMut(&str),
 ) -> (Capture, Owned) {
     steps.push(wait_exit("gone"));
     steps.push(checkpoint(sleep("check", 10)));
@@ -111,11 +152,13 @@ fn handed_over(
         &steps,
         &bench.extra(),
         |record| {
-            if record["label"].str() == "check" {
-                owned.record();
-                check();
-                owned.record();
+            let label = record["label"].str();
+            if label != "check" {
+                return at(label);
             }
+            owned.record();
+            at(label);
+            owned.record();
         },
     );
     (capture, owned)
@@ -385,11 +428,11 @@ fn background_while_a_turn_runs_asks_again_in_the_background() {
         ready(),
         text("hello-type", "Say hello."),
         keys("hello-enter", &["Enter"]),
-        wait_for("running", "esc to interrupt"),
+        running(),
     ];
     steps.extend(slash("bg", "/background"));
     let mut seen = None;
-    let (capture, owned) = handed_over(&bench, &[], steps, || {
+    let (capture, owned) = handed_over_once_asked(&bench, &[], steps, || {
         let session = wait_for_value(Duration::from_secs(60), "the background request", || {
             (main_requests(&bench.mock).len() == 2).then_some(())?;
             let entries = listed(&bench, &["agents", "--json", "--all"]);
@@ -543,6 +586,236 @@ fn a_service_that_does_not_start_leaves_the_session_in_the_terminal() {
         panic!("one journal: {journals:?}")
     };
     assert!(journal.contains("STILL-HERE"), "{journal}");
+}
+
+/// The screen `label` of `case` in exit-dialog-kinds-120x40.json, by row.
+pub(super) fn exit_rows(case: &str, label: &str) -> Vec<(usize, String)> {
+    let fixture: Value = serde_json::from_str(EXIT).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let case = cases.iter().find(|c| c["name"] == case).unwrap();
+    let screens = case["screens"].as_array().unwrap();
+    let screen = screens.iter().find(|s| s["label"] == label).unwrap();
+    let rows = screen["rows"].as_array().unwrap().iter();
+    rows.map(|row| (row[0].as_u64().unwrap() as usize, ryuzi(&row[1])))
+        .collect()
+}
+
+/// A Bench whose Model starts a background command and makes a job of every seven minutes, as
+/// the recording's move-mix and move-cron do, and the steps up to the question at exit `asked`
+/// how the steps do, with the focus on its second choice.
+fn leaving_work(asked: Vec<Step>) -> (Bench, Vec<Step>) {
+    let calls = [
+        (
+            "Bash",
+            json!({"command": "sleep 300", "description": "Held shell",
+                "run_in_background": true}),
+        ),
+        (
+            "CronCreate",
+            json!({"cron": "*/7 * * * *", "prompt": "Say the tick word."}),
+        ),
+    ];
+    let bench = Bench::with(move |_, folder| {
+        let mut args = ["--target-model", MAIN_MODEL, "--reply", "ok"]
+            .map(str::to_owned)
+            .to_vec();
+        let mut scripts: Vec<String> = (calls.iter().enumerate())
+            .map(|(n, (tool, input))| {
+                let (message, call) = (format!("msg_call_{n}"), format!("toolu_exit_{n}"));
+                common::mock::tool_use_script(&message, &call, tool, &input.to_string())
+            })
+            .collect();
+        scripts.push(common::mock::text_script("msg_started", "STARTED-DONE"));
+        for (index, script) in scripts.iter().enumerate() {
+            let path = folder.join(format!("reply-{index}.sse"));
+            fs::write(&path, script).unwrap();
+            args.push("--queue-events".to_owned());
+            args.push(path.to_str().unwrap().to_owned());
+        }
+        args
+    });
+    let mut steps = vec![ready()];
+    steps.extend(turn("run", "Run it.", "STARTED-DONE"));
+    steps.push(wait_for("shown", "1 shell"));
+    steps.extend(asked);
+    steps.push(wait_for("dialog", "3. Stay"));
+    steps.push(keys("down", &["Down"]));
+    steps.push(wait_for("focus", "❯ 2. Move to background and exit"));
+    steps.push(keys("choose", &["Enter"]));
+    (bench, steps)
+}
+
+const ALLOWED: [&str; 3] = ["--allowedTools", "Bash", "CronCreate"];
+
+/// f12-background-and-delegated-work/86, AC2 and AC4 (exit-dialog-kinds-120x40.json, move-mix):
+/// Ctrl+C twice over a background command and a job asks, and its second choice prints the block
+/// and what could not go along, ends the shell and leaves the Session with the service.
+#[test]
+fn the_exit_question_moves_the_session_to_the_background() {
+    let ask = shell::keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100);
+    let (bench, steps) = leaving_work(vec![ask]);
+    let mut seen = None;
+    let (capture, owned) = handed_over(&bench, &ALLOWED, steps, || {
+        let entry = idle_or_working(&bench);
+        let session = entry["sessionId"].as_str().unwrap().to_owned();
+        let fork = journal_with(&bench, &session, "STARTED-DONE");
+        seen = Some((entry, fork));
+    });
+    let focus = capture.screen("focus");
+    for (at, want) in [
+        (28, "─".repeat(120)),
+        (32, "  shell · Held shell".into()),
+        (
+            33,
+            "  scheduled task · every 7 minutes · Say the tick word.".into(),
+        ),
+    ] {
+        assert_eq!(row(focus, at), want);
+    }
+    for (at, want) in exit_rows("move-mix", "move-focus") {
+        if at >= 35 {
+            assert_eq!(row(focus, at), want);
+        }
+    }
+    let gone = capture.screen("gone");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(gone["buffer"].str(), "main");
+    let short = short_on(gone);
+    for (at, want) in block("ryuzi", &short, None).lines().enumerate() {
+        assert_eq!(row(gone, at), want);
+    }
+    let recorded = exit_rows("move-mix", "move-exit");
+    let last = recorded.last().unwrap();
+    assert_eq!(last.0, 5);
+    // The recorded shell's command and job go along; Ryuzi's end with it, as the Monitor does.
+    let stopped = last.1.replace("1 monitor", "1 shell, 1 scheduled task");
+    let stopped = stopped.replace(" was ", " were ");
+    assert_eq!(row(gone, last.0), stopped);
+
+    let (entry, fork) = seen.expect("the check ran");
+    assert_eq!(entry["id"], short.as_str());
+    assert_eq!(entry["name"], "Run it.");
+    assert!(fork.contains("Run it."), "{fork}");
+    owned.end();
+}
+
+/// The steps that move a command of shell mode to the background before any prompt.
+fn shell_command_moved() -> Vec<Step> {
+    vec![
+        ready(),
+        text("bang", "!"),
+        text("command", "sleep 300"),
+        keys("command-enter", &["Enter"]),
+        wait_for("running", "Running… ("),
+        keys("move", &["Ctrl+B"]),
+        wait_for("moved", "1 shell · "),
+    ]
+}
+
+/// exit-dialog-kinds-120x40.json, no-prompt: a command of shell mode moved to the background is
+/// enough to offer the move, and the background Session's copy holds it.
+#[test]
+fn a_session_of_one_shell_command_can_be_moved() {
+    let bench = scripted(&[], &[]);
+    let mut steps = shell_command_moved();
+    steps.extend([
+        shell::keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for("asked", "2. Move to background and exit"),
+        keys("choose", &["2"]),
+    ]);
+    let mut seen = None;
+    let (capture, owned) = handed_over(&bench, &[], steps, || {
+        let entry = idle_session(&bench);
+        let session = entry["sessionId"].as_str().unwrap();
+        seen = Some((journal_with(&bench, session, "<bash-input>"), entry.clone()));
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let (fork, entry) = seen.expect("the check ran");
+    assert_eq!(entry["id"], short_on(capture.screen("gone")).as_str());
+    assert!(
+        fork.contains("<bash-input>sleep 300</bash-input>"),
+        "{fork}"
+    );
+    owned.end();
+}
+
+/// exit-dialog-kinds-120x40.json, hook-first-move: the move waits for no hook. The first prompt,
+/// which a hook still looks at, is in no journal and nobody sends it. The copy holds the command
+/// of shell mode before it, and the background Session asks about that.
+#[test]
+fn a_first_prompt_its_hook_looks_at_is_left_behind_at_exit() {
+    let bench = scripted(&["BACKGROUND-DONE"], &[]);
+    let hook = "touch held; until test -e go; do sleep 0.1; done";
+    let hooks = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
+        {"type": "command", "command": hook}
+    ]}]}});
+    bench.term.write_settings(&hooks.to_string());
+    let mut steps = shell_command_moved();
+    steps.push(text("held-type", "HELD_PROMPT"));
+    steps.push(keys("held-enter", &["Enter"]));
+    steps.push(checkpoint(wait_for("held", "esc to interrupt")));
+    steps.extend(slash("ask", "/exit"));
+    steps.push(wait_for("asked", "2. Move to background and exit"));
+    steps.push(keys("choose", &["2"]));
+    let mut seen = None;
+    let (capture, owned) = handed_over_at(&bench, &[], steps, |label| match label {
+        "held" => wait_for_value(Duration::from_secs(60), "the hook", || {
+            bench.workspace.join("held").exists().then_some(())
+        }),
+        "check" => {
+            let entry = idle_or_working(&bench);
+            let session = entry["sessionId"].as_str().unwrap().to_owned();
+            let copy = journal_with(&bench, &session, "BACKGROUND-DONE");
+            seen = Some((copy, other_journals(&bench, &session)));
+        }
+        _ => {}
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let (copy, others) = seen.expect("the check ran");
+    let [original] = &others[..] else {
+        panic!("one journal besides the copy: {others:?}")
+    };
+    for journal in [&copy, original] {
+        assert!(
+            journal.contains("<bash-input>sleep 300</bash-input>"),
+            "{journal}"
+        );
+        assert!(!journal.contains("HELD_PROMPT"), "{journal}");
+    }
+    assert_eq!(main_requests_of(&bench), 1);
+    owned.end();
+}
+
+/// f12-background-and-delegated-work/86, AC4 (exit-dialog-kinds-120x40.json, fail-daemon): when
+/// no service takes the Session the shell exits as asked, with the reason under the hint that
+/// resumes the Session. `/exit` asks as the keys do, under its own rule.
+#[test]
+fn an_exit_that_no_service_takes_says_how_to_resume() {
+    let (bench, mut steps) = leaving_work(slash("ask", "/exit").into());
+    steps.push(wait_exit("gone"));
+    let mut extra = bench.extra();
+    extra.push(("RYUZI_TEST_DAEMON_FAULT", "service".into()));
+    let capture = (bench.term).launch_with(&ALLOWED, &bench.workspace, SIZE, &steps, &extra);
+    let dialog = capture.screen("dialog");
+    assert_eq!(row(dialog, 28), "▔".repeat(120));
+    let gone = capture.screen("gone");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(gone["buffer"].str(), "main");
+    let recorded = exit_rows("fail-daemon", "move-exit");
+    assert_eq!(row(gone, 1), recorded[0].1);
+    let hint = row(gone, 2);
+    assert!(
+        hint.starts_with("ryuzi --allowedTools Bash CronCreate --resume "),
+        "{hint}"
+    );
+    assert_eq!(
+        row(gone, 3),
+        "Couldn't start the background service: it exited with status 1 before it answered."
+    );
+    assert!(shown(gone).iter().all(|row| !row.contains("backgrounded")));
+    assert!(!bench.term.profile.join("jobs").exists());
+    let session = hint.rsplit(' ').next().unwrap();
+    assert!(journal_with(&bench, session, "STARTED-DONE").contains("Run it."));
 }
 
 /// AC3 (slash-background-120x40.json, `idle` launches 2 to 4 and `attachedWithPrompt`):
@@ -838,13 +1111,14 @@ fn a_backgrounded_sessions_permission_mode_survives_a_stop_and_a_wake() {
         let answer = bench.control(json!({"op": "wake", "short": short, "cols": 120, "rows": 40}));
         assert_eq!(answer["ok"], true, "{answer}");
         let woken = wait_for_value(Duration::from_secs(60), "the woken screen", || {
-            Some(text_of(&bench.console(&short))).filter(|text| text.contains("HELLO-DONE"))
+            // The footer is drawn after the conversation above it.
+            Some(text_of(&bench.console(&short)))
+                .filter(|text| text.contains("HELLO-DONE") && text.contains("plan mode on"))
         });
         seen = Some((first, woken));
     });
     assert_eq!(capture.exit_code(), 0);
-    let (_, woken) = seen.expect("the check ran");
-    assert!(woken.contains("plan mode on"), "{woken}");
+    seen.expect("the check ran");
     owned.end();
 }
 
@@ -986,10 +1260,10 @@ fn a_handed_over_turn_keeps_its_hooks() {
         ready(),
         text("hello-type", "Say hello."),
         keys("hello-enter", &["Enter"]),
-        wait_for("running", "esc to interrupt"),
+        running(),
     ];
     steps.extend(slash("bg", "/background"));
-    let (capture, owned) = handed_over(&bench, &[], steps, || {
+    let (capture, owned) = handed_over_once_asked(&bench, &[], steps, || {
         let entry = idle_or_working(&bench);
         let session = entry["sessionId"].as_str().unwrap().to_owned();
         wait_for_value(Duration::from_secs(60), "the background reply", || {
@@ -1015,6 +1289,71 @@ fn a_handed_over_turn_keeps_its_hooks() {
         ran.split_whitespace().collect::<Vec<_>>(),
         ["prompt", "stop"]
     );
+    owned.end();
+}
+
+/// `/background` while a UserPromptSubmit hook still looks at the prompt never waits for the hook
+/// (slash-background-hook-120x40.json). With no prompt before this one there is nothing to
+/// background: the notice row says so and the Turn goes on. A later prompt is left behind: no
+/// journal holds it, nobody sends it, and the background Session waits for a prompt.
+#[test]
+fn background_leaves_a_prompt_behind_while_its_hook_looks_at_it() {
+    let bench = scripted(&["FIRST-DONE", "SECOND-DONE"], &[]);
+    let hook = "n=first; test -e first && n=second; touch $n;                 until test -e go-$n; do sleep 0.1; done; echo HOOK-CONTEXT";
+    let hooks = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
+        {"type": "command", "command": hook}
+    ]}]}});
+    bench.term.write_settings(&hooks.to_string());
+    let file = |name: &str| bench.workspace.join(name);
+    let nothing = recorded_rows(HOOK, "firstPrompt", 0, "bg-after1");
+    let nothing = recorded_row(&nothing, "        ");
+    let mut steps = vec![
+        ready(),
+        text("hello-type", "Say hello."),
+        keys("hello-enter", &["Enter"]),
+        checkpoint(wait_for("first", "esc to interrupt")),
+    ];
+    steps.extend(slash("early", "/background"));
+    steps.push(checkpoint(wait_for("nothing", &nothing)));
+    steps.push(wait_for("hello", "FIRST-DONE"));
+    steps.push(wait_gone("idle", "esc to interrupt"));
+    steps.push(text("again-type", "Say it again."));
+    steps.push(keys("again-enter", &["Enter"]));
+    steps.push(checkpoint(wait_for("second", "esc to interrupt")));
+    steps.extend(slash("bg", "/background"));
+    let mut seen = None;
+    let (capture, owned) = handed_over_at(&bench, &[], steps, |label| match label {
+        "first" | "second" => wait_for_value(Duration::from_secs(60), "the hook", || {
+            file(label).exists().then_some(())
+        }),
+        "nothing" => {
+            assert_eq!(main_requests_of(&bench), 0);
+            fs::write(file("go-first"), "").unwrap();
+        }
+        "check" => {
+            let entry = idle_session(&bench);
+            let session = entry["sessionId"].as_str().unwrap().to_owned();
+            let copy = journal_with(&bench, &session, "FIRST-DONE");
+            seen = Some((entry, copy, other_journals(&bench, &session)));
+        }
+        _ => {}
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let (entry, copy, others) = seen.expect("the check ran");
+    let listed = recorded_rows(HOOK, "laterPrompt", 1, "out");
+    for key in ["status", "state"] {
+        let recorded = recorded_row(&listed, &format!("    \"{key}\""));
+        let value = entry[key].as_str().unwrap();
+        assert!(recorded.contains(&format!("\"{value}\"")), "{key}: {entry}");
+    }
+    let [original] = &others[..] else {
+        panic!("one journal besides the copy: {others:?}")
+    };
+    for journal in [&copy, original] {
+        assert!(journal.contains("HOOK-CONTEXT"), "{journal}");
+        assert!(!journal.contains("Say it again."), "{journal}");
+    }
+    assert_eq!(main_requests_of(&bench), 1);
     owned.end();
 }
 

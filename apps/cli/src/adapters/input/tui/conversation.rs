@@ -5,6 +5,7 @@
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
+mod at_work;
 mod background;
 mod clicks;
 mod hand_over;
@@ -19,6 +20,7 @@ mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
+mod replay;
 mod resumed;
 mod running;
 mod spinner;
@@ -46,7 +48,7 @@ use super::connect::{self, accounts as account_panel};
 use super::departure::Departure;
 use super::draft::Draft;
 use super::effort_panel;
-use super::grouped;
+use super::grouped::{self, Folded};
 use super::hooks_panel;
 use super::keys::Key;
 use super::mcp_panel;
@@ -55,6 +57,7 @@ use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::{entry_rows, Dialog as PlanDialog, Entering};
 use super::plugin_panel;
 use super::question::Dialog;
+use super::reader;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::status::{self, Tab};
@@ -67,7 +70,8 @@ use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::catalog::{codex_account, go::Model as GoModel, Effort};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
-use crate::adapters::output::settings::{transcript::Preferences, ModelEdit};
+use crate::adapters::output::settings::transcript::{Preferences, ViewMode};
+use crate::adapters::output::settings::ModelEdit;
 use crate::adapters::output::{enrollment, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
@@ -96,18 +100,22 @@ use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
+use at_work::{AtWork, Whose, Working};
 use panels::{status_account_kind, PanelHost};
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
     preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT,
 };
 pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT};
-pub(super) use running::MOVE_HINT;
+#[cfg(test)]
+pub(super) use replay::preview;
+pub(super) use replay::previewed;
+use replay::{last_compaction, transcript, Of, Source as Replayed};
 use running::{
-    call_error, message_rows, no_such_task, resend_may_cure, search_error, single_bash,
-    tool_marker, worked_row, Call, CallContext, McpTool, McpTools, Phase, Progress, Running, Stop,
-    Thinking, Wait, INTERRUPTION, STILL_RUNNING,
+    leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, INTERRUPTION, STILL_RUNNING,
 };
+pub(super) use running::{MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +128,9 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
-pub(super) use hand_over::HandedOff;
+#[cfg(test)]
+pub(super) use hand_over::Held;
+pub(super) use hand_over::{HandedOff, Service};
 pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
@@ -178,44 +188,6 @@ pub(super) fn spinner_frame(elapsed: Duration, reduced_motion: bool) -> char {
     SPINNER[frame]
 }
 
-/// A spinner row: the glyph and `verb`, then in brackets the elapsed time, the token `count`
-/// where there is one, and `note`. With neither, the time shows once it is past [`TIMER`].
-fn spinner_row(
-    glyph: char,
-    verb: &str,
-    elapsed: Duration,
-    count: Option<String>,
-    note: &str,
-) -> String {
-    let mut row = format!("{glyph} {verb}…");
-    if let Some(count) = count {
-        row.push_str(&format!(" ({} · {count}{note})", duration(elapsed)));
-    } else if !note.is_empty() || elapsed > TIMER {
-        row.push_str(&format!(" ({}{note})", duration(elapsed)));
-    }
-    row
-}
-
-/// What a spinner row says of the Model's thinking: words that change as it goes on, then how
-/// long it took in whole seconds (fixtures/terminal/spinner-token-count-120x40.json).
-fn thinking_note(note: Option<Note>) -> String {
-    let words = match note {
-        None => return String::new(),
-        Some(Note::Thought(took)) => {
-            let seconds = (took.as_millis() + 500) / 1_000;
-            return format!(" · thought for {}s", seconds.max(1));
-        }
-        Some(Note::Thinks(so_far)) => match so_far.as_secs() {
-            0..10 => "thinking",
-            10..20 => "still thinking",
-            20..30 => "thinking more",
-            30..45 => "thinking some more",
-            _ => "deep in thought",
-        },
-    };
-    format!(" · {words}")
-}
-
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
 /// and two spaces every [`BLINK`], or held at '● ' when `still`.
 fn bullet(shown: Duration, still: bool) -> &'static str {
@@ -253,10 +225,10 @@ pub struct Conversation {
     /// The Left key that waits for the Session's work to end.
     pub(super) departure: Option<Departure>,
     /// Asks the background service for a Session, which the tests answer themselves.
-    pub(super) service: hand_over::Service,
+    pub(super) service: Service,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
-    /// The launch options a Session handed over with `/background` takes.
+    /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
@@ -372,6 +344,8 @@ pub struct Conversation {
     agents: background::Agents,
     /// The workflow runs shown (F12 R66).
     workflows: workflows::Workflows,
+    /// The background tasks that run, also while a Turn holds the Actions.
+    board: tools::board::Board,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
     /// As `footer_shells`, the MCP calls moved to the background.
@@ -444,477 +418,6 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
     }
 }
 
-/// The record of the last compaction in `records`, by command or automatic.
-fn last_compaction(records: &[Record]) -> Option<usize> {
-    let summary = |record: &Record| matches!(record, Record::Message(Message::Summary(_)));
-    records.iter().rposition(summary)
-}
-
-/// Whether `records` end with the results of a round of calls, whose Turn goes on: a compaction
-/// there draws nothing in the fullscreen renderer, and the group its reads are in goes on
-/// (fixtures/context/compact-reopen-edges-120x40.json, fullscreen-rounds).
-fn ends_a_round(records: &[Record]) -> bool {
-    let Some(Record::Message(Message::UserBlocks(blocks))) = records.last() else {
-        return false;
-    };
-    blocks.iter().any(|b| matches!(b, Content::ToolResult(_)))
-        && !(blocks.iter()).any(|b| matches!(b, Content::Text(text) if text == USER_INTERRUPT))
-}
-
-/// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
-/// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
-/// denied or refused call; a call the user interrupted, or whose result the journal never got,
-/// with 'No result recorded for 1 call', its command and the interruption; and each finished
-/// Turn's completion row (fixtures/sessions/killed-action-continue-120x40.json,
-/// esc-interrupt-resume-120x40.json, resume-picker-and-continue-120x40.json). What the Session
-/// owed and wrote later, such as 'No response requested.', is not shown. A call's file is shown as
-/// `places` show it. With `classic`, the transcript starts at the last compaction, as the classic
-/// renderer's screen does after one (fixtures/context/compact-resume-120x40.json).
-fn transcript(
-    records: &[Record],
-    places: Option<&Places>,
-    mcp: &McpTools,
-    recorder: &Recorder,
-    points: &mut Vec<Point>,
-    classic: bool,
-    agent: Option<subagent_view::Run<'_>>,
-) -> Vec<Entry> {
-    let starts_at = last_compaction(records).filter(|_| classic);
-    let mut entries = Vec::new();
-    let mut calls = Vec::new();
-    let unrecorded = |calls: &mut Vec<Call>, entries: &mut Vec<Entry>| {
-        for call in calls.drain(..) {
-            entries.push(if call.tool == tools::plan::ENTER.name {
-                entry_rows(Entering::Interrupted)
-            } else {
-                Entry::Rows(call.stopped("No result recorded for 1 call"))
-            });
-        }
-    };
-    let mut checkpoints = recorder
-        .checkpoints()
-        .iter()
-        .copied()
-        .enumerate()
-        .peekable();
-    let mut turn = None;
-    // The last checkpoint, a point or not: the changes since then are kept under it.
-    let mut last = None;
-    for (at, record) in records.iter().enumerate() {
-        if let Record::Prompt { model, .. } = record {
-            turn = Some((entries.len(), super::resume::model_id(model)));
-        }
-        let checkpoint = checkpoints.next_if(|&(_, position)| position == at);
-        last = checkpoint.map(|(index, _)| index).or(last);
-        // /compact checkpoints its summary immediately before the command. The summary of an
-        // automatic compaction is no point: the prompt after it has its own.
-        let command = match (record, records.get(at + 1)) {
-            (Record::Message(Message::Summary(_)), Some(next @ Record::Command { line, .. })) => {
-                (line.split_whitespace().next() == Some("/compact")).then_some(next)
-            }
-            _ => None,
-        };
-        if let Record::Message(Message::Summary(summary)) = record {
-            if starts_at == Some(at) {
-                let history = journal::history(&records[..at]);
-                let command = command.and(last);
-                let end = entries.len();
-                let start = super::rewind::replace_compacted(
-                    &mut entries,
-                    points,
-                    compacted_entry(recorder.transcript_path(), places, command),
-                    summary.clone(),
-                    journal::shown_reply(&history),
-                    end,
-                );
-                // The Turn that a compaction between its rounds belongs to goes on.
-                if let Some((from, _)) = &mut turn {
-                    *from = (*from).max(start) - start + super::rewind::COMPACTED_HEAD;
-                }
-            } else if agent.is_some() || !ends_a_round(&records[..at]) {
-                entries.push(Entry::Summary(summary.clone()));
-            }
-        }
-        if let Some((index, _)) = checkpoint {
-            let line = match command.unwrap_or(record) {
-                Record::Prompt {
-                    message: Message::User(line) | Message::ExpandedPrompt { line, .. },
-                    ..
-                }
-                | Record::Command { line, .. } => Some(line.clone()),
-                Record::Prompt {
-                    message: Message::UserBlocks(blocks),
-                    ..
-                } => {
-                    let line: String = blocks
-                        .iter()
-                        .filter_map(|block| match block {
-                            Content::Text(text) if text != USER_INTERRUPT => Some(text.as_str()),
-                            _ => None,
-                        })
-                        .collect();
-                    (!line.is_empty()).then_some(line)
-                }
-                _ => None,
-            };
-            if let Some(line) = line {
-                points.push(Point {
-                    line,
-                    sent: Instant::now(),
-                    history: None,
-                    transcript: entries.len(),
-                    index,
-                });
-            }
-        }
-        match record {
-            Record::RewindSummary(boundary) => super::rewind::show_summary(
-                &mut entries,
-                points,
-                boundary,
-                recorder.checkpoints(),
-                recorder.transcript_path().as_deref(),
-                places.and_then(|p| p.home.as_deref()),
-            ),
-            Record::Message(
-                Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
-            )
-            | Record::Prompt {
-                message: Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
-                ..
-            } => {
-                unrecorded(&mut calls, &mut entries);
-                if agent.as_ref().is_some_and(|run| run.mate) {
-                    entries.extend(teammates::received(prompt));
-                    continue;
-                }
-                // The note on missed jobs, which no row showed.
-                if crate::domain::cron::is_missed_note(prompt) {
-                    continue;
-                }
-                // What a team sent the lead shows as its rows did when it came.
-                if let Some(shown) = teammates::mail_entries(prompt) {
-                    entries.extend(shown);
-                    continue;
-                }
-                // The two marks are at the start of the text and exclude each other: another
-                // Session's message is framed, so one that quotes a run's notice stays a message.
-                if let Some(entry) = peers::replayed(prompt) {
-                    entries.extend(entry);
-                    continue;
-                }
-                // A command's record holds its expansion beside its line, a prompt's only itself.
-                let typed = matches!(
-                    record,
-                    Record::Message(Message::User(_))
-                        | Record::Prompt {
-                            message: Message::User(_),
-                            ..
-                        }
-                );
-                entries.push(told_row(prompt).unwrap_or_else(|| {
-                    let line = prompt.clone();
-                    match typed {
-                        true => Entry::prompt(line, Vec::new()),
-                        false => Entry::Submitted {
-                            line,
-                            result: Vec::new(),
-                        },
-                    }
-                }));
-            }
-            Record::Prompt {
-                message: Message::UserBlocks(blocks),
-                ..
-            } => {
-                unrecorded(&mut calls, &mut entries);
-                for (i, block) in blocks.iter().enumerate() {
-                    if let Content::Text(text) = block {
-                        if let Some(entry) = peers::replayed(text) {
-                            entries.extend(entry);
-                        } else if let Some(row) = told_row(text) {
-                            // Ends told together are a block each.
-                            entries.push(row);
-                        } else if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
-                            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
-                        } else {
-                            let line = if i + 1 < blocks.len() {
-                                text.strip_suffix('\n').unwrap_or(text)
-                            } else {
-                                text
-                            };
-                            entries.push(Entry::prompt(line.into(), Vec::new()));
-                        }
-                    }
-                }
-            }
-            Record::Message(Message::Assistant(text)) if !is_blank(text) => {
-                entries.push(Entry::reply(text.clone()));
-            }
-            Record::Message(Message::AssistantBlocks(blocks)) => {
-                for block in blocks {
-                    match block {
-                        Content::Text(text) if !is_blank(text) => {
-                            entries.push(Entry::reply(text.clone()));
-                        }
-                        Content::ToolUse(call) => {
-                            let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
-                            shown.describe(call, places);
-                            shown.phase = Phase::Running;
-                            let kept = agent.as_ref().and_then(|run| run.changes.get(&call.id));
-                            shown.change = kept
-                                .cloned()
-                                .or_else(|| recorder.recorded_change(last?, call));
-                            calls.push(shown);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            Record::PlanResult {
-                message: Message::UserBlocks(blocks),
-                review,
-            } => {
-                if let Some(Content::ToolResult(result)) = blocks.first() {
-                    calls.retain(|call| call.id != result.tool_use_id);
-                    super::plan::replay(review, places, &mut entries);
-                }
-            }
-            Record::PlanWrite(Message::UserBlocks(blocks), _) => {
-                if let Some(Content::ToolResult(result)) = blocks.first() {
-                    calls.retain(|call| call.id != result.tool_use_id);
-                    entries.push(Entry::Rows(vec![
-                        "● Updated plan".into(),
-                        "  ⎿ \u{a0}/plan to preview".into(),
-                    ]));
-                }
-            }
-            Record::PlanWrite(..)
-            | Record::PlanInterruption(_)
-            | Record::PlanExit { .. }
-            | Record::PermissionMode { .. }
-            | Record::PlanResult { .. } => {}
-            Record::Message(Message::UserBlocks(blocks))
-            | Record::InvalidResultFlags {
-                message: Message::UserBlocks(blocks),
-                ..
-            } => {
-                for block in blocks {
-                    if let Content::Text(text) = block {
-                        if text == USER_INTERRUPT {
-                            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
-                        }
-                        if let Some(prompt) = tools::delivered_prompt(text) {
-                            entries.push(Entry::prompt(prompt.to_owned(), Vec::new()));
-                        }
-                        entries.extend(peers::replayed(text).into_iter().flatten());
-                    }
-                    let Content::ToolResult(result) = block else {
-                        continue;
-                    };
-                    let Some(index) = calls.iter().position(|call| call.id == result.tool_use_id)
-                    else {
-                        continue;
-                    };
-                    let mut call = calls.remove(index);
-                    if call.tool == "ToolSearch" && result.content != tools::CANCELLED {
-                        search_error(&result.content, &mut entries);
-                        continue;
-                    }
-                    if call.tool == tools::wakeup::NAME {
-                        continue;
-                    }
-                    if messaging::is_tool(&call.tool) {
-                        let ran = match result.outcome {
-                            Outcome::Ran(_) => Some(true),
-                            Outcome::NotRun if result.content.starts_with("<tool_use_error>") => {
-                                Some(false)
-                            }
-                            _ => None,
-                        };
-                        if let Some(rows) = message_rows(&call.tool, ran, &result.content) {
-                            entries.extend(rows.map(Entry::Refusal));
-                            continue;
-                        }
-                    }
-                    if let Some(titles) = call.workflow() {
-                        let failed = match result.outcome {
-                            Outcome::Ran(failed) => Some(failed == Some(true)),
-                            _ => None,
-                        };
-                        entries.push(workflows::reopened(titles, failed, &result.content));
-                        continue;
-                    }
-                    if call.tool == tools::plan::ENTER.name {
-                        // A separate tool marker follows both No and an ordinary Escape
-                        // before the question. Replacement can leave no tool marker at all.
-                        let entering = match (result.outcome, result.content.as_str()) {
-                            (Outcome::Ran(None | Some(false)), _) => Entering::Entered,
-                            (Outcome::NotRun, REJECTED)
-                                if tool_marker(records, at + 1).is_some() =>
-                            {
-                                Entering::Declined
-                            }
-                            (Outcome::NotRun, REJECTED | tools::CANCELLED) => Entering::Interrupted,
-                            (Outcome::NotRun, _) => {
-                                let report = Report::Refused;
-                                super::plan::error(&report, &result.content, &mut entries);
-                                continue;
-                            }
-                            _ => Entering::Interrupted,
-                        };
-                        entries.push(entry_rows(entering));
-                        continue;
-                    }
-                    // As live, but for the removal of a worktree: the journal keeps no record of
-                    // its branch.
-                    let own = match result.outcome {
-                        Outcome::Ran(failed) => Some((
-                            Report::Ran {
-                                grant: permission::Grant::Workspace,
-                                shell: None,
-                                change: None,
-                            },
-                            failed == Some(true),
-                        )),
-                        Outcome::NotRun if result.content.starts_with("<tool_use_error>") => {
-                            Some((Report::Refused, false))
-                        }
-                        _ => None,
-                    };
-                    if let Some(entry) = own.and_then(|(report, failed)| {
-                        call.own_entry(&report, &result.content, failed)
-                    }) {
-                        entries.push(entry);
-                        continue;
-                    }
-                    // As live: a refused Skill call says why, and a Task call, or one of a tool a
-                    // rule removed, leaves no row of its own.
-                    if result.outcome == Outcome::NotRun {
-                        let report = match result.content.starts_with("<tool_use_error>") {
-                            true => Report::Refused,
-                            false => Report::Denied,
-                        };
-                        if let Some(entry) = call.refused_skill(&report, &result.content) {
-                            entries.push(entry);
-                            continue;
-                        }
-                        let task = grouped::is_task(&call.tool);
-                        if task && no_such_task(&result.content) {
-                            call.record_run(&mut entries);
-                            continue;
-                        }
-                        if task || call.removed_by_rule(&result.content) {
-                            if let Some(entry) = call_error(&result.content) {
-                                entries.push(entry);
-                                continue;
-                            }
-                        }
-                    }
-                    if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
-                        if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
-                            // The Session's count of changed lines is of what ran since it opened.
-                            let mut uncounted = SessionUsage::new();
-                            entries.push(call.changed(header, &change, &mut uncounted));
-                            continue;
-                        }
-                    }
-                    // A Write or an Edit that was refused, as it showed live. The journal keeps no
-                    // report, so the result's text tells a refusal from a denial or a rejection.
-                    if result.outcome == Outcome::NotRun
-                        && matches!(call.tool.as_str(), "Write" | "Edit")
-                        && tools::refused_change(&call.tool, &result.content)
-                    {
-                        if let Some(header) = call.header() {
-                            entries.push(call.not_changed(header, &result.content));
-                            continue;
-                        }
-                    }
-                    match result.outcome {
-                        Outcome::Ran(failed) => {
-                            call.failed = failed == Some(true);
-                            call.keep_result(&result.content);
-                            call.record_run(&mut entries);
-                        }
-                        Outcome::NotRun if result.content != REJECTED => {
-                            entries.push(Entry::Rows(call.not_run()));
-                        }
-                        Outcome::NotRun => entries.push(match tool_marker(records, at) {
-                            None => Entry::Rows(call.not_run()),
-                            Some(_) if call.tool == "Read" || call.pattern.is_some() => {
-                                call.rejected_read()
-                            }
-                            Some(Phase::Running) => {
-                                Entry::Rows(call.stopped("No result recorded for 1 call"))
-                            }
-                            Some(_) => Entry::Rows(call.stopped("Did not run 1 call")),
-                        }),
-                        Outcome::Unknown => {
-                            entries
-                                .push(Entry::Rows(call.stopped("No result recorded for 1 call")));
-                        }
-                    }
-                }
-            }
-            Record::Command { line, result } => entries.push(Entry::Submitted {
-                line: line.clone(),
-                result: result.clone(),
-            }),
-            Record::PicturesRemoved { notice, .. } | Record::Notice(notice) => {
-                entries.push(Entry::Notice(notice.clone()));
-            }
-            Record::TurnEnded { elapsed_ms, clock } => {
-                unrecorded(&mut calls, &mut entries);
-                if let Some((start, id)) = turn.take() {
-                    // The journal keeps the completion clock for the whole Turn.
-                    let clock = if clock.len() == 7 && clock.ends_with("M") {
-                        format!("0{clock}")
-                    } else {
-                        clock.clone()
-                    };
-                    for entry in &mut entries[start..] {
-                        if let Entry::Reply { label, .. } = entry {
-                            *label = Some(format!("{clock} {id}"));
-                        }
-                    }
-                }
-                let elapsed = Duration::from_millis(*elapsed_ms);
-                entries.push(Entry::Row(worked_row(elapsed, clock)));
-            }
-            // A sub-agent's message that joined the main conversation's Turn.
-            Record::Message(Message::System(text)) if agent.is_none() => {
-                entries.extend(peers::replayed(text).into_iter().flatten());
-            }
-            Record::Message(
-                Message::Assistant(_)
-                | Message::System(_)
-                | Message::Attached(_)
-                | Message::Summary(_),
-            )
-            | Record::QueuedRefusal
-            | Record::NoResponse
-            | Record::InvalidResultFlags { .. }
-            | Record::Prompt { .. }
-            | Record::Title(_)
-            | Record::AiTitle(_) => {}
-            Record::TurnError { text, status, .. } => {
-                show_error(&mut entries, *status, text.clone())
-            }
-        }
-    }
-    match agent.and_then(|run| run.pending) {
-        Some(pending) => pending.append(&mut calls),
-        None => unrecorded(&mut calls, &mut entries),
-    }
-    entries
-}
-
-/// The row a reopened Session shows for the notification `prompt`, or none for any other prompt.
-fn told_row(prompt: &str) -> Option<Entry> {
-    let ended = workflows::ended_row(prompt).map(Entry::Wrapped);
-    ended.or_else(|| Some(Entry::Row(format!("● {}", bash::summary_of(prompt)?))))
-}
-
 /// A refused key belongs under the prompt (fixtures/terminal/error-401-120x40.json).
 /// Stream errors keep their detail row. Other failures are API notices.
 fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
@@ -931,20 +434,6 @@ fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
     } else {
         entries.push(Entry::Notice(text));
     }
-}
-
-/// Render saved records without installing a journal or restoring history into a live chat.
-pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
-    let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(
-        records,
-        None,
-        &McpTools::new(),
-        &recorder,
-        &mut Vec::new(),
-        false,
-        None,
-    )
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -993,8 +482,8 @@ enum Event {
     Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
-    /// This sub-agent's message joined the Turn: its name, and what it says.
-    Messaged(String, String),
+    /// This message of a sub-agent joined the Turn, as the Model is sent it.
+    Messaged(String),
     /// The sub-agent that ran within a call completed: its row's result.
     AgentDone(String),
     /// A call needs approval; the answer goes back on the sender.
@@ -1015,7 +504,7 @@ enum Event {
     /// What keeps a configured tool hook from running, told once.
     Notice(String),
     /// The read that ran attached these files, named relative to the working directory.
-    Loaded(String, Vec<String>),
+    Loaded(Vec<String>),
     /// A TaskStop call ended a background command; the background commands still running.
     Stopped(Vec<tools::RunningShell>),
     TakePrompts(Handoff),
@@ -1059,7 +548,7 @@ impl Event {
             | driver::Event::PicturesRemoved(text) => Event::Notice(text),
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
-            driver::Event::AgentMessage(from, text) => Event::Messaged(from, text),
+            driver::Event::AgentMessage(text) => Event::Messaged(text),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),
@@ -1071,30 +560,23 @@ impl Event {
             driver::Event::Answered {
                 id,
                 report,
-                content,
                 failed,
                 hook,
                 called,
+                ..
             } => Event::Answered {
                 id,
-                content: if matches!(report, Report::Ran { .. })
-                    && matches!(
-                        called.call.name.as_str(),
-                        "Read" | "Bash" | "Grep" | "Glob" | "Monitor" | "SendMessage" | "TaskStop"
-                    ) {
-                    called.result.content
-                } else {
-                    content
-                },
+                content: called.result.content,
                 report,
                 failed,
                 hook,
             },
             driver::Event::Notice(text) => Event::Notice(text),
-            driver::Event::Loaded(id, files) => Event::Loaded(id, files),
+            driver::Event::Loaded(_, files) => Event::Loaded(files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
             driver::Event::Progress(done) if done.tool.is_none() => {
-                Event::AgentDone(Call::agent_done(&done))
+                let totals = (done.tokens, done.tool_uses, done.duration_ms);
+                Event::AgentDone(Call::agent_done(Some(totals)))
             }
             // The shell's Actions take up no end within a Turn and tell no start, and only print
             // mode tells a sub-agent's progress.
@@ -1672,6 +1154,13 @@ impl Conversation {
         self.panel = Some(Panel::Rewind(Picker::new(self.previous.clone(), changes)));
     }
 
+    /// The prompts a restore can go back to: the line, the entries above it, and its number.
+    #[cfg(test)]
+    pub(super) fn shown_points(&self) -> Vec<(String, usize, usize)> {
+        let shown = |point: &Point| (point.line.clone(), point.transcript, point.index);
+        self.points.iter().map(shown).collect()
+    }
+
     /// Says which renderer draws the Session.
     pub(super) fn set_classic(&mut self, classic: bool) {
         self.classic = classic;
@@ -2167,7 +1656,10 @@ impl Conversation {
             hosted: false,
             job: None,
             departure: None,
-            service: super::agent_view::hand_over,
+            service: |workspace, launch| {
+                let held = super::agent_view::hand_over(workspace, launch)?;
+                Ok(Box::new(held))
+            },
             job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
@@ -2232,6 +1724,7 @@ impl Conversation {
             footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             workflows: Default::default(),
+            board: Default::default(),
             footer_shells: Vec::new(),
             footer_mcp: Vec::new(),
             stop_rows: Vec::new(),
@@ -2430,15 +1923,16 @@ impl Conversation {
         }
         self.footer.rehydrate(&reopened.history);
         let mut points = Vec::new();
-        let rows = transcript(
-            &reopened.records,
-            self.places.as_ref(),
-            &self.mcp,
+        let places = self.places.as_ref();
+        let records = Replayed::session(
+            reopened,
             &recorder,
-            &mut points,
+            places,
+            &self.mcp,
+            self.flat,
             self.classic,
-            None,
         );
+        let (rows, _) = transcript(records, &mut points);
         resolve_points(&mut points, reopened, &recorder);
         let checkpoints = recorder.checkpoints();
         let prompts = checkpoints.len();
@@ -2684,6 +2178,7 @@ impl Conversation {
             // Turn ended.
             shared.look_for_jobs(process::now_ms() as i64);
             self.judgement = shared.judgement();
+            self.board = shared.board();
             self.workflows
                 .follow(shared.launched_workflows(), shared.orchestration());
             #[cfg(test)]
@@ -3008,31 +2503,12 @@ impl Conversation {
             || self
                 .running
                 .as_ref()
-                .and_then(|running| running.call.as_ref())
+                .and_then(|running| running.calls.call.as_ref())
                 .is_some_and(|call| call.phase == Phase::Asking)
     }
 
     pub fn rewind_open(&self) -> bool {
         matches!(self.panel, Some(Panel::Rewind(_)))
-    }
-
-    /// The running Turn's tool call as the screen-reader mode names it, `Bash (mkdir made)`, and
-    /// its state: `Waiting…` until it runs, `Running…` and `Done`
-    /// (fixtures/terminal/screen-reader-120x40.json). A call with a row of its own says no state
-    /// (fixtures/terminal/own-tool-rows-120x40.json, the reader variants).
-    pub fn reader_call(&self) -> Option<(String, &'static str)> {
-        let running = self.running.as_ref()?;
-        // Such a call is read by its name also while a hook holds it.
-        let held = || running.pending.iter().rev().find(|call| call.own.is_some());
-        let call = running.call.as_ref().or_else(held)?;
-        let state = match call.phase {
-            _ if call.own.is_some() => "",
-            Phase::Running => "Running…",
-            Phase::Ran => "Done",
-            Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => "Waiting…",
-            _ => return None,
-        };
-        Some((call.reader_name(), state))
     }
 
     /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
@@ -3062,38 +2538,80 @@ impl Conversation {
         }
     }
 
-    /// The running call's group in the screen-reader mode once the call ran, as the classic
-    /// renderer draws it while it is active, and whether a call of it failed: the group then
-    /// stands for the call (screen-reader-questions-and-groups-120x40.json, r1-active and
-    /// r3-active).
-    pub fn reader_group(
+    /// What the running Turn does as the screen-reader mode reads it, in the calls' order: the open
+    /// group; a command that ran, as the transcript will hold it; a call by its name,
+    /// `Bash (mkdir made)`, with its state: `Waiting…` until it runs, `Running…` and `Done`
+    /// (fixtures/terminal/thinking-with-calls-120x40.json, reader-worded; screen-reader-120x40.json;
+    /// screen-reader-questions-and-groups-120x40.json, b2-active and o1-active). A call with a row
+    /// of its own says no state (own-tool-rows-120x40.json, the reader variants).
+    pub fn reader_live(
         &self,
         now: Instant,
         width: usize,
         previous: Option<&Entry>,
-    ) -> Option<(Vec<String>, bool)> {
-        let call = self.running.as_ref()?.call.as_ref()?;
-        let rows = call.classic_group(previous, now, width, self.reduced_motion)?;
-        let failed = call.failed
-            || matches!(previous, Some(Entry::Group(members)) if members.iter().any(|m| m.failed));
-        Some((rows, failed))
-    }
-
-    /// The running Bash call in the screen-reader mode once it ran without joining a group, as
-    /// the transcript will hold it: its output, or its error after `tool error:`
-    /// (screen-reader-questions-and-groups-120x40.json, b2-active and o1-active).
-    pub fn reader_ran(&self) -> Vec<Entry> {
-        let mut entries = Vec::new();
-        if let Some(call) = self
-            .running
-            .as_ref()
-            .and_then(|running| running.call.as_ref())
-        {
-            if call.phase == Phase::Ran && call.tool == "Bash" && call.kind().is_none() {
-                call.record_run(&mut entries);
-            }
+    ) -> Vec<reader::Live> {
+        let Some(running) = &self.running else {
+            return Vec::new();
+        };
+        let mut live = Vec::new();
+        let ran = running.calls.call.as_ref().filter(|call| {
+            call.phase == Phase::Ran && call.tool == "Bash" && call.kind().is_none()
+        });
+        if let Some(call) = ran {
+            let mut entries = Vec::new();
+            call.record_run(&mut entries);
+            let files = call.members().into_iter();
+            files
+                .filter(|member| member.kind == grouped::Kind::Loaded)
+                .for_each(|file| running::join(file, &mut entries));
+            live.extend(entries.into_iter().map(reader::Live::Ended));
         }
-        entries
+        let group = self.active_group(now, width, previous);
+        let grouped = group.is_some();
+        live.extend(group.map(|(rows, failed)| reader::Live::Group(rows.rows, failed)));
+        // A call with a row of its own is read by its name also while a hook holds it.
+        let held = || {
+            running
+                .calls
+                .pending
+                .iter()
+                .rev()
+                .find(|call| call.own.is_some())
+        };
+        let call = (running.calls.call.as_ref().or_else(held))
+            .filter(|_| ran.is_none())
+            .filter(|call| !(grouped && call.counted().is_some()))
+            .filter(|call| !(call.phase == Phase::Streaming && call.tool == "Bash"));
+        let mut waiting = false;
+        if let Some(call) = call {
+            let state = match call.phase {
+                _ if call.own.is_some() => Some(String::new()),
+                Phase::Running => {
+                    let time = call.progress(now, &running.cancel);
+                    let time = time.map(|(time, count)| format!("  ({time}{count})"));
+                    waiting = true;
+                    Some(format!("Running…{}", time.unwrap_or_default()))
+                }
+                Phase::Ran => Some("Done".to_owned()),
+                Phase::Streaming | Phase::Stopped | Phase::Asking | Phase::PlanEntered => {
+                    waiting = true;
+                    Some("Waiting…".to_owned())
+                }
+                Phase::Declined => None,
+            };
+            live.extend(state.map(|state| reader::Live::Call(call.reader_name(), state)));
+        }
+        for call in running.calls.pending.iter().filter(|call| call.alone()) {
+            let state = if waiting { "Waiting…" } else { "Running…" };
+            waiting = true;
+            live.push(reader::Live::Call(call.reader_name(), state.to_owned()));
+        }
+        let moves =
+            (running.calls.call.as_ref()).is_some_and(|c| c.offers_move(now, &running.cancel));
+        if moves && self.moves_commands() {
+            live.push(reader::Live::Offer(MOVE_HINT.trim_start()));
+        }
+        live
     }
 
     /// The flat lines of an open question in the screen-reader mode and the caret's column on
@@ -3263,7 +2781,7 @@ impl Conversation {
     pub fn move_drawn(&mut self) -> bool {
         self.running
             .as_mut()
-            .and_then(|r| r.call.as_mut())
+            .and_then(|r| r.calls.call.as_mut())
             .is_some_and(|call| {
                 call.tool == "Bash"
                     && call.phase == Phase::Running
@@ -3276,7 +2794,7 @@ impl Conversation {
         let Some(running) = &mut self.running else {
             return false;
         };
-        let Some(call) = &mut running.call else {
+        let Some(call) = &mut running.calls.call else {
             return false;
         };
         if !std::mem::take(&mut call.move_pending) {
@@ -3444,17 +2962,11 @@ impl Conversation {
             Some(_) => running.progress.counted(),
             None => tokens,
         };
-        let elapsed = now.saturating_duration_since(running.started);
-        let glyph = spinner_frame(elapsed, self.reduced_motion);
-        let note = thinking_note(running.progress.thinking.note(now));
-        let count = (tokens > 0).then(|| format!("↓ {} tokens", workflows::thousands(tokens)));
-        let verb = &running.look.verb;
-        Some(spinner_row(glyph, verb, elapsed, count, &note))
+        Some(running.working(now, tokens).row(now, self.reduced_motion))
     }
 
-    /// The tip row under the spinner row: the tip picked when the last Turn ended, or the /btw
-    /// tip when the Turn's look allows it and the Turn was older than [`spinner::TIP_AFTER`]
-    /// when its rows were last drawn again; none while a retry row takes the spinner's place.
+    /// The tip row under the spinner row ([`at_work::Working::tip`]); none while a retry row takes
+    /// the spinner's place.
     pub fn tip(&self) -> Option<String> {
         if self.operation.is_some() {
             return None;
@@ -3463,8 +2975,8 @@ impl Conversation {
             .running
             .as_ref()
             .filter(|running| running.wait.is_none())?;
-        let age = running.redrawn.saturating_duration_since(running.started);
-        spinner::tip_row(&running.look, self.picked_tip.as_ref(), age)
+        let working = running.working(running.redrawn, 0);
+        working.tip(self.picked_tip.as_ref())
     }
 
     /// The screen was resized at `now`, which draws the running Turn's rows again.
@@ -3474,28 +2986,42 @@ impl Conversation {
         }
     }
 
-    /// Whether the running Turn's call joins a group once it ran, while it runs or ran: a group
-    /// ending the transcript is then drawn as this call's rows alone until it ends
-    /// (fixtures/terminal/grouped-bash-120x40.json, m4-active and g1-active).
-    pub fn folding(&self) -> bool {
-        self.running
-            .as_ref()
-            .and_then(|running| running.call.as_ref())
-            .is_some_and(|call| {
-                matches!(call.phase, Phase::Running | Phase::Ran)
-                    && call
-                        .kind()
-                        .is_some_and(|kind| kind != grouped::Kind::Unshown)
-            })
+    /// The calls of `running`, as they are drawn.
+    fn at_work<'a>(&self, running: &'a Running) -> AtWork<'a> {
+        AtWork {
+            calls: &running.calls,
+            whose: Whose::Turn {
+                cancel: &running.cancel,
+                hosted: self.hosted,
+                moves: self.moves_commands(),
+            },
+            still: self.reduced_motion,
+            focus: self.preferences.focus,
+            thinks: running.progress.thinking.going_on(),
+        }
+    }
+
+    /// Whether the running Turn's rows stand for the group ending the transcript, whose last
+    /// entry is `last`. The detailed transcript draws it in its place.
+    pub fn folding(&self, last: Option<&Entry>) -> bool {
+        let folds = |running: &Running| self.at_work(running).folds(last);
+        self.running.as_ref().is_some_and(folds) && !self.opened()
+    }
+
+    /// Whether each call and thinking of a group is drawn by itself: in the detailed transcript,
+    /// and in the verbose view mode outside the focus view. The screen reader reads a running
+    /// group as one call in both.
+    fn opened(&self) -> bool {
+        !self.flat
+            && (self.detailed
+                || self.preferences.mode == ViewMode::Verbose && !self.preferences.focus)
     }
 
     /// The running Turn as the focus view's summary needs it.
     pub(super) fn live(&self, now: Instant) -> Option<view::Live> {
         let running = self.running.as_ref()?;
         let shown = now.saturating_duration_since(running.started);
-        let call = running
-            .shown_call()
-            .filter(|_| running.thinking.is_none() && !self.usage_open());
+        let call = running.calls.shown_call().filter(|_| !self.usage_open());
         Some(view::Live {
             blink: bullet(shown, self.reduced_motion),
             call: call.map_or(view::LiveCall::None, Call::live),
@@ -3508,70 +3034,141 @@ impl Conversation {
         width: usize,
         previous: Option<&Entry>,
     ) -> Option<Laid> {
-        let running = self.running.as_ref()?;
-        if running.thinking.is_none() && !self.usage_open() {
-            if let Some(rows) = running
-                .call
-                .as_ref()
-                .and_then(|call| call.classic_group(previous, now, width, self.reduced_motion))
-            {
-                return Some(rows.into());
+        if !self.usage_open() && !self.opened() {
+            if let Some((rows, _)) = self.active_group(now, width, previous) {
+                return Some(rows);
             }
         }
-        self.group(now, width)
+        self.group(now, width, previous)
     }
 
-    /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
-    /// block has stopped and until the text block after it stops: its first two cells blinking,
-    /// the Turn's elapsed time, which stands at the block's stop once other content comes, and
-    /// the thinking text under it (fixtures/terminal/thinking-and-tool-blocks-120x40.json;
-    /// evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120; spinner-token-count-120x40.json,
-    /// other-thinking).
-    pub fn group(&self, now: Instant, width: usize) -> Option<Laid> {
+    /// The open group and the commands after it as the classic renderer draws them, and whether a
+    /// call of it failed: each run of its thinking, reads and searches is one row that counts it,
+    /// which ends once a command after it runs, and each other command stands by itself
+    /// (fixtures/terminal/thinking-with-calls-120x40.json, classic-worded; the screen reader reads
+    /// its commands apart, reader-worded). None where no such call is shown, or one asks.
+    fn active_group(
+        &self,
+        now: Instant,
+        width: usize,
+        previous: Option<&Entry>,
+    ) -> Option<(Laid, bool)> {
+        enum Part<'a> {
+            Run(Vec<Folded>, Option<String>),
+            Command(&'a Call),
+        }
+        let running = self.running.as_ref()?;
+        let calls: Vec<&Call> = (running
+            .calls
+            .call
+            .iter()
+            .chain(&running.calls.pending)
+            .chain(&running.calls.coming))
+        .filter(|call| call.shows_running())
+        .take_while(|call| {
+            (call.counted().is_some() || call.alone())
+                && !matches!(call.phase, Phase::Asking | Phase::Declined)
+        })
+        .collect();
+        if calls.is_empty() && (running.calls.call.is_some() || !running.calls.thinks(previous)) {
+            return None;
+        }
+        let open = match previous {
+            Some(Entry::Group(members)) if self.folding(previous) => members.clone(),
+            _ => Vec::new(),
+        };
+        let hint = running
+            .calls
+            .group_hint
+            .clone()
+            .filter(|_| !open.is_empty());
+        let mut parts = vec![Part::Run(open, hint)];
+        for call in &calls {
+            if call.alone() && !call.rests() {
+                if call.phase != Phase::Streaming && !self.flat {
+                    parts.push(Part::Command(call));
+                }
+                continue;
+            }
+            if matches!(parts.last(), Some(Part::Command(_))) {
+                parts.push(Part::Run(Vec::new(), None));
+            }
+            let Some(Part::Run(members, hint)) = parts.last_mut() else {
+                unreachable!("a run is last")
+            };
+            match call.rests() {
+                true => members.extend(call.members()),
+                false => members.extend(call.counted()),
+            }
+            if let Some(target) = call.group_hint() {
+                *hint = Some(target);
+            }
+        }
+        let since = (calls.last()).map_or(running.redrawn, |call| call.started());
+        let blink = bullet(now.saturating_duration_since(since), self.reduced_motion);
+        let mut rows = Laid::default();
+        let (mut waiting, mut failed) = (false, false);
+        for (at, part) in parts.iter().enumerate() {
+            let runs = |part: &Part| matches!(part, Part::Command(c) if c.phase == Phase::Running);
+            let part = match part {
+                Part::Run(members, _) if members.is_empty() => continue,
+                Part::Run(members, _) if parts[at + 1..].iter().any(runs) => {
+                    grouped::rows(members, width, false, true).into()
+                }
+                Part::Run(members, hint) => {
+                    let (shown, active) = grouped::classic_active(members, width, blink);
+                    let mut shown = Laid::from(shown);
+                    failed |= members.iter().any(|member| member.failed);
+                    let thinking = (running.calls.thinking.as_ref())
+                        .filter(|_| members.iter().any(Folded::is_thought))
+                        .and_then(|thinking| thinking.rows(now, width));
+                    if let Some(loaded) = active {
+                        match (thinking, hint) {
+                            (Some(thinking), _) => shown.append(thinking),
+                            (None, Some(hint)) => {
+                                let hint = format!("  ⎿  {hint}");
+                                shown.append(running::wrapped(&hint, 5, width));
+                            }
+                            (None, None) => {}
+                        }
+                        shown.append(loaded.into());
+                    }
+                    shown
+                }
+                Part::Command(call) => {
+                    let still = self.reduced_motion;
+                    let time = call.progress(now, &running.cancel);
+                    let opened = call.opened_rows(now, width, time, still, waiting, Some(3));
+                    waiting = true;
+                    opened.unwrap_or_default()
+                }
+            };
+            if !rows.is_empty() {
+                rows.push(String::new());
+            }
+            rows.append(part);
+        }
+        if let Some(call) = &running.calls.call {
+            call.push_after(&mut rows, width);
+            let moves = !self.flat && self.moves_commands();
+            if moves && call.offers_move(now, &running.cancel) {
+                rows.push(MOVE_HINT.to_owned());
+            }
+        }
+        (!rows.is_empty()).then_some((rows, failed))
+    }
+
+    /// The rows of what the running Turn does on a screen `width` columns wide at `now`, whose
+    /// transcript ends with `last`.
+    pub fn group(&self, now: Instant, width: usize, last: Option<&Entry>) -> Option<Laid> {
         if self.usage_open() {
             return self.spinner(now).map(|row| vec![row].into());
         }
-        let running = self.running.as_ref()?;
-        let Some(thinking) = running.thinking.as_ref() else {
-            return running.shown_call().map(|call| {
-                let mut writes = running
-                    .pending
-                    .iter()
-                    .filter(|c| c.tool == "Write")
-                    .peekable();
-                let batch = matches!(
-                    (call.phase, call.tool.as_str()),
-                    (Phase::Asking, "Write") | (Phase::Running, "Bash")
-                ) && writes.peek().is_some();
-                let still = self.reduced_motion;
-                let rows_for = |call: &Call, batch| {
-                    call.rows(now, &running.cancel, width, batch, still, self.hosted)
-                };
-                let mut rows = rows_for(call, batch);
-                // The move shortcut belongs below the whole group, and is offered only where a
-                // command can move.
-                let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
-                if batch {
-                    for next in writes {
-                        rows.push(String::new());
-                        rows.append(rows_for(next, false));
-                    }
-                }
-                rows.rows.extend(hint.filter(|_| self.moves_commands()));
-                call.push_after(&mut rows, width);
-                rows
-            });
-        };
-        let shown = now.saturating_duration_since(running.started + thinking.stopped);
-        let blink = bullet(shown, self.reduced_motion);
-        let time = match running.progress.thinking.going_on() {
-            true => now.saturating_duration_since(running.started),
-            false => thinking.stopped,
-        };
-        let mut rows = Laid::from(vec![format!("{blink}Thinking for {}…", duration(time))]);
-        let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
-        rows.append(Laid::pieces(&thinking.text, text, "  ⎿  ", "     "));
-        Some(rows)
+        let at_work = self.at_work(self.running.as_ref()?);
+        match self.opened() {
+            true => at_work.opened(now, width, self.detailed),
+            false => at_work.rows(now, width, last),
+        }
     }
 }
 
@@ -3690,19 +3287,22 @@ mod tests {
             ended(),
         ];
         let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-        let shown = |classic, agent| {
-            let points = &mut Vec::new();
-            transcript(
-                &records,
-                None,
-                &McpTools::new(),
-                &recorder,
-                points,
-                classic,
-                agent,
-            )
+        let shown = |of| {
+            let source = Replayed {
+                records: &records,
+                results: &Default::default(),
+                places: None,
+                mcp: &McpTools::new(),
+                flat: false,
+                of,
+            };
+            transcript(source, &mut Vec::new()).0
         };
-        let rows = shown(true, None);
+        let session = |classic| Of::Session {
+            recorder: &recorder,
+            classic,
+        };
+        let rows = shown(session(true));
         let compacted = Entry::Compacted {
             path: None,
             command: None,
@@ -3720,13 +3320,13 @@ mod tests {
             let summary = |entry: &&Entry| matches!(entry, Entry::Summary(_));
             rows.iter().filter(summary).count()
         };
-        let agent = subagent_view::Run {
-            mate: false,
+        let agent = Of::Agent {
             changes: &Default::default(),
-            pending: None,
+            mate: false,
+            works: false,
         };
-        assert_eq!(summaries(shown(false, None)), 0);
-        assert_eq!(summaries(shown(false, Some(agent))), 1);
+        assert_eq!(summaries(shown(session(false))), 0);
+        assert_eq!(summaries(shown(agent)), 1);
     }
 
     #[test]
@@ -3738,6 +3338,35 @@ mod tests {
                 "<command-name>/rename</command-name>".into(),
             )]));
         assert!(!view.only_local_commands());
+    }
+
+    /// A Session of shell mode's commands is written as it is handed over. The service would find
+    /// nothing to open where that fails, so it is not asked.
+    #[test]
+    fn a_session_that_cannot_be_written_is_not_handed_over() {
+        struct Full;
+        impl crate::application::session::Journal for Full {
+            fn append(&mut self, _: &Record) -> Result<(), String> {
+                Err("The disk is full.".into())
+            }
+        }
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        view.chat
+            .append_local(Message::UserBlocks(vec![Content::Text(
+                "<bash-input>npm test</bash-input>".into(),
+            )]));
+        view.open_journal(Recorder::new(Box::new(Full)), &Reopened::default());
+        view.service = |_, _| Err("The service was asked.".into());
+        view.leave_for_agents(&[], "session", std::path::Path::new("ws"));
+        let mut transcript = Vec::new();
+        let until = Instant::now() + Duration::from_secs(10);
+        while transcript.is_empty() && Instant::now() < until {
+            assert_eq!(view.handed_off(&mut transcript), None);
+            thread::yield_now();
+        }
+        let refused = "Couldn't open the agent view: The disk is full.";
+        assert_eq!(transcript, [Entry::Notice(refused.into())]);
     }
 
     #[test]
@@ -4523,6 +4152,24 @@ mod tests {
         check_mcp_frame(40, 20);
     }
 
+    /// `call` alone in its group.
+    fn active(call: &Call, now: Instant, cancel: &Cancel, still: bool, hosted: bool) -> Active {
+        let mut counts = grouped::Counts::default();
+        counts.add(call.counted().iter());
+        Active {
+            now,
+            width: 120,
+            time: call.progress(now, cancel),
+            moves: true,
+            batch: false,
+            still,
+            counted: hosted,
+            counts,
+            begun: false,
+            thinking: None,
+        }
+    }
+
     #[test]
     fn mcp_call_time_excludes_permission_wait() {
         let start = Instant::now();
@@ -4531,7 +4178,7 @@ mod tests {
         call.phase = Phase::Asking;
         let row = |call: &Call, seconds| {
             let now = start + Duration::from_secs(seconds);
-            call.rows(now, &Cancel::default(), 120, false, false, false)[0].replacen('●', " ", 1)
+            call.rows(active(call, now, &Cancel::default(), false, false))[0].replacen('●', " ", 1)
         };
         assert_eq!(row(&call, 1), "  Calling probe…");
         assert_eq!(row(&call, 12), "  Calling probe…");
@@ -4566,7 +4213,7 @@ mod tests {
         let cancel = Cancel::default();
         let row = |call: &Call, hosted| {
             let now = start + Duration::from_secs(3);
-            call.rows(now, &cancel, 120, false, true, hosted)[0].clone()
+            call.rows(active(call, now, &cancel, true, hosted))[0].clone()
         };
         for phase in [Phase::Asking, Phase::Running] {
             call.phase = phase;

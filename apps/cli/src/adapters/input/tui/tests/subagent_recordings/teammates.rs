@@ -87,6 +87,30 @@ fn x_twice_on_a_teammate_leaves_the_next_one_running() {
     );
 }
 
+/// The question at exit names a teammate at work, and none that waits for mail (read from the
+/// source: no recording has a teammate at exit).
+#[test]
+fn only_a_teammate_at_work_is_asked_about_at_exit() {
+    let mut boot = Boot::default();
+    let (mut shell, _record, replies) = team_shell(&mut boot, &["Go.", &task("alpha")]);
+    replies[0].send(vec![spawn("alpha")]).unwrap();
+    shell.enter("Go.");
+    shell.wait(|s| !s.conversation.busy() && agents(s).len() == 1);
+    assert!(shell.leave(None, WIDTH).is_none());
+    let named = |row: &String| row == "  teammate · Worker alpha";
+    assert!(shell.screen().iter().any(named), "{:#?}", shell.screen());
+    replies[1].send(text("Ready.")).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        shell.key(Key::Esc);
+        if shell.leave(None, WIDTH).is_some() {
+            break;
+        }
+        assert!(Instant::now() < until, "{:#?}", shell.screen());
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// What the Session's person replies from the agent view is the Session's prompt, also while the
 /// view of a teammate is open there, whose lines go to the teammate.
 #[test]

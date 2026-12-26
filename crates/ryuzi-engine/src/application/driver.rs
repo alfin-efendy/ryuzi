@@ -29,7 +29,7 @@ use super::retry::{Interrupt, Retrying};
 use super::session::{CompactionBoundary, MessageDetail, Recorder, ToolRecord};
 use super::tools::workflow::records::{Keeping, Records};
 use super::tools::{
-    self, plan, question, structured_output, team, Actions, Answer, Background, Cancel, Effects,
+    self, plan, question, structured_output, Actions, Answer, Background, Cancel, Effects,
     Notification, Question, Report, RunningShell, SharedJudgement, Step, TurnRequest,
     WaitingPrompt,
 };
@@ -76,8 +76,8 @@ pub enum Event {
     AccountRefused(String, Sender<()>),
     /// A sub-agent's reply of the Turn: its text and its blocks.
     AgentReply(String, Vec<Content>),
-    /// This agent's message joined the Turn: the name it goes by, and what it says.
-    AgentMessage(String, String),
+    /// This message of a sub-agent joined the Turn, as the Model is sent it.
+    AgentMessage(String),
     /// A foreground sub-agent's conversation starts with its prompt; what its stream reports
     /// and its answered calls follow, until the Agent call's own Answered, for print mode's
     /// records (fixtures/print/forward-subagent-text.json).
@@ -101,7 +101,6 @@ pub enum Event {
     Answered {
         id: String,
         report: Report,
-        content: String,
         failed: bool,
         hook: bool,
         called: Box<Called>,
@@ -214,6 +213,8 @@ struct SessionState {
     workers: Mutex<launcher::Workers>,
     /// The workflow switches of the Session ([`Handle::orchestrate`]).
     orchestration: OnceLock<Switches>,
+    /// Another process goes on with the Session ([`Handle::handed_over`]).
+    handed_over: AtomicBool,
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -1083,6 +1084,12 @@ fn run<E: Effects>(
                 false => (hooks.submit(prompt, mode, &ended, &mut notice))
                     .map_err(PromptFailure::Blocked)?,
             };
+            let unjudged = !prompt_hooks_ran && ended.is_set() && hooks.judges_prompts();
+            if unjudged && session.handed_over.load(Ordering::SeqCst) {
+                return Err(PromptFailure::Blocked(
+                    "The Session was handed over.".into(),
+                ));
+            }
         }
         if let Some(journal) = &journal {
             let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
@@ -1769,21 +1776,6 @@ fn run<E: Effects>(
                             id: result.tool_use_id.clone(),
                             hook: matches!(meta, Meta::Blocked),
                             report: report.clone(),
-                            // MCP results are visible until the next reply.
-                            content: match report {
-                                // A teammate's launch too: it draws its call alone.
-                                _ if call.name == "Agent"
-                                    && (result.outcome == Outcome::Ran(Some(true))
-                                        || result.content.starts_with(team::SPAWNED)) =>
-                                {
-                                    result.content.clone()
-                                }
-                                Report::Mcp { .. }
-                                | Report::Refused
-                                | Report::Denied
-                                | Report::RedirectionDenied(_) => result.content.clone(),
-                                _ => String::new(),
-                            },
                             failed: result.outcome == Outcome::Ran(Some(true)),
                             called: Box::new(Called {
                                 call: call.clone(),
@@ -1812,9 +1804,7 @@ fn run<E: Effects>(
                         Step::AgentReply(text, content) => {
                             Event::AgentReply(text.to_owned(), content.to_vec())
                         }
-                        Step::Messaged(from, text) => {
-                            Event::AgentMessage(from.to_owned(), text.to_owned())
-                        }
+                        Step::Messaged(text) => Event::AgentMessage(text.to_owned()),
                         Step::AgentSpent(used) => {
                             waited.replace_with(|before| std::mem::take(before) + used.clone());
                             return;
@@ -2382,13 +2372,15 @@ impl Confirmation {
 }
 
 /// A submitted Turn: what stops it, its worker log, the confirmation of its
-/// prompt's record while it is awaited, whether it was signalled, where it is, whether it has
-/// ended, and how a new owner thread takes the Session's next Turns once it is interrupted.
+/// prompt's record while it is awaited, whether hooks may still block the prompt before that,
+/// whether it was signalled, where it is, whether it has ended, and how a new owner thread takes
+/// the Session's next Turns once it is interrupted.
 struct Current {
     interrupt: Interrupt,
     cancel: Cancel,
     log: Arc<Mutex<TurnLog>>,
     first: Option<Arc<Mutex<Confirmation>>>,
+    hooked: bool,
     signalled: bool,
     phase: Arc<Mutex<Phase>>,
     ended: Arc<AtomicBool>,
@@ -2471,6 +2463,9 @@ impl<E: Effects + Send + 'static> Handle<E> {
             first: turn
                 .confirms_record()
                 .then(|| Arc::new(Mutex::new(Confirmation::Waiting(first)))),
+            hooked: turn.submitted().is_some()
+                && !turn.input.prompt_hooks_ran
+                && (turn.input.hooks.as_ref()).is_some_and(TurnHooks::judges_prompts),
             signalled: false,
             phase: phase.clone(),
             ended: ended.clone(),
@@ -2515,6 +2510,23 @@ impl<E: Effects + Send + 'static> Handle<E> {
             Some(first) => lock(&first).result(true).expect("waited for the record"),
             None => Ok(()),
         }
+    }
+
+    /// Whether the current prompt's hooks still look at it, so that it is neither recorded nor
+    /// refused.
+    pub fn prompt_in_hooks(&self) -> bool {
+        let mut shared = self.lock();
+        let first = shared
+            .current()
+            .filter(|turn| turn.hooked)
+            .and_then(|turn| turn.first.as_ref());
+        first.is_some_and(|first| lock(first).result(false).is_none())
+    }
+
+    /// Another process goes on with the Session: a prompt whose hooks an interrupt stops from now
+    /// on is not recorded, as that process would send it with nothing having judged it.
+    pub fn handed_over(&self) {
+        self.owner.session.handed_over.store(true, Ordering::SeqCst);
     }
 
     /// Adds to each Turn what `switches` ask of the Model: the `ultracode` setting's standing

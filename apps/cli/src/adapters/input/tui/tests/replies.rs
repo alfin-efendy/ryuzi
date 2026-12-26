@@ -48,7 +48,7 @@ fn a_reply_is_entered_as_a_line_typed_here() {
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 3);
     assert_eq!(requests[2].messages.last(), Some(&user("#HASH_NOTE")));
-    // How long each Turn took is its own, and the stand-in for the shell prints nothing.
+    // How long each Turn took is its own.
     let said = |rows: Vec<String>| -> Vec<String> {
         let from = rows
             .iter()
@@ -60,16 +60,16 @@ fn a_reply_is_entered_as_a_line_typed_here() {
         rows
     };
     let mut recorded = said(opened());
-    let left_out = [
-        "BANG_RAN",
-        "@note.txt look",
-        "Read note.txt (1 line)",
-        "REPLY_3",
-    ];
+    let left_out = ["@note.txt look", "Read note.txt (1 line)", "REPLY_3"];
     recorded
         .retain(|row| !left_out.contains(&row.trim_start_matches(['❯', '●', '⎿', ' ', '\u{a0}'])));
+    // The stand-in for the shell prints nothing, which its row says.
+    let printed = recorded
+        .iter_mut()
+        .find(|row| row.ends_with("⎿ \u{a0}BANG_RAN"));
+    *printed.unwrap() = "  ⎿ \u{a0}(Bash completed with no output)".into();
     assert_eq!(said(shell.screen()), recorded);
-    assert_eq!(recorded.len(), 8);
+    assert_eq!(recorded.len(), 9);
 }
 
 /// `commands-busy`: during a Turn a reply waits for its end, as a line typed then does.

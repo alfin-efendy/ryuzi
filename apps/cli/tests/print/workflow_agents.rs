@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use super::monitor::{provider, workspace};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
-use crate::common::{FreshDirs, OFFERED};
+use crate::common::{entries_of, FreshDirs, OFFERED};
 use serde_json::{json, Value};
 
 #[path = "workflow_agents/schema.rs"]
@@ -198,8 +198,27 @@ impl Running {
             .collect()
     }
 
+    /// Waits until `ready` takes the lines of the journal of the one run this one launched.
+    pub(super) fn journal_until(&self, ready: impl Fn(&[&str]) -> bool) {
+        let config = self.dirs.as_ref().unwrap().dir("config");
+        loop {
+            let journal = (entries_of(config).iter())
+                .find(|entry| entry.ends_with("/journal.jsonl"))
+                .and_then(|entry| std::fs::read_to_string(config.join(entry)).ok())
+                .unwrap_or_default();
+            if ready(&journal.lines().collect::<Vec<_>>()) {
+                return;
+            }
+            assert!(
+                self.started.elapsed() < PATIENCE,
+                "waited in vain: {journal}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Creates the file `gate` a held reply waits for, which releases the reply.
-    fn release(&self, gate: &str) {
+    pub(super) fn release(&self, gate: &str) {
         std::fs::write(gate, "").unwrap();
     }
 

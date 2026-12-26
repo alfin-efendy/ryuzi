@@ -444,21 +444,32 @@ fn a_call_refused_for_a_rate_limit_is_journaled_as_failed_once_a_later_one_answe
 
 /// parallel() of three with replies in another order than their calls: a result is journaled as
 /// its agent answers, under its own call's key, and each agent's transcript holds its own task.
-/// The order in which concurrent agents start is not fixed.
+/// The order in which concurrent agents start is not fixed. Each of the three replies waits for a
+/// gate: the first is opened once the journal has the three starts, the others once it has the
+/// result before theirs.
 #[test]
 fn parallel_agents_are_journaled_as_they_answer() {
     let case = case("par");
-    let replies = [
-        ("MARKER-ZERO", "@delay 3000", "REPLY-MIDDLE"),
-        ("MARKER-ONE", "@delay 4500", "REPLY-SLOW"),
-        ("MARKER-TWO", "@delay 1500", "REPLY-QUICK"),
-        ("MARKER-AFTER", "", "REPLY-AFTER"),
+    let gates = FreshDirs::new();
+    let [quick, middle, slow] = ["quick", "middle", "slow"].map(|name| gate(gates.harness(), name));
+    let hold = |gate: &str| format!("@hold {gate}");
+    let agents = vec![
+        agent_text("MARKER-ZERO", &hold(&middle), "REPLY-MIDDLE"),
+        agent_text("MARKER-ONE", &hold(&slow), "REPLY-SLOW"),
+        agent_text("MARKER-TWO", &hold(&quick), "REPLY-QUICK"),
+        agent_text("MARKER-AFTER", "", "REPLY-AFTER"),
     ];
-    let agents = replies
-        .iter()
-        .map(|(words, more, text)| agent_text(words, more, text))
-        .collect();
-    let run = Running::start(&case, agents, &[]).finish();
+    let running = Running::start(&case, agents, &[]);
+    running.journal_until(|lines| {
+        let started = |line: &&&str| line.contains(r#""type":"started""#);
+        lines.iter().filter(started).count() == 3
+    });
+    running.release(&quick);
+    for (told, next) in [("REPLY-QUICK", &middle), ("REPLY-MIDDLE", &slow)] {
+        running.journal_until(|lines| lines.iter().any(|line| line.contains(told)));
+        running.release(next);
+    }
+    let run = running.finish();
     let left = Left::of(&run);
     // Each entry by its type, key, label and result, without the agent's ID.
     let without_agent = |line: &String| {

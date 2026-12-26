@@ -87,7 +87,7 @@ impl Conversation {
     ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
-            Panel::BackgroundExit(dialog) => Some(dialog.rows(width)),
+            Panel::BackgroundExit(dialog) => Some(dialog.rows(width, height)),
             Panel::WorktreeExit(dialog) => Some(dialog.rows(width)),
             Panel::Offer(offer) => Some(offer.rows(width)),
             Panel::PeerReview(review) => Some(review.rows(width, height)),

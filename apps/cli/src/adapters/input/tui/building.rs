@@ -837,6 +837,7 @@ pub(super) fn session<P: Profile>(
         panel_scroll: 0,
         read_size: None,
         list_start: None,
+        pointer: Default::default(),
         boot,
         status: None,
         status_line: None,

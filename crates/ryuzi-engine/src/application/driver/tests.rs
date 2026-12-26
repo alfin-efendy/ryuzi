@@ -343,7 +343,10 @@ fn name(event: &Event) -> String {
         Event::Replied(output) => format!("Replied({output})"),
         Event::AccountRefused(..) => "AccountRefused".into(),
         Event::AgentReply(text, _) => format!("AgentReply({text})"),
-        Event::AgentMessage(from, _) => format!("AgentMessage({from})"),
+        Event::AgentMessage(text) => {
+            let (from, _) = crate::domain::agent_message::unframed(text).expect("a frame");
+            format!("AgentMessage({from})")
+        }
         Event::AgentStarted(started) => format!("AgentStarted({})", started.call),
         Event::AgentPart(_) => "AgentPart".into(),
         Event::AgentAnswered(called, _) => format!("AgentAnswered({})", called.call.id),

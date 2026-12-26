@@ -5,9 +5,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use super::super::{
-    judged, Actions, Background, Effects, Notification, RunningShell, Step, Task, Told,
-};
+use super::super::{judged, Actions, Background, Effects, Notification, RunningShell, Task, Told};
 use super::{Inbox, Listed};
 use crate::domain::agent_message;
 
@@ -81,14 +79,6 @@ impl Sent {
         match self.by {
             By::Agent(_) => "peer",
             _ => "coordinator",
-        }
-    }
-
-    /// The step that tells a Client of it as it joins the main conversation's Turn.
-    pub(in super::super) fn joined(&self) -> Option<Step<'_>> {
-        match &self.by {
-            By::Agent(author) => Some(Step::Messaged(author.called(), &self.text)),
-            _ => None,
         }
     }
 }

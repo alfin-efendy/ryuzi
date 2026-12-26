@@ -2,6 +2,8 @@
 //! with its input, as the Provider streamed it, and the result that answers it, which records
 //! whether the tool ran. Content blocks carry both in the Conversation History.
 
+use std::time::Duration;
+
 use serde_json::{Map, Value};
 
 /// A tool use: its ID, the tool's name and its input object, members in the order streamed.
@@ -119,6 +121,10 @@ pub enum Content {
         /// Provider ID or qualified Model, and the responder's account.
         /// Environment and public keys have an empty account. Older journals may have no origin.
         origin: Option<[String; 2]>,
+        /// How long the Model came to this thinking: from the end of what came before it, the
+        /// prompt, a result or a block, to its own. None where it says nothing, and in the
+        /// journals of earlier builds.
+        took: Option<Duration>,
     },
     ToolUse(ToolUse),
     ToolResult(ToolResult),

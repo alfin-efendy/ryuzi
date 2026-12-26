@@ -520,10 +520,16 @@ impl<E: Effects> Actions<E> {
                         (text, None, Some(watch))
                     }
                 };
+                let description = call.text("description").unwrap_or(command);
+                let kind = match watch {
+                    Some(_) => board::Kind::Monitor,
+                    None => board::Kind::Command,
+                };
                 self.tasks.push(Started {
+                    _posted: self.board.post(kind, description, started),
                     shell: RunningShell {
                         id: task.id.clone(),
-                        description: call.text("description").unwrap_or(command).to_owned(),
+                        description: description.to_owned(),
                         command: command.to_owned(),
                         started,
                         moved_at_timeout,
