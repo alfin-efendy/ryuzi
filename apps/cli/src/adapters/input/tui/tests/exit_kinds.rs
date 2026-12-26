@@ -347,6 +347,20 @@ fn an_exit_typed_during_a_turn_leaves_no_line() {
     assert!(!echoed(&shell));
 }
 
+/// asking: a permission prompt takes no exit key.
+#[test]
+fn an_exit_key_does_nothing_at_a_permission_prompt() {
+    let mut boot = Boot::default();
+    let mut shell = permission_shell(&mut boot);
+    list_workflow(&mut shell);
+    let asked = shell.screen();
+    shell.conversation.drawn();
+    for _ in 0..2 {
+        assert!(shell.key(Key::CtrlD).is_empty());
+        assert_eq!(shell.screen(), asked);
+    }
+}
+
 /// compacting: the question stands over a compaction as over a Turn, and the Ctrl+C that stops it
 /// does not count toward the exit.
 #[test]
