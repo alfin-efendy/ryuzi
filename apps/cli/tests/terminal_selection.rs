@@ -20,15 +20,14 @@ mod mouse;
 #[path = "common/prompt_clicks.rs"]
 mod prompt_clicks;
 
-use std::collections::BTreeSet;
 use std::fs;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    acting, clipboard_stand_in, ending_at, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick,
-    raw, row, sleep, substitute, text, wait_for, wait_for_inverse, wait_for_not_inverse,
-    wait_for_rows, wait_gone, Capture, Probe, Step, CONSENT_QUIET_MS, PRODUCT, VERSION,
+    clipboard_stand_in, ending_at, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row,
+    sleep, substitute, text, wait_for, wait_for_inverse, wait_for_rows, wait_gone, Capture, Probe,
+    Step, CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
 use common::waits::{cell_waits, cells, inverse, plain, push_waited, push_waits, Wait};
 
