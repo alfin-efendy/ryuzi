@@ -813,7 +813,12 @@ mod tests {
 
     fn discovery_peer(mode: &str) {
         let modern = matches!(mode, "modern" | "version-error" | "asking");
+        let tools = match mode {
+            "asking" => json!({"listChanged":true}),
+            _ => json!({}),
+        };
         let mut log = fs::File::create("requests").unwrap();
+        let mut asked = None;
         for line in io::stdin().lines() {
             let line = line.unwrap();
             writeln!(log, "{line}").unwrap();
@@ -848,7 +853,7 @@ mod tests {
                     continue;
                 }
                 "server/discover" => json!({
-                    "supportedVersions":["2099-01-01","2026-07-28"],"capabilities":{"tools":{}},
+                    "supportedVersions":["2099-01-01","2026-07-28"],"capabilities":{"tools":tools},
                     "instructions":"Use echo for text.","resultType":"complete",
                     "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"Echo","version":"3"}}
                 }),
@@ -867,15 +872,30 @@ mod tests {
                 "tools/list" if modern && request["params"].get("cursor").is_none() => {
                     json!({"tools":[],"nextCursor":"more"})
                 }
-                "tools/list" => json!({"tools":[{"name":"echo","inputSchema":{}}]}),
-                // Asks after a second, and never answers the call made again.
-                "tools/call" if mode == "asking" => {
-                    if request["params"].get("inputResponses").is_some() {
+                "tools/list" => match asked.take() {
+                    None => json!({"tools":[{"name":"echo","inputSchema":{}}]}),
+                    Some(call) => {
+                        let tools = json!([{"name":"late","inputSchema":{}}]);
+                        println!(
+                            "{}",
+                            json!({"jsonrpc":"2.0","id":id,"result":{"tools":tools}})
+                        );
+                        thread::sleep(Duration::from_secs(1));
+                        let question = json!({"method":"elicitation/create","params":{}});
+                        let result = json!({"resultType":"input_required","inputRequests":{"color":question}});
+                        println!("{}", json!({"jsonrpc":"2.0","id":call,"result":result}));
                         continue;
                     }
-                    thread::sleep(Duration::from_secs(1));
-                    json!({"resultType":"input_required",
-                        "inputRequests":{"color":{"method":"elicitation/create","params":{}}}})
+                },
+                // Says that its tools changed, asks a second after they were listed again, and
+                // never answers the call made again.
+                "tools/call" if mode == "asking" => {
+                    if request["params"].get("inputResponses").is_none() {
+                        asked = Some(id.clone());
+                        let changed = "notifications/tools/list_changed";
+                        println!("{}", json!({"jsonrpc":"2.0","method":changed}));
+                    }
+                    continue;
                 }
                 "tools/call" => json!({"content":[{"type":"text","text":"hello 1"}]}),
                 _ => panic!("{method}"),
@@ -1890,7 +1910,8 @@ mod tests {
 
     /// A call that is made again after its server asked has the call's whole time once more, and
     /// at its timeout the server is told that this last request is cancelled, not the one it
-    /// answered (chunk-841v65wt.js `qu`; read from the source, not recorded).
+    /// answered (chunk-841v65wt.js `qu`; read from the source, not recorded). The tools listed
+    /// again before the answer that asked are taken up all the same.
     #[test]
     fn a_timeout_after_a_question_cancels_the_last_request() {
         use crate::adapters::output::mcp::Client;
@@ -1931,6 +1952,7 @@ mod tests {
         assert_eq!((calls.len(), cancelled.len()), (2, 1));
         assert_ne!(calls[0]["id"], calls[1]["id"]);
         assert_eq!(cancelled[0]["params"]["requestId"], calls[1]["id"]);
+        assert_eq!(client.take_added(), ["mcp__probe__late"]);
     }
 
     fn check_discovery(mode: &str) {

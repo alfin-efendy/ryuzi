@@ -1376,9 +1376,6 @@ impl Mcp for Client {
             Some(cancel),
         );
         let timeout = peer.launch.as_ref().and_then(|l| l.timeout);
-        if matches!(result, Err(Error::Timeout)) && timeout.is_some() {
-            return answered(server, tool, timeout, result);
-        }
         if let Some(tools) = peer.relisted.take() {
             let added = self.relist(server, tools);
             self.added.extend(added);
@@ -2981,9 +2978,13 @@ impl<W: Write> Exchange for Pipes<W> {
         let answered = sent.and_then(|()| self.wait(id, &answer, deadline));
         self.shared.waiting.take(id);
         self.shared.release();
-        let (message, listed) = answered?;
+        let (reply, listed) = match answered {
+            Ok((message, listed)) => (Ok(message), listed),
+            // The answer may have come as the request was given up: what it took up is kept.
+            Err(error) => (Err(error), answer.recv().ok().and_then(|late| late.1)),
+        };
         self.listed = listed.or(self.listed.take());
-        Ok(message)
+        reply
     }
 }
 
@@ -3766,6 +3767,49 @@ mod tests {
                 assert!(request["params"].get("inputResponses").is_none());
             }
         }
+    }
+
+    /// An answer that another request reads just as its own is given up took up the tools listed
+    /// again before it: they are kept for the next call.
+    #[test]
+    fn an_answer_that_comes_as_its_call_is_given_up_leaves_the_tools_listed_again() {
+        /// Gives each request its answer as the server is told that it is cancelled, as the hold
+        /// that reads the output for all may.
+        #[derive(Clone, Default)]
+        struct Late(Arc<std::sync::OnceLock<Arc<Shared>>>);
+        impl Write for Late {
+            fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+                let message: Value = serde_json::from_slice(line).unwrap();
+                if message["method"] == "notifications/cancelled" {
+                    let shared = self.0.get().unwrap();
+                    let id = &message["params"]["requestId"];
+                    let waiting = shared.waiting.take(id).expect("the request waits");
+                    let answer = (json!({"result":{}}), shared.relisted.take());
+                    waiting.send(answer).unwrap();
+                }
+                Ok(line.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let late = Late::default();
+        let mut protocol = recorded(b"", late.clone(), workspace());
+        let shared = protocol.io.shared.clone();
+        let _ = late.0.set(shared.clone());
+        shared.relisted.store(vec![Tool {
+            name: "late".into(),
+            title: None,
+            description: None,
+            input_schema: json!({}),
+        }]);
+        let cancel = Cancel::default();
+        cancel.cancel();
+        protocol.io.cancel = Some(cancel);
+        let given_up = protocol.request("tools/call", None, None);
+        assert_eq!(given_up, Err(Error::Failed(CANCELLED.into())));
+        let listed = protocol.io.listed.expect("the list is kept");
+        assert_eq!(listed[0].name, "late");
     }
 
     /// A call cancelled after its server asked and before it is made again sends the server
