@@ -1745,7 +1745,7 @@ fn combo_resume_checks_each_reasoning_origin_after_consent() {
 
 /// fixtures/terminal/thinking-with-calls-120x40.json, `rules.time`: a thinking block that says
 /// something is given with the time since what came before it ended, ten minutes at most, and one
-/// that says nothing without.
+/// that says nothing without, also a reasoning item with no summary, which is in the reply alone.
 #[test]
 fn a_thinking_with_text_is_given_with_the_time_the_model_came_to_it() {
     let mut thoughts = Thoughts::new();
@@ -1776,9 +1776,18 @@ fn a_thinking_with_text_is_given_with_the_time_the_model_came_to_it() {
             thoughts.pass(part, &mut |delta| passed.push(delta));
         }
     }
-    let whole = |took: &Option<Duration>| took.map(|took| took.as_secs());
-    let took: Vec<_> = thoughts.took.iter().map(whole).collect();
-    assert_eq!(took, [Some(30), None, Some(600)]);
+    let mut content = ["", "I read it first.", "  ", "One more."].map(|text| Content::Thinking {
+        thinking: text.into(),
+        signature: "signed".into(),
+        origin: None,
+        took: None,
+    });
+    thoughts.give(&mut content);
+    let took = content.map(|block| match block {
+        Content::Thinking { took, .. } => took.map(|took| took.as_secs()),
+        _ => unreachable!(),
+    });
+    assert_eq!(took, [None, Some(30), None, Some(600)]);
     // Each time comes right before its block's end.
     let at = |delta: &Delta| matches!(delta, Delta::Thought(_));
     let times: Vec<_> = (0..passed.len()).filter(|i| at(&passed[*i])).collect();

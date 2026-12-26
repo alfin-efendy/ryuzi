@@ -777,8 +777,8 @@ struct Thoughts {
     since: Instant,
     /// The open thinking block: whether it has text so far.
     open: Option<bool>,
-    /// The time of each ended thinking block, for one that has text.
-    took: Vec<Option<Duration>>,
+    /// The time of each ended thinking block that has text.
+    took: Vec<Duration>,
 }
 
 impl Thoughts {
@@ -799,17 +799,28 @@ impl Thoughts {
             }
             Delta::BlockEnd | Delta::ToolUse(_) => {
                 let took = std::mem::replace(&mut self.since, Instant::now()).elapsed();
-                if let Some(says) = self.open.take() {
-                    let took = says.then(|| took.min(LONGEST_THOUGHT));
+                if self.open.take() == Some(true) {
+                    let took = took.min(LONGEST_THOUGHT);
                     self.took.push(took);
-                    if let Some(took) = took {
-                        delta(Delta::Thought(took));
-                    }
+                    delta(Delta::Thought(took));
                 }
             }
             _ => {}
         }
         delta(part);
+    }
+
+    /// Gives each thinking block of a reply's `content` that has text its time. One without can be
+    /// in the reply and not in its stream, as a reasoning item with no summary.
+    fn give(self, content: &mut [Content]) {
+        let mut times = self.took.into_iter();
+        for block in content {
+            if let Content::Thinking { thinking, took, .. } = block {
+                if !thinking.trim().is_empty() {
+                    *took = times.next();
+                }
+            }
+        }
     }
 }
 
@@ -844,18 +855,12 @@ fn dispatch(
         }
     };
     reply.usage.limits = limits;
-    let mut times = thoughts.took.into_iter();
     for block in &mut reply.content {
-        if let Content::Thinking {
-            origin: source,
-            took,
-            ..
-        } = block
-        {
+        if let Content::Thinking { origin: source, .. } = block {
             *source = Some(origin.clone());
-            *took = times.next().flatten();
         }
     }
+    thoughts.give(&mut reply.content);
     Ok(reply)
 }
 

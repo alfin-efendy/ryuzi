@@ -573,12 +573,7 @@ fn session(
             working: vec![ws.clone()],
             home: None,
         };
-        let files = vec![(
-            ws.join("one.txt"),
-            b"one
-"
-            .to_vec(),
-        )];
+        let files = vec![(ws.join("one.txt"), b"one\n".to_vec())];
         let provider = provider.shared();
         let (mut shell, _) =
             tool_shell_with(&mut boot, provider, allow_bash(), None, places, files, true);
