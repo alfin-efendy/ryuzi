@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::super::option_clicks::SETTLE;
 use super::dialog_clicks as dialogs;
 use super::option_clicks::{self as prompts, click, row_of, SCREEN};
+use super::permissions_answers::{self as answers, Question};
 use super::*;
 
 const RECORDING: &str =
@@ -457,6 +458,98 @@ fn a_press_a_drag_and_a_release_leave_the_mark() {
     assert!(!marked(&shell).contains(&(light, 4)));
 }
 
+/// A plan that the wheel turns leaves its choices where they are, so the pointer left none (from
+/// the source, chunk-jejvrp4j.js `followHover`, which enters and leaves only the rows that count;
+/// not recorded).
+#[test]
+fn a_plan_turned_by_the_wheel_keeps_the_mark() {
+    let mut boot = Boot::default();
+    let mut shell = coloured(plan_dialog_shell(&mut boot), true);
+    publish_plan(&mut shell, HEIGHT);
+    let row = row_of(&shell, "2. Yes, manually");
+    let on = |row: usize| block(row..row + 1, 3, 47);
+    point(&mut shell, (row, 8));
+    assert_eq!(marked(&shell), on(row));
+    let before = shell.screen();
+    send(&mut shell, "[<65;9;9M", Instant::now());
+    assert_ne!(shell.screen(), before);
+    assert!(shell.conversation.undrawn_prompt());
+    assert_eq!(marked(&shell), on(row));
+    // A motion read before the turned plan is drawn enters the choice under it.
+    let raw = format!("[<35;9;{row}M");
+    for input in keys::Parser::default().push(&raw) {
+        shell.read_input(Some(1), input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert_eq!(marked(&shell), on(row - 1));
+    shell.conversation.drawn();
+    assert_eq!(marked(&shell), on(row - 1));
+}
+
+/// Keys that move the focus of the rewind choices leave the mark, as in every other list.
+#[test]
+fn the_mark_stays_while_the_focus_of_the_rewind_choices_moves() {
+    let mut boot = Boot::default();
+    let scratch = Scratch::new("hover-rewind-focus");
+    let mut shell = coloured(dialogs::rewinding(&mut boot, &scratch, 1), true);
+    dialogs::publish(&mut shell, Instant::now());
+    let row = row_of(&shell, "4. Never mind");
+    let on = block(row..row + 1, 2, 118);
+    point(&mut shell, (row, 8));
+    assert_eq!(marked(&shell), on);
+    for key in [Key::Down, Key::Down, Key::Down, Key::Up] {
+        shell.key(key);
+        assert_eq!(marked(&shell), on, "{key:?}");
+        shell.screen();
+        shell.conversation.drawn();
+        assert_eq!(marked(&shell), on, "{key:?} drawn");
+    }
+}
+
+/// The answers of the question that trusts a directory are disabled for 500 ms and take no pointer
+/// (from the source, chunk-5evxgd5d.js `Ts` and chunk-mj5w9p1s.js `Li`; not recorded). Those of
+/// the other questions only drop a click at first.
+#[test]
+fn the_trust_question_marks_no_answer_while_its_answers_are_disabled() {
+    let mut boot = Boot::default();
+    let (shell, _, shown) = answers::asked(&mut boot, Question::Trust);
+    let mut shell = coloured(shell, true);
+    let row = row_of(&shell, "Yes, add it");
+    for (after, column, cells) in [
+        (0, 8, Cells::new()),
+        (499, 9, Cells::new()),
+        // The pointer that rests there does not go in to it.
+        (500, 9, Cells::new()),
+        (501, 10, block(row..row + 1, 3, 117)),
+    ] {
+        let raw = format!("[<35;{};{}M", column + 1, row + 1);
+        send(&mut shell, &raw, shown + Duration::from_millis(after));
+        assert_eq!(marked(&shell), cells, "after {after} ms");
+    }
+    let mut boot = Boot::default();
+    let (shell, _, shown) = answers::asked(&mut boot, Question::Delete);
+    let mut shell = coloured(shell, true);
+    let row = row_of(&shell, "Yes, delete");
+    send(&mut shell, &format!("[<35;9;{}M", row + 1), shown);
+    assert_eq!(marked(&shell), block(row..row + 1, 2, 118));
+}
+
+/// A plan prompt too short for a line of its plan takes no click, and so marks no choice.
+#[test]
+fn a_plan_that_shows_no_line_marks_no_choice() {
+    for (height, shows) in [(12, false), (20, true)] {
+        let mut boot = Boot::default();
+        let mut shell = coloured(plan_dialog_shell(&mut boot), true);
+        let rows = publish_plan(&mut shell, height);
+        let row = rows.iter().position(|row| row.contains("2. Yes, manually"));
+        let raw = format!("[<35;9;{}M", row.unwrap() + 1);
+        for input in keys::Parser::default().push(&raw) {
+            shell.input(input, Instant::now(), WIDTH, height);
+        }
+        let marks = !drawn(&shell, (WIDTH, height)).0.is_empty();
+        assert_eq!(marks, shows, "{height} rows");
+    }
+}
+
 /// The picker over twenty Models.
 fn long(boot: &mut Boot) -> Shell<'_> {
     let ids: Vec<_> = (1..=20).map(|n| format!("row-{n:02}")).collect();
@@ -633,6 +726,8 @@ fn the_classic_renderer_marks_no_option() {
 fn motion_over_an_option_reuses_the_drawn_transcript() {
     let mut boot = Boot::default();
     let mut shell = coloured(prompts::asked(&mut boot, false).0, true);
+    // The mark of the asking call would blink, which lays the rows out again every 500 ms.
+    shell.conversation = shell.conversation.with_reduced_motion(true);
     let lines: Vec<_> = (0..320).map(|n| format!("Line{n:03} word")).collect();
     shell.transcript.push(Entry::reply(lines.join("\n")));
     let yes = row_of(&shell, "1. Yes");

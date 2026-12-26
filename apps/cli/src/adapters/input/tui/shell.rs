@@ -422,7 +422,7 @@ impl Shell<'_> {
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
             let after_prompt = before_prompt.is_none().then_some(read);
-            match self.mouse(mouse, after_prompt, now, width, height) {
+            match self.mouse(mouse, read, after_prompt, now, width, height) {
                 Some(entered) => {
                     self.composer.cancel_chord();
                     input = entered;
@@ -1220,13 +1220,14 @@ impl Shell<'_> {
     }
 
     /// A plain click still belongs to the draft, a result, the jump pill or an option of an open
-    /// prompt or dialog, which takes none read before its frame (`after_prompt` is when a later
-    /// one was read).
+    /// prompt or dialog, which takes none read before its frame (`after_prompt` is `read`, when
+    /// the event was read, for a later one).
     /// Text selection spans the entire fullscreen frame, even under a dialog. Returns the input
     /// the event stands for: a paste, or the Enter that chooses a clicked option.
     fn mouse(
         &mut self,
         mouse: Mouse,
+        read: Instant,
         after_prompt: Option<Instant>,
         now: Instant,
         width: usize,
@@ -1269,7 +1270,7 @@ impl Shell<'_> {
             if clicks {
                 self.expanded.hover.update(target);
             }
-            self.point_at(cell, row, after_prompt.is_none(), (width, height));
+            self.point_at(cell, row, read, (width, height));
             return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);

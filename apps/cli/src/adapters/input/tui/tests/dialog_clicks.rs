@@ -464,6 +464,32 @@ fn compare<O: PartialEq + std::fmt::Debug>(
     }
 }
 
+/// Ryuzi's own transfer consent, which the same rows draw, takes no click: a double click on one of
+/// its choices selects a word, as on any other text.
+#[test]
+fn a_double_click_on_a_transfer_choice_selects_a_word() {
+    let mut chat = chat(&[anthropic().shared(), openai().shared()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (conversation, _) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.prompt("Hello");
+    shell.enter("/model openai::openai-default");
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    let open = shell.conversation.panel(WIDTH);
+    let row = row_of(&shell, "1. Yes, switch to");
+    let click = format!("[<0;9;{0}M[<0;9;{0}m", row + 1);
+    let mut parser = keys::Parser::default();
+    for after in [1000, 1200] {
+        let at = shown + Duration::from_millis(after);
+        permissions_answers::send(&mut shell, &mut parser, &click, at);
+    }
+    assert_eq!(shell.conversation.panel(WIDTH), open);
+    assert!(shell.selection.shown());
+}
+
 const TRUST: [&str; 2] = ["No, leave it out", "Yes, add it"];
 const ADD_DIR: [&str; 3] = ["1. Yes, for this session", "2. Yes, and remember", "3. No"];
 

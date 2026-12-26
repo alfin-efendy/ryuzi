@@ -46,7 +46,7 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
-    /// A report at `cell` of the wheel or of a button.
+    /// A report of a button at `cell`.
     pub fn other_report(&mut self, cell: (usize, usize)) {
         self.left |= self.at != Some(cell);
     }
@@ -78,13 +78,13 @@ impl Shell<'_> {
         Some((options, list))
     }
 
-    /// Moves the pointer to the screen's `cell`, which is on the panel's row `row`. A motion read
-    /// before the panel's frame (`early`) enters no option.
+    /// Moves the pointer to the screen's `cell`, which is on the panel's row `row`, by a motion
+    /// read at `read`.
     pub(super) fn point_at(
         &mut self,
         cell: (usize, usize),
         row: Option<usize>,
-        early: bool,
+        read: Instant,
         (width, height): (usize, usize),
     ) {
         if self.pointer.at == Some(cell) && !self.pointer.left {
@@ -92,8 +92,8 @@ impl Shell<'_> {
         }
         self.pointer.at = Some(cell);
         self.pointer.left = false;
-        let over = row.filter(|_| !early).and_then(|row| {
-            let appeared = self.conversation.appeared()?;
+        let over = row.and_then(|row| {
+            let appeared = self.conversation.takes_pointer(read)?;
             let (options, list) = self.shown_options(width, height)?;
             let option = options.at((row, cell.1)).filter(|&at| !counts(at))?;
             if self.conversation.options_rest() && !self.conversation.is_submit(option) {
