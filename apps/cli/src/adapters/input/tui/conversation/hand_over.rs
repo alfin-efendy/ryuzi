@@ -213,6 +213,23 @@ impl Conversation {
         self.chat.history().iter().any(said)
     }
 
+    /// Whether the history ends in something of the user's that no reply followed.
+    fn unreplied(&self) -> bool {
+        let last = self
+            .chat
+            .history()
+            .iter()
+            .rev()
+            .find_map(|message| match message {
+                Message::User(_) | Message::ExpandedPrompt { .. } | Message::UserBlocks(_) => {
+                    Some(true)
+                }
+                Message::Assistant(_) | Message::AssistantBlocks(_) => Some(false),
+                _ => None,
+            });
+        last == Some(true)
+    }
+
     /// Asks the service to take the Session, as [`Self::handed_launch`] describes it.
     fn hand_over(&mut self, asker: Asker, prompt: &str, session: &str, workspace: &Path) {
         let kept = self.keep_local_commands();
@@ -248,7 +265,7 @@ impl Conversation {
     /// holds nothing yet, asks for a new one: the launch's options with the Model or Combo and the
     /// permission mode the shell has now, during a Turn the request to answer it again, and
     /// `prompt`. One given with `/background` takes the Turn's place; one that waited for the Turn
-    /// follows it. A Turn whose prompt hooks still look at has nothing to answer.
+    /// follows it.
     fn handed_launch(
         &self,
         asker: &Asker,
@@ -267,7 +284,11 @@ impl Conversation {
         options.extend(["--permission-mode".to_owned(), mode]);
         let turn = self.running.as_ref();
         let judged = self.judged().is_some();
-        if turn.is_some() && !judged && !given {
+        // Where hooks still look at the prompt and it is left behind, what came before it is asked
+        // about, unless a reply answered that (exit-dialog-kinds-120x40.json, hook-first-move and
+        // hook-move).
+        let asks = !judged || self.unreplied() && !matches!(asker, Asker::Left);
+        if turn.is_some() && asks && !given {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());

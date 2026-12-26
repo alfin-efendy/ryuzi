@@ -744,6 +744,9 @@ fn a_prompt_its_hooks_look_at_stays_behind() {
         assert_eq!(launch.prompt, None, "{case}");
         assert_eq!(launch.handed.unwrap().intent, before, "{case}");
         assert!(launch.resumed.is_some(), "{case}");
+        let asks = |option: &String| option == REPLY_ON_RESUME;
+        let asked = launch.options.iter().any(asks);
+        assert_eq!(asked, case == "hook-first-move", "{case}");
         let journal = std::fs::read_to_string(scratch.0.join("new.jsonl")).unwrap();
         assert!(!journal.contains("HELD_PROMPT"), "{case}: {journal}");
         let kept = if case == "hook-move" {
