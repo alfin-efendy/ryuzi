@@ -34,6 +34,8 @@ struct Script<'a> {
     interrupts: Option<&'static str>,
     /// A prompt entered once the Turn is over.
     then: Option<&'a str>,
+    /// What a file of the workspace holds before the Session is reopened; none, it is gone.
+    left: Option<(&'a str, Option<&'a str>)>,
 }
 
 /// The instructions of the folders below the first.
@@ -203,6 +205,11 @@ fn both(name: &str, script: Script<'_>) -> (Vec<Entry>, Vec<Entry>) {
     }
     let live = compared(&shell.transcript);
     drop(shell);
+    match script.left {
+        Some((name, Some(text))) => std::fs::write(ws.join(name), text).unwrap(),
+        Some((name, None)) => std::fs::remove_file(ws.join(name)).unwrap(),
+        None => {}
+    }
 
     let saved = store.find(ID).unwrap();
     let (journal, reopened) = store.open(&saved).unwrap();
@@ -552,6 +559,75 @@ fn a_write_that_changes_nothing_leaves_an_empty_row() {
         };
         let rows: Vec<&str> = rows.iter().map(|row| row.trim_end()).collect();
         assert_eq!(rows, expected);
+    }
+}
+
+/// A refused Edit reopens with the change of its file as that is now, or of the call's own text
+/// once the file holds it no more or is gone (reopened-refused-edits-120x100.json, changed).
+#[test]
+fn a_refused_edit_reopens_with_the_change_of_its_file_as_it_is() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/reopened-refused-edits-120x100.json"
+    ))
+    .unwrap();
+    let changed: Vec<String> =
+        serde_json::from_value(fixture["cases"][0]["detail"].clone()).unwrap();
+    // No diff of Ryuzi's names a missing line end yet.
+    let recorded = |file: &str| -> Vec<String> {
+        let rows = changed.iter().map(|row| row.replace(r"{ws}\", ""));
+        rows.skip_while(|row| *row != format!("● Update({file})"))
+            .take_while(|row| !row.is_empty())
+            .filter(|row| row.trim() != r"\ No newline at end of file")
+            .collect()
+    };
+    let lines = |word: &str| -> String {
+        let line = |n| match n {
+            8 => format!("{word}\n"),
+            n => format!("line {n:02}\n"),
+        };
+        (1..=12).map(line).collect()
+    };
+    let (alpha, delta) = (lines("alpha"), lines("delta"));
+    let moved = format!("above 1\nabove 2\n{alpha}");
+    let edit = |file: &str, old: &str, new: &str, all| edit_call("e", file, old, new, all);
+    for (file, held, left, call) in [
+        (
+            "long.txt",
+            alpha.as_str(),
+            Some(delta.as_str()),
+            edit("long.txt", "alpha", "gamma", None),
+        ),
+        (
+            "two.txt",
+            "alpha\nbeta\n",
+            None,
+            edit("two.txt", "beta", "zeta\neta", None),
+        ),
+        (
+            "moved.txt",
+            &alpha,
+            Some(&moved),
+            edit("moved.txt", "alpha", "gamma", None),
+        ),
+        (
+            "many.txt",
+            "x one\nx two\nmid\nx three\n",
+            Some("z one\nz two\nmid\nz three\n"),
+            edit("many.txt", "x", "y", Some(true)),
+        ),
+    ] {
+        let script = Script {
+            files: &[(file, held)],
+            turns: vec![vec![read_call("r", file)], vec![call]],
+            keys: vec![vec![Key::Esc]],
+            left: Some((file, left)),
+            ..Default::default()
+        };
+        let (_, reopened) = both(file, script);
+        let Some(Entry::Rows(rows)) = reopened.last() else {
+            panic!("{file}: {reopened:?}");
+        };
+        assert_eq!(*rows, recorded(file), "{file}");
     }
 }
 

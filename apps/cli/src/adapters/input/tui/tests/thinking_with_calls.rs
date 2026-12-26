@@ -695,6 +695,29 @@ fn a_refused_calls_rows_stay_while_the_next_call_runs() {
     assert_eq!(rows, [refused, running.to_vec()].concat());
 }
 
+/// An agent's view shows the change of an Edit the user refused, as its file is now.
+#[test]
+fn an_agents_refused_edit_shows_the_change_of_its_file() {
+    let scratch = Scratch::new("agents-refused-edit");
+    let file = scratch.0.join("moved.txt");
+    std::fs::write(&file, "above\nalpha\nbelow\n").unwrap();
+    let edit = edit_call("t1", &file.display().to_string(), "alpha", "gamma", None);
+    let refused = ToolResult::not_run("t1", crate::application::tools::REJECTED);
+    let marker = "[Request interrupted by user for tool use]\n";
+    let messages = [
+        Message::AssistantBlocks(vec![edit]),
+        Message::UserBlocks(vec![Content::ToolResult(refused)]),
+        Message::UserBlocks(vec![Content::Text(marker.into())]),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![text("Unused.")], Policy::default(), None);
+    let start = Instant::now();
+    shell.conversation.view_messages(&messages, false, start);
+    let rows = viewed(&shell.conversation, start, false);
+    let changed = ["1  above", "2 -alpha", "2 +gamma", "3  below"].map(str::to_owned);
+    assert!(rows.ends_with(&changed), "{rows:#?}");
+}
+
 /// In the detailed transcript each call of an agent's reply says that it runs.
 #[test]
 fn an_agents_detailed_view_draws_each_running_call() {

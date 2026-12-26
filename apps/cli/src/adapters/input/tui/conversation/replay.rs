@@ -674,15 +674,9 @@ impl<'a> Replay<'a> {
                 silent.then_some(Phase::Running)
             })?,
         };
-        let change = match (self.source.of, call.name.as_str()) {
-            (_, "NotebookEdit") => tools::Change::recorded_cell(call, None),
-            // What the Edit would have made of the file, which it left as it is.
-            (Of::Session { recorder, .. }, "Edit") => point
-                .and_then(|point| recorder.file_now(point, call))
-                .and_then(|(path, now)| {
-                    let before = self.changed.get(&path).cloned().or(now);
-                    tools::Change::recorded(call, path, before)
-                }),
+        let change = match call.name.as_str() {
+            "NotebookEdit" => tools::Change::recorded_cell(call, None),
+            "Edit" => self.unmade(call, point),
             _ => None,
         };
         let shown = self.calls.select(&call.id, &mut self.entries)?;
@@ -692,6 +686,25 @@ impl<'a> Replay<'a> {
             shown.change = change;
         }
         Some(Report::Rejected)
+    }
+
+    /// What the refused Edit `call` would have made of its file as that is now, or of the text it
+    /// names alone once the file has it no more or is gone
+    /// (fixtures/terminal/reopened-refused-edits-120x100.json, changed).
+    fn unmade(&self, call: &ToolUse, point: Option<usize>) -> Option<tools::Change> {
+        let recorded = match self.source.of {
+            Of::Session { recorder, .. } => point.and_then(|at| recorder.file_now(at, call)),
+            Of::Agent { .. } => None,
+        };
+        let (path, now) = recorded.or_else(|| {
+            let path = PathBuf::from(call.file_path()?);
+            let now = std::fs::read(&path).ok();
+            Some((path, now))
+        })?;
+        tools::Change::recorded(call, path.clone(), now).or_else(|| {
+            let old = call.text("old_string")?.as_bytes().to_vec();
+            tools::Change::recorded(call, path, Some(old))
+        })
     }
 
     /// The questions of `call` leave what their dialog left.
