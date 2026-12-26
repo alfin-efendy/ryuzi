@@ -276,7 +276,7 @@ impl Conversation {
         }
     }
 
-    pub(super) fn background_key(&mut self, key: Key, transcript: &mut [Entry]) {
+    pub(super) fn background_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
         let Some(Panel::Background(panel)) = &mut self.panel else {
             return;
         };
@@ -308,7 +308,19 @@ impl Conversation {
                 }
             }
             background_panel::Action::StopCall(id) => self.stop_call(&id, transcript),
+            background_panel::Action::View(id) => self.view_from_tasks(id, transcript),
         }
+    }
+
+    /// Opens the view of the agent `id` from its details in /tasks, with no pointer on its row, and
+    /// keeps the command, which says so (observer-review-120x40.json, foreground).
+    fn view_from_tasks(&mut self, id: String, transcript: &mut Vec<Entry>) {
+        self.panel = None;
+        self.agents.focus = None;
+        self.agents.view = Some(id);
+        let (line, result) = ("/tasks".to_owned(), vec!["Viewing agent".to_owned()]);
+        self.command(&line, &result);
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// Stops the moved MCP call `id` for the person: the panel stays, and the next prompt tells
