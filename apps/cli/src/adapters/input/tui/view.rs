@@ -1038,11 +1038,12 @@ impl Entry {
             Entry::Refusal(line) | Entry::Pasted(line) | Entry::CallError { shown: line, .. } => {
                 result_rows(std::slice::from_ref(line), width)
             }
+            // The label and the summary as its result, its markdown as it stands
+            // (compact-detail-120x40.json).
             Entry::Summary(summary) => {
-                let mut laid = Laid::default();
-                for line in summary.lines() {
-                    laid.append(Laid::wrapped(line, width, "", ""));
-                }
+                let lines: Vec<String> = summary.lines().map(str::to_owned).collect();
+                let mut laid = Laid::from(vec!["● Compact summary".to_owned()]);
+                laid.append(result_rows(&lines, width));
                 laid
             }
             Entry::Notice(text) => {
@@ -1580,9 +1581,19 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::OwnCall { .. }
         | Entry::Answered { .. } => roles.fill(Role::Calls),
         Entry::Refusal(_) | Entry::CallError { .. } => roles.fill(Role::Result),
+        Entry::Summary(_) => roles.fill(Role::Summary),
         _ => {}
     }
     roles
+}
+
+/// The rows of a /rewind summary, which stands under the label of its own entry.
+fn rewind_summary_rows(summary: &str, width: usize) -> Laid {
+    let mut laid = Laid::default();
+    for line in summary.lines() {
+        laid.append(Laid::wrapped(line, width, "", ""));
+    }
+    laid
 }
 
 /// The errors of missing tools that joined `entry`, a file change.
@@ -1946,7 +1957,6 @@ pub(super) fn classic_submitted_rows(
         return rows;
     };
     let roles = entry_roles(&entry, rows.len(), width);
-    let area = Rect::new(0, 0, columns, 1);
     rows.into_iter()
         .zip(roles)
         .map(|(row, role)| {
@@ -1957,12 +1967,18 @@ pub(super) fn classic_submitted_rows(
                 "{row}{}",
                 " ".repeat(width.saturating_sub(wrap::cells(&row)))
             );
-            let mut buf = Buffer::empty(area);
-            buf.set_string(0, 0, &row, Style::default());
-            theme::paint(&mut buf, area, &[role], &[], colours, None);
-            styled_row(&row, &buf, 0, 0, &[])
+            painted_row(&row, role, columns, colours)
         })
         .collect()
+}
+
+/// `row` in the styles that the frame gives a row of `role`, written with SGR.
+fn painted_row(row: &str, role: Role, columns: u16, colours: Colours) -> String {
+    let area = Rect::new(0, 0, columns, 1);
+    let mut buf = Buffer::empty(area);
+    buf.set_string(0, 0, row, Style::default());
+    theme::paint(&mut buf, area, &[role], &[], colours, None);
+    styled_row(row, &buf, 0, 0, &[])
 }
 
 /// `text`, starting at `column` on row `y` of `buf`, with each grapheme in the style of its first cell there, a
@@ -3019,6 +3035,13 @@ impl Frame<'_> {
                             (false, true) => Alone::Every,
                             (false, false) => Alone::No,
                         };
+                        if let Entry::Summary(summary) = entry {
+                            if index > 0 && rewind::is_summarized(&self.transcript[index - 1]) {
+                                let laid = rewind_summary_rows(summary, width);
+                                let roles = vec![Role::Plain; laid.rows.len()];
+                                return (laid, roles);
+                            }
+                        }
                         let mut laid = entry.laid_held(width, verbose, named, alone);
                         // A file result opened under a summary keeps its rows together
                         // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
@@ -3864,75 +3887,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     if frame.detailed {
-        // Classic caps messages, not the number of terminal rows (chunk-95501bc6.js, _l).
-        let messages = frame
-            .transcript
-            .iter()
-            .enumerate()
-            .rev()
-            .flat_map(|(index, entry)| {
-                let count = match entry {
-                    Entry::Group(members) => members.len(),
-                    Entry::Submitted { .. }
-                    | Entry::SlashPrompt { .. }
-                    | Entry::Reply { .. }
-                    | Entry::Tool { .. }
-                    | Entry::Workflow { .. }
-                    | Entry::Agent { .. } => 1,
-                    _ => 0,
-                };
-                (0..count).rev().map(move |offset| (index, offset))
-            })
-            .collect::<Vec<_>>();
-        let hidden = messages.len().saturating_sub(30);
-        let (start, offset) = if hidden > 0 && !frame.show_all {
-            messages[29]
-        } else {
-            (0, 0)
-        };
-        let mut transcript = std::borrow::Cow::Borrowed(&frame.transcript[start..]);
-        if offset > 0 {
-            if let Entry::Group(members) = &mut transcript.to_mut()[0] {
-                members.drain(..offset);
-            }
-        }
-        let capped = Frame {
-            transcript: &transcript,
-            ..frame.clone()
-        };
-        // The classic renderer's hidden characters are not measured: no markers there.
-        let mut rows = capped.above_with(width, false, true).rows;
-        rows.remove(0);
-        if hidden > 0 {
-            let action = if frame.show_all { "hide" } else { "show" };
-            // A titled divider across the screen (chunk-vxsfc8sq.js, vv).
-            let title = format!("ctrl+e to {action} {hidden} previous messages");
-            let spare = width.saturating_sub(wrap::cells(&title) + 2);
-            let left: String = std::iter::repeat_n(RULE, spare / 2).collect();
-            let right: String = std::iter::repeat_n(RULE, spare - spare / 2).collect();
-            let marker = format!("{left} {title} {right}");
-            let index = rows
-                .len()
-                .min(header(width, frame.workspace, frame.model.as_deref()).len());
-            rows.insert(index, marker);
-        }
-        rows.push(String::new());
-        let skip = rows.len().saturating_sub(height.saturating_sub(3));
-        rows.drain(..skip);
-        rows.push(rule(width));
-        let action = if frame.show_all {
-            "collapse"
-        } else {
-            "show all"
-        };
-        let mut footer = format!("{DETAILED_FOOTER} · ctrl+e to {action}");
-        let cells = wrap::cells(&footer);
-        if width >= cells + 9 {
-            footer.push_str(&" ".repeat(width - cells - 8));
-            footer.push_str("verbose");
-        }
-        rows.push(footer);
-        return rows;
+        return classic_detailed(width, height, frame).1;
     }
     // Waiting prompts are measured in fullscreen only. Keep the same group inline.
     let mut rows = frame.group.clone().unwrap_or_default().rows;
@@ -4001,6 +3956,95 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     rows.push(footer);
     rows.extend(panel);
     rows
+}
+
+/// The classic renderer's detailed transcript: its rows that do not fit on the screen, which go to
+/// the scrollback when it opens (compact-detail-120x40.json, classic-plain), and its frame.
+pub(super) fn classic_detailed(
+    width: usize,
+    height: usize,
+    frame: &Frame,
+) -> (Vec<String>, Vec<String>) {
+    // Classic caps messages, not the number of terminal rows (chunk-95501bc6.js, _l).
+    let messages = frame
+        .transcript
+        .iter()
+        .enumerate()
+        .rev()
+        .flat_map(|(index, entry)| {
+            let count = match entry {
+                Entry::Group(members) => members.len(),
+                Entry::Submitted { .. }
+                | Entry::SlashPrompt { .. }
+                | Entry::Reply { .. }
+                | Entry::Tool { .. }
+                | Entry::Workflow { .. }
+                | Entry::Agent { .. } => 1,
+                _ => 0,
+            };
+            (0..count).rev().map(move |offset| (index, offset))
+        })
+        .collect::<Vec<_>>();
+    let hidden = messages.len().saturating_sub(30);
+    let (start, offset) = if hidden > 0 && !frame.show_all {
+        messages[29]
+    } else {
+        (0, 0)
+    };
+    let mut transcript = std::borrow::Cow::Borrowed(&frame.transcript[start..]);
+    if offset > 0 {
+        if let Entry::Group(members) = &mut transcript.to_mut()[0] {
+            members.drain(..offset);
+        }
+    }
+    let capped = Frame {
+        transcript: &transcript,
+        ..frame.clone()
+    };
+    // The classic renderer's hidden characters are not measured: no markers there.
+    let Above {
+        mut rows, roles, ..
+    } = capped.above_with(width, false, true);
+    let columns = u16::try_from(width).ok();
+    let columns = columns.filter(|_| frame.colours.panel_palette().is_some());
+    if let Some(columns) = columns {
+        for (row, role) in rows.iter_mut().zip(roles) {
+            if role == Role::Summary {
+                *row = painted_row(row, role, columns, frame.colours);
+            }
+        }
+    }
+    rows.remove(0);
+    if hidden > 0 {
+        let action = if frame.show_all { "hide" } else { "show" };
+        // A titled divider across the screen (chunk-vxsfc8sq.js, vv).
+        let title = format!("ctrl+e to {action} {hidden} previous messages");
+        let spare = width.saturating_sub(wrap::cells(&title) + 2);
+        let left: String = std::iter::repeat_n(RULE, spare / 2).collect();
+        let right: String = std::iter::repeat_n(RULE, spare - spare / 2).collect();
+        let marker = format!("{left} {title} {right}");
+        let index = rows
+            .len()
+            .min(header(width, frame.workspace, frame.model.as_deref()).len());
+        rows.insert(index, marker);
+    }
+    rows.push(String::new());
+    let skip = rows.len().saturating_sub(height.saturating_sub(3));
+    let scrolled = rows.drain(..skip).collect();
+    rows.push(rule(width));
+    let action = if frame.show_all {
+        "collapse"
+    } else {
+        "show all"
+    };
+    let mut footer = format!("{DETAILED_FOOTER} · ctrl+e to {action}");
+    let cells = wrap::cells(&footer);
+    if width >= cells + 9 {
+        footer.push_str(&" ".repeat(width - cells - 8));
+        footer.push_str("verbose");
+    }
+    rows.push(footer);
+    (scrolled, rows)
 }
 
 /// `text`, the draft's row `row`, with the selected `cells` on it in inverse video, a cell past

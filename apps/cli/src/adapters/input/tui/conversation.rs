@@ -317,6 +317,9 @@ pub struct Conversation {
     classic: bool,
     /// Whether rows the classic renderer has printed were replaced, so it prints them again.
     reprint: bool,
+    /// Where a compaction put its summary among the entries of the fullscreen transcript, until
+    /// the shell has moved what it holds of them.
+    inserted: Option<usize>,
     /// The answer to the fullscreen offer, until the shell acts on it.
     pub(super) offer_answer: Option<super::fullscreen_offer::Answer>,
     /// What this Session's inbox for local peers brought, when it has one.
@@ -524,8 +527,18 @@ fn transcript(
                 if let Some((from, _)) = &mut turn {
                     *from = (*from).max(start) - start + super::rewind::COMPACTED_HEAD;
                 }
-            } else if agent.is_some() || !ends_a_round(&records[..at]) {
+            } else if agent.is_some() {
                 entries.push(Entry::Summary(summary.clone()));
+            } else if !ends_a_round(&records[..at]) {
+                let history = journal::history(&records[..at]);
+                let reply = journal::shown_reply(&history);
+                let end = entries.len();
+                let summary = summary.clone();
+                let place =
+                    super::rewind::insert_summary(&mut entries, points, summary, reply, end);
+                if let Some((from, _)) = turn.as_mut().filter(|(from, _)| *from >= place) {
+                    *from += 1;
+                }
             }
         }
         if let Some((index, _)) = checkpoint {
@@ -1668,6 +1681,11 @@ impl Conversation {
         std::mem::take(&mut self.reprint)
     }
 
+    /// The entry that a compaction put above others since the last call.
+    pub(super) fn take_inserted(&mut self) -> Option<usize> {
+        self.inserted.take()
+    }
+
     /// Local command checkpoints remain outside Conversation History (ADR 0013,
     /// ADR 0027, rewind-edges-120x40.json).
     pub fn command_point(&mut self, line: String, transcript: usize) {
@@ -1805,7 +1823,7 @@ impl Conversation {
                             Waiting::Job(scheduled) => scheduled.row,
                             Waiting::Prompt(_) => transcript.len(),
                         };
-                        let mut row = waits;
+                        let row;
                         if self.classic {
                             let path = self.journal.as_ref().and_then(transcript_path);
                             let compacted = compacted_entry(path, self.places.as_ref(), None);
@@ -1820,7 +1838,15 @@ impl Conversation {
                             row = waits - start + super::rewind::COMPACTED_HEAD;
                             self.reprint = true;
                         } else {
-                            transcript.push(Entry::Summary(summary));
+                            let place = super::rewind::insert_summary(
+                                transcript,
+                                &mut self.points,
+                                summary,
+                                reply.as_ref(),
+                                waits,
+                            );
+                            row = waits + 1;
+                            self.inserted = Some(place);
                         }
                         if let Waiting::Job(scheduled) = &mut pending {
                             self.move_tick(waits, row);
@@ -1925,24 +1951,32 @@ impl Conversation {
                 }
                 drop(journal);
                 self.compact_reads();
-                // The classic renderer's screen starts here; the fullscreen one keeps the Turns
-                // and reads the summary after them.
+                // The classic renderer's screen starts here; the fullscreen one keeps the Turns.
+                let end = transcript.len();
                 if self.classic {
                     let compacted = compacted_entry(
                         self.journal.as_ref().and_then(transcript_path),
                         self.places.as_ref(),
                         self.journal.is_some().then_some(self.prompts),
                     );
-                    let end = transcript.len();
                     super::rewind::replace_compacted(
                         transcript,
                         &mut self.points,
                         compacted,
-                        summary.clone(),
+                        summary,
                         reply.as_ref(),
                         end,
                     );
                     self.reprint = true;
+                } else {
+                    let place = super::rewind::insert_summary(
+                        transcript,
+                        &mut self.points,
+                        summary,
+                        reply.as_ref(),
+                        end,
+                    );
+                    self.inserted = Some(place);
                 }
                 if self.journal.is_some() {
                     self.command_point(op.line.clone(), transcript.len());
@@ -1951,9 +1985,6 @@ impl Conversation {
                     point.history = None;
                 }
                 self.omitted.clear();
-                if !self.classic {
-                    transcript.push(Entry::Summary(summary));
-                }
                 result.join("\n")
             }
             Ok(OperationResult::Login(provider, label, key, go_models)) => {
@@ -2187,6 +2218,7 @@ impl Conversation {
             summary_notice: None,
             classic: false,
             reprint: false,
+            inserted: None,
             offer_answer: None,
             peers: None,
             previous: None,

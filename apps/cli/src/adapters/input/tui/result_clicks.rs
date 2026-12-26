@@ -119,6 +119,24 @@ impl Expanded {
         self.entries = entries;
     }
 
+    /// The transcript got an entry at `at`: the entries from there on are one further down.
+    pub fn insert(&mut self, at: usize) {
+        let moved = |entry: usize| entry + usize::from(entry >= at);
+        for entry in &mut self.opened {
+            *entry = moved(*entry);
+        }
+        if let Some((opened, ..)) = &mut self.batch {
+            for entry in opened {
+                *entry = moved(*entry);
+            }
+        }
+        let closing = std::mem::take(&mut self.closing);
+        self.closing = closing
+            .into_iter()
+            .map(|(entry, due)| (moved(entry), due))
+            .collect();
+    }
+
     /// When the next scheduled close is due.
     pub fn deadline(&self) -> Option<Instant> {
         self.closing.values().min().copied()

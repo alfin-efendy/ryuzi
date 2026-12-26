@@ -1918,7 +1918,28 @@ fn classic_shows_a_compacted_summary_only_in_detail_view() {
         let (_, frame) = shell.frame(None, WIDTH, 40);
         let rows = view::classic_frame(WIDTH, 40, &frame);
         assert_eq!(rows.iter().any(|row| row.contains("Prior work.")), show);
+        let label = rows.iter().position(|row| row == "● Compact summary");
+        assert_eq!(label.is_some(), show, "{rows:#?}");
+        if let Some(at) = label {
+            assert_eq!(rows[at + 1], "  ⎿ \u{a0}Prior work.");
+        }
         shell.key(Key::CtrlO);
+    }
+}
+
+/// The summary of a /rewind has the label of its own entry above it and no other.
+#[test]
+fn a_rewind_summary_keeps_its_rows_in_the_detailed_transcript() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = from_project(&mut boot, None);
+    let title = "● Summarized conversation";
+    shell.transcript.push(Entry::Rows(vec![title.into()]));
+    shell.transcript.push(Entry::Summary("Prior work.".into()));
+    shell.key(Key::CtrlO);
+    let (_, frame) = shell.frame(None, WIDTH, 40);
+    for rows in [view::classic_frame(WIDTH, 40, &frame), shell.screen()] {
+        let at = rows.iter().position(|row| row == title).unwrap();
+        assert_eq!(rows[at + 1..at + 3], ["", "Prior work."], "{rows:#?}");
     }
 }
 

@@ -2164,6 +2164,9 @@ impl Shell<'_> {
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
+        if let Some(at) = self.conversation.take_inserted() {
+            self.expanded.insert(at);
+        }
         // What the viewed sub-agent did since the last frame, or that its view closed.
         let took = self.follow_agent_view(viewed.as_deref()) || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
@@ -3627,7 +3630,10 @@ impl Shell<'_> {
                     Vec::new()
                 };
                 let rendering = Instant::now();
-                let mut rows = view::classic_frame(width, height, &frame);
+                let (scrolled, mut rows) = match frame.detailed && frame.panel.is_none() {
+                    true => view::classic_detailed(width, height, &frame),
+                    false => (Vec::new(), view::classic_frame(width, height, &frame)),
+                };
                 // Between calls the last group can still grow. Keep it in the redrawable
                 // frame until the next call incorporates it or the group ends, otherwise
                 // classic prints the same read twice (grouped-bash, c4-active-2). Rows that
@@ -3701,6 +3707,9 @@ impl Shell<'_> {
                 if frame.detailed {
                     *drawn = (*drawn + printed.len()).min(height.saturating_sub(1));
                     printed.clear();
+                    if switching {
+                        printed = scrolled;
+                    }
                 }
                 if let Some(group) = pending {
                     rows.splice(..0, group);

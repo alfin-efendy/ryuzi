@@ -435,7 +435,7 @@ pub(super) fn saved_line(location: &str) -> String {
     format!("Earlier messages are saved in {location}")
 }
 
-/// The first entry the classic renderer keeps in a compaction: the one that draws `reply`, the
+/// The first entry that a compaction keeps: the one that draws `reply`, the
 /// Model's last message ([`crate::domain::journal::shown_reply`]), or the end when that message
 /// leaves the screen too. A message without words starts at its last call that ran, or at the row
 /// of one that did not.
@@ -531,6 +531,31 @@ pub fn replace_compacted(
     start
 }
 
+/// The fullscreen renderer's transcript after a compaction: every entry stays, and `summary`
+/// goes above the one that draws `reply`, or above `pending` when no entry draws it
+/// (fixtures/context/compact-detail-120x40.json). Gives its place; the points below follow.
+pub(super) fn insert_summary(
+    entries: &mut Vec<Transcript>,
+    points: &mut [Point],
+    summary: String,
+    reply: Option<&Message>,
+    pending: usize,
+) -> usize {
+    let at = kept_from(entries, reply).min(pending);
+    entries.insert(at, Transcript::Summary(summary));
+    for point in points.iter_mut().filter(|point| point.transcript >= at) {
+        point.transcript += 1;
+    }
+    at
+}
+
+const SUMMARIZED: &str = "● Summarized conversation";
+
+/// Whether `entry` is the label of a /rewind summary, which follows it.
+pub(super) fn is_summarized(entry: &Transcript) -> bool {
+    matches!(entry, Transcript::Rows(rows) if rows.first().is_some_and(|row| row == SUMMARIZED))
+}
+
 /// Apply the same transcript edit live and while reading a journal.
 pub fn show_summary(
     entries: &mut Vec<Transcript>,
@@ -554,7 +579,7 @@ pub fn show_summary(
     };
     let direction = if boundary.before { "up to" } else { "from" };
     let mut rows = vec![
-        "● Summarized conversation".into(),
+        SUMMARIZED.into(),
         match boundary.count {
             Some(n) => format!("    ⎿  Summarized {n} messages {direction} this point"),
             None => format!("    ⎿  Summarized {direction} this point"),

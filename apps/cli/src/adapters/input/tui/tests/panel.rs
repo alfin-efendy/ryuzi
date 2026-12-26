@@ -1471,6 +1471,82 @@ fn classic_compaction_keeps_the_reads_of_the_last_round() {
     }
 }
 
+/// Fullscreen keeps every Turn and puts the summary above the Model's last message, or after the
+/// Turns when nothing of them is kept (compact-detail-120x40.json, fullscreen-plain and
+/// fullscreen-one). The prompts `/rewind` offers and the rows a click opened stay their own, and a
+/// reopened Session has the same entries.
+#[test]
+fn fullscreen_puts_the_summary_above_the_kept_reply() {
+    for (lines, above) in [
+        (&["Alpha", "Bravo", "/compact", "Charlie"][..], "Two"),
+        (&["Alpha", "/compact", "Bravo"][..], "/compact"),
+    ] {
+        let scratch = Scratch::new("compact-place");
+        let mut boot = Boot::default();
+        let mut turns = vec![text("One"), text("Two"), text(SUMMARY), text("Three")];
+        if lines.len() == 3 {
+            turns.remove(1);
+        }
+        let path = rewind_path(&scratch.0);
+        let (mut shell, _) = journal_shell(&mut boot, turns, allow_bash(), None, &path);
+        shell.composer.set_renderer(Renderer::Fullscreen);
+        for line in lines {
+            if *line == "/compact" {
+                // The last completion row, which the summary goes above when a reply is kept.
+                let last = shell.transcript.len() - 1;
+                shell.expanded.click(last, Instant::now());
+            }
+            shell.prompt(line);
+        }
+        let shown = |shell: &Shell<'_>| -> Vec<String> {
+            let entries = shell.transcript.iter().map(|entry| match entry {
+                Entry::Submitted { line, .. } | Entry::Reply { text: line, .. } => line.clone(),
+                Entry::Summary(_) => "summary".to_owned(),
+                _ => "row".to_owned(),
+            });
+            entries.collect()
+        };
+        let live = shown(&shell);
+        let at = live.iter().position(|entry| entry == "summary").unwrap();
+        assert_eq!(live[at + 1], above, "{live:?}");
+        let [opened] = shell.expanded.opened() else {
+            panic!("{:?}", shell.expanded.opened());
+        };
+        assert_eq!(
+            live[opened + 1],
+            if above == "Two" {
+                "/compact"
+            } else {
+                "summary"
+            }
+        );
+        // Going back to the prompt after the compaction leaves the summary and the command.
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        let last = *lines.last().unwrap();
+        assert_eq!(shell.composer.draft().text(), last);
+        let end = live.iter().position(|entry| entry == last).unwrap();
+        assert_eq!(shown(&shell), live[..end], "{above}");
+        shell.key(Key::CtrlU);
+
+        let mut boot = Boot::default();
+        let copy = scratch.0.join("copy.jsonl");
+        std::fs::copy(&path, &copy).unwrap();
+        let (reopened, _) = journal_shell(&mut boot, Vec::new(), allow_bash(), None, &copy);
+        // A restore is journaled with what is sent next.
+        assert_eq!(shown(&reopened), live, "{above}");
+        // The first prompt takes the summary back with the Turns.
+        shell.enter("/rewind");
+        for key in [Key::Home, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(shell.composer.draft().text(), "Alpha");
+        assert_eq!(shown(&shell), Vec::<String>::new(), "{above}");
+    }
+}
+
 /// A shell in `renderer` whose second Turn compacts between its two reads. With `escape`, Esc
 /// stops that Turn before the shell looks at what came since the summary was asked for.
 fn compacted_between_rounds<'a>(

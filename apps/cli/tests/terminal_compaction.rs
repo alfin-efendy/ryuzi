@@ -801,7 +801,8 @@ fn replay_reopened_case(recorded: &serde_json::Value, renderer: &str) {
     assert_last_request(&mock.finish(), &recorded["requests"], name);
 }
 
-/// A mock that gives the recorded `replies` in order. One that names a file is a Read call of it.
+/// A mock that gives the recorded `replies` in order. One that names a file is a Read call of it,
+/// and `{held}` one that does not come.
 fn replying(probe: &Probe, ws: &std::path::Path, replies: &serde_json::Value) -> MockProvider {
     let mut queue = Vec::new();
     for (i, reply) in replies.as_array().unwrap().iter().enumerate() {
@@ -814,6 +815,11 @@ fn replying(probe: &Probe, ws: &std::path::Path, replies: &serde_json::Value) ->
                 fs::write(&file, "TOOL-CONTENT\n").unwrap();
                 let input = serde_json::json!({ "file_path": file }).to_string();
                 common::mock::tool_use_script("read", &format!("toolu_{i}"), "Read", &input)
+            }
+            None if reply == "{held}" => {
+                let never = probe.dir("mock").join("never");
+                let reply = common::mock::text_script("held", "Never shown.");
+                format!("@hold {}\n\n{reply}", never.display())
             }
             None => common::mock::text_script("reply", reply),
         };
@@ -2707,6 +2713,324 @@ fn conversation(rows: Vec<String>, journal: &str) -> Vec<String> {
             // The launch's effort notice stands over the fullscreen composer for a time.
             let line = line.trim_end_matches("◐ medium · /effort").trim_end();
             out.push(line.to_owned());
+        }
+    }
+    while out.last().is_some_and(String::is_empty) {
+        out.pop();
+    }
+    out
+}
+
+/// compact-detail-120x40.json: Ctrl+O after a compaction shows the summary under its label where
+/// the recording has it, with the Turns that each renderer keeps, and Ctrl+O again leaves the
+/// screen as it was.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_detailed_transcript_shows_a_compacted_conversation_as_recorded() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/context/compact-detail-120x40.json"
+    ))
+    .unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    assert_eq!(launches.len(), 14);
+    let failed: Vec<_> = launches
+        .iter()
+        .filter(|launch| std::panic::catch_unwind(|| detailed_case(launch)).is_err())
+        .map(|launch| launch["name"].as_str().unwrap())
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+const DETAILED: &str = "Showing detailed transcript";
+const LABEL: &str = "● Compact summary";
+
+fn detailed_case(recorded: &serde_json::Value) {
+    use common::shell::{sleep, tree, wait_gone};
+    let name = recorded["name"].as_str().unwrap();
+    let classic = recorded["renderer"] == "classic";
+    let coloured = name.ends_with("-colours");
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(&recorded["userSettings"].to_string());
+    let mock = replying(&probe, &ws, &recorded["replies"]);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ("COLORTERM", "truecolor".to_owned()),
+    ];
+    let launch = |argv: &[&str], steps: &[common::shell::Step]| {
+        let unset: &[&str] = if coloured { &["NO_COLOR"] } else { &[] };
+        let capture = probe.launch_unsetting(argv, &ws, SIZE, steps, (&env, unset));
+        assert_eq!(capture.exit_code(), 0, "{name} {argv:?}");
+        capture
+    };
+    let snapshots = recorded["snapshots"].as_array().unwrap();
+    let labels: Vec<&str> = snapshots
+        .iter()
+        .map(|snapshot| snapshot["label"].as_str().unwrap())
+        .collect();
+    // The snapshot of the short screen that Ctrl+O leaves; the coloured launches have none.
+    let before = match labels[0] {
+        "detail" => "before",
+        label => label,
+    };
+
+    let mut argv: &[&str] = &[];
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    let (mut prompts, mut compactions) = (0, 0);
+    for (i, line) in recorded["lines"].as_array().unwrap().iter().enumerate() {
+        let line = line.as_str().unwrap();
+        let end = format!("end-{i}");
+        if line == "{reopen}" {
+            steps.extend(exit_by_ctrl_c_twice());
+            launch(&[], &steps);
+            argv = &["--continue"];
+            steps = vec![wait_for(&end, "Reply three.")];
+            continue;
+        }
+        if line == "{escape}" {
+            steps.extend([keys("escape", &["Esc"]), wait_for(&end, "Interrupted")]);
+            continue;
+        }
+        steps.push(text(&format!("type-{i}"), line));
+        steps.push(keys(&format!("send-{i}"), &["Enter"]));
+        if line == "Read notes.txt." {
+            // The next reply is held: Escape follows.
+            steps.push(wait_for(&end, "Reading "));
+            steps.push(sleep(&format!("read-{i}"), 500));
+            continue;
+        }
+        if line != "/compact" {
+            let reply = ["one", "two", "three", "four"][prompts];
+            prompts += 1;
+            steps.push(wait_for(&end, &format!("Reply {reply}.")));
+        } else if compactions == 0 {
+            compactions += 1;
+            steps.push(wait_for(&end, "Compacted (ctrl+o to see full summary)"));
+        } else {
+            // The first result is on the screen until the second summary has come.
+            steps.push(wait_gone(&format!("sent-{i}"), "❯ /compact  <optional"));
+            steps.push(sleep(&format!("asked-{i}"), 500));
+            steps.push(wait_gone(&end, "Compacting conversation"));
+        }
+        steps.push(wait_gone(&format!("idle-{i}"), "esc to interrupt"));
+    }
+    steps.extend([
+        sleep(before, 500),
+        keys("open", &["Ctrl+O"]),
+        wait_for("opened", DETAILED),
+        sleep("detail", 500),
+    ]);
+    for up in ["up1", "up2", "up3"].iter().filter(|_| !classic) {
+        steps.extend([keys(&format!("key-{up}"), &["PageUp"]), sleep(up, 500)]);
+    }
+    steps.extend([
+        keys("key-all", &["Ctrl+E"]),
+        sleep("all", 500),
+        keys("close", &["Ctrl+O"]),
+        wait_gone("closed", DETAILED),
+        sleep("back", 500),
+    ]);
+    if labels.last() == Some(&"third") {
+        steps.extend([
+            text("type-third", "Third prompt."),
+            keys("send-third", &["Enter"]),
+            wait_for("end-third", "Reply three."),
+            wait_gone("idle-third", "esc to interrupt"),
+            sleep("third", 500),
+        ]);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = launch(argv, &steps);
+    mock.finish();
+    let journal = tree(&probe.profile.join("projects"))
+        .into_iter()
+        .find(|file| file.ends_with(".jsonl"))
+        .unwrap()
+        .replace('/', "\\");
+
+    // What Ctrl+O sent to the scrollback stands above the screen it left.
+    let recorded_rows = |label: &str| {
+        let snapshot = snapshots.iter().find(|s| s["label"] == label).unwrap();
+        let mut rows: Vec<String> = match (label, snapshot["scrolledOff"].as_array()) {
+            ("detail", Some(lines)) => lines
+                .iter()
+                .map(|line| line.as_str().unwrap().to_owned())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let above = rows.len();
+        rows.resize(above + SIZE.1, String::new());
+        for (at, line) in snapshot["rows"].as_object().unwrap() {
+            let line = line.as_str().unwrap().replace("{assistantName}", PRODUCT);
+            rows[above + at.parse::<usize>().unwrap()] = line;
+        }
+        rows
+    };
+    let shown_rows = |label: &str| {
+        let mut rows: Vec<String> = Vec::new();
+        if label == "detail" {
+            for step in ["open", "opened", "detail"] {
+                rows.extend(cap.scrolled(step));
+            }
+        }
+        rows.extend((0..SIZE.1).map(|i| row(cap.screen(label), i)));
+        rows
+    };
+    let footer = |rows: &[String]| {
+        let footer = rows.iter().rfind(|row| row.contains(DETAILED)).cloned();
+        footer.unwrap_or_else(|| panic!("{name}: no footer: {rows:#?}"))
+    };
+
+    // The fullscreen footer names only the keys that Ryuzi has, in every detailed transcript.
+    let same_footer = |shown: String, want: String| match classic {
+        true => assert_eq!(shown, want, "{name}"),
+        false => {
+            assert_eq!(shown, format!("  {DETAILED} · ctrl+o to toggle"), "{name}");
+            assert!(want.starts_with(&shown), "{name}: {want}");
+        }
+    };
+
+    // The whole detailed transcript.
+    let (mut want, mut shown) = (recorded_rows("detail"), shown_rows("detail"));
+    if coloured {
+        // One screen was recorded, whose rows above the first prompt are scrolled off.
+        for rows in [&mut want, &mut shown] {
+            let first = rows.iter().position(|row| row == "❯ First prompt.");
+            rows.drain(..first.unwrap_or(0));
+        }
+    } else if !classic {
+        for up in ["up1", "up2", "all"] {
+            want = merged(recorded_rows(up), want);
+        }
+        for up in ["up1", "up2", "up3"] {
+            shown = merged(shown_rows(up), shown);
+        }
+    }
+    same_footer(footer(&shown), footer(&want));
+    let (shown, want) = (detailed_rows(shown), detailed_rows(want));
+    assert!(want.iter().any(|row| row == LABEL), "{name}: {want:#?}");
+    assert_eq!(shown, want, "{name} detail");
+    if coloured {
+        assert_label_styles(cap.screen("detail"), &snapshots[0], name);
+        return;
+    }
+
+    let (shown, want) = (shown_rows("all"), recorded_rows("all"));
+    same_footer(footer(&shown), footer(&want));
+    for label in labels {
+        if label != before && !matches!(label, "back" | "third") {
+            continue;
+        }
+        assert_eq!(
+            conversation(shown_rows(label), &journal),
+            conversation(recorded_rows(label), "{transcriptPathRest}"),
+            "{name} {label}"
+        );
+    }
+    // Neither Ctrl+E nor the way back sends a row to the scrollback.
+    for step in ["key-all", "all", "close", "closed", "back"] {
+        let scrolled = cap.scrolled(step);
+        assert!(scrolled.is_empty(), "{name} {step}: {scrolled:#?}");
+    }
+}
+
+/// The label's row on `screen` and the one under it have the styles of the recorded `snapshot`.
+fn assert_label_styles(screen: &common::json::Json, snapshot: &serde_json::Value, name: &str) {
+    let recorded = |at: usize| {
+        snapshot["rows"][at.to_string()]
+            .as_str()
+            .unwrap_or_default()
+    };
+    let from = (0..SIZE.1).find(|&at| recorded(at) == LABEL).unwrap();
+    let at = (0..SIZE.1).find(|&at| row(screen, at) == LABEL).unwrap();
+    for offset in [0, 1] {
+        let mut want = vec![String::new(); SIZE.0];
+        let runs = &snapshot["styles"][(from + offset).to_string()];
+        for run in runs.as_array().unwrap() {
+            let [start, end] = [0, 1].map(|i| run[i].as_u64().unwrap() as usize);
+            // A blank cell's style does not show.
+            for (cell, shown) in recorded(from + offset).chars().enumerate() {
+                if (start..end).contains(&cell) && !shown.is_whitespace() {
+                    want[cell] = run[2].as_str().unwrap().to_owned();
+                }
+            }
+        }
+        let shown = common::shell::cell_styles(screen, at + offset);
+        assert_eq!(shown, want, "{name} +{offset}");
+    }
+}
+
+/// The rows of two screens of one transcript, the lower one's from where the upper one ends. The
+/// composer's rule, the blank row over it and what is under it are the lower one's. The top row of
+/// the lower one can be blank where the recording cut a command from its result.
+fn merged(upper: Vec<String>, lower: Vec<String>) -> Vec<String> {
+    let mut rows: Vec<String> = upper
+        .into_iter()
+        .take_while(|row| !row.starts_with("───"))
+        .collect();
+    assert_eq!(rows.pop().as_deref(), Some(""));
+    let lower = &lower[usize::from(lower[0].is_empty())..];
+    let shared = (1..=rows.len().min(lower.len()))
+        .rev()
+        .find(|n| rows[rows.len() - n..] == lower[..*n]);
+    let shared = shared.unwrap_or_else(|| panic!("no shared rows: {rows:#?} {lower:#?}"));
+    rows.extend_from_slice(&lower[shared..]);
+    rows
+}
+
+/// The entries of a detailed transcript, from under the header to the composer's rule. Of a
+/// summary only the rows from its heading to the end of the scripted text stay, since Ryuzi's own
+/// prose stands round them; what is the run's own, such as a time or a path, is one word.
+fn detailed_rows(rows: Vec<String>) -> Vec<String> {
+    let header = rows.iter().rposition(|row| row.ends_with(r"~\ws"));
+    let mut rows = rows
+        .into_iter()
+        .skip(header.map_or(0, |at| at + 1))
+        .take_while(|row| !row.starts_with("───"))
+        .peekable();
+    let mut out: Vec<String> = Vec::new();
+    while let Some(row) = rows.next() {
+        if row == LABEL {
+            out.push(row);
+            // Every row of the summary is five cells in, the first one behind its mark.
+            let first = rows.next().unwrap();
+            let first = first.strip_prefix("  ⎿ \u{a0}").expect("the mark");
+            let mut summary = vec![first.to_owned()];
+            let inside = |row: &String| {
+                row.is_empty() || row.starts_with("     ") && !row.ends_with("claude-opus-5-5")
+            };
+            while let Some(row) = rows.next_if(inside) {
+                summary.push(row.get(5..).unwrap_or_default().to_owned());
+            }
+            let blank = summary.iter().rev().take_while(|row| row.is_empty());
+            let blank = blank.count();
+            let from = summary.iter().position(|row| row == "Summary:");
+            // Ryuzi's own prose may go on behind the text, on its last row.
+            let ends = |row: &&String| {
+                ["SUMMARY-END", "SUMMARY-ONE", "SUMMARY-TWO"].contains(&row.as_str())
+            };
+            let to = summary.iter().position(|row| ends(&row));
+            let (Some(from), Some(to)) = (from, to) else {
+                panic!("not the scripted summary: {summary:#?}");
+            };
+            out.extend_from_slice(&summary[from..=to]);
+            out.extend(std::iter::repeat_n(String::new(), blank));
+        } else if row
+            .trim_start()
+            .starts_with("Earlier messages are saved in")
+        {
+            out.push("{saved}".to_owned());
+            while rows.next_if(|row| !row.is_empty()).is_some() {}
+        } else if row.starts_with("     ") && row.ends_with("claude-opus-5-5") {
+            out.push("{time}".to_owned());
+        } else if row.starts_with("✻ ") && row.contains(" · done ") {
+            out.push("{completion}".to_owned());
+        } else if row.starts_with("● Read(") && row.ends_with(r"\notes.txt)") {
+            out.push("● Read({path})".to_owned());
+        } else {
+            out.push(row);
         }
     }
     while out.last().is_some_and(String::is_empty) {
