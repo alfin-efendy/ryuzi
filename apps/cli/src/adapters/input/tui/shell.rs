@@ -2356,13 +2356,13 @@ impl Shell<'_> {
         // Typed while something runs, the command leaves no line
         // (exit-dialog-kinds-120x40.json, busy-slash-stay, compacting and classic-busy).
         let line = typed.filter(|_| !self.conversation.busy());
-        let (asked, printed, typed) = match (self.composer.classic, by_command) {
+        let (asked, printed) = match (self.composer.classic, by_command) {
             // The classic renderer prints the command above the question.
-            (true, _) => (Asked::Classic, line, None),
-            (_, true) => (Asked::ByCommand, None, line),
-            (_, false) => (Asked::ByKey, None, None),
+            (true, _) => (Asked::Classic, line.clone()),
+            (_, true) => (Asked::ByCommand, None),
+            (_, false) => (Asked::ByKey, None),
         };
-        let asks = self.conversation.ask_background_exit(asked, typed);
+        let asks = self.conversation.ask_background_exit(asked, line);
         let result = Vec::new();
         let printed = printed.map(|line| Entry::Submitted { line, result });
         self.transcript.extend(printed.filter(|_| asks));

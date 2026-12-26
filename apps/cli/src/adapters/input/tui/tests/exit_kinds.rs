@@ -184,6 +184,12 @@ fn echoed(shell: &Shell) -> bool {
     shell.screen().iter().any(|row| row == "❯ /exit")
 }
 
+/// How often the journal in `scratch` holds `/exit`.
+fn exits_kept(scratch: &Scratch) -> usize {
+    let journal = std::fs::read_to_string(scratch.0.join("session.jsonl")).unwrap();
+    journal.matches("/exit").count()
+}
+
 /// cron-fire-120x40.json, fire-recurring: with only a recurring job left the question comes, in
 /// place of an exit that loses the job without a word.
 #[test]
@@ -281,6 +287,7 @@ fn a_sub_agent_is_listed_where_nothing_stopped_it() {
     asks_as(&shell, "agent-slash", "asked");
     assert!(shell.key(Key::Esc).is_empty());
     assert!(echoed(&shell));
+    assert_eq!(exits_kept(&scratch), 1);
 
     assert!(shell.key(Key::CtrlD).is_empty());
     assert_eq!(shell.key(Key::CtrlD), [Effect::Exit]);
@@ -423,7 +430,7 @@ fn a_shell_mode_command_is_stopped_before_the_exit_is_armed() {
 }
 
 /// classic-busy and classic-idle: the classic renderer prints `/exit` above the question, unless a
-/// Turn runs.
+/// Turn runs, and the Session of whoever stays keeps it.
 #[test]
 fn the_classic_renderer_prints_the_command_when_nothing_runs() {
     let scratch = Scratch::new("exit-kinds-classic");
@@ -449,6 +456,7 @@ fn the_classic_renderer_prints_the_command_when_nothing_runs() {
         let printed = entries
             .filter(|entry| matches!(entry, Entry::Submitted { line, .. } if line == "/exit"));
         assert_eq!(printed.count(), lines, "{case}");
+        assert_eq!(exits_kept(&scratch), lines, "{case}");
         drop(reply.take());
         shell.wait(|shell| !shell.conversation.busy());
     }

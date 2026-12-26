@@ -177,7 +177,7 @@ pub(super) struct Dialog {
     /// (composer-shell-background-120x40.json, exit-2 and wait-exit).
     work: Vec<Work>,
     pub asked: Asked,
-    /// The line of the command that asked, for the transcript when the person stays.
+    /// The line of the command that asked, which the Session keeps when the person stays.
     pub typed: Option<String>,
     choices: &'static [Choice],
     /// The choice in focus, by its place among them.

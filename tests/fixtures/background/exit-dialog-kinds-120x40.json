@@ -4753,6 +4753,9 @@
      "stepFailures": []
     }
    ],
+   "facts": [
+    "The journal holds no record of the command."
+   ],
    "screens": [
     {
      "launch": 1,
@@ -4842,6 +4845,9 @@
      "exitCode": 0,
      "stepFailures": []
     }
+   ],
+   "facts": [
+    "The journal keeps the command and its result, as in shell-slash."
    ],
    "screens": [
     {
