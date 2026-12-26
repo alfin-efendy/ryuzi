@@ -5,14 +5,18 @@ use serde_json::{json, Value};
 
 use crate::domain::permission::{Kind, Rule};
 
+/// Rules, each with its kind.
+pub type Rules = Vec<(Kind, Rule)>;
+
 /// What the person set in the shell for the Session, which holds as long as the Session lives, and
 /// what the background Session takes up once: the task list, the reply it goes on with and the work
 /// its Model is told of.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Carried {
     /// The rules of the Session.
-    pub allow: Vec<Rule>,
-    pub deny: Vec<Rule>,
+    pub rules: Rules,
+    /// The rules of its launch options that the person took back.
+    pub dropped: Rules,
     /// The folders added to its working directories.
     pub folders: Vec<String>,
     pub tasks: Vec<Value>,
@@ -31,21 +35,19 @@ pub struct Notices {
 }
 
 impl Carried {
-    /// The rules, each with its kind.
-    pub fn rules(&self) -> impl Iterator<Item = (Kind, &Rule)> {
-        let allow = self.allow.iter().map(|rule| (Kind::Allow, rule));
-        allow.chain(self.deny.iter().map(|rule| (Kind::Deny, rule)))
-    }
-
     /// The state as the control pipe and the job's folder hold it.
     pub fn to_json(&self) -> Value {
-        let texts = |rules: &[Rule]| rules.iter().map(Rule::text).collect::<Vec<_>>();
+        let rules = |rules: &Rules| {
+            let rules = rules.iter();
+            let rules = rules.map(|(kind, rule)| json!([kind.name(), rule.text()]));
+            rules.collect::<Vec<_>>()
+        };
         let ended = (self.ended.iter())
             .map(|ended| json!({"texts": ended.texts, "asks": ended.asks}))
             .collect::<Vec<_>>();
         json!({
-            "allow": texts(&self.allow),
-            "deny": texts(&self.deny),
+            "rules": rules(&self.rules),
+            "dropped": rules(&self.dropped),
             "folders": self.folders,
             "tasks": self.tasks,
             "words": self.words,
@@ -60,7 +62,15 @@ impl Carried {
             (texts.map(|text| text.as_str().map(str::to_owned))).collect::<Option<Vec<_>>>()
         };
         let rules = |value: &Value| {
-            (texts(value)?.iter().map(|text| Rule::parse(text))).collect::<Option<Vec<_>>>()
+            let rules = value.as_array()?.iter().map(|rule| {
+                let kind = match rule[0].as_str()? {
+                    "allow" => Kind::Allow,
+                    "deny" => Kind::Deny,
+                    _ => return None,
+                };
+                Some((kind, Rule::parse(rule[1].as_str()?)?))
+            });
+            rules.collect::<Option<Rules>>()
         };
         let ended = (value["ended"].as_array()?.iter()).map(|ended| {
             Some(Notices {
@@ -69,8 +79,8 @@ impl Carried {
             })
         });
         Some(Carried {
-            allow: rules(&value["allow"])?,
-            deny: rules(&value["deny"])?,
+            rules: rules(&value["rules"])?,
+            dropped: rules(&value["dropped"])?,
             folders: texts(&value["folders"])?,
             tasks: value["tasks"].as_array()?.clone(),
             words: match &value["words"] {
@@ -90,8 +100,11 @@ mod tests {
     fn the_state_survives_the_pipe_and_a_part_that_cannot_be_read_refuses_it() {
         let rule = |text| Rule::parse(text).unwrap();
         let carried = Carried {
-            allow: vec![rule("Read(//d/notes/**)"), rule("mcp__files")],
-            deny: vec![rule("Bash(rm *)")],
+            rules: vec![
+                (Kind::Allow, rule("Read(//d/notes/**)")),
+                (Kind::Deny, rule("Bash(rm *)")),
+            ],
+            dropped: vec![(Kind::Allow, rule("mcp__files"))],
             folders: vec![r"D:\notes".to_owned()],
             tasks: vec![json!({"id": "1", "subject": "The first task"})],
             words: Some("It had begun".to_owned()),
@@ -105,8 +118,9 @@ mod tests {
         let none = Carried::default();
         assert_eq!(Carried::from_json(&none.to_json()), Some(none));
         for (part, wrong) in [
-            ("allow", json!(["Read(open"])),
-            ("deny", json!([7])),
+            ("rules", json!([["allow", "Read(open"]])),
+            ("rules", json!([["ask", "Read"]])),
+            ("dropped", json!([7])),
             ("folders", Value::Null),
             ("tasks", json!({})),
             ("words", json!(7)),

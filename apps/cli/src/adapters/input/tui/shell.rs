@@ -2686,6 +2686,7 @@ impl Shell<'_> {
             self.conversation.note_restarted();
             self.conversation.note_mode(Instant::now());
             self.conversation.note_wake_up(Instant::now());
+            self.conversation.note_carried(Instant::now());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {

@@ -209,12 +209,17 @@ fn what_the_person_set_for_the_session_goes_along() {
     for folder in [r"D:\set", r"D:\added"] {
         judged.places.add(folder.into());
     }
+    // One of the launch options' two rules was taken back.
+    judged.policy.add(Kind::Allow, rule("Glob"), Source::CliArg);
+    let dropped = vec![(Kind::Allow, rule("Grep"))];
     drop(judged);
+    shell.conversation.launch_rules = [&[(Kind::Allow, rule("Glob"))], &dropped[..]].concat();
     shell.conversation.settings_folders = vec![r"D:\set".into()];
     shell.key(Key::Left);
     let launch = asked_for(&mut shell);
     let carried = launch.carried.unwrap();
-    assert_eq!((carried.allow, carried.deny), (vec![notes], vec![fetch]));
+    let rules = vec![(Kind::Allow, notes), (Kind::Deny, fetch)];
+    assert_eq!((carried.rules, carried.dropped), (rules, dropped));
     assert_eq!(carried.folders, [r"D:\added"]);
     assert_eq!((carried.words, carried.ended), (None, vec![]));
 }

@@ -341,28 +341,35 @@ impl Conversation {
     /// that had come (slash-background-state-120x40.json, `tasks`, `cut` and `left`;
     /// agent-view-leaving-120x40.json, `words`).
     fn carried(&self, left: bool) -> Carried {
-        let ended = left_behind::ended(&self.ending_work());
-        let judged = tools::judged(&self.judgement);
-        let rules = |kind| {
-            (judged.policy.rules(kind).iter())
-                .filter(|(_, source)| *source == permission::Source::Session)
-                .map(|(rule, _)| rule.clone())
-                .collect()
+        let tasks = match left {
+            true => tools::judged(&self.judgement).tasks().to_vec(),
+            false => Vec::new(),
         };
+        Carried {
+            tasks,
+            words: self.unrecorded_words().filter(|_| left),
+            ended: left_behind::ended(&self.ending_work()),
+            ..self.grants()
+        }
+    }
+
+    /// The rules and folders of the Session, those of its launch options that the person took back
+    /// among them.
+    fn grants(&self) -> Carried {
+        let judged = tools::judged(&self.judgement);
+        let launched = judged.policy.given_by(permission::Source::CliArg);
+        let dropped = self.launch_rules.iter();
         let folders = judged.places.additional().iter();
         Carried {
-            allow: rules(permission::Kind::Allow),
-            deny: rules(permission::Kind::Deny),
+            rules: judged.policy.given_by(permission::Source::Session),
+            dropped: (dropped.filter(|rule| !launched.contains(rule)))
+                .cloned()
+                .collect(),
             // The settings give the Session theirs.
             folders: (folders.filter(|folder| !self.settings_folders.contains(folder)))
                 .filter_map(|folder| folder.to_str().map(str::to_owned))
                 .collect(),
-            tasks: match left {
-                true => judged.tasks().to_vec(),
-                false => Vec::new(),
-            },
-            words: self.unrecorded_words().filter(|_| left),
-            ended,
+            ..Default::default()
         }
     }
 
@@ -447,21 +454,18 @@ impl Conversation {
         })
     }
 
-    /// Takes `carried` along, what is not used up yet of what the shell that handed this Session
-    /// over sent.
-    pub(in super::super) fn take_along(&mut self, carried: Carried) {
-        self.carried = Some(carried);
-        self.keep_carried();
-    }
-
-    /// Keeps in the job's folder what a restart of this Session takes along too.
-    pub(super) fn keep_carried(&self) {
-        let (Some(job), Some(carried)) = (&self.job, &self.carried) else {
+    /// Of the rules and folders its shell sent along, this Session keeps those that still hold: what
+    /// the person takes back here does not come again with a restart, which is narrower than the
+    /// recorded wake (slash-background-state-120x40.json, `removed`).
+    pub(super) fn drop_what_was_taken_back(&mut self) {
+        if self.carried.is_none() {
             return;
-        };
-        if let Some(profile) = daemon::Profile::current() {
-            // A file left as it was gives a restarted Session again what it had.
-            let _ = daemon::keep_carried(&profile, job, carried);
+        }
+        let now = self.grants();
+        if let Some(carried) = &mut self.carried {
+            carried.rules.retain(|rule| now.rules.contains(rule));
+            (carried.folders).retain(|folder| now.folders.contains(folder));
+            carried.dropped = now.dropped;
         }
     }
 

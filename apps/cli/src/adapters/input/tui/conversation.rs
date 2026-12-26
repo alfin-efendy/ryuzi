@@ -91,7 +91,7 @@ use crate::application::tools::{
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
-use crate::domain::background::Carried;
+use crate::domain::background::{Carried, Rules};
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary, SavedMode};
 use crate::domain::model::ModelRef;
@@ -232,6 +232,8 @@ pub struct Conversation {
     job_reports: job::JobReports,
     /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
+    /// The rules of the launch options, which the person can take back.
+    pub(super) launch_rules: Rules,
     /// The additional folders of the settings, which every Session of the Workspace has.
     pub(super) settings_folders: Vec<std::path::PathBuf>,
     /// What the shell that handed this Session over sent along and is not used up.
@@ -1694,6 +1696,7 @@ impl Conversation {
             },
             job_reports: Default::default(),
             relaunch: Vec::new(),
+            launch_rules: Rules::new(),
             settings_folders: Vec::new(),
             carried: None,
             chat,

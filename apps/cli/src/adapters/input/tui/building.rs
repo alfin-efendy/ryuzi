@@ -35,7 +35,6 @@ use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
 use crate::application::tools::{judged, left_behind, workflow, Effects, SharedJudgement};
 use crate::application::workspace::{Opening, Profile};
-use crate::domain::background::Carried;
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Places, Rule, Source};
 use crate::domain::renderer::Renderer;
@@ -653,8 +652,14 @@ pub(super) fn session<P: Profile>(
         conversation.settings_folders = (folders.filter(|folder| !added.contains(folder)))
             .cloned()
             .collect();
-        for (kind, rule) in carried.iter().flat_map(Carried::rules) {
-            judged.policy.add(kind, rule.clone(), Source::Session);
+        conversation.launch_rules = judged.policy.given_by(Source::CliArg);
+        if let Some(carried) = &carried {
+            for (kind, rule) in &carried.rules {
+                judged.policy.add(*kind, rule.clone(), Source::Session);
+            }
+            for (kind, rule) in &carried.dropped {
+                judged.policy.remove(*kind, rule, Source::CliArg);
+            }
         }
     }
     // A Session a shell handed over answers the Turn that shell left unanswered.
@@ -706,7 +711,7 @@ pub(super) fn session<P: Profile>(
         if let (Some((_, context)), Some(words)) = (&mut unanswered, words) {
             context.push(Message::System(left_behind::go_on(&words)));
         }
-        conversation.take_along(carried);
+        conversation.carried = Some(carried);
     }
     conversation.preferences = settings::transcript::load(&workspace);
     conversation

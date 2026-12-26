@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-pub use self::carried::{Carried, Notices};
+pub use self::carried::{Carried, Notices, Rules};
 use super::permission::Mode;
 
 /// How the first `--bg` of a profile starts the background service.

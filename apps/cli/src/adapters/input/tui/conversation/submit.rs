@@ -372,7 +372,6 @@ impl Conversation {
             self.record(|journal| journal.message(&told));
             self.chat.append_local(told);
         }
-        self.keep_carried();
         true
     }
 

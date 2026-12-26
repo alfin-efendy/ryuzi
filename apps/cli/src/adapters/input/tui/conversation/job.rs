@@ -7,7 +7,7 @@ use crate::adapters::input::debug::{self, Level};
 use crate::adapters::output::daemon;
 use crate::application::chat::TitleRoute;
 use crate::application::job_report::{Ended, Report, Reports};
-use crate::domain::background::{self, Restarting};
+use crate::domain::background::{self, Carried, Restarting};
 use crate::domain::job_report;
 use crate::domain::wakeup::Pending;
 use serde_json::Value;
@@ -32,6 +32,10 @@ pub(super) struct JobReports {
     wake_up: Option<Pending>,
     /// When a change of it that the folder did not take may be tried again.
     wake_up_again: Option<Instant>,
+    /// What the job's folder keeps, as this process left it, of what the Session's shell sent along,
+    /// and when a change of it may be tried again.
+    carried: Option<Carried>,
+    carried_again: Option<Instant>,
     /// What tells the Model, with the next prompt, of a wake-up whose time passed before this
     /// process took the Session over.
     pub(super) passed: Option<String>,
@@ -204,6 +208,33 @@ impl Conversation {
                 let message = format!("[job] {job} still keeps its earlier wake-up: {error}");
                 debug::log(Level::Warn, &message);
                 reports.wake_up_again = Some(now + AGAIN);
+            }
+        }
+    }
+
+    /// Keeps in the job's folder, for the process that takes the Session over, what is left of what
+    /// its shell sent along ([`Conversation::carried`]). Until the Session has its conversation on
+    /// disk that process starts as this one did, and needs all of it.
+    pub(in super::super) fn note_carried(&mut self, now: Instant) {
+        self.drop_what_was_taken_back();
+        let kept = self.session_kept();
+        let (Some(job), Some(carried)) = (&self.job, &self.carried) else {
+            return;
+        };
+        let reports = &mut self.job_reports;
+        let waits = reports.carried_again.is_some_and(|again| now < again);
+        if !kept || waits || reports.carried.as_ref() == Some(carried) {
+            return;
+        }
+        let written = daemon::Profile::current()
+            .ok_or_else(|| std::io::Error::other("no profile directory"))
+            .and_then(|profile| daemon::keep_carried(&profile, job, carried));
+        match written {
+            Ok(()) => reports.carried = Some(carried.clone()),
+            Err(error) => {
+                let message = format!("[job] {job} still keeps what its shell sent: {error}");
+                debug::log(Level::Warn, &message);
+                reports.carried_again = Some(now + AGAIN);
             }
         }
     }

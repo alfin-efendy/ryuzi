@@ -2325,3 +2325,150 @@ fn left_during_a_reply_goes_on_from_the_words_that_had_come() {
     assert!(words.is_some() && prompt < words, "{messages}");
     owned.end();
 }
+
+/// The steps that delete, in /permissions, the allow rule whose row starts with `rule`.
+fn delete_rule(rule: &str) -> Vec<Step> {
+    let mut steps = slash("rules", "/permissions").to_vec();
+    steps.extend([
+        wait_for("rules-open", "Add a new rule"),
+        keys("rules-list", &["Down"]),
+        keys("rules-first", &["Down"]),
+        wait_for("rule", &format!("❯ {rule}")),
+        keys("rule-enter", &["Enter"]),
+        wait_for("rule-asked", "Delete allow rule?"),
+        keys("rule-yes", &["Up"]),
+        wait_for("rule-focus", "❯ Yes, delete"),
+        keys("rule-delete", &["Enter"]),
+        wait_gone("rule-gone", "Delete allow rule?"),
+        keys("rules-close", &["Escape"]),
+        wait_gone("rules-closed", "Add a new rule"),
+    ]);
+    steps
+}
+
+/// The steps that remove `folder`, the one added, from the Session's working directories.
+fn remove_folder(folder: &Path) -> Vec<Step> {
+    let mut steps = slash("folders", "/permissions").to_vec();
+    steps.extend([
+        wait_for("folders-open", "Add a new rule"),
+        keys("folders-tab", &["Right", "Right", "Right"]),
+        wait_for("folders-list", "Add directory…"),
+        keys("folders-top", &["Down"]),
+        keys("folders-first", &["Down"]),
+        wait_for("folder", &format!("❯ {}", folder.display())),
+        keys("folder-enter", &["Enter"]),
+        wait_for("folder-asked", "no longer have access"),
+        keys("folder-yes", &["Up"]),
+        wait_for("folder-focus", "❯ Yes, remove"),
+        keys("folder-remove", &["Enter"]),
+        wait_gone("folder-gone", "no longer have access"),
+        keys("folders-close", &["Escape"]),
+        wait_gone("folders-closed", "Add directory…"),
+    ]);
+    steps
+}
+
+/// The steps that submit `prompt`, whose call asks, and refuse it.
+fn refused(label: &str, prompt: &str) -> Vec<Step> {
+    let question = "Do you want to proceed?";
+    let mut steps = slash(label, prompt).to_vec();
+    steps.extend([
+        wait_for(&format!("{label}-asked"), question),
+        keys(&format!("{label}-escape"), &["Escape"]),
+        wait_gone(&format!("{label}-gone"), question),
+    ]);
+    steps
+}
+
+/// What the person takes back in the background Session stays taken back: a stop and a wake bring
+/// neither the rules, that of the launch options among them, nor the folder again. The reference's
+/// wake gives them again (slash-background-state-120x40.json, `removed`).
+#[test]
+fn what_is_taken_back_in_the_background_stays_so_after_a_wake() {
+    let mut bench = playing(
+        |root| {
+            vec![
+                Reply::Words("SEED-DONE"),
+                read(root, "notes/one.txt"),
+                Reply::Words("STARTED-DONE"),
+                read(root, "notes/two.txt"),
+                read(root, "private/two.txt"),
+                Reply::Calls(vec![("Bash", json!({"command": "mkdir made"}))]),
+            ]
+        },
+        &[],
+    );
+    // The service starts outside the captures.
+    let seed = bench.bg("SEED");
+    bench.status(&seed, "idle");
+    let private = bench.workspace.with_file_name("private");
+    let mut steps = vec![ready()];
+    steps.extend(add_folder(&private));
+    steps.extend(slash("run", "Run it."));
+    steps.extend(allow_folder());
+    steps.push(wait_for("started", "STARTED-DONE"));
+    steps.extend(slash("bg", "/background"));
+    steps.push(wait_exit("gone"));
+    let capture = bench.launch(&["--allowedTools", "Bash(mkdir *)"], &steps);
+    let short = short_on(capture.screen("gone"));
+    bench.status(&short, "idle");
+    let mut steps = vec![wait_for("attached", "STARTED-DONE")];
+    steps.extend(delete_rule("Bash(mkdir *)"));
+    steps.extend(delete_rule("Read(//"));
+    steps.extend(remove_folder(&private));
+    steps.push(keys("detach", &["Ctrl+Z"]));
+    steps.push(wait_exit("detached"));
+    bench.launch(&["attach", &short], &steps);
+
+    assert!(bench.piped(&["stop", &short]).status.success());
+    let answer = bench.control(json!({"op": "wake", "short": short, "cols": 120, "rows": 40}));
+    assert_eq!(answer["ok"], true, "{answer}");
+    let mut steps = vec![wait_for("woken", "STARTED-DONE")];
+    steps.extend(refused("rule-again", "Show the note."));
+    steps.extend(refused("folder-again", "Show the other."));
+    steps.extend(refused("launch-again", "Make it."));
+    steps.push(keys("detach", &["Ctrl+Z"]));
+    steps.push(wait_exit("detached"));
+    let capture = bench.launch(&["attach", &short], &steps);
+    for (label, file) in [
+        ("rule-again-asked", r"notes\two.txt"),
+        ("folder-again-asked", r"private\two.txt"),
+        ("launch-again-asked", "mkdir made"),
+    ] {
+        let rows = shown(capture.screen(label)).join("\n");
+        assert!(rows.contains(file), "{label}: {rows}");
+    }
+    assert_eq!(conversations(&bench).len(), 6);
+    bench.owned.end();
+}
+
+/// A rule of the launch options that the person deleted in the shell does not come again with them:
+/// the background Session asks. The other rule goes along.
+#[test]
+fn a_rule_of_the_launch_deleted_in_the_shell_does_not_go_along() {
+    let bench = playing(
+        |_| {
+            let call = |command: &str| Reply::Calls(vec![("Bash", json!({"command": command}))]);
+            vec![
+                Reply::Words("STARTED-DONE"),
+                call("touch kept"),
+                call("mkdir made"),
+            ]
+        },
+        &[],
+    );
+    let mut steps = vec![ready()];
+    steps.extend(turn("run", "Run it.", "STARTED-DONE"));
+    steps.extend(delete_rule("Bash(mkdir *)"));
+    steps.extend(slash("bg", "/background Run it again."));
+    let mut screen = String::new();
+    let args = ["--allowedTools", "Bash(mkdir *) Bash(touch *)"];
+    let (capture, owned) = handed_over(&bench, &args, steps, || {
+        screen = screen_with(&bench, &asking_session(&bench), "Do you want to proceed?");
+    });
+    assert_eq!(capture.exit_code(), 0);
+    assert!(screen.contains("mkdir made"), "{screen}");
+    let made = |name: &str| bench.workspace.join(name).exists();
+    assert!(made("kept") && !made("made"));
+    owned.end();
+}
