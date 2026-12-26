@@ -81,6 +81,7 @@ mod mermaid;
 mod model_pages;
 mod model_picker;
 mod option_clicks;
+mod option_hover;
 mod orchestration;
 mod own_rows;
 mod panel;
@@ -510,6 +511,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         panel_scroll: 0,
         read_size: None,
         list_start: None,
+        pointer: Default::default(),
         boot,
         status: None,
         status_line: None,

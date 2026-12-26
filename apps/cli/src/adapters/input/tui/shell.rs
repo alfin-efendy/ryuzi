@@ -117,6 +117,8 @@ pub(super) struct Shell<'a> {
     /// seconds to show when every key asked.
     pub(super) read_size: Option<(usize, usize)>,
     pub(super) list_start: Option<usize>,
+    /// The pointer over the options of an open prompt or dialog.
+    pub(super) pointer: super::option_hover::Pointer,
     pub(super) boot: &'a mut Boot,
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
@@ -272,6 +274,7 @@ pub(super) struct Shown {
     pub(super) panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
+    mark: Option<super::option_hover::Mark>,
     detailed: bool,
     show_all: bool,
     scroll: usize,
@@ -367,6 +370,7 @@ impl Shell<'_> {
             self.cancellation = Cancellation::default();
         }
         self.conversation.forget_dialog();
+        self.follow_options(width, height);
         // The detailed transcript and back closes what clicks opened
         // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
         if detailed != self.conversation.detailed() {
@@ -1228,6 +1232,10 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Option<Input> {
+        let cell = (mouse.row, mouse.column);
+        if mouse.action != MouseAction::Move {
+            self.pointer.other_report(cell);
+        }
         // The right button acts in both renderers and under both mouse variables, which only
         // keep a terminal from reporting it (fixtures/terminal/right-click-120x40.json, classic,
         // mouse-off and clicks-off).
@@ -1243,8 +1251,11 @@ impl Shell<'_> {
             MouseAction::Press | MouseAction::Release => self.right_press = None,
             _ => {}
         }
+        // Without clicks a terminal reports no motion, and one that comes all the same still marks
+        // the option under it (fixtures/terminal/option-hover-120x40.json, theme-clicksoff).
+        let clicks = terminal::mouse_mode() != terminal::MouseMode::Scroll;
         if self.composer.classic
-            || terminal::mouse_mode() == terminal::MouseMode::Scroll
+            || !clicks && mouse.action != MouseAction::Move
             || width == 0
             || height == 0
         {
@@ -1254,7 +1265,11 @@ impl Shell<'_> {
         let view = frame.transcript_view(width, height)?;
         let target = frame.target(&view, width, height, mouse);
         if mouse.action == MouseAction::Move {
-            self.expanded.hover.update(target);
+            let row = frame.panel_row(mouse.row, height);
+            if clicks {
+                self.expanded.hover.update(target);
+            }
+            self.point_at(cell, row, after_prompt.is_none(), (width, height));
             return None;
         }
         let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
@@ -1265,17 +1280,12 @@ impl Shell<'_> {
                 frame.link_at(&view, (width, height), at, &self.conversation)
             })
             .flatten();
-        // A list paged by the wheel or PageDown shows the whole list's rows from `list_start`.
-        let paged = self.list_start.and_then(|start| {
-            let rows = self.conversation.list_rows(width, self.composer.classic)?;
-            Some(start.min(rows.len().saturating_sub(height)))
-        });
         let option = (self.export.is_none())
             .then(|| frame.panel_row(mouse.row, height))
             .flatten()
-            .map(|row| match paged {
-                Some(start) => (row + start, usize::MAX),
-                None => (row, height),
+            .map(|row| {
+                let (first, tall) = self.option_rows(width, height);
+                (row + first, tall)
             });
         let (_, skipped, shown) = &view;
         let cell = Cell {
@@ -3358,6 +3368,7 @@ impl Shell<'_> {
             panel,
             panel_cursor,
             panel_inverse,
+            mark: None,
             detailed: self.conversation.detailed(),
             show_all: self.conversation.show_all,
             group,
@@ -3387,7 +3398,7 @@ impl Shell<'_> {
             };
             conversation::web_permission_text(&title, false).into_owned()
         });
-        let frame = Frame {
+        let mut frame = Frame {
             workspace: &self.shown,
             head: agent_head,
             message,
@@ -3416,6 +3427,7 @@ impl Shell<'_> {
             plan,
             panel_cursor: shown.panel_cursor,
             panel_inverse: shown.panel_inverse,
+            mark: None,
             detailed: shown.detailed,
             show_all: shown.show_all,
             focus,
@@ -3436,6 +3448,8 @@ impl Shell<'_> {
             hover: shown.hover,
             layout: Some(&self.expanded.layout),
         };
+        shown.mark = self.mark(&frame, width, height);
+        frame.mark.clone_from(&shown.mark);
         (shown, frame)
     }
 

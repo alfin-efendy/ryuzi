@@ -37,7 +37,7 @@ fn acts(shell: &mut Shell, cell: (usize, usize), shown: Instant) -> bool {
     before != after || !effects.is_empty()
 }
 
-fn themed(boot: &mut Boot) -> (Shell<'_>, Instant) {
+pub(super) fn themed(boot: &mut Boot) -> (Shell<'_>, Instant) {
     let (conversation, _) = talk(chat(&[anthropic().shared()]));
     let mut shell = shell(boot, conversation);
     shell.enter("/theme");
@@ -169,7 +169,7 @@ fn a_dialog_takes_no_click_before_it_settled() {
 }
 
 /// A published Model picker over five Models, its saved defaults and the time of its frame.
-fn listed(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
+pub(super) fn listed(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
     let (mut shell, _, saves) = model_picker::picker_with_output(boot, 0);
     model_picker::open(&mut shell);
     let shown = Instant::now();
@@ -370,7 +370,7 @@ const CELLS: [&str; 18] = [
 ];
 
 /// A published 'Switch model?' after one reply.
-fn switching(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
+pub(super) fn switching(boot: &mut Boot) -> (Shell<'_>, Saved, Instant) {
     let (mut shell, _, saves) = model_picker::picker_with_output(boot, 5);
     shell.prompt("Hello");
     model_picker::open(&mut shell);
@@ -468,12 +468,12 @@ const TRUST: [&str; 2] = ["No, leave it out", "Yes, add it"];
 const ADD_DIR: [&str; 3] = ["1. Yes, for this session", "2. Yes, and remember", "3. No"];
 
 /// The /add-dir trust question.
-fn trusting(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn trusting(boot: &mut Boot) -> Shell<'_> {
     adding(boot, false).0
 }
 
 /// The choices after the trust question.
-fn choosing(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn choosing(boot: &mut Boot) -> Shell<'_> {
     adding(boot, true).0
 }
 
@@ -510,7 +510,7 @@ fn a_click_on_an_add_dir_choice_answers_as_enter_on_it_does() {
 }
 
 /// The destinations of a new rule.
-fn destinations(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn destinations(boot: &mut Boot) -> Shell<'_> {
     let none = (Launch::default(), Vec::new());
     let (mut shell, _, _) = panel::panel_shell(boot, Vec::new(), none, Vec::new(), None);
     shell.enter("/permissions");
@@ -542,7 +542,7 @@ fn a_click_on_a_destination_saves_as_enter_on_it_does() {
 }
 
 /// The exit dialog over one background command.
-fn leaving(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn leaving(boot: &mut Boot) -> Shell<'_> {
     let call = tool_call(
         "bg",
         "Bash",
@@ -572,7 +572,7 @@ fn a_click_on_an_exit_choice_answers_as_enter_on_it_does() {
 }
 
 /// The choices of /rewind for the last of `prompts` prompts; the second one changed a file.
-fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell<'a> {
+pub(super) fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell<'a> {
     let (mut shell, _) = panel::rewind_shell(boot, scratch, prompts);
     shell.enter("/rewind");
     for key in [Key::Up, Key::Enter] {
@@ -658,7 +658,7 @@ fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
 }
 
 /// The offer of a trial of the fullscreen renderer.
-fn offered(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn offered(boot: &mut Boot) -> Shell<'_> {
     let (conversation, _) = talk(chat(&[anthropic().shared()]));
     let mut shell = shell(boot, conversation);
     shell.conversation.offer_fullscreen();

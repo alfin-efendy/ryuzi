@@ -2104,6 +2104,8 @@ pub struct Frame<'a> {
     /// The cells the panel draws in inverse video, as their row from the panel's first, their
     /// first column and their number.
     pub panel_inverse: Option<(usize, usize, usize)>,
+    /// The panel's option under the pointer.
+    pub(super) mark: Option<super::option_hover::Mark>,
     pub detailed: bool,
     pub show_all: bool,
     pub verbose: bool,
@@ -2342,6 +2344,33 @@ impl Frame<'_> {
                     for x in from..to.min(width) {
                         if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
                             if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                                cell.set_style(style);
+                            }
+                        }
+                    }
+                }
+            }
+            if let (Some(_), Some(mark)) = (&self.panel, &self.mark) {
+                let (rows, columns, style) = match self.colours.panel_palette() {
+                    Some(palette) => (
+                        mark.rows.clone(),
+                        mark.columns.clone(),
+                        Style::new().bg(palette.submitted),
+                    ),
+                    None => (
+                        mark.rows.start..mark.rows.start + 1,
+                        mark.pointer..mark.pointer + 1,
+                        Style::new().add_modifier(Modifier::REVERSED),
+                    ),
+                };
+                for y in rows.filter_map(|row| (top + row).checked_sub(hidden)) {
+                    for x in columns.clone() {
+                        if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
+                            let cell = buf.cell_mut((area.x + x, area.y + y));
+                            // Selected cells keep their look.
+                            if let Some(cell) =
+                                cell.filter(|cell| !cell.modifier.contains(Modifier::REVERSED))
+                            {
                                 cell.set_style(style);
                             }
                         }

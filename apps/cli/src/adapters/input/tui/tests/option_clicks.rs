@@ -55,7 +55,7 @@ pub(super) fn publish(shell: &mut Shell, shown: Instant) {
 }
 
 /// A published `mkdir marker` or Edit prompt, its record and the time of its frame.
-fn asked<'a>(boot: &'a mut Boot, edit: bool) -> (Shell<'a>, ToolRecord, Instant) {
+pub(super) fn asked<'a>(boot: &'a mut Boot, edit: bool) -> (Shell<'a>, ToolRecord, Instant) {
     let call = match edit {
         true => edit_call("c1", r"D:\p\ws\unread.txt", "unread line", "edited", None),
         false => bash_call("c1", "mkdir marker", "Create a marker directory"),
@@ -148,13 +148,13 @@ fn a_click_outside_the_choices_approves_nothing() {
 }
 
 /// One question of one choice, one of several, and both, as the recording asks them.
-fn colour() -> serde_json::Value {
+pub(super) fn colour() -> serde_json::Value {
     serde_json::json!({"question": "Which color?", "header": "Color", "multiSelect": false,
         "options": [{"label": "Red", "description": "Red option"},
                     {"label": "Blue", "description": "Blue option"}]})
 }
 
-fn parts() -> serde_json::Value {
+pub(super) fn parts() -> serde_json::Value {
     serde_json::json!({"question": "Which parts?", "header": "Parts", "multiSelect": true,
         "options": [{"label": "A", "description": "A option"},
                     {"label": "B", "description": "B option"},
@@ -162,7 +162,7 @@ fn parts() -> serde_json::Value {
 }
 
 /// A published dialog of `questions`, its record and the time of its frame.
-fn questioned<'a>(
+pub(super) fn questioned<'a>(
     boot: &'a mut Boot,
     questions: &[serde_json::Value],
 ) -> (Shell<'a>, ToolRecord, Instant) {
@@ -277,7 +277,7 @@ fn a_click_on_a_choice_of_several_takes_it_where_the_focus_stays() {
 }
 
 /// A published plan dialog and the time of its frame.
-fn planned(boot: &mut Boot) -> (Shell<'_>, Instant) {
+pub(super) fn planned(boot: &mut Boot) -> (Shell<'_>, Instant) {
     let mut shell = planning(boot, PLAN);
     shell.enter("Plan it.");
     let shown = Instant::now();

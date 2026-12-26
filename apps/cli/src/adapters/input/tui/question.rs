@@ -539,6 +539,25 @@ impl Dialog {
         self.items.len() > 1 || self.items.first().is_some_and(|item| item.multi_select)
     }
 
+    /// Whether "Chat about this" has the focus: the page's options take no pointer then
+    /// (fixtures/terminal/option-hover-120x40.json, the chat cases).
+    pub fn on_chat(&self) -> bool {
+        !self.on_review()
+            && !self.previewed(self.page)
+            && self.states[self.page].focus > self.last_option()
+    }
+
+    /// Whether `option` is the button that ends a page of several choices.
+    pub fn is_submit(&self, option: usize) -> bool {
+        !self.on_review() && self.items[self.page].multi_select && option == self.last_option()
+    }
+
+    /// The last option before "Chat about this", counted as the focus counts them.
+    fn last_option(&self) -> usize {
+        let item = &self.items[self.page];
+        item.options.len() + usize::from(item.multi_select)
+    }
+
     fn on_review(&self) -> bool {
         self.page == self.items.len()
     }

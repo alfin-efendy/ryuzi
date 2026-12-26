@@ -57,6 +57,39 @@ impl Conversation {
         }
     }
 
+    /// When the open prompt, or the dialog with options to click, appeared; none before its frame.
+    pub fn appeared(&self) -> Option<Instant> {
+        if self.undrawn_prompt() {
+            return None;
+        }
+        match self.command_dialog() {
+            Some(dialog) => (self.dialog_shown)
+                .filter(|&(shown, _)| shown == dialog)
+                .map(|(_, at)| at),
+            // Only a prompt has options outside a command's dialog.
+            None => self.prompt_appeared.filter(|_| {
+                matches!(
+                    self.panel,
+                    Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
+                )
+            }),
+        }
+    }
+
+    /// Whether the options of the open question take no pointer, "Submit" among them.
+    pub fn options_rest(&self) -> bool {
+        matches!(&self.panel, Some(Panel::Collect(dialog)) if dialog.on_chat())
+    }
+
+    pub fn is_submit(&self, option: usize) -> bool {
+        matches!(&self.panel, Some(Panel::Collect(dialog)) if dialog.is_submit(option))
+    }
+
+    /// Whether `option` is a permission prompt's choice that Tab made an input.
+    pub fn is_input(&self, option: usize) -> bool {
+        matches!(&self.panel, Some(Panel::Permission(prompt)) if prompt.input(option).is_some())
+    }
+
     /// The cells of the options of the open panel, as its rows draw them on a screen `width`
     /// columns wide and `height` rows high.
     pub(in super::super) fn options(&self, width: usize, height: usize) -> Options {
@@ -115,33 +148,21 @@ impl Conversation {
         composer: &mut super::super::Composer,
         transcript: &mut Vec<Entry>,
     ) -> Clicked {
-        let dialog = self.command_dialog();
-        let appeared = match dialog {
-            Some(dialog) => (self.dialog_shown)
-                .filter(|&(shown, _)| shown == dialog)
-                .map(|(_, at)| at),
-            // Only a prompt has options outside a command's dialog.
-            None if matches!(
-                self.panel,
-                Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
-            ) =>
-            {
-                self.prompt_appeared
-            }
-            None => return Clicked::Nothing,
-        };
         let Some(option) = self.options(width, height).at(cell) else {
             return Clicked::Nothing;
         };
+        if self.options_rest() {
+            return Clicked::Nothing;
+        }
         let (settle, dropped) = match &self.panel {
             Some(Panel::Permissions { panel, .. }) => panel.settle(),
             _ => (SETTLE, Clicked::Stray),
         };
         let settled = read
-            .zip(appeared)
+            .zip(self.appeared())
             .is_some_and(|(read, appeared)| read.saturating_duration_since(appeared) >= settle);
         let unread = matches!(&self.panel, Some(Panel::Plan(dialog)) if !dialog.visible.get());
-        if self.undrawn_prompt() || !settled || unread {
+        if !settled || unread {
             return dropped;
         }
         match &mut self.panel {
