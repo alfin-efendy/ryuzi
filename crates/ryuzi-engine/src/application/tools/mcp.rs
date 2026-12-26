@@ -1,7 +1,12 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
-use super::{Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse};
-use crate::domain::action::Image;
+use super::mcp_result::{pictures, too_long, Limits};
+use super::{
+    Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse, Worker,
+};
+use crate::application::chat::ResultCounter;
+use crate::domain::action::{Image, ResultBlock};
+use crate::domain::image::{undecoded, Format};
 use crate::domain::permission::McpServer;
 #[cfg(not(any(test, feature = "testing")))]
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -11,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub trait Mcp: Send {
@@ -230,13 +235,58 @@ fn definitions(
 
 /// What a call that may move to the background gave.
 enum Called {
-    /// The answer: the result, whether the server is a stdio one, and the image it saved.
-    Answered(CallResult, bool, Option<Image>),
+    /// The answer: the result, and what the Model gets of it when that is not its texts as they
+    /// came.
+    Answered(CallResult, Option<Fitted>),
     /// The call moved to the background: the result's text ([`super::mcp_task::moved`]).
     Moved(String),
 }
 
+/// What the Model gets of a result that does not go as it came.
+enum Fitted {
+    /// Its blocks one by one, as those of a picture or of a result that was cut.
+    Apart(Vec<ResultBlock>),
+    /// The text that names the file of a result over the token limit. The records hold it too.
+    Named(String),
+    /// The text with a preview of the file of a result that is too long. The records hold the
+    /// blocks it stands for.
+    Preview(String),
+}
+
+/// The bytes of base64 data as the reference's `atob` reads it: ASCII white space is dropped and
+/// the padding is not needed, but a character outside the alphabet, or a `=` that is not at the
+/// end, makes it no base64.
+fn atob(data: &str) -> Option<Vec<u8>> {
+    use base64::engine::{general_purpose::STANDARD_NO_PAD, Engine as _};
+    let kept: String = data
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\x0c' | '\r'))
+        .collect();
+    let body = kept.trim_end_matches('=');
+    if kept.len() - body.len() > 2 || body.len() % 4 == 1 {
+        return None;
+    }
+    STANDARD_NO_PAD.decode(body).ok()
+}
+
+/// The blocks of a result as the stream-json records and the journal's tool use result hold
+/// them: a text, a picture as `{"type":"image","source":...}`, then its note.
+fn shown(blocks: &[ResultBlock]) -> Vec<Value> {
+    blocks
+        .iter()
+        .map(|block| match block {
+            ResultBlock::Text(text) => json!({"type":"text","text":text}),
+            ResultBlock::Image(image) => json!({"type":"image","source":{
+                "type":"base64","media_type":image.media_type,"data":image.data}}),
+        })
+        .collect()
+}
+
 pub fn text(blocks: &[Value]) -> Result<String, String> {
+    Ok(texts(blocks)?.join("\n"))
+}
+
+fn texts(blocks: &[Value]) -> Result<Vec<&str>, String> {
     let mut parts = Vec::new();
     for block in blocks {
         let kind = block["type"].as_str().unwrap_or("missing");
@@ -245,7 +295,7 @@ pub fn text(blocks: &[Value]) -> Result<String, String> {
         }
         parts.push(block["text"].as_str().ok_or("Invalid MCP text block")?);
     }
-    Ok(parts.join("\n"))
+    Ok(parts)
 }
 
 impl<E: Effects> Actions<E> {
@@ -279,60 +329,204 @@ impl<E: Effects> Actions<E> {
         )
     }
 
+    /// Converts each block of a tool server's result on its own, in the server's order: a text
+    /// stays, and a picture is saved as it came, then sent fitted to the limits and followed by
+    /// the text that names the saved file (chunk-bh762e2f.js `qa`, `$p`; ADR 0095). The
+    /// blocks come back as the ones the Model gets; none when the result holds no picture. A
+    /// block that is neither a text nor a picture refuses the result with its type, as it does
+    /// without a picture, and data that is not base64 fails the whole result with the reason.
     fn mcp_image(
         &mut self,
         server: &str,
-        blocks: &mut Vec<Value>,
-    ) -> Result<Option<Image>, String> {
-        let [caption, image] = blocks.as_mut_slice() else {
-            return Ok(None);
-        };
-        if caption["type"] != "text"
-            || !caption["text"].is_string()
-            || image["type"] != "image"
-            || image["mimeType"] != "image/png"
-        {
+        blocks: &[Value],
+    ) -> Result<Option<Vec<ResultBlock>>, String> {
+        if !blocks.iter().any(|block| block["type"] == "image") {
             return Ok(None);
         }
-        let data = image["data"].as_str().ok_or("Missing MCP image data")?;
-        let bytes = STANDARD
-            .decode(data)
-            .map_err(|_| "Invalid MCP image data")?;
-        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err("Invalid MCP image data".into());
+        // A block that is neither a text nor a picture is refused, as it is without a picture,
+        // with its own type in the message.
+        if let Some(other) = blocks
+            .iter()
+            .find(|block| !matches!(block["type"].as_str(), Some("text" | "image")))
+        {
+            let kind = other["type"].as_str().unwrap_or("missing");
+            return Err(format!("Unsupported MCP content block type: {kind}"));
+        }
+        // Every picture is read before any is saved, so a result that fails saves nothing.
+        let mut pictures = Vec::new();
+        for block in blocks.iter() {
+            if block["type"] != "image" {
+                continue;
+            }
+            let bytes = block["data"].as_str().and_then(atob).ok_or_else(|| {
+                format!("MCP server {server:?} returned an image whose data is not valid base64")
+            })?;
+            pictures.push(bytes);
         }
         let folder = self
             .own_results()
             .into_iter()
             .next()
             .ok_or("No MCP image folder")?;
-        let file = self
-            .effects
-            .save_mcp_png(&folder, server, &bytes)
-            .map_err(|_| "Could not save MCP image")?;
-        let source = file.display().to_string();
-        // The picture saved is the one that came; the one sent is fitted to the limits, and one
-        // that cannot be sent is told as text (chunk-bh762e2f.js `$p`; chunk-2x0z8mdn.js `qI`;
-        // ADR 0095).
-        let (saved, note) = match (self.effects.pictures())(&bytes) {
-            Err(reason) => {
-                *image = json!({"type":"text","text":format!("[Image could not be processed: {reason}]")});
-                blocks.push(json!({"type":"text","text":format!("[Image source: {source}]")}));
-                return Ok(None);
+        let mut pictures = pictures.into_iter();
+        let mut converted = Vec::new();
+        for block in blocks.iter() {
+            if block["type"] != "image" {
+                let text = block["text"].as_str().ok_or("Invalid MCP text block")?;
+                converted.push(ResultBlock::Text(text.to_owned()));
+                continue;
             }
-            Ok(Some(fitted)) => (fitted.image(), fitted.note(Some(&source))),
-            Ok(None) => (
-                Image {
-                    media_type: "image/png".into(),
-                    data: data.to_owned(),
-                },
-                None,
-            ),
+            let bytes = pictures.next().expect("a picture read for each block");
+            // The bytes say the format: their own type and extension win over the declared one
+            // (chunk-bh762e2f.js `$p`).
+            let format = Format::of(&bytes);
+            let extension = match (format, block["mimeType"].as_str()) {
+                (Some(Format::Jpeg), _) | (None, Some("image/jpeg")) => "jpg",
+                (Some(Format::Gif), _) | (None, Some("image/gif")) => "gif",
+                (Some(Format::Webp), _) | (None, Some("image/webp")) => "webp",
+                (Some(Format::Png), _) | (None, _) => "png",
+            };
+            let file = self
+                .effects
+                .save_mcp_picture(&folder, server, extension, &bytes)
+                .map_err(|_| "Could not save MCP image")?;
+            let source = file.display().to_string();
+            // The picture saved is the one that came; the one sent is fitted to the limits, and
+            // one that cannot be sent is told as text (chunk-2x0z8mdn.js `qI`). Bytes of none of
+            // the four formats are no picture, whatever the codec makes of them.
+            let fit = match format {
+                Some(_) => (self.effects.pictures())(&bytes),
+                None => undecoded(&bytes, false).map(|()| None),
+            };
+            match fit {
+                Err(reason) => {
+                    converted.push(ResultBlock::Text(format!(
+                        "[Image could not be processed: {reason}]"
+                    )));
+                    converted.push(ResultBlock::Text(format!("[Image source: {source}]")));
+                }
+                Ok(fitted) => {
+                    let (sent, note) = match fitted {
+                        Some(fitted) => (fitted.image(), fitted.note(Some(&source))),
+                        None => (
+                            Image {
+                                media_type: format
+                                    .map_or("image/png", Format::media_type)
+                                    .to_owned(),
+                                data: STANDARD.encode(&bytes),
+                            },
+                            None,
+                        ),
+                    };
+                    converted.push(ResultBlock::Image(sent));
+                    converted.push(ResultBlock::Text(
+                        note.unwrap_or_else(|| format!("[Image: source: {source}]")),
+                    ));
+                }
+            }
+        }
+        Ok(Some(converted))
+    }
+
+    /// Fits a result that is no error to what the Model takes (chunk-bh762e2f.js `Lf`, then
+    /// chunk-wfknskkg.js `Ie`). One over the token limit is saved in a file that its text then
+    /// names, or cut when it holds a picture, the saving is off or no file could be written. One
+    /// whose text is still too long is saved with a preview. `pictured` holds the blocks of a
+    /// result that came with a picture, which can all be texts by now. `content` becomes the
+    /// blocks the records hold, and what the Model gets comes back when it is not their texts.
+    fn fit_mcp(
+        &mut self,
+        call: &ToolUse,
+        (server, tool, stdio): (&str, &str, bool),
+        content: &mut Vec<Value>,
+        pictured: Option<Vec<ResultBlock>>,
+        cancel: &Cancel,
+    ) -> Result<Option<Fitted>, String> {
+        let limits = self.result_limits;
+        let slot = self.result_counter.lock();
+        let counter = slot.unwrap_or_else(|p| p.into_inner()).clone();
+        let mut apart = pictured.is_some();
+        let mut blocks = match pictured {
+            Some(blocks) => blocks,
+            None => texts(content)?
+                .into_iter()
+                .map(|text| ResultBlock::Text(text.to_owned()))
+                .collect(),
         };
-        let note = note.unwrap_or_else(|| format!("[Image: source: {source}]"));
-        *image = json!({"type":"image","source":{"type":"base64","media_type":saved.media_type,"data":saved.data}});
-        blocks.push(json!({"type":"text","text":note}));
-        Ok(Some(saved))
+        if let Some(counter) = &counter {
+            // Esc ends the wait for a count as it ends a web tool's request; before and after it
+            // the call is an ordinary tool's. Once the Turn stops, nothing more is asked and the
+            // estimate decides, so that the result of the call that ran is kept.
+            let count = |blocks: &[ResultBlock]| {
+                if cancel.is_cancelled() || !cancel.start(Worker::Web) {
+                    return None;
+                }
+                let tokens = counter.count(blocks, &cancel.interrupt);
+                cancel.start(Worker::Tools);
+                tokens
+            };
+            let over = |blocks: &[ResultBlock]| limits.exceeded(blocks, || count(blocks));
+            if over(&blocks) {
+                let saved = (limits.saves && pictures(&blocks) == 0)
+                    .then(|| self.save_over_limit(server, tool, &blocks))
+                    .flatten();
+                if let Some(text) = saved {
+                    return Ok(Some(Fitted::Named(text)));
+                }
+                // The Provider is asked again before a cut, as recorded
+                // (mcp-result-forms-print.json, e-false).
+                if over(&blocks) {
+                    blocks = limits.cut(blocks);
+                    apart = true;
+                }
+            }
+        }
+        if apart {
+            *content = shown(&blocks);
+        }
+        if too_long(&blocks, counter.is_some(), stdio) {
+            let json = serde_json::to_string_pretty(&content).unwrap();
+            let folder = self.own_results().into_iter().next();
+            let saved = folder.and_then(|folder| {
+                let saved = self
+                    .effects
+                    .save_mcp_json(&folder, &call.id, json.as_bytes());
+                saved.ok()
+            });
+            if let Some(path) = saved {
+                let text = super::bash::persisted(&path, super::bash::utf16_len(&json), &json);
+                return Ok(Some(Fitted::Preview(text)));
+            }
+        }
+        Ok(apart.then_some(Fitted::Apart(blocks)))
+    }
+
+    /// Saves a result over the token limit, one text as it is and several as JSON: what the
+    /// Model is told of the file, or none when it could not be written.
+    fn save_over_limit(
+        &mut self,
+        server: &str,
+        tool: &str,
+        blocks: &[ResultBlock],
+    ) -> Option<String> {
+        let (text, several) = match blocks {
+            [ResultBlock::Text(text)] => (text.clone(), false),
+            blocks => (serde_json::to_string_pretty(&shown(blocks)).unwrap(), true),
+        };
+        let folder = self.own_results().into_iter().next()?;
+        let saved = self.effects.save_mcp_text(&folder, server, tool, &text);
+        Some(self.result_limits.told(&saved.ok()?, &text, several))
+    }
+
+    /// Sets how large a tool server's result may be ([`Limits::read`]).
+    pub fn with_result_limits(mut self, limits: Limits) -> Self {
+        self.result_limits = limits;
+        self
+    }
+
+    /// Where the driver puts what counts a tool server's result, for each reply of a Turn.
+    pub(in crate::application) fn result_counter(&self) -> Arc<Mutex<Option<ResultCounter>>> {
+        self.result_counter.clone()
     }
 
     pub fn with_mcp(mut self, client: impl Mcp + 'static) -> Self {
@@ -471,12 +665,37 @@ impl<E: Effects> Actions<E> {
             }
             None => client.call_with_cancel(&server, &tool, call, cancel)?,
         };
-        let image = if stdio && !reply.is_error {
-            self.mcp_image(&server, &mut reply.content)?
-        } else {
+        // An error result is its text blocks alone: its pictures are not sent and not saved
+        // (chunk-bh762e2f.js `sS`). A picture that cannot be read fails the result as a plain
+        // error that names the server.
+        let fitted = if reply.is_error {
+            reply
+                .content
+                .retain(|block| block["type"].as_str().is_none_or(|kind| kind != "image"));
+            if reply.content.is_empty() {
+                // The reference's words when no text is left (chunk-bh762e2f.js `sS`).
+                reply.content = vec![json!({"type":"text","text":"Unknown error"})];
+            }
             None
+        } else {
+            match self.mcp_image(&server, &reply.content) {
+                Ok(pictured) => {
+                    let from = (server.as_str(), tool.as_str(), stdio);
+                    self.fit_mcp(call, from, &mut reply.content, pictured, cancel)?
+                }
+                Err(message) if message.starts_with("MCP server ") => {
+                    reply = CallResult {
+                        content: vec![json!({"type":"text","text":message})],
+                        is_error: true,
+                        plain_error: true,
+                        reconnected_server: reply.reconnected_server,
+                    };
+                    None
+                }
+                Err(message) => return Err(message),
+            }
         };
-        Ok(Called::Answered(reply, stdio, image))
+        Ok(Called::Answered(reply, fitted))
     }
 
     pub(super) fn run_mcp(
@@ -485,7 +704,6 @@ impl<E: Effects> Actions<E> {
         grant: Grant,
         model: &str,
         announcements: &mut Vec<Message>,
-        count_results: &mut Vec<String>,
         cancel: &Cancel,
     ) -> (ToolResult, Report) {
         let plan = self.mcp_plan();
@@ -493,17 +711,17 @@ impl<E: Effects> Actions<E> {
             // The move's result is the call's, a text block of its own
             // (fixtures/background/bg-mcp-task-print.json, userRecords[0]).
             Ok(Called::Moved(text)) => {
-                let blocks = vec![json!({"type":"text","text":text})];
+                let record = json!([{"type":"text","text":text}]);
                 return (
                     ToolResult::ran(&call.id, text, None),
                     Report::Mcp {
                         grant,
-                        blocks: Some(blocks),
-                        plain_error: false,
+                        record: Some(record),
+                        blocks: true,
                     },
                 );
             }
-            Ok(Called::Answered(reply, stdio, image)) => Ok((reply, stdio, image)),
+            Ok(Called::Answered(reply, fitted)) => Ok((reply, fitted)),
             Err(error) => Err(error),
         };
         if cancel.stopped() && reply.is_err() {
@@ -521,47 +739,49 @@ impl<E: Effects> Actions<E> {
         {
             announcements.push(Message::System(announcement));
         }
-        let mut image = None;
-        let reply = reply.and_then(|(reply, stdio, saved)| {
-            let text = if saved.is_some() {
-                format!(
-                    "{}\n{}",
-                    reply.content[0]["text"].as_str().unwrap(),
-                    reply.content[2]["text"].as_str().unwrap()
-                )
-            } else {
-                text(&reply.content)?
+        let mut sent = Vec::new();
+        // The text the Model gets, what the records hold, and whether those are the blocks the
+        // Model gets.
+        let reply = reply.and_then(|(reply, fitted)| {
+            let content = json!(reply.content);
+            let (text, record, blocks) = match fitted {
+                None => (text(&reply.content)?, content, true),
+                Some(Fitted::Apart(blocks)) => {
+                    // The text blocks joined: a result of one picture and its caption has always
+                    // said `caption\nsource` here.
+                    let text = blocks
+                        .iter()
+                        .filter_map(|block| match block {
+                            ResultBlock::Text(text) => Some(text.as_str()),
+                            ResultBlock::Image(_) => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    sent = blocks;
+                    (text, content, true)
+                }
+                Some(Fitted::Named(text)) => (text.clone(), json!(text), false),
+                Some(Fitted::Preview(text)) => (text, content, false),
             };
-            image = saved;
-            Ok((text, reply, stdio))
+            Ok((text, record, blocks, reply))
         });
         // The stdio fault recording uses an explicit rule. Bypass mode keeps
         // its existing pipe diagnostic.
         let closed = matches!(grant, Grant::Rule(_))
             && matches!(&reply, Err(message) if message == "MCP server closed its output");
-        let plain_error = closed || reply.as_ref().is_ok_and(|(_, reply, _)| reply.plain_error);
-        let (text, error, blocks) = match reply {
-            Ok((mut text, mut reply, stdio)) => {
-                // The recording establishes persistence at 200,000 characters, not
-                // the lower bound. Keep smaller results inline.
-                if stdio
-                    && !reply.is_error
-                    && reply.content.len() == 1
-                    && text.chars().count() >= 200_000
-                {
-                    let json = serde_json::to_string_pretty(&reply.content).unwrap();
-                    let saved = self.own_results().first().and_then(|folder| {
-                        self.effects
-                            .save_mcp_json(folder, &call.id, json.as_bytes())
-                            .ok()
-                    });
-                    if let Some(path) = saved {
-                        count_results.push(text);
-                        text = super::bash::persisted(&path, super::bash::utf16_len(&json), &json);
-                        reply.content = vec![json!({"type":"text","text":text})];
-                    }
+        let plain_error = closed || reply.as_ref().is_ok_and(|(.., reply)| reply.plain_error);
+        let failed = |text: &str| json!(format!("Error: {text}"));
+        let (text, error, record, blocks) = match reply {
+            Ok((mut text, mut record, mut blocks, reply)) => {
+                if reply.is_error {
+                    // A failed call's text keeps its first and last characters, as a command's.
+                    // The records hold it as it is here, without the note that may follow.
+                    text = super::bash::cut_middle(text);
+                    (record, blocks) = (failed(&text), false);
                 }
-                if reply.is_error && stdio && !plain_error {
+                // The tool's own error, from either transport, may come from a call made without
+                // its schema (mcp-result-forms-print.json, c-error and d-error).
+                if reply.is_error && !plain_error {
                     let judged = self.judged();
                     if judged.searching(model)
                         && !judged.discovery.loaded.contains(call.name.as_str())
@@ -586,28 +806,35 @@ impl<E: Effects> Actions<E> {
                          report a capability as unavailable without first searching."
                     )));
                 }
-                (
-                    text,
-                    reply.is_error.then_some(true),
-                    (!plain_error).then_some(reply.content),
-                )
+                (text, reply.is_error.then_some(true), Some(record), blocks)
             }
-            Err(_) if closed => ("Connection closed".into(), Some(true), None),
+            Err(_) if closed => {
+                let text = "Connection closed";
+                (text.into(), Some(true), Some(failed(text)), false)
+            }
             Err(message) => (
                 format!("<tool_use_error>{message}</tool_use_error>"),
                 Some(true),
                 None,
+                false,
             ),
         };
+        // The first picture sent stays in `image`, with the joined text in `content`, as a
+        // result of one picture has always had them; `blocks` says every block's place.
+        let image = sent.iter().find_map(|block| match block {
+            ResultBlock::Image(image) => Some(image.clone()),
+            ResultBlock::Text(_) => None,
+        });
         (
             ToolResult {
                 image,
+                blocks: sent,
                 ..ToolResult::ran(&call.id, text, error)
             },
             Report::Mcp {
                 grant,
+                record,
                 blocks,
-                plain_error,
             },
         )
     }

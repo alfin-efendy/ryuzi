@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::{Access, CodexIdentity};
 use crate::application::chat::Request;
 use crate::domain::{
-    action::{Content, ToolResult},
+    action::{Content, Image, ResultBlock, ToolResult},
     session::Message,
     turn::{reminder, TurnError},
 };
@@ -365,19 +365,68 @@ fn text_item(role: &str, text: &str, codex: bool) -> Value {
 }
 
 fn tool_output(result: &ToolResult) -> Value {
-    let output = if let Some(image) = &result.image {
+    let picture = |image: &Image| {
+        json!({
+            "type": "input_image",
+            "image_url": format!("data:{};base64,{}", image.media_type, image.data),
+            "detail": "auto",
+        })
+    };
+    let output = if !result.blocks.is_empty() {
+        json!(result
+            .blocks
+            .iter()
+            .map(|block| match block {
+                ResultBlock::Text(text) => json!({ "type": "input_text", "text": text }),
+                ResultBlock::Image(image) => picture(image),
+            })
+            .collect::<Vec<_>>())
+    } else if let Some(image) = &result.image {
         let mut parts = Vec::new();
         if !result.content.is_empty() {
             parts.push(json!({ "type": "input_text", "text": result.content }));
         }
-        parts.push(json!({
-            "type": "input_image",
-            "image_url": format!("data:{};base64,{}", image.media_type, image.data),
-            "detail": "auto",
-        }));
+        parts.push(picture(image));
         json!(parts)
     } else {
         json!(result.content)
     };
     json!({ "type": "function_call_output", "call_id": result.tool_use_id, "output": output })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// fixtures/protocols/mcp-image-result-blocks-print.json, case c: both pictures of a tool
+    /// server's result go to the Provider, each after the text that precedes it, in order.
+    #[test]
+    fn a_result_of_two_pictures_sends_both_in_order() {
+        let image = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let result = ToolResult {
+            blocks: vec![
+                ResultBlock::Image(image("AAA")),
+                ResultBlock::Text("[Image: source: one.png]".into()),
+                ResultBlock::Text("BETWEEN".into()),
+                ResultBlock::Image(image("BBB")),
+                ResultBlock::Text("[Image: source: two.png]".into()),
+            ],
+            image: Some(image("AAA")),
+            ..ToolResult::ran("call_1", "[Image: source: one.png]\nBETWEEN", None)
+        };
+        let part = |data: &str| json!({"type": "input_image", "image_url": format!("data:image/png;base64,{data}"), "detail": "auto"});
+        assert_eq!(
+            tool_output(&result)["output"],
+            json!([
+                part("AAA"),
+                {"type": "input_text", "text": "[Image: source: one.png]"},
+                {"type": "input_text", "text": "BETWEEN"},
+                part("BBB"),
+                {"type": "input_text", "text": "[Image: source: two.png]"},
+            ])
+        );
+    }
 }

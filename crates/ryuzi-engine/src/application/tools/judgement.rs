@@ -851,6 +851,8 @@ impl<E: Effects> Actions<E> {
             pictured: None,
             workflows: Default::default(),
             mcp_tasks: Default::default(),
+            result_limits: Default::default(),
+            result_counter: Default::default(),
             workflow_agents: None,
             workflow_records: None,
             goes_on_after_no: false,

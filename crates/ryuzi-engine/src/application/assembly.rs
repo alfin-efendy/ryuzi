@@ -724,6 +724,7 @@ pub fn actions<E: Effects>(
         // The shell moves without the automatic switch, and RYUZI_DISABLE_MCP_TASKS and
         // RYUZI_DISABLE_MCP_TASK_BACKGROUND say what a server's Task of a call may do.
         .with_shell_mcp(super::tools::mcp_task::shell_move(environment))
+        .with_result_limits(super::tools::mcp_result::Limits::read(environment))
 }
 
 #[cfg(test)]

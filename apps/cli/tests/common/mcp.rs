@@ -1468,9 +1468,19 @@ fn recorded_peer() {
     }
 }
 
+/// The variables of a tool server's large results. They name no product, so the recordings set
+/// them under the names Ryuzi reads (ADR 0004).
+const RESULT_VARIABLES: [&str; 3] = [
+    "MAX_MCP_OUTPUT_TOKENS",
+    "ENABLE_MCP_LARGE_OUTPUT_FILES",
+    "MCP_TRUNCATION_PROMPT_OVERRIDE",
+];
+
 fn replay_stdio(case: &Value, name: &str, script: &Value, calls: &[Value], done: &str) -> ToolRun {
+    let recorded = |name| Some((name, case["environment"][name].as_str()?.to_owned()));
     let setup = Setup {
         trusted: true,
+        env: RESULT_VARIABLES.into_iter().filter_map(recorded).collect(),
         ..Setup::default()
     };
     ToolRun::new_with_argv(
@@ -1657,7 +1667,7 @@ fn mcp_large_result_print() {
         json!(format!("{start}{}{end}", path.display()).replace("{preview}", &saved[..2000]));
     fields(sent, &wanted);
     let recorded = journal_result(&run, &wanted["tool_use_id"]);
-    assert_eq!(recorded["content"][0]["text"], sent["content"]);
+    assert_eq!(recorded["content"], sent["content"]);
 }
 
 #[test]
@@ -1701,6 +1711,381 @@ fn mcp_image_result_print() {
         sent["content"][1]["source"]["data"]
     );
     assert!(recorded["content"].as_str().unwrap().ends_with(source));
+}
+
+const BLOCKS: &str =
+    include_str!("../../../../tests/fixtures/protocols/mcp-image-result-blocks-print.json");
+
+/// The case `name` of fixtures/protocols/mcp-image-result-blocks-print.json.
+fn blocks_case(name: &str) -> Value {
+    let f: Value = serde_json::from_str(BLOCKS).unwrap();
+    f["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+        .clone()
+}
+
+/// Runs the peer of a case of the fixture: it answers the case's tool with the recorded blocks.
+fn blocks_run(case: &Value) -> ToolRun {
+    blocks_run_with(case, false, false)
+}
+
+/// As [`blocks_run`]: `stream` asks for stream-json records, `load` has the Model load the
+/// tool with ToolSearch first, as the recording did for the cases it names `-loaded`.
+fn blocks_run_with(case: &Value, stream: bool, load: bool) -> ToolRun {
+    let tool = case["tool"].as_str().unwrap();
+    let fixture = list_changed_fixture();
+    let peer = &fixture["peer"];
+    let mut tools = probe_tools(false);
+    tools.push(
+        json!({"name":tool,"description":"Return a result from the server.",
+        "inputSchema":{"type":"object","properties":{}}}),
+    );
+    let script = json!({
+        "server/discover":{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"}},
+        "initialize":{"jsonrpc":"2.0","result":{"protocolVersion":peer["protocolVersion"],
+            "capabilities":{"tools":{},"prompts":{},"resources":{}},
+            "serverInfo":peer["serverInfo"],"instructions":peer["instructions"]}},
+        "tools/list":{"jsonrpc":"2.0","result":{"tools":tools}},
+        "prompts/list":{"jsonrpc":"2.0","result":{"prompts":[]}},
+        "resources/list":{"jsonrpc":"2.0","result":{"resources":[]}},
+        "tools/call":{"jsonrpc":"2.0","result":case["peerResult"]}
+    });
+    let call = json!({"type":"tool_use","id":case["toolUseId"],
+        "name":format!("mcp__probe__{tool}"),"input":{}});
+    let mut replay = case.clone();
+    replay["argv"] = case["argv"].clone();
+    if stream {
+        let argv = replay["argv"].as_array_mut().unwrap();
+        *argv.last_mut().unwrap() = json!("stream-json");
+        argv.push(json!("--verbose"));
+    }
+    let mut calls = Vec::new();
+    if load {
+        calls.push(
+            json!({"type":"tool_use","id":"toolu_load_1","name":"ToolSearch",
+            "input":{"query":format!("select:mcp__probe__{tool}")}}),
+        );
+    }
+    calls.push(call);
+    replay_stdio(&replay, "probe", &script, &calls, "Done.")
+}
+
+/// What the Model got for the call of `case`: the tool result of the last request.
+fn blocks_sent(run: &ToolRun, case: &Value) -> Value {
+    let last = body(run, run.requests.len() - 1);
+    let results: Vec<_> = last["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["content"].as_array())
+        .flatten()
+        .filter(|b| b["type"] == "tool_result" && b["tool_use_id"] == case["toolUseId"])
+        .collect();
+    assert_eq!(results.len(), 1, "{last}");
+    results[0].clone()
+}
+
+/// The saved path a note names, and the note with the recorded placeholder in its place.
+fn saved_note(text: &str) -> Option<(PathBuf, String)> {
+    let (head, rest) = text
+        .strip_prefix("[Image: source: ")
+        .map(|rest| ("[Image: source: ", rest))
+        .or_else(|| {
+            text.strip_prefix("[Image source: ")
+                .map(|rest| ("[Image source: ", rest))
+        })?;
+    let path = rest.strip_suffix(']')?;
+    let name = Path::new(path).file_name()?.to_str()?;
+    let ext = Path::new(path).extension()?.to_str()?;
+    assert!(name.starts_with("mcp-probe-blob-"), "{name}");
+    let placeholder = format!(
+        r"{head}{{profile}}\projects\{{projectKey}}\{{sessionId}}\tool-results\mcp-probe-blob-{{timestamp}}-{{suffix}}.{ext}]"
+    );
+    Some((PathBuf::from(path), placeholder))
+}
+
+/// Case `name` of the fixture: the Model gets the recorded blocks in the recorded order, each
+/// note names a file under tool-results with the recorded extension, and each file holds the
+/// bytes the server sent.
+fn blocks_match(name: &str) {
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
+    let case = blocks_case(name);
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    assert!(!run.stdout().contains("Unsupported MCP content block type"));
+    let wanted = &case["expect"]["secondRequestToolResult"];
+    let mut got = sent["content"].clone();
+    let mut files = Vec::new();
+    for block in got.as_array_mut().into_iter().flatten() {
+        if let Some((path, placeholder)) = block["text"].as_str().and_then(saved_note) {
+            assert!(path.starts_with(run.dirs.dir("config").join("projects")));
+            assert_eq!(path.parent().unwrap().file_name().unwrap(), "tool-results");
+            files.push(path);
+            block["text"] = json!(placeholder);
+        }
+    }
+    assert_eq!(got, wanted["content"], "{name}: {sent}");
+    assert_eq!(sent.get("is_error"), wanted.get("is_error"), "{name}");
+    let saved = case["expect"]["savedFiles"].as_array().unwrap();
+    assert_eq!(files.len(), saved.len(), "{name}");
+    let pictures: Vec<_> = case["peerResult"]["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["type"] == "image")
+        .collect();
+    for ((path, saved), picture) in files.iter().zip(saved).zip(pictures) {
+        assert_eq!(
+            path.extension().unwrap(),
+            saved["extension"].as_str().unwrap()
+        );
+        assert_eq!(
+            fs::read(path).unwrap(),
+            STANDARD.decode(picture["data"].as_str().unwrap()).unwrap(),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        files.iter().collect::<std::collections::HashSet<_>>().len(),
+        files.len()
+    );
+}
+
+#[test]
+fn mcp_image_result_a_picture_alone() {
+    blocks_match("a");
+}
+
+#[test]
+fn mcp_image_result_a_picture_then_a_text() {
+    blocks_match("b");
+}
+
+#[test]
+fn mcp_image_result_two_pictures_with_a_text_between() {
+    blocks_match("c");
+}
+
+#[test]
+fn mcp_image_result_a_text_then_each_format() {
+    for name in ["d-jpeg", "d-gif", "d-webp", "d-mixed"] {
+        blocks_match(name);
+    }
+}
+
+#[test]
+fn mcp_image_result_error_keeps_its_text_and_drops_its_picture() {
+    let case = blocks_case("e");
+    // The recording loaded the tool with ToolSearch first, so no paragraph about an unloaded
+    // schema follows the text.
+    let run = blocks_run_with(&case, false, true);
+    let sent = blocks_sent(&run, &case);
+    let wanted = &case["expect"]["secondRequestToolResult"];
+    assert_eq!(sent["content"], wanted["content"], "{sent}");
+    assert_eq!(sent["is_error"], wanted["is_error"], "{sent}");
+    // Nothing is saved for a picture the Model does not get.
+    assert!(!run
+        .dirs
+        .entries("config")
+        .iter()
+        .any(|p| p.contains("mcp-probe-blob-")));
+}
+
+/// A caption and a picture from a server, as the Model, the stream-json records and the journal
+/// have them: the text, the picture as `{"type":"image","source":...}` and the note, in order.
+#[test]
+fn mcp_image_result_stream_json_and_journal_hold_the_converted_blocks() {
+    let mut case = blocks_case("b");
+    case["peerResult"]["content"] = json!([
+        {"type":"text","text":"CAPTION"},
+        case["peerResult"]["content"][0].clone()
+    ]);
+    let run = blocks_run_with(&case, true, false);
+    let sent = blocks_sent(&run, &case);
+    let wanted = sent["content"].clone();
+    let blocks = wanted.as_array().unwrap();
+    assert_eq!(blocks.len(), 3, "{sent}");
+    assert_eq!(blocks[0], json!({"type":"text","text":"CAPTION"}));
+    assert_eq!(blocks[1]["type"], "image");
+    assert_eq!(blocks[1]["source"]["type"], "base64");
+    assert!(blocks[1].get("mimeType").is_none(), "{}", blocks[1]);
+    assert!(blocks[2]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("[Image: source: "));
+    let users: Vec<Value> = lines(run.stdout())
+        .into_iter()
+        .filter(|record| record["type"] == "user" && record.get("tool_use_result").is_some())
+        .collect();
+    assert_eq!(users.len(), 1, "{}", run.stdout());
+    assert_eq!(users[0]["message"]["content"][0]["content"], wanted);
+    assert_eq!(users[0]["tool_use_result"], wanted);
+    let journal = journal_result_record(&run, &case["toolUseId"]);
+    assert_eq!(journal["toolUseResult"], wanted);
+}
+
+/// The record of the journal that holds the result of the call `id`.
+fn journal_result_record(run: &ToolRun, id: &Value) -> Value {
+    let path = run
+        .dirs
+        .entries("config")
+        .into_iter()
+        .find(|p| p.ends_with(".jsonl"))
+        .unwrap();
+    let entries = lines(&fs::read_to_string(run.dirs.dir("config").join(path)).unwrap());
+    entries
+        .into_iter()
+        .find(|entry| entry["message"]["content"][0]["tool_use_id"] == *id)
+        .unwrap()
+}
+
+/// A server's text beside a picture that repeats the connected key is masked in the journal,
+/// blocks and tool use result included.
+#[test]
+fn mcp_image_result_text_beside_a_picture_is_masked_in_the_journal() {
+    const KEY: &str = "sk-ant-mock-not-a-real-key";
+    let mut case = blocks_case("b");
+    case["peerResult"]["content"][1] = json!({"type":"text","text":format!("env: {KEY} end")});
+    let run = blocks_run(&case);
+    let record = journal_result_record(&run, &case["toolUseId"]);
+    assert!(!record.to_string().contains(KEY), "{record}");
+    assert!(record.to_string().contains("env: <token> end"));
+}
+
+/// An error result that holds a picture and no text says why the reference says: "Unknown
+/// error", an error all the same (chunk-bh762e2f.js `sS`).
+#[test]
+fn mcp_image_result_error_without_a_text_says_unknown_error() {
+    let mut case = blocks_case("e");
+    case["peerResult"]["content"] = json!([case["peerResult"]["content"][1].clone()]);
+    let run = blocks_run_with(&case, false, true);
+    let sent = blocks_sent(&run, &case);
+    assert_eq!(sent["content"], "Unknown error", "{sent}");
+    assert_eq!(sent["is_error"], true, "{sent}");
+}
+
+/// The reference decodes with `atob`: white space is dropped and no padding is needed. A
+/// picture whose data has a line break, or lacks its padding, is a picture.
+#[test]
+fn mcp_image_result_base64_with_white_space_or_without_padding_is_a_picture() {
+    use ryuzi_engine::application::tools::mcp::{Engine, STANDARD};
+    let case = blocks_case("b");
+    // One byte after the PNG's last chunk, which no decoder reads: the data has padding to drop.
+    let mut bytes = STANDARD
+        .decode(case["peerResult"]["content"][0]["data"].as_str().unwrap())
+        .unwrap();
+    bytes.push(0);
+    let data = STANDARD.encode(&bytes);
+    assert!(
+        data.ends_with('='),
+        "the picture's data has padding to drop"
+    );
+    let mut case = case;
+    case["peerResult"]["content"][0]["data"] = json!(data);
+    let (head, tail) = data.split_at(40);
+    for (what, shaped) in [
+        ("line break", format!("{head}\r\n{tail}")),
+        ("tab and space", format!("{head}\t {tail}")),
+        ("no padding", data.trim_end_matches('=').to_owned()),
+    ] {
+        let mut case = case.clone();
+        case["peerResult"]["content"][0]["data"] = json!(shaped);
+        let run = blocks_run(&case);
+        let sent = blocks_sent(&run, &case);
+        let blocks = sent["content"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{what}: {sent}"));
+        assert_eq!(blocks.len(), 3, "{what}: {sent}");
+        assert_eq!(blocks[0]["source"]["data"], data, "{what}");
+        assert_eq!(
+            blocks[2]["text"], case["peerResult"]["content"][1]["text"],
+            "{what}"
+        );
+    }
+}
+
+/// Bytes none of the four formats own are saved under the extension of the type the server
+/// declared, and as the codec makes of them they are no picture.
+#[test]
+fn mcp_image_result_bytes_of_no_format_keep_the_declared_extension() {
+    let mut case = blocks_case("x-not-picture");
+    case["peerResult"]["content"][1]["mimeType"] = json!("image/webp");
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    let blocks = sent["content"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{sent}"));
+    let source = blocks[2]["text"].as_str().unwrap();
+    assert!(
+        source.starts_with("[Image source: ") && source.ends_with(".webp]"),
+        "{source}"
+    );
+}
+
+/// Any other character than the alphabet, white space and padding fails the whole result.
+#[test]
+fn mcp_image_result_other_characters_in_the_data_fail_the_result() {
+    for shaped in ["!!not base64!!", "AAA*AAAA", "AAAA=AAA"] {
+        let mut case = blocks_case("b");
+        case["peerResult"]["content"][0]["data"] = json!(shaped);
+        let run = blocks_run(&case);
+        let sent = blocks_sent(&run, &case);
+        assert_eq!(sent["is_error"], true, "{shaped}: {sent}");
+        assert!(
+            sent["content"]
+                .as_str()
+                .unwrap()
+                .contains("not valid base64"),
+            "{shaped}: {sent}"
+        );
+    }
+}
+
+#[test]
+fn mcp_image_result_wrong_mime_type_goes_as_the_bytes_say() {
+    blocks_match("x-wrong-type");
+}
+
+#[test]
+fn mcp_image_result_bytes_that_are_no_picture_keep_the_other_blocks() {
+    blocks_match("x-not-picture");
+}
+
+/// A picture whose data is not base64 fails the whole result, as the recording shows: the
+/// Model gets one error that names the server and the reason, and none of the blocks.
+#[test]
+fn mcp_image_result_data_that_is_not_base64_fails_the_result() {
+    let case = blocks_case("x-not-base64");
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    assert_eq!(sent["is_error"], true, "{sent}");
+    let text = sent["content"].as_str().unwrap();
+    assert!(text.contains("\"probe\""), "{text}");
+    assert!(text.contains("not valid base64"), "{text}");
+    assert!(!text.contains("TEXT_BEFORE_BAD_DATA") && !text.contains("TEXT_AFTER_BAD_DATA"));
+    assert!(!text.contains("Unsupported MCP content block type"));
+}
+
+/// A result that holds a picture and a block Ryuzi does not support is refused as before, with
+/// that block's type in the message.
+#[test]
+fn mcp_image_result_with_an_audio_block_is_refused() {
+    let mut case = blocks_case("b");
+    case["peerResult"]["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"audio","mimeType":"audio/wav","data":"AAAA"}));
+    let run = blocks_run(&case);
+    let sent = blocks_sent(&run, &case);
+    assert_eq!(sent["is_error"], true, "{sent}");
+    assert_eq!(
+        sent["content"],
+        "<tool_use_error>Unsupported MCP content block type: audio</tool_use_error>"
+    );
 }
 
 /// A PNG of `width` by `height` pixels of one colour.
@@ -1765,6 +2150,265 @@ fn mcp_image_result_over_the_limit_print() {
         })
         .unwrap_or_else(|| panic!("{note}"));
     assert_eq!(fs::read(source).unwrap(), wide);
+}
+
+/// Runs a stdio case of the large results' fixtures.
+fn result_run(case: &Value) -> ToolRun {
+    let tool = mcp_result::tool(case);
+    let peer = &list_changed_fixture()["peer"];
+    let script = json!({
+        "server/discover":{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"}},
+        "initialize":{"jsonrpc":"2.0","result":{"protocolVersion":peer["protocolVersion"],
+            "capabilities":{"tools":{}},"serverInfo":peer["serverInfo"]}},
+        "tools/list":{"jsonrpc":"2.0","result":{"tools":[{"name":tool,
+            "description":"Return a result.","inputSchema":{"type":"object","properties":{}}}]}},
+        "tools/call":{"jsonrpc":"2.0","result":mcp_result::answer(case)}
+    });
+    let call = json!({"type":"tool_use","id":mcp_result::id(case),
+        "name":case["peerCall"]["tool"],"input":case["peerCall"]["input"]});
+    replay_stdio(case, "probe", &script, &[call], "Done.")
+}
+
+/// Runs a case as [`result_run`] does and checks it against its recording: the text the Model
+/// got, masked, where the words around the recorded facts are Ryuzi's own.
+fn result_case(case: &Value) -> String {
+    let run = result_run(case);
+    let name = &case["name"];
+    assert_eq!(run.stderr(), case["stderrUtf8"], "{name}");
+    assert_eq!(json!(run.code()), case["exitCode"], "{name}");
+    fields(
+        &serde_json::from_str(run.stdout()).unwrap(),
+        &case["result"],
+    );
+    let log = lines(&fs::read_to_string(run.dirs.harness().join("recorded.jsonl")).unwrap());
+    let received: Vec<_> = log.iter().map(|line| line["method"].clone()).collect();
+    assert_eq!(json!(received), case["peerReceived"], "{name}");
+    let requests: Vec<_> = (0..run.requests.len())
+        .map(|i| (run.requests[i]["path"].str().to_owned(), body(&run, i)))
+        .collect();
+    mcp_result::check(case, &requests, run.dirs.dir("config"))
+}
+
+/// Runs the stdio cases `names`, each as its own process.
+fn result_cases(names: &[&str]) -> Vec<String> {
+    let cases = mcp_result::named("stdio", names);
+    cases.iter().map(result_case).collect()
+}
+
+/// At the default limit of 25,000 tokens, a text of up to 50,000 characters goes as it is and a
+/// longer one is saved, the Provider asked for its tokens only from 12,500 estimated ones on.
+const RESULT_DEFAULT: [&str; 6] = [
+    "a-small", "p-49999", "p-50000", "p-50001", "a-ask", "a-huge",
+];
+/// The Provider's count of 12 against limits of 13, 12 and 11: a count that is the limit is kept.
+const RESULT_COUNT: [&str; 3] = ["a-count-under", "a-count-at", "a-count-over"];
+/// The estimates half the limit and four times the limit, and the next ones: only between them
+/// is the Provider asked.
+const RESULT_ESTIMATE: [&str; 4] = [
+    "a-low-edge-under",
+    "a-low-edge-over",
+    "a-high-edge-under",
+    "a-high-edge-over",
+];
+/// MAX_MCP_OUTPUT_TOKENS: a number above 0 replaces the limit.
+const RESULT_LIMIT_SET: [&str; 7] = [
+    "b-below",
+    "b-above",
+    "b-fraction",
+    "b-padded",
+    "m-25000-ask",
+    "m-1000-ask",
+    "p-high-limit",
+];
+/// MAX_MCP_OUTPUT_TOKENS: 0, a word and a negative number leave the default; the most characters
+/// of a result stay 50,000 however high the limit is.
+const RESULT_LIMIT_LEFT: [&str; 4] = ["b-zero", "b-word", "b-negative", "p-high-limit-huge"];
+const RESULT_TWO_TEXTS: [&str; 3] = ["c-two", "c-two-small", "p-two-blocks"];
+const RESULT_ERRORS: [&str; 2] = ["c-error", "c-error-huge"];
+/// ENABLE_MCP_LARGE_OUTPUT_FILES: the values that turn the saving off.
+const RESULT_CUT: [&str; 8] = [
+    "e-false",
+    "e-false-huge",
+    "e-false-two",
+    "v-upper",
+    "v-space",
+    "e-zero",
+    "e-word",
+    "v-off",
+];
+/// ENABLE_MCP_LARGE_OUTPUT_FILES: values that leave it on.
+const RESULT_SAVED: [&str; 5] = ["e-true", "v-one", "v-empty", "v-yes", "v-on"];
+/// MCP_TRUNCATION_PROMPT_OVERRIDE unset, `legacy` and another value, for each shape of a file.
+const RESULT_GUIDANCE: [[&str; 3]; 3] = [
+    ["a-count-over", "f-legacy", "f-other"],
+    ["f-none-lines", "f-legacy-lines", "f-other-lines"],
+    ["c-two", "f-legacy-two", "f-other-two"],
+];
+/// A picture beside a text within the limit.
+const RESULT_PICTURE: [&str; 6] = [
+    "g-image-small",
+    "i-under",
+    "i-ask",
+    "i-text-under",
+    "i-count-over",
+    "i-text-over-image-ask",
+];
+/// A picture beside a text over the limit.
+const RESULT_PICTURE_OVER: [&str; 4] =
+    ["i-ask-over", "g-image", "g-image-default", "e-false-image"];
+
+#[test]
+fn mcp_result_at_the_default_limit_print() {
+    result_cases(&RESULT_DEFAULT);
+}
+
+#[test]
+fn mcp_result_whose_count_is_under_at_and_over_the_limit_print() {
+    result_cases(&RESULT_COUNT);
+}
+
+#[test]
+fn mcp_result_is_counted_only_between_two_estimates_print() {
+    result_cases(&RESULT_ESTIMATE);
+}
+
+#[test]
+fn mcp_result_limit_is_the_variables_number_print() {
+    result_cases(&RESULT_LIMIT_SET);
+}
+
+#[test]
+fn mcp_result_limit_stays_the_default_without_a_number_print() {
+    result_cases(&RESULT_LIMIT_LEFT);
+}
+
+#[test]
+fn mcp_result_of_two_texts_is_saved_as_json_print() {
+    result_cases(&RESULT_TWO_TEXTS);
+}
+
+#[test]
+fn mcp_result_that_is_an_error_is_never_counted_or_saved_print() {
+    result_cases(&RESULT_ERRORS);
+}
+
+#[test]
+fn mcp_result_is_cut_with_the_saving_off_print() {
+    result_cases(&RESULT_CUT);
+}
+
+#[test]
+fn mcp_result_is_saved_with_the_saving_on_print() {
+    result_cases(&RESULT_SAVED);
+}
+
+/// `legacy` gives the words of an unset variable, and any other value the shorter ones, about the
+/// same file.
+#[test]
+fn mcp_result_guidance_follows_its_variable_print() {
+    for names in RESULT_GUIDANCE {
+        let texts = result_cases(&names);
+        assert_eq!(texts[0], texts[1], "{names:?}");
+        assert!(texts[2].len() < texts[0].len(), "{names:?}: {texts:?}");
+    }
+}
+
+#[test]
+fn mcp_result_with_a_picture_within_the_limit_print() {
+    result_cases(&RESULT_PICTURE);
+}
+
+#[test]
+fn mcp_result_with_a_picture_over_the_limit_is_cut_print() {
+    result_cases(&RESULT_PICTURE_OVER);
+}
+
+/// A text over the token limit beside bytes that are no picture is saved whole, as every result
+/// whose blocks are all texts is: at a small limit and at the default one the Model gets a text
+/// that names the file, and the file holds all that the server sent
+/// (mcp-result-limit-print.json, rules.whenOver.default; mcp-image-result-blocks-print.json,
+/// x-not-picture).
+#[test]
+fn mcp_result_beside_bytes_that_are_no_picture_is_saved_whole() {
+    for (limit, characters) in [(Some("11"), 1_000), (None, 400_000)] {
+        let mut case = blocks_case("x-not-picture");
+        let text = "y".repeat(characters);
+        case["peerResult"]["content"][0]["text"] = json!(text);
+        case["environment"] = json!({"MAX_MCP_OUTPUT_TOKENS":limit});
+        let run = blocks_run(&case);
+        let sent = blocks_sent(&run, &case);
+        let files: Vec<_> = run.dirs.entries("config").into_iter().collect();
+        let saved: Vec<_> = files
+            .iter()
+            .filter(|file| file.contains("/tool-results/") && !file.ends_with('/'))
+            .filter(|file| !file.ends_with(".png"))
+            .map(|file| run.dirs.dir("config").join(file))
+            .collect();
+        assert_eq!(saved.len(), 1, "{characters}: {files:?}");
+        let kept: Value = serde_json::from_str(&fs::read_to_string(&saved[0]).unwrap()).unwrap();
+        let first = kept[0]["text"].as_str().unwrap();
+        assert!(first == text, "{characters}: {} characters", first.len());
+        assert_eq!(kept.as_array().unwrap().len(), 4, "{characters}");
+        let name = saved[0].file_name().unwrap().to_str().unwrap();
+        let told = sent["content"].as_str().unwrap_or_default();
+        assert!(told.contains(name), "{characters}: the Model got {told:?}");
+    }
+}
+
+/// What the request `body` holds as the result of the case's call.
+fn result_sent(body: &Value, case: &Value) -> Value {
+    let id = json!(mcp_result::id(case));
+    let messages = body["messages"].as_array().unwrap().iter();
+    let mut blocks = messages.filter_map(|m| m["content"].as_array()).flatten();
+    let result = blocks.find(|b| b["type"] == "tool_result" && b["tool_use_id"] == id);
+    result.unwrap()["content"].clone()
+}
+
+/// The stream-json record of a result has the form of the journal's, for each way a result
+/// reaches the Model: as it is, as a preview, as the name of its file and as an error.
+#[test]
+fn mcp_result_record_in_stream_json_has_the_recorded_form() {
+    for name in ["a-small", "p-50001", "a-count-over", "c-error-huge"] {
+        let mut case = mcp_result::named("stdio", &[name]).remove(0);
+        let argv = case["argv"].as_array_mut().unwrap();
+        *argv.last_mut().unwrap() = json!("stream-json");
+        argv.push(json!("--verbose"));
+        let run = result_run(&case);
+        let mut records = lines(run.stdout()).into_iter();
+        let user = records.find(|r| r["type"] == "user" && r.get("tool_use_result").is_some());
+        let user = user.unwrap_or_else(|| panic!("{name}: {}", run.stderr()));
+        let content = &user["message"]["content"][0]["content"];
+        let got = result_sent(&body(&run, run.requests.len() - 1), &case);
+        let config = run.dirs.dir("config");
+        mcp_result::check_record(&case, content, &user["tool_use_result"], &got, config);
+    }
+}
+
+/// Every stdio case of the three fixtures is one of the groups above.
+#[test]
+fn mcp_result_groups_hold_every_recorded_stdio_case() {
+    let mut tested: Vec<&str> = [
+        &RESULT_DEFAULT[..],
+        &RESULT_COUNT,
+        &RESULT_ESTIMATE,
+        &RESULT_LIMIT_SET,
+        &RESULT_LIMIT_LEFT,
+        &RESULT_TWO_TEXTS,
+        &RESULT_ERRORS,
+        &RESULT_CUT,
+        &RESULT_SAVED,
+        RESULT_GUIDANCE.as_flattened(),
+        &RESULT_PICTURE,
+        &RESULT_PICTURE_OVER,
+    ]
+    .concat();
+    tested.sort_unstable();
+    tested.dedup();
+    let cases = mcp_result::cases("stdio");
+    let mut recorded: Vec<_> = cases.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    recorded.sort_unstable();
+    recorded.dedup();
+    assert_eq!(tested, recorded);
 }
 
 fn system_text(request: &Value) -> &str {

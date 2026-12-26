@@ -400,7 +400,27 @@ pub trait Effects {
     }
     /// Removes the file of a command's output too long to hold ([`Long::file`]).
     fn discard_output(&mut self, _file: &Path) {}
-    fn save_mcp_png(&mut self, _folder: &Path, _server: &str, _data: &[u8]) -> io::Result<PathBuf> {
+    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
+        self.save_mcp_picture(folder, server, "png", data)
+    }
+    /// As [`Effects::save_mcp_png`], the file's extension the one of the picture's format.
+    fn save_mcp_picture(
+        &mut self,
+        _folder: &Path,
+        _server: &str,
+        _extension: &str,
+        _data: &[u8],
+    ) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Saves a result of the `server`'s `tool` in `folder` under a new name: the file's path.
+    fn save_mcp_text(
+        &mut self,
+        _folder: &Path,
+        _server: &str,
+        _tool: &str,
+        _text: &str,
+    ) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn save_mcp_json(&mut self, _folder: &Path, _id: &str, _data: &[u8]) -> io::Result<PathBuf> {
@@ -606,10 +626,15 @@ pub enum Report {
     },
     /// Service requests for the transcript, separate from Provider usage.
     Searched { grant: Grant, requests: u64 },
+    /// A tool server's call. `record` is its tool use result as the records hold it: a text or
+    /// the result's blocks, and none for a call without a result, whose text then stands for it.
+    /// `blocks` says that the Model got the blocks of `record`, and no text in their place
+    /// (the `toolUseResult` of fixtures/protocols/mcp-result-limit-print.json and
+    /// mcp-result-forms-print.json).
     Mcp {
         grant: Grant,
-        blocks: Option<Vec<Value>>,
-        plain_error: bool,
+        record: Option<Value>,
+        blocks: bool,
     },
     /// WebFetch received a page and reported its response metadata.
     Fetched {
@@ -904,8 +929,14 @@ impl Effects for Box<dyn Effects + Send> {
     fn discard_output(&mut self, file: &Path) {
         (**self).discard_output(file);
     }
-    fn save_mcp_png(&mut self, folder: &Path, server: &str, data: &[u8]) -> io::Result<PathBuf> {
-        (**self).save_mcp_png(folder, server, data)
+    fn save_mcp_picture(
+        &mut self,
+        folder: &Path,
+        server: &str,
+        extension: &str,
+        data: &[u8],
+    ) -> io::Result<PathBuf> {
+        (**self).save_mcp_picture(folder, server, extension, data)
     }
     fn make_worktree(
         &mut self,
@@ -958,6 +989,15 @@ impl Effects for Box<dyn Effects + Send> {
     }
     fn git_status(&self, dir: &Path) -> Option<GitStatus> {
         (**self).git_status(dir)
+    }
+    fn save_mcp_text(
+        &mut self,
+        folder: &Path,
+        server: &str,
+        tool: &str,
+        text: &str,
+    ) -> io::Result<PathBuf> {
+        (**self).save_mcp_text(folder, server, tool, text)
     }
     fn save_mcp_json(&mut self, folder: &Path, id: &str, data: &[u8]) -> io::Result<PathBuf> {
         (**self).save_mcp_json(folder, id, data)

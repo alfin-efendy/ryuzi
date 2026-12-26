@@ -9,6 +9,9 @@ use crate::domain::session::Message;
 /// prompt that asks the helper Model to summarize it.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Batch {
+    /// Where its reply stands among the messages added: a Provider can give the calls of two
+    /// replies the same IDs.
+    pub at: usize,
     pub ids: Vec<String>,
     pub prompt: String,
 }
@@ -67,6 +70,7 @@ pub(super) fn last_batch(added: &[Message]) -> Option<Batch> {
         ));
     }
     Some(Batch {
+        at,
         ids: calls.iter().map(|call| call.id.clone()).collect(),
         prompt,
     })
@@ -102,6 +106,7 @@ mod tests {
             Message::UserBlocks(vec![result("b", "why"), result("a", "ex")]),
         ];
         let batch = last_batch(&added).unwrap();
+        assert_eq!((batch.at, batch.ids.len()), (0, 2));
         assert_eq!(batch.ids, ["a", "b"]);
         let x = batch
             .prompt
