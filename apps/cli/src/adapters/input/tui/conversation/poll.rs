@@ -175,22 +175,21 @@ impl Conversation {
                         thought.push_str(&text);
                     }
                 }
+                Event::Delta(Delta::Thought(took)) => running.took = took,
                 Event::Delta(Delta::Text(text)) => running.block.push_str(&text),
                 Event::Delta(Delta::BlockEnd) => {
+                    // A block's end draws the Turn's rows again, but for thinking that says
+                    // nothing.
                     match running.thought.take() {
-                        // Thinking that says nothing draws nothing.
-                        Some(text) if is_blank(&text) => {}
                         Some(text) => {
-                            running.redrawn = now;
-                            running.thinking = Some(Thinking {
-                                text,
-                                stopped: now.saturating_duration_since(running.started),
-                            });
+                            if !is_blank(&text) {
+                                running.redrawn = now;
+                            }
+                            let took = std::mem::take(&mut running.took);
+                            running.calls.think(text, took, now, transcript);
                         }
                         None => {
-                            // A block's end draws the Turn's rows again.
                             running.redrawn = now;
-                            running.collapse_call(transcript);
                             running.end_block(transcript, self.chat.model_id(), &self.preferences);
                         }
                     }
@@ -206,15 +205,21 @@ impl Conversation {
                     // Dropping the reply sender answers No.
                     continue;
                 }
-                Event::Collect(dialog) => match self.panel.is_some() {
-                    true => running.waiting = Some(Panel::Collect(Box::new(dialog))),
-                    false => self.panel = Some(Panel::Collect(Box::new(dialog))),
-                },
+                Event::Collect(dialog) => {
+                    // What the dialog leaves comes after the calls before it
+                    // (reopened-call-kinds-120x100.json, loaded).
+                    running.calls.collapse_call(transcript);
+                    match self.panel.is_some() {
+                        true => running.waiting = Some(Panel::Collect(Box::new(dialog))),
+                        false => self.panel = Some(Panel::Collect(Box::new(dialog))),
+                    }
+                }
                 Event::Plan(approval, reply) => {
                     if approval.mode_revision != tools::judged(&self.judgement).mode_revision {
                         let _ = reply.send(Answer::Recheck);
                         continue;
                     }
+                    running.calls.collapse_call(transcript);
                     let mut dialog = PlanDialog::new(approval, self.places.as_ref(), reply);
                     dialog.bypass = tools::judged(&self.judgement).policy.bypass_available;
                     match self.panel.is_some() {
@@ -228,8 +233,8 @@ impl Conversation {
                         continue;
                     }
                     let child = tools::judged(&self.judgement).active_agent.is_some();
-                    if !child && running.select(&call.id, transcript).is_none() {
-                        running.show(
+                    if !child && running.calls.select(&call.id, transcript).is_none() {
+                        running.calls.show(
                             Call::streaming(call.name.clone(), now, &self.mcp),
                             transcript,
                         );
@@ -240,7 +245,7 @@ impl Conversation {
                     // The call's rows after the answer reuse the diff rather than work it out
                     // again.
                     let mut search = None;
-                    if let Some(shown) = running.call.as_mut().filter(|_| !child) {
+                    if let Some(shown) = running.calls.call.as_mut().filter(|_| !child) {
                         shown.describe(&call, self.places.as_ref());
                         shown.flat = self.flat;
                         shown.phase = Phase::Asking;
@@ -368,7 +373,7 @@ impl Conversation {
                         if let Some(desk) = &mut self.peers {
                             desk.handed_over(messages.len());
                         }
-                        running.collapse_call(transcript);
+                        running.calls.collapse_call(transcript);
                         transcript.extend(
                             prompts
                                 .into_iter()
@@ -405,19 +410,19 @@ impl Conversation {
                         if tools::team::stopped_teammate(content).is_some());
                     let moved = matches!(&event, Event::Answered { report, .. }
                         if matches!(report, Report::Worktree { .. }));
-                    running.tool_event(
-                        event,
-                        now,
-                        CallContext {
-                            model: self.chat.model_id(),
-                            places: self.places.as_ref(),
-                            mcp: &self.mcp,
-                            flat: self.flat,
-                            preferences: &self.preferences,
-                        },
-                        transcript,
-                        &mut self.usage,
-                    );
+                    let label = || {
+                        let model = self.chat.model_id().unwrap_or_default();
+                        format!("{} {model}", self.preferences.clock(true))
+                    };
+                    let context = CallContext {
+                        label: &label,
+                        places: self.places.as_ref(),
+                        mcp: &self.mcp,
+                        flat: self.flat,
+                    };
+                    running
+                        .calls
+                        .tool_event(event, now, context, transcript, &mut self.usage);
                     // The calls after a worktree call name their files from the folder it moved
                     // to (worktree-shell-120x40.json, dirty-keep: 'Write(dirty.txt)').
                     if moved {
@@ -455,14 +460,13 @@ impl Conversation {
             .unwrap_or_else(|p| p.into_inner())
             .context_anchor;
         if ended.is_ok() && !stopped {
-            running.collapse_call(transcript);
             running.end_block(transcript, self.chat.model_id(), &self.preferences);
         }
         let mut omitted = false;
         if ended.is_err() {
             let mut saved = running.close_log();
             if !saved.is_empty() {
-                running.collapse_call(transcript);
+                running.calls.collapse_call(transcript);
                 journal::discard_unanswered(&mut saved);
             }
             if request_failed {
@@ -493,29 +497,17 @@ impl Conversation {
         let woken = (running.wake.take())
             .filter(|_| request_failed || matches!(ended, Ok(Some(_))) && !stopped);
         if stopped {
-            if let Some(call) = running
-                .call
-                .as_ref()
-                .filter(|c| c.tool == tools::plan::ENTER.name)
-            {
-                let entering = if waiting && deferred_call.as_ref() == Some(&call.id) {
-                    Entering::Interrupted
-                } else {
-                    Entering::Declined
-                };
-                transcript.push(entry_rows(entering));
-            }
+            let refused = running.calls.call.as_ref().map(|call| &call.id);
+            let entering = match waiting && deferred_call.as_ref() == refused {
+                true => Entering::Interrupted,
+                false => Entering::Declined,
+            };
+            running.calls.stayed_out_of_plan(entering, transcript);
             // Later cancellations have no Answered event.
-            for call in &running.pending {
-                transcript.push(if call.tool == tools::plan::ENTER.name {
-                    entry_rows(Entering::Interrupted)
-                } else {
-                    Entry::Rows(call.not_run())
-                });
-            }
+            running.calls.cancel_pending(transcript);
         }
         if stopped && running.cancel.stopped() && deferred_call.is_none() {
-            running.collapse_call(transcript);
+            running.calls.collapse_call(transcript);
             transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
         }
         let reply = std::mem::take(&mut running.reply);
@@ -630,7 +622,8 @@ impl Conversation {
                     let directories = deferred_directories.then(|| updates.pop()).flatten();
                     messages.extend(updates);
                     if let Some(update) = directories {
-                        self.record_interruption(&mut messages, update, false, transcript);
+                        let record = Recorder::message;
+                        self.record_interruption(&mut messages, update, record, transcript);
                     }
                 }
                 self.chat.finish_with(messages);

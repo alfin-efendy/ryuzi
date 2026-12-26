@@ -104,6 +104,26 @@ impl Options {
             .map(|(rows, ..)| rows.start)
     }
 
+    /// Keeps the options drawn on `shown` rows and counts their rows from its first: the screen's
+    /// part of a list paged away from its focus.
+    pub fn keep(&mut self, shown: Range<usize>) {
+        self.0
+            .retain(|(rows, ..)| rows.start < shown.end && rows.end > shown.start);
+        self.cut(shown.start);
+    }
+
+    /// The options, in the order they were drawn.
+    pub fn drawn(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().map(|&(.., option)| option)
+    }
+
+    /// The rows and columns of `option`.
+    pub fn cells(&self, option: usize) -> Option<(Range<usize>, Range<usize>)> {
+        (self.0.iter())
+            .find(|(.., drawn)| *drawn == option)
+            .map(|(rows, columns, _)| (rows.clone(), columns.clone()))
+    }
+
     /// The option drawn on the panel's cell at `row` and `column`.
     pub fn at(&self, (row, column): (usize, usize)) -> Option<usize> {
         self.0

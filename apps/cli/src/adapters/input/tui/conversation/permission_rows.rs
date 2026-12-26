@@ -148,12 +148,14 @@ fn read_rows(
 pub(in super::super) const DIFF_INDENT: usize = 5;
 
 /// How many lines a change added and removed, as its row under the call says it: 'Added 1 line,
-/// removed 1 line' (fixtures/authorization/write-over-and-edit-failures-120x40.json), or one of
-/// them alone when the other is none.
+/// removed 1 line' (fixtures/authorization/write-over-and-edit-failures-120x40.json), one of
+/// them alone when the other is none, or nothing when both are
+/// (fixtures/terminal/reopened-agents-and-writes-120x100.json, writes).
 pub(super) fn changed_lines(added: usize, removed: usize) -> String {
     let lines = |count: usize| if count == 1 { "line" } else { "lines" };
     match (added, removed) {
-        (0, removed) if removed > 0 => format!("Removed {removed} {}", lines(removed)),
+        (0, 0) => String::new(),
+        (0, removed) => format!("Removed {removed} {}", lines(removed)),
         (added, 0) => format!("Added {added} {}", lines(added)),
         (added, removed) => format!(
             "Added {added} {}, removed {removed} {}",

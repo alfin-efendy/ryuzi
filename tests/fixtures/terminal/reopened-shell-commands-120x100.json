@@ -1,0 +1,204 @@
+{
+ "case": "reopened-shell-commands-120x100",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "c3b0a7f2-61d4-4e0f-8b8e-2f6a9d1c7e45",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+ "comparator": {
+  "product": "Claude Code",
+  "version": "2.1.337",
+  "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+ },
+ "summary": "Commands of the composer's shell mode in /rewind and in a Session opened again. The panel names such a command after an exclamation mark; a restore there takes its rows from the screen and gives it back as a draft in shell mode. A command that no reply followed, with respondToBashCommands false, is in the Session opened again too, and in what its next request sends.",
+ "conditions": [
+  "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root, on a drive other than the account's home",
+  "a mock Provider on 127.0.0.1 answers each request with one line of text",
+  "the screen has 120 columns and 100 rows, so that one shows the whole transcript",
+  "the second launch has --continue"
+ ],
+ "normalization": "{clock} is a time of day, {t} a count of seconds, {pastVerb} the word of a finished Turn's row, {caveat} the reference's own words about commands typed in shell mode. The header, the composer and the spinner row are left out of the transcripts; blank rows of the panel are, and in sentAfterReopen the reminders and the environment",
+ "coverage": "Two runs of each case, which agreed. Not covered: a command moved to the background or stopped, the classic renderer, other sizes.",
+ "cases": [
+  {
+   "case": "restore",
+   "about": "a command of shell mode between two prompts, each answered; /rewind, its conversation restored to the command; the Session, opened again, restored to its last prompt",
+   "ended": [
+    "❯ First.",
+    "",
+    "● REPLY_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "! echo hi",
+    "  ⎿  hi",
+    "",
+    "● BANG_REPLY.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Second.",
+    "",
+    "● REPLY_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "listed": [
+    "  Rewind",
+    "  Restore the code and/or conversation to the point before…",
+    "    First.",
+    "    No code changes",
+    "  ❯ ! echo hi",
+    "    No code changes",
+    "    Second.",
+    "    No code changes",
+    "    (current)",
+    "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+   ],
+   "asked": [
+    "  Rewind",
+    "  Restore to the point before you sent this message:",
+    "  │ ! echo hi",
+    "  │ ({t}s ago)",
+    "  The conversation goes back to before this message.",
+    "  The code will be unchanged.",
+    "  ❯ 1. Restore conversation",
+    "    2. Summarize from here",
+    "    3. Summarize up to here",
+    "    4. Never mind"
+   ],
+   "restored": [
+    "❯ First.",
+    "",
+    "● REPLY_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "composer": "! echo hi",
+   "reopened": [
+    "❯ First.",
+    "",
+    "● REPLY_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "! echo hi",
+    "  ⎿  hi",
+    "",
+    "● BANG_REPLY.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Second.",
+    "",
+    "● REPLY_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedListed": [
+    "  Rewind",
+    "  Restore the code and/or conversation to the point before…",
+    "    First.",
+    "    No code changes",
+    "    ! echo hi",
+    "    No code changes",
+    "    Second.",
+    "    No code changes",
+    "  ❯ (current)",
+    "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+   ]
+  },
+  {
+   "case": "silent",
+   "about": "respondToBashCommands false: one command between two prompts, one after the last; the Session, opened again, and a prompt there",
+   "ended": [
+    "❯ First.",
+    "",
+    "● REPLY_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "! echo quiet",
+    "  ⎿  quiet",
+    "",
+    "❯ Second.",
+    "",
+    "● REPLY_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "! echo later",
+    "  ⎿  later"
+   ],
+   "reopened": [
+    "❯ First.",
+    "",
+    "● REPLY_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "! echo quiet",
+    "  ⎿  quiet",
+    "",
+    "❯ Second.",
+    "",
+    "● REPLY_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "! echo later",
+    "  ⎿  later"
+   ],
+   "sentAfterReopen": [
+    {
+     "role": "user",
+     "text": "First."
+    },
+    {
+     "role": "assistant",
+     "text": "REPLY_ONE."
+    },
+    {
+     "role": "user",
+     "text": "<local-command-caveat>{caveat}</local-command-caveat>"
+    },
+    {
+     "role": "user",
+     "text": "<bash-input>echo quiet</bash-input>\n"
+    },
+    {
+     "role": "user",
+     "text": "<bash-stdout>quiet</bash-stdout><bash-stderr></bash-stderr>\n"
+    },
+    {
+     "role": "user",
+     "text": "Second."
+    },
+    {
+     "role": "assistant",
+     "text": "REPLY_TWO."
+    },
+    {
+     "role": "user",
+     "text": "<local-command-caveat>{caveat}</local-command-caveat>"
+    },
+    {
+     "role": "user",
+     "text": "<bash-input>echo later</bash-input>\n"
+    },
+    {
+     "role": "user",
+     "text": "<bash-stdout>later</bash-stdout><bash-stderr></bash-stderr>"
+    },
+    {
+     "role": "assistant",
+     "text": "No response requested."
+    },
+    {
+     "role": "user",
+     "text": "Third."
+    }
+   ]
+  }
+ ]
+}

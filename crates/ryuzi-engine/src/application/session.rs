@@ -10,7 +10,7 @@ use super::chat::CredentialMask;
 use crate::domain::action::Content;
 
 use crate::domain::context::Attachment;
-use crate::domain::journal::{self, Record, Reopened};
+use crate::domain::journal::{self, Kept, Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::retry::Retrying;
@@ -43,20 +43,41 @@ pub enum ToolRecord<'a> {
     Disabled(&'a str),
     Unknown,
     Denied,
-    /// A Write rejected at its prompt or alongside another Write in the batch.
-    RejectedWrite,
+    /// A call the user refused before it ran: at its question, or a Write of the batch whose
+    /// first he refused.
+    Rejected,
+    /// A call the user stopped once it was allowed to run.
+    Stopped,
     /// A refused removal of the working directory or one of its ancestors.
     DangerousRemoval,
     /// A call refused for a cause the journal records with the result.
     Refused(Refused),
     /// A TaskStop result as the journal keeps it: the stopped command's object or the error.
     Stop(serde_json::Value),
-    /// What a Bash call that started a background command gives besides its result text: the
-    /// command's ID and output file, in the shell result's object.
-    Background(serde_json::Value),
-    /// A SendMessage result that queued its message: its answer, with whether it was queued for
-    /// a running sub-agent and nothing more was said of it.
-    Sent(serde_json::Value),
+    /// What the tool reports of the call besides its result's text: the object of a background
+    /// command's start, of a queued message, of a search, a page, a Cron job, a move into or out
+    /// of a worktree or the answers to questions, or the text of the error that kept it from one.
+    Used(serde_json::Value),
+    /// The words the user added to the Yes for the call with this ID, or the images he pasted
+    /// into its questions.
+    Words(&'a str),
+}
+
+impl ToolRecord<'_> {
+    /// What the journal of a Session gives back of this record, for the view of an agent, whose
+    /// records are drawn from memory. The words of a Yes are a message of their own.
+    pub fn kept(&self) -> Kept {
+        let mut kept = Kept::default();
+        match self {
+            ToolRecord::Rejected => kept.rejected = true,
+            ToolRecord::Stopped => kept.stopped = true,
+            ToolRecord::Refused(Refused::HookBlocked) => kept.hook = true,
+            ToolRecord::Refused(Refused::Redirection(source)) => kept.redirection = Some(*source),
+            ToolRecord::Used(value) => kept.used = Some(value.clone()),
+            _ => {}
+        }
+        kept
+    }
 }
 
 /// Why a call was refused, where a recording shows how the journal keeps it. Every other
@@ -73,6 +94,8 @@ pub enum Refused {
     HookBlocked,
     /// A PreToolUse hook asked and nobody could be asked.
     HookAsked,
+    /// A rule of this source denied a file its command redirects.
+    Redirection(Source),
 }
 
 /// Metadata saved with the message, outside its Provider-facing content.
@@ -155,6 +178,15 @@ pub trait Journal: Send {
     }
 
     fn file_before(
+        &self,
+        _index: usize,
+        _path: &std::path::Path,
+    ) -> Option<(PathBuf, Option<Vec<u8>>)> {
+        None
+    }
+
+    /// The file at `path`, resolved as at checkpoint `index`, and what it holds now.
+    fn file_now(
         &self,
         _index: usize,
         _path: &std::path::Path,
@@ -678,6 +710,7 @@ impl Recorder {
             })
             .collect();
         if !pending.is_empty() {
+            let results = std::mem::take(&mut restored.results);
             let mut carried: Vec<_> = restored
                 .repairs
                 .iter()
@@ -690,6 +723,7 @@ impl Recorder {
             restored.records.truncate(base);
             carried.extend(pending);
             restored = journal::restore_prefixes(restored.records, carried);
+            restored.results = results;
         }
         self.owed = std::mem::take(&mut restored.repairs);
         Some(restored)
@@ -699,15 +733,23 @@ impl Recorder {
         self.journal.checkpoints()
     }
 
-    pub fn recorded_change(
+    /// The file `call` names and what it held at checkpoint `index`, for
+    /// [`super::tools::Change::recorded`].
+    pub fn file_before(
         &self,
         index: usize,
         call: &crate::domain::action::ToolUse,
-    ) -> Option<super::tools::Change> {
-        let (path, before) = self
-            .journal
-            .file_before(index, std::path::Path::new(call.file_path()?))?;
-        super::tools::Change::recorded(call, path, before)
+    ) -> Option<(PathBuf, Option<Vec<u8>>)> {
+        (self.journal).file_before(index, std::path::Path::new(call.file_path()?))
+    }
+
+    /// The file `call` names, as from checkpoint `index`, and what it holds now.
+    pub fn file_now(
+        &self,
+        index: usize,
+        call: &crate::domain::action::ToolUse,
+    ) -> Option<(PathBuf, Option<Vec<u8>>)> {
+        (self.journal).file_now(index, std::path::Path::new(call.file_path()?))
     }
 
     pub fn restore_files(&mut self, index: usize) -> Result<Vec<super::tools::Change>, usize> {
@@ -772,13 +814,9 @@ impl Recorder {
                 ToolRecord::Stop(value)
             }
             // Masked as a stop's object; the result text stays as it is.
-            ToolRecord::Background(mut value) => {
+            ToolRecord::Used(mut value) => {
                 protect_input(None, &mut value, &self.mask);
-                ToolRecord::Background(value)
-            }
-            ToolRecord::Sent(mut value) => {
-                protect_input(None, &mut value, &self.mask);
-                ToolRecord::Sent(value)
+                ToolRecord::Used(value)
             }
             ToolRecord::Loaded(skill, decision) => {
                 name = self.mask.redact(skill);

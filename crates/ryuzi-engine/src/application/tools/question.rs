@@ -260,6 +260,24 @@ pub(super) fn parse(call: &ToolUse, format: Format) -> Result<Vec<Item>, Option<
     Ok(items)
 }
 
+/// The answers of `answer` as the journal keeps them, by their questions; none for a No.
+pub(super) fn answers(items: &[Item], answer: &Answer) -> Option<Value> {
+    let (Answer::Selected(answers) | Answer::Annotated(answers, _)) = answer else {
+        return None;
+    };
+    let given = items.iter().filter_map(|item| {
+        let (_, values) = (answers.iter())
+            .find(|(question, values)| *question == item.question && !values.is_empty())?;
+        Some((item.question.clone(), json!(format_answer(item, values))))
+    });
+    Some(json!({"answers": given.collect::<serde_json::Map<_, _>>()}))
+}
+
+/// The questions of an AskUserQuestion call that asked them.
+pub fn asked(call: &ToolUse) -> Vec<Item> {
+    parse(call, Format::default()).unwrap_or_default()
+}
+
 pub(super) fn result(id: &str, items: &[Item], answer: Answer) -> (ToolResult, Report) {
     let answer = match answer {
         Answer::Selected(answers) => Answer::Annotated(answers, Vec::new()),

@@ -24,6 +24,8 @@ const HOOK: &str =
     include_str!("../../../../tests/fixtures/background/slash-background-hook-120x40.json");
 const STOP: &str = include_str!("../../../../tests/fixtures/background/slash-stop-120x40.json");
 const DAEMON: &str = include_str!("../../../../tests/fixtures/background/slash-daemon-120x40.json");
+const EXIT: &str =
+    include_str!("../../../../tests/fixtures/background/exit-dialog-kinds-120x40.json");
 
 const SIZE: (usize, usize) = (120, 40);
 
@@ -584,6 +586,236 @@ fn a_service_that_does_not_start_leaves_the_session_in_the_terminal() {
         panic!("one journal: {journals:?}")
     };
     assert!(journal.contains("STILL-HERE"), "{journal}");
+}
+
+/// The screen `label` of `case` in exit-dialog-kinds-120x40.json, by row.
+pub(super) fn exit_rows(case: &str, label: &str) -> Vec<(usize, String)> {
+    let fixture: Value = serde_json::from_str(EXIT).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    let case = cases.iter().find(|c| c["name"] == case).unwrap();
+    let screens = case["screens"].as_array().unwrap();
+    let screen = screens.iter().find(|s| s["label"] == label).unwrap();
+    let rows = screen["rows"].as_array().unwrap().iter();
+    rows.map(|row| (row[0].as_u64().unwrap() as usize, ryuzi(&row[1])))
+        .collect()
+}
+
+/// A Bench whose Model starts a background command and makes a job of every seven minutes, as
+/// the recording's move-mix and move-cron do, and the steps up to the question at exit `asked`
+/// how the steps do, with the focus on its second choice.
+fn leaving_work(asked: Vec<Step>) -> (Bench, Vec<Step>) {
+    let calls = [
+        (
+            "Bash",
+            json!({"command": "sleep 300", "description": "Held shell",
+                "run_in_background": true}),
+        ),
+        (
+            "CronCreate",
+            json!({"cron": "*/7 * * * *", "prompt": "Say the tick word."}),
+        ),
+    ];
+    let bench = Bench::with(move |_, folder| {
+        let mut args = ["--target-model", MAIN_MODEL, "--reply", "ok"]
+            .map(str::to_owned)
+            .to_vec();
+        let mut scripts: Vec<String> = (calls.iter().enumerate())
+            .map(|(n, (tool, input))| {
+                let (message, call) = (format!("msg_call_{n}"), format!("toolu_exit_{n}"));
+                common::mock::tool_use_script(&message, &call, tool, &input.to_string())
+            })
+            .collect();
+        scripts.push(common::mock::text_script("msg_started", "STARTED-DONE"));
+        for (index, script) in scripts.iter().enumerate() {
+            let path = folder.join(format!("reply-{index}.sse"));
+            fs::write(&path, script).unwrap();
+            args.push("--queue-events".to_owned());
+            args.push(path.to_str().unwrap().to_owned());
+        }
+        args
+    });
+    let mut steps = vec![ready()];
+    steps.extend(turn("run", "Run it.", "STARTED-DONE"));
+    steps.push(wait_for("shown", "1 shell"));
+    steps.extend(asked);
+    steps.push(wait_for("dialog", "3. Stay"));
+    steps.push(keys("down", &["Down"]));
+    steps.push(wait_for("focus", "❯ 2. Move to background and exit"));
+    steps.push(keys("choose", &["Enter"]));
+    (bench, steps)
+}
+
+const ALLOWED: [&str; 3] = ["--allowedTools", "Bash", "CronCreate"];
+
+/// f12-background-and-delegated-work/86, AC2 and AC4 (exit-dialog-kinds-120x40.json, move-mix):
+/// Ctrl+C twice over a background command and a job asks, and its second choice prints the block
+/// and what could not go along, ends the shell and leaves the Session with the service.
+#[test]
+fn the_exit_question_moves_the_session_to_the_background() {
+    let ask = shell::keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100);
+    let (bench, steps) = leaving_work(vec![ask]);
+    let mut seen = None;
+    let (capture, owned) = handed_over(&bench, &ALLOWED, steps, || {
+        let entry = idle_or_working(&bench);
+        let session = entry["sessionId"].as_str().unwrap().to_owned();
+        let fork = journal_with(&bench, &session, "STARTED-DONE");
+        seen = Some((entry, fork));
+    });
+    let focus = capture.screen("focus");
+    for (at, want) in [
+        (28, "─".repeat(120)),
+        (32, "  shell · Held shell".into()),
+        (
+            33,
+            "  scheduled task · every 7 minutes · Say the tick word.".into(),
+        ),
+    ] {
+        assert_eq!(row(focus, at), want);
+    }
+    for (at, want) in exit_rows("move-mix", "move-focus") {
+        if at >= 35 {
+            assert_eq!(row(focus, at), want);
+        }
+    }
+    let gone = capture.screen("gone");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(gone["buffer"].str(), "main");
+    let short = short_on(gone);
+    for (at, want) in block("ryuzi", &short, None).lines().enumerate() {
+        assert_eq!(row(gone, at), want);
+    }
+    let recorded = exit_rows("move-mix", "move-exit");
+    let last = recorded.last().unwrap();
+    assert_eq!(last.0, 5);
+    // The recorded shell's command and job go along; Ryuzi's end with it, as the Monitor does.
+    let stopped = last.1.replace("1 monitor", "1 shell, 1 scheduled task");
+    let stopped = stopped.replace(" was ", " were ");
+    assert_eq!(row(gone, last.0), stopped);
+
+    let (entry, fork) = seen.expect("the check ran");
+    assert_eq!(entry["id"], short.as_str());
+    assert_eq!(entry["name"], "Run it.");
+    assert!(fork.contains("Run it."), "{fork}");
+    owned.end();
+}
+
+/// The steps that move a command of shell mode to the background before any prompt.
+fn shell_command_moved() -> Vec<Step> {
+    vec![
+        ready(),
+        text("bang", "!"),
+        text("command", "sleep 300"),
+        keys("command-enter", &["Enter"]),
+        wait_for("running", "Running… ("),
+        keys("move", &["Ctrl+B"]),
+        wait_for("moved", "1 shell · "),
+    ]
+}
+
+/// exit-dialog-kinds-120x40.json, no-prompt: a command of shell mode moved to the background is
+/// enough to offer the move, and the background Session's copy holds it.
+#[test]
+fn a_session_of_one_shell_command_can_be_moved() {
+    let bench = scripted(&[], &[]);
+    let mut steps = shell_command_moved();
+    steps.extend([
+        shell::keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for("asked", "2. Move to background and exit"),
+        keys("choose", &["2"]),
+    ]);
+    let mut seen = None;
+    let (capture, owned) = handed_over(&bench, &[], steps, || {
+        let entry = idle_session(&bench);
+        let session = entry["sessionId"].as_str().unwrap();
+        seen = Some((journal_with(&bench, session, "<bash-input>"), entry.clone()));
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let (fork, entry) = seen.expect("the check ran");
+    assert_eq!(entry["id"], short_on(capture.screen("gone")).as_str());
+    assert!(
+        fork.contains("<bash-input>sleep 300</bash-input>"),
+        "{fork}"
+    );
+    owned.end();
+}
+
+/// exit-dialog-kinds-120x40.json, hook-first-move: the move waits for no hook. The first prompt,
+/// which a hook still looks at, is in no journal and nobody sends it. The copy holds the command
+/// of shell mode before it, and the background Session asks about that.
+#[test]
+fn a_first_prompt_its_hook_looks_at_is_left_behind_at_exit() {
+    let bench = scripted(&["BACKGROUND-DONE"], &[]);
+    let hook = "touch held; until test -e go; do sleep 0.1; done";
+    let hooks = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
+        {"type": "command", "command": hook}
+    ]}]}});
+    bench.term.write_settings(&hooks.to_string());
+    let mut steps = shell_command_moved();
+    steps.push(text("held-type", "HELD_PROMPT"));
+    steps.push(keys("held-enter", &["Enter"]));
+    steps.push(checkpoint(wait_for("held", "esc to interrupt")));
+    steps.extend(slash("ask", "/exit"));
+    steps.push(wait_for("asked", "2. Move to background and exit"));
+    steps.push(keys("choose", &["2"]));
+    let mut seen = None;
+    let (capture, owned) = handed_over_at(&bench, &[], steps, |label| match label {
+        "held" => wait_for_value(Duration::from_secs(60), "the hook", || {
+            bench.workspace.join("held").exists().then_some(())
+        }),
+        "check" => {
+            let entry = idle_or_working(&bench);
+            let session = entry["sessionId"].as_str().unwrap().to_owned();
+            let copy = journal_with(&bench, &session, "BACKGROUND-DONE");
+            seen = Some((copy, other_journals(&bench, &session)));
+        }
+        _ => {}
+    });
+    assert_eq!(capture.exit_code(), 0);
+    let (copy, others) = seen.expect("the check ran");
+    let [original] = &others[..] else {
+        panic!("one journal besides the copy: {others:?}")
+    };
+    for journal in [&copy, original] {
+        assert!(
+            journal.contains("<bash-input>sleep 300</bash-input>"),
+            "{journal}"
+        );
+        assert!(!journal.contains("HELD_PROMPT"), "{journal}");
+    }
+    assert_eq!(main_requests_of(&bench), 1);
+    owned.end();
+}
+
+/// f12-background-and-delegated-work/86, AC4 (exit-dialog-kinds-120x40.json, fail-daemon): when
+/// no service takes the Session the shell exits as asked, with the reason under the hint that
+/// resumes the Session. `/exit` asks as the keys do, under its own rule.
+#[test]
+fn an_exit_that_no_service_takes_says_how_to_resume() {
+    let (bench, mut steps) = leaving_work(slash("ask", "/exit").into());
+    steps.push(wait_exit("gone"));
+    let mut extra = bench.extra();
+    extra.push(("RYUZI_TEST_DAEMON_FAULT", "service".into()));
+    let capture = (bench.term).launch_with(&ALLOWED, &bench.workspace, SIZE, &steps, &extra);
+    let dialog = capture.screen("dialog");
+    assert_eq!(row(dialog, 28), "▔".repeat(120));
+    let gone = capture.screen("gone");
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(gone["buffer"].str(), "main");
+    let recorded = exit_rows("fail-daemon", "move-exit");
+    assert_eq!(row(gone, 1), recorded[0].1);
+    let hint = row(gone, 2);
+    assert!(
+        hint.starts_with("ryuzi --allowedTools Bash CronCreate --resume "),
+        "{hint}"
+    );
+    assert_eq!(
+        row(gone, 3),
+        "Couldn't start the background service: it exited with status 1 before it answered."
+    );
+    assert!(shown(gone).iter().all(|row| !row.contains("backgrounded")));
+    assert!(!bench.term.profile.join("jobs").exists());
+    let session = hint.rsplit(' ').next().unwrap();
+    assert!(journal_with(&bench, session, "STARTED-DONE").contains("Run it."));
 }
 
 /// AC3 (slash-background-120x40.json, `idle` launches 2 to 4 and `attachedWithPrompt`):

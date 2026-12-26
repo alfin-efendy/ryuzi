@@ -835,6 +835,7 @@ impl<E: Effects> Actions<E> {
             plan_profile: None,
             session: None,
             tasks: Vec::new(),
+            board: Default::default(),
             agent_owner: None,
             taken: Default::default(),
             untold: Vec::new(),
