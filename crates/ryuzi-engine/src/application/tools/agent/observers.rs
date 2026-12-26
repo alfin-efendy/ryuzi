@@ -1245,10 +1245,7 @@ impl<E: Effects> Actions<E> {
                     true => "peer",
                     false => "task-notification",
                 },
-                text: others.join(
-                    "
-",
-                ),
+                text: others.join("\n"),
             });
         }
         for (text, _) in reports {
