@@ -1248,8 +1248,7 @@ mod tests {
                 }
                 ("input", Answer::Done(Err(why))) => {
                     assert!(why.contains("input"), "{why}");
-                    let requests = requests(&scratch);
-                    assert_eq!(sent(&requests, "tasks/cancel").len(), 1);
+                    wait_for_peer(|| sent(&requests(&scratch), "tasks/cancel").len() == 1);
                 }
                 (end, other) => panic!("{end}: {other:?}"),
             }
@@ -2186,10 +2185,9 @@ mod tests {
             deadline,
             thread::Builder::new(),
         );
-        thread::sleep(
-            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(400),
-        );
-        assert!(process::gone(pid(&scratch, "stalled")));
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        let stalled = pid(&scratch, "stalled");
+        wait_for_peer(|| process::gone(stalled));
         assert!(!process::gone(pid(&scratch, "ready")));
         let (client, notices) = startup.poll().unwrap();
         assert_eq!(notices.len(), 1);
