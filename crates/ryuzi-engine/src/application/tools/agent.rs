@@ -22,6 +22,7 @@ use super::{
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::{AgentTurn, Request};
+use crate::application::driver::launcher::Transcript;
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
@@ -610,6 +611,8 @@ pub struct Runner {
     summaries: Option<Summaries>,
     /// This worker's sub-agent where it runs, once [`Actions::isolate_agent`] moved it there.
     ready: Option<Ready>,
+    /// What print mode keeps of each sub-agent's run ([`Actions::keep_agents`]).
+    keep: Option<KeepRun>,
     /// Background ancestors of this worker, even across print mode's hand-over.
     ancestors: Vec<(String, Cancel)>,
     parked: bool,
@@ -1045,9 +1048,14 @@ struct Child {
     tap: Option<observers::Tap>,
 }
 
+/// Makes what a Client keeps of the run of a sub-agent, for its task, if it keeps anything.
+pub type KeepRun = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
+
 /// What was chosen for a sub-agent, for whoever tells of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choices {
+    /// Whether it runs within its call.
+    pub foreground: bool,
     /// Whether its call, its type or the environment chose a Model, an effort or an isolation.
     pub any: bool,
     /// The Model as its call named it, when the call chose it.
@@ -2236,7 +2244,7 @@ fn prepare<E: Effects>(
     let choices = Choices {
         any: model.is_some() || effort.is_some() || named_isolation.is_some(),
         named: call.text("model").filter(own).map(str::to_owned),
-        worktree: OwnWorktree::default(),
+        ..Choices::default()
     };
     let turn = AgentTurn::chosen(id, model, effort);
     child.mcp_tools.clear();
@@ -2722,7 +2730,65 @@ fn ready<E: Effects>(actions: &mut Actions<E>, child: &mut Child) -> Ready {
     }
 }
 
+/// What a Client keeps of a sub-agent that runs within a call: as of a background one's run, but
+/// on the thread of the call.
+struct Held {
+    kept: Option<Box<dyn Transcript>>,
+    /// Why its record could not be opened, which ends its run.
+    unopened: Option<String>,
+}
+
+impl Held {
+    fn open(keep: Option<&KeepRun>, task: &Background) -> Held {
+        let mut kept = keep.and_then(|keep| keep(task));
+        let opened = kept.as_mut().map_or(Ok(()), |kept| kept.open());
+        Held {
+            kept,
+            unopened: opened.err(),
+        }
+    }
+
+    fn record(
+        &mut self,
+        message: &Message,
+        detail: Option<super::RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        match &mut self.kept {
+            Some(kept) => kept.record(message, detail),
+            None => Ok(()),
+        }
+    }
+
+    fn ended(self, ended: &Result<Ended, TurnError>) {
+        if let Some(mut kept) = self.kept {
+            kept.ended(matches!(ended, Ok(Ended::Stopped) | Err(_)));
+        }
+    }
+}
+
+/// `send`, unless the sub-agent's record could not be opened for the reason `unopened`.
+fn recorded<'a>(
+    unopened: &'a Option<String>,
+    send: &'a mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+) -> impl FnMut(TurnRequest<'_>) -> Result<Reply, TurnError> + 'a {
+    move |request| match unopened {
+        Some(why) => Err(TurnError::Failed(why.clone())),
+        None => send(request),
+    }
+}
+
 impl<E: Effects> Actions<E> {
+    /// Keeps the run of each sub-agent launched from now on, those of sub-agents too, as `keep`
+    /// makes it for its task (print mode).
+    pub fn keep_agents(&mut self, keep: KeepRun) {
+        self.agents.keep = Some(keep);
+    }
+
+    /// What [`Actions::keep_agents`] keeps of the sub-agent `task`.
+    pub(in crate::application) fn kept(&self, task: &Background) -> Option<Box<dyn Transcript>> {
+        self.agents.keep.as_ref()?(task)
+    }
+
     /// Moves the sub-agent these worker Actions hold ([`Actions::next_agent`]) to the worktree
     /// made for it, when it runs isolated, before what is kept of its run opens there. Without
     /// this step [`Actions::run_agent`] does it, which also tells why none could be made.
@@ -3464,6 +3530,7 @@ pub(super) fn run_with_questions<E: Effects>(
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
     announce(&mut child, !background);
+    child.choices.foreground = !background;
     let listed = Listed::launched(
         call,
         &child.turn.id,
@@ -3506,22 +3573,27 @@ pub(super) fn run_with_questions<E: Effects>(
     let tap = child.tap.take();
     let file = delegated.as_ref().map(|task| task.task.file.clone());
     let mut run = None;
+    let description = call.text("description").unwrap_or_default();
+    let task = child.task(&call.id, description, PathBuf::new(), None);
+    let mut held = Held::open(actions.agents.keep.as_ref(), &task);
+    let unopened = held.unopened.take();
     let mut ended = drive(
         actions,
         &child,
         &call.id,
         false,
-        send,
+        &mut recorded(&unopened, send),
         cancel,
         denials,
         before,
         ask,
-        &mut |_, _| Ok(()),
+        &mut |message, detail| held.record(message, detail),
         observe,
         tap,
         &mut run,
     );
     let kept = settle_own(actions, &child, made, &mut ended);
+    held.ended(&ended);
     actions.agents.worktree_root = root;
     let ended = ended?;
     let status = match &ended {

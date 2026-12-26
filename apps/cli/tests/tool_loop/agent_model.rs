@@ -7,7 +7,7 @@
 //! the recording's.
 use super::*;
 use common::mock::text_script;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// What the sub-agent's first message carries in every case of the recording.
 const TASK: &str = "Do CHILD_TASK_04.";
@@ -443,4 +443,84 @@ fn a_background_launch_names_the_sub_agents_model() {
         })
         .collect();
     assert_eq!(resolved, [expected]);
+}
+
+/// The metadata of the sub-agents a run kept, and how many conversations stand beside them.
+fn kept(run: &ToolRun) -> (Vec<Value>, usize) {
+    let (mut metadata, mut conversations) = (Vec::new(), 0);
+    let mut folders = vec![run.dirs.dir("config").join("projects")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                folders.push(path);
+            } else if name.starts_with("agent-") && name.ends_with(".meta.json") {
+                metadata.push(serde_json::from_slice(&fs::read(path).unwrap()).unwrap());
+            } else if name.starts_with("agent-") {
+                conversations += 1;
+            }
+        }
+    }
+    (metadata, conversations)
+}
+
+/// Print mode keeps each sub-agent beside the Session's transcript as the shell does: the Model
+/// as its call named it, or marked the one it ran on, and the effort its requests carried
+/// (subagent-scope-print.json and subagent-error-print.json, entriesAfterExit.metadata; the
+/// effort of one that asked for none is Ryuzi's own, ADR 0096). Without a persistent Session
+/// nothing is kept.
+#[test]
+fn print_mode_keeps_what_a_sub_agent_ran_on() {
+    let named = json!({"model": "haiku", "effort": "low", "run_in_background": false});
+    let runs = [
+        (
+            named,
+            json!({"requestShape": "foreground", "model": "haiku", "effort": "low"}),
+        ),
+        (
+            json!({"run_in_background": false}),
+            json!({"requestShape": "foreground", "model": "claude-opus-5-5",
+                   "modelNotNamed": true, "effort": "medium"}),
+        ),
+        (
+            json!({}),
+            json!({"requestShape": "background", "model": "claude-opus-5-5",
+                   "modelNotNamed": true, "launchedWithDefaults": true, "effort": "medium"}),
+        ),
+    ];
+    for (members, told) in runs {
+        for persist in [true, false] {
+            let mut input = json!({"description": "Do it", "prompt": TASK});
+            for (member, value) in members.as_object().unwrap() {
+                input[member] = value.clone();
+            }
+            let mut argv = vec!["-p", "Do the work.", "--model", "claude-opus-5-5"];
+            argv.extend((!persist).then_some("--no-session-persistence"));
+            let run = ToolRun::new(&argv, &Setup::default(), |_| {
+                vec![tool_use_script(
+                    "msg_a",
+                    "toolu_a",
+                    "Agent",
+                    &input.to_string(),
+                )]
+            });
+            assert_eq!(run.output.status.code(), Some(0), "{}", run.stderr());
+            let sent = sub_agent(&run);
+            assert_eq!(sent["output_config"]["effort"], told["effort"]);
+            let (metadata, conversations) = kept(&run);
+            if !persist {
+                assert_eq!((metadata.len(), conversations), (0, 0));
+                continue;
+            }
+            let mut want = json!({"agentType": "general-purpose", "isBuiltIn": true,
+                "description": "Do it", "toolUseId": "toolu_a", "spawnDepth": 1,
+                "requestNonInteractive": true, "pickedEffortModel": "claude-opus-5-5",
+                "finished": true});
+            for (member, value) in told.as_object().unwrap() {
+                want[member] = value.clone();
+            }
+            assert_eq!((metadata, conversations), (vec![want], 1));
+        }
+    }
 }

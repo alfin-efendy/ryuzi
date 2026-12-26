@@ -305,21 +305,24 @@ pub(in super::super) fn run_within<E: Effects>(
     observe(Step::Began(&task), Meta::Ordinary);
     let tap = child.tap.take();
     let mut run = None;
+    let mut held = super::Held::open(actions.agents.keep.as_ref(), &task);
+    let unopened = held.unopened.take();
     let ended = super::drive(
         actions,
         &child,
         &call.id,
         false,
-        send,
+        &mut super::recorded(&unopened, send),
         cancel,
         denials,
         before,
         ask,
-        &mut |_, _| Ok(()),
+        &mut |message, detail| held.record(message, detail),
         observe,
         tap,
         &mut run,
     );
+    held.ended(&ended);
     let advice = match &ended {
         Ok(super::Ended::Terminated(_, advice)) => *advice,
         _ => "",

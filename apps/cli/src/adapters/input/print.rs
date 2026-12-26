@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::agent_records;
 use super::cli::{self, OutputFormat, PrintOptions, Reopen};
 use super::debug::{self, Level};
 use super::failure;
@@ -33,7 +34,9 @@ use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{daemon, files, journal, process, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Outgoing, Refused};
-use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
+use crate::application::driver::{
+    self, Ending, Handle, PromptFailure, SessionHooks, SharedRecorder, TurnLog,
+};
 use crate::application::hooks::{Blocked, Hook, PromptHooks};
 use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
@@ -151,6 +154,36 @@ pub fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
         }
         Err(why) => Err(selection::unresolved(&why)),
     })
+}
+
+/// Keeps each sub-agent's conversation and metadata beside the transcript of `recorder`, as the
+/// shell does.
+fn keep_agents<E: Effects + Send + 'static>(
+    session: &assembly::Session<E>,
+    recorder: &SharedRecorder,
+) {
+    let path = (recorder.lock().unwrap_or_else(PoisonError::into_inner)).transcript_path();
+    let places = (session
+        .actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner))
+    .places();
+    let (Some(path), Some(root)) = (path, places.root()) else {
+        return;
+    };
+    let records = agent_records::Records {
+        folder: path.with_extension("").join("subagents"),
+        cwd: root.to_owned(),
+        entrypoint: Entrypoint::Print,
+        mask: session.chat.credential_mask().clone(),
+        failed: Arc::new(|id, why| {
+            debug::try_log(
+                Level::Error,
+                &format!("sub-agent {id} was not recorded: {why}"),
+            );
+        }),
+    };
+    session.turns.keep_agents(records.keep());
 }
 
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
@@ -978,6 +1011,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
+    if options.persist {
+        keep_agents(&run.session, &journal.recorder);
+    }
     // A worker panic closes the channel. Let print mode report that failure in the
     // selected format without Rust writing a second diagnostic to stderr; the panic
     // itself goes to the debug log, so that its cause is not lost.

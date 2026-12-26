@@ -1381,15 +1381,18 @@ fn stream_hides_child_rounds() {
         assert_eq!(record["parent_tool_use_id"], "toolu_sa_pr_1", "{record}");
     }
     assert!(run.stdout().contains("MAIN_DONE"));
-    let journals = run
-        .dirs
-        .entries("config")
-        .into_iter()
-        .filter(|p| p.ends_with(".jsonl"))
-        .collect::<Vec<_>>();
-    assert_eq!(journals.len(), 1);
-    let journal = fs::read_to_string(run.dirs.dir("config").join(&journals[0])).unwrap();
-    assert!(!journal.contains("HIDDEN_CHILD_ID"));
+    // The sub-agent has a transcript of its own (fixtures/background/subagent-error-print.json,
+    // entriesAfterExit.journals), and the Session's holds none of its rounds.
+    let entries = run.dirs.entries("config").into_iter();
+    let journals: Vec<(bool, bool)> = entries
+        .filter(|path| path.ends_with(".jsonl"))
+        .map(|path| {
+            let text = fs::read_to_string(run.dirs.dir("config").join(&path)).unwrap();
+            (path.contains("subagents"), text.contains("HIDDEN_CHILD_ID"))
+        })
+        .collect();
+    assert_eq!(journals.len(), 2, "{journals:?}");
+    assert!(journals.iter().all(|(child, holds)| child == holds));
 }
 
 const GENERAL_LINE: &str = "- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";

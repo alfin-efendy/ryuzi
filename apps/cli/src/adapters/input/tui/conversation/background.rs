@@ -1086,6 +1086,7 @@ impl Conversation {
         let records = agent_records::Records {
             folder: path.with_extension("").join("subagents"),
             cwd: self.places.as_ref()?.root()?.to_owned(),
+            entrypoint: Entrypoint::Shell,
             mask: self.credential_mask().clone(),
             failed: Arc::new(move |id, why| {
                 let _ = send.send((id.to_owned(), driver::Event::Notice(why)));

@@ -2525,6 +2525,19 @@ impl<E: Effects + Send + 'static> Handle<E> {
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
     }
 
+    /// Keeps the run of each sub-agent of the Session as `keep` makes it, for its task and what
+    /// answers the Turn when it starts (print mode, whose sub-agents its Client does not launch).
+    pub fn keep_agents(&self, keep: launcher::Keep) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let session = self.owner.session.clone();
+        lock(actions).keep_agents(Arc::new(move |task| {
+            let outgoing = lock(&session.launching).as_ref()?.outgoing.clone();
+            keep(task, &outgoing)
+        }));
+    }
+
     /// Runs the observers of the Session's conversations, when its launch turned them on (print
     /// mode; F12 R64), each delivery on Actions of its own on `effects`, on the Provider, account
     /// and Model that answered the Session's last Turn. A request of theirs that shows no

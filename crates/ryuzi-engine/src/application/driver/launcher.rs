@@ -1145,8 +1145,11 @@ pub(super) fn start<E: Effects + Send + 'static>(
         let ask = (starting.nesting.ask.clone()).unwrap_or_else(|| mpsc::channel().0);
         let nesting = starting.nesting.clone();
         let mut child = child.with_hooks(hooks.clone()).with_nesting(nesting);
-        let keep = starting.nesting.keep.as_ref();
-        if let Some(kept) = keep.and_then(|keep| keep(&child.task, &outgoing)) {
+        let kept = match &starting.nesting.keep {
+            Some(keep) => keep(&child.task, &outgoing),
+            None => parent.kept(&child.task),
+        };
+        if let Some(kept) = kept {
             child = child.with_transcript(kept);
         }
         launcher.launch(child, ask, cancel);

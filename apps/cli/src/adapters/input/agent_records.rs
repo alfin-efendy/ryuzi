@@ -28,6 +28,7 @@ pub struct Records {
     pub folder: PathBuf,
     /// The Session's working folder, for a sub-agent without a worktree of its own.
     pub cwd: PathBuf,
+    pub entrypoint: Entrypoint,
     pub mask: CredentialMask,
     pub failed: Failed,
 }
@@ -43,6 +44,7 @@ impl Records {
                 path: self.folder.join(format!("agent-{id}.jsonl")),
                 id,
                 cwd: self.cwd.clone(),
+                entrypoint: self.entrypoint,
                 worktree: launched.choices.worktree.clone(),
                 prompt: launched.prompt.clone(),
                 resumed: launched.resumed.clone(),
@@ -75,7 +77,8 @@ fn metadata(
         "agentType": mask.redact(&launched.kind),
         "isBuiltIn": launched.built_in,
     });
-    if !launched.choices.any {
+    // A sub-agent that runs within its call never is (subagent-error-print.json).
+    if !launched.choices.any && !launched.choices.foreground {
         meta["launchedWithDefaults"] = true.into();
     }
     for (name, value) in [
@@ -87,9 +90,13 @@ fn metadata(
     if let Some(parent) = &launched.parent {
         meta["parentAgentId"] = mask.redact(parent).into();
     }
+    let shape = match launched.choices.foreground {
+        true => "foreground",
+        false => "background",
+    };
     for (name, value) in [
         ("spawnDepth", json!(launched.depth)),
-        ("requestShape", json!("background")),
+        ("requestShape", json!(shape)),
         ("requestNonInteractive", json!(true)),
     ] {
         meta[name] = value;
@@ -112,6 +119,7 @@ struct Kept {
     id: String,
     path: PathBuf,
     cwd: PathBuf,
+    entrypoint: Entrypoint,
     worktree: OwnWorktree,
     prompt: String,
     /// What a run a message resumed adds to the conversation before its first request.
@@ -135,7 +143,7 @@ impl Kept {
     fn reopen(&mut self, appended: &[Message]) -> Result<(), String> {
         let since = Instant::now();
         let writer = loop {
-            match Writer::open(self.path.clone(), &self.cwd, Entrypoint::Shell) {
+            match Writer::open(self.path.clone(), &self.cwd, self.entrypoint) {
                 Ok((writer, _)) => break writer,
                 Err(OpenError::InUse(_)) if since.elapsed() < JOURNAL_WAIT => {
                     std::thread::sleep(Duration::from_millis(20));
@@ -178,7 +186,7 @@ impl Transcript for Kept {
         if let Some(appended) = self.resumed.take().filter(|_| self.path.is_file()) {
             return self.reopen(&appended);
         }
-        let writer = Writer::create(self.path.clone(), &self.cwd, Entrypoint::Shell);
+        let writer = Writer::create(self.path.clone(), &self.cwd, self.entrypoint);
         let mut recorder = Recorder::new(Box::new(writer));
         recorder.protect(&self.mask);
         let prompt = Message::User(std::mem::take(&mut self.prompt));

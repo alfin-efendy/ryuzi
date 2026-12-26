@@ -231,6 +231,7 @@ impl Runner {
             observers_on: self.observers_on,
             observing: self.observing.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
+            keep: self.keep.clone(),
             ..Runner::default()
         }
     }
