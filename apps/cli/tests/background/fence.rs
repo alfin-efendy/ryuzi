@@ -103,6 +103,56 @@ fn a_launch_in_any_linked_worktree_is_not_held_to_it() {
     end(&repo, &short, &mock, owned);
 }
 
+/// Ends the idle Session `short` as a crash, waits for the process that takes it up again and
+/// types `prompt` into it.
+fn prompt_after_a_crash(
+    repo: &Repo,
+    short: &str,
+    prompt: &str,
+    owned: &mut Owned,
+) -> std::fs::File {
+    let first = idle_session(&repo.probe, short, owned);
+    let pid = number(&first["pid"]) as u32;
+    let started = processes::started(pid).expect("the Session's process");
+    assert!(processes::end_with(pid, started, 222));
+    super::restart::idle_session(&repo.probe, short, &[u64::from(pid)]);
+    owned.record();
+
+    let attach = json!({"op": "attach", "short": short, "cols": 120, "rows": 40});
+    let (answer, mut pipe) = repo.probe.control_open(attach);
+    assert_eq!(answer["ok"], true, "{answer}");
+    // Nothing reads the pipe: a pending read would hold back the writes on the same handle.
+    let mut key = |typed: &str| {
+        let mut frame = vec![b'i'];
+        frame.extend((typed.len() as u32).to_le_bytes());
+        frame.extend(typed.as_bytes());
+        pipe.write_all(&frame).unwrap();
+    };
+    key(prompt);
+    wait_for(Duration::from_secs(20), "the draft", || {
+        text_of(&repo.probe.screen_output(short))
+            .contains(prompt)
+            .then_some(())
+    });
+    key("\r");
+    pipe
+}
+
+/// The Session's write to `new.txt` in the shared checkout was refused, and its write to the file
+/// of that name in `tree` was not.
+fn held_to(repo: &Repo, tree: &Path, mock: &MockProvider) {
+    let (is_error, text) = result(mock, WRITE);
+    assert!(is_error, "{text}");
+    assert!(
+        text.contains("This session is isolated in the worktree"),
+        "{text}"
+    );
+    assert!(!repo.probe.workspace.join("new.txt").exists());
+    let (is_error, text) = result(mock, "toolu_own");
+    assert!(!is_error, "{text}");
+    assert!(tree.join("new.txt").is_file());
+}
+
 /// A crashed `-w` Session goes on in its worktree (ADR 0089) and is held to it, also under
 /// `none`.
 #[test]
@@ -122,40 +172,47 @@ fn a_restarted_session_is_held_to_the_worktree_its_job_names() {
     let mut owned = Owned::new(&repo.probe);
     let launch = repo.client(&["--bg", "-w", "kept", "Say hello."], &mock);
     let short = launched(&launch, &mut owned);
-    let first = idle_session(&repo.probe, &short, &mut owned);
-    let pid = number(&first["pid"]) as u32;
-    let started = processes::started(pid).expect("the Session's process");
-    assert!(processes::end_with(pid, started, 222));
-    super::restart::idle_session(&repo.probe, &short, &[u64::from(pid)]);
-    owned.record();
+    let pipe = prompt_after_a_crash(&repo, &short, "Write new.txt.", &mut owned);
+    held_to(&repo, &tree, &mock);
+    idle_session(&repo.probe, &short, &mut owned);
+    drop(pipe);
+    end(&repo, &short, &mock, owned);
+}
 
-    let attach = json!({"op": "attach", "short": short, "cols": 120, "rows": 40});
-    let (answer, mut pipe) = repo.probe.control_open(attach);
-    assert_eq!(answer["ok"], true, "{answer}");
-    // Nothing reads the pipe: a pending read would hold back the writes on the same handle.
-    let mut key = |typed: &str| {
-        let mut frame = vec![b'i'];
-        frame.extend((typed.len() as u32).to_le_bytes());
-        frame.extend(typed.as_bytes());
-        pipe.write_all(&frame).unwrap();
-    };
-    key("Write new.txt.");
-    wait_for(Duration::from_secs(20), "the draft", || {
-        text_of(&repo.probe.screen_output(&short))
-            .contains("Write new.txt.")
-            .then_some(())
-    });
-    key("\r");
-    let (is_error, text) = result(&mock, WRITE);
-    assert!(is_error, "{text}");
-    assert!(
-        text.contains("This session is isolated in the worktree"),
-        "{text}"
+/// A Session that entered a worktree somebody else made is held to it too, although its job names
+/// none: the process that takes it up starts in the shared checkout and goes back by its journal
+/// (R56).
+#[test]
+fn a_restarted_session_is_held_to_the_worktree_its_journal_names() {
+    let repo = repository("worktree");
+    let ws = repo.probe.workspace.clone();
+    let tree = ws.join(".ryuzi").join("worktrees").join("theirs");
+    let made = tree.to_string_lossy().into_owned();
+    repo.git(&ws, &["worktree", "add", "-q", "-b", "theirs", &made]);
+    let enter = json!({"path": made}).to_string();
+    let mock = scripted(
+        &repo,
+        &[
+            tool_use_script("enter", "toolu_enter", "EnterWorktree", &enter),
+            text_script("first", "Entered."),
+            write_to(WRITE, &ws.join("new.txt")),
+            write_to("toolu_own", &tree.join("new.txt")),
+            text_script("done", "Done."),
+        ],
     );
-    assert!(!ws.join("new.txt").exists());
-    let (is_error, text) = result(&mock, "toolu_own");
-    assert!(!is_error, "{text}");
-    assert!(tree.join("new.txt").is_file());
+    let mut owned = Owned::new(&repo.probe);
+    let launch = repo.client(&["--bg", "Enter the worktree."], &mock);
+    let short = launched(&launch, &mut owned);
+    let pipe = prompt_after_a_crash(&repo, &short, "Write new.txt.", &mut owned);
+    held_to(&repo, &tree, &mock);
+    let state = repo
+        .probe
+        .profile
+        .join("jobs")
+        .join(&short)
+        .join("state.json");
+    let job: Value = serde_json::from_str(&fs::read_to_string(state).unwrap()).unwrap();
+    assert_eq!(job["worktreePath"], Value::Null);
     idle_session(&repo.probe, &short, &mut owned);
     drop(pipe);
     end(&repo, &short, &mock, owned);

@@ -203,7 +203,7 @@ fn another_finished_job_withholds_unpushed_work_alone() {
     let head = settled.repo.head(&wt);
     let lines = [
         &format!(
-            "1 unpushed commit on worktree-shared: {} add work. It exists on no remote, and \
+            "1 unpushed commit on “worktree-shared”: {} “add work”. It exists on no remote, and \
              another finished session also records this worktree, so it may be that session's work.",
             &head[..7]
         ),

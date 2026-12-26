@@ -220,9 +220,7 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         _ => (rest, None),
     };
     let (words, reply) = match words {
-        [words @ .., background::REPLY_ON_RESUME] if fork_of.is_some() && marked.is_none() => {
-            (words, true)
-        }
+        [words @ .., background::REPLY_ON_RESUME] if fork_of.is_some() => (words, true),
         _ => (words, false),
     };
     // A resumed Session, and a copy, works where its worker starts it.
@@ -251,13 +249,12 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
             Some(*prompt)
         }
         // A shell's launch options, read as that shell read them.
-        _ if conversation => {
+        _ => {
             shell_options(words).filter(|_| handed_words(words))?;
             carried = words.iter().map(|word| (*word).to_owned()).collect();
             options = Default::default();
             marked
         }
-        _ => return None,
     };
     Some(Invocation::Hosted {
         session_id: id.to_owned(),
@@ -1491,7 +1488,11 @@ mod tests {
         assert_eq!(taken(&fork), Some((prompt, false, model.clone(), 1)));
         let mut woken = vec!["--resume", id];
         woken.extend(options);
-        assert_eq!(taken(&woken), Some((None, false, model, 1)));
+        assert_eq!(taken(&woken), Some((None, false, model.clone(), 1)));
+        // One its shell left before any prompt has no conversation to take
+        // (agent-view-actions-120x40.json, `shell-empty`).
+        let unstarted = [&["--session-id", id][..], &options].concat();
+        assert_eq!(taken(&unstarted), Some((None, false, model, 1)));
         // Words no shell could have been launched with are not taken, nor a worktree: a resumed
         // Session works where its worker starts it.
         for refused in [&["--nonsense"][..], &["-w", "c12wt"]] {
@@ -1535,11 +1536,15 @@ mod tests {
                 Some((None, carried.clone(), true)),
                 "{value}"
             );
-            assert_eq!(
-                taken(&[&fork[..], &["--", "Go on."]].concat()),
-                Some((Some("Go on.".to_owned()), carried.clone(), false)),
-                "{value}"
-            );
+            // A prompt that waited in the shell follows the Turn to answer.
+            for reply in [false, true] {
+                let asks: &[&str] = if reply { &["--reply-on-resume"] } else { &[] };
+                assert_eq!(
+                    taken(&[&fork[..], asks, &["--", "Go on."]].concat()),
+                    Some((Some("Go on.".to_owned()), carried.clone(), reply)),
+                    "{value}"
+                );
+            }
             assert_eq!(
                 taken(&[&["--resume", id], &options[..]].concat()),
                 Some((None, carried, false)),
@@ -1549,7 +1554,7 @@ mod tests {
     }
 
     /// Words that neither the service nor a shell that hands its Session over writes are not
-    /// taken: a worktree in any form, an option that stays behind, and a Turn to answer beside a
+    /// taken: a worktree in any form, an option that stays behind, and a Turn to answer after a
     /// prompt or in a Session that goes on.
     #[test]
     fn the_sessions_process_refuses_words_no_launch_of_it_has() {
@@ -1591,7 +1596,6 @@ mod tests {
         for words in [
             [&resume[..], &mode, &["--reply-on-resume"]].concat(),
             [&new[..], &mode, &["--reply-on-resume"]].concat(),
-            [&fork[..], &mode, &["--reply-on-resume", "--", "Go on."]].concat(),
             [&fork[..], &["Go on.", "--reply-on-resume"]].concat(),
         ] {
             assert!(hosted(&words, Some("0c12c12c")).is_none(), "{words:?}");

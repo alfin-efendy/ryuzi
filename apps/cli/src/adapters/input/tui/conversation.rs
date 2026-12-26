@@ -19,6 +19,7 @@ mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
+mod resumed;
 mod running;
 mod spinner;
 mod subagent_view;
@@ -42,6 +43,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::connect::{self, accounts as account_panel};
+use super::departure::Departure;
 use super::draft::Draft;
 use super::effort_panel;
 use super::grouped;
@@ -118,6 +120,7 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
+pub(super) use hand_over::HandedOff;
 pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
@@ -247,6 +250,10 @@ pub struct Conversation {
     pub(super) hosted: bool,
     /// The short id of that worker's job.
     pub(super) job: Option<String>,
+    /// The Left key that waits for the Session's work to end.
+    pub(super) departure: Option<Departure>,
+    /// Asks the background service for a Session, which the tests answer themselves.
+    pub(super) service: hand_over::Service,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
     /// The launch options a Session handed over with `/background` takes.
@@ -772,8 +779,8 @@ fn transcript(
                         entries.push(entry_rows(entering));
                         continue;
                     }
-                    // As live, but for a move into or out of a worktree that succeeded: the
-                    // journal keeps no record of where it went.
+                    // As live, but for the removal of a worktree: the journal keeps no record of
+                    // its branch.
                     let own = match result.outcome {
                         Outcome::Ran(failed) => Some((
                             Report::Ran {
@@ -866,7 +873,7 @@ fn transcript(
                 line: line.clone(),
                 result: result.clone(),
             }),
-            Record::PicturesRemoved { notice, .. } => {
+            Record::PicturesRemoved { notice, .. } | Record::Notice(notice) => {
                 entries.push(Entry::Notice(notice.clone()));
             }
             Record::TurnEnded { elapsed_ms, clock } => {
@@ -2183,6 +2190,8 @@ impl Conversation {
         Conversation {
             hosted: false,
             job: None,
+            departure: None,
+            service: super::agent_view::hand_over,
             job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
@@ -2580,9 +2589,17 @@ impl Conversation {
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
             actions.clear_session();
-            // The folders granted or added since the last environment message stay working
-            // directories, and the history that announced them is gone: the new Session's
-            // message names them.
+        }
+        self.name_the_folder();
+        self.placeholder = None;
+    }
+
+    /// The environment message names the folder the Session works in now. The folders granted or
+    /// added since the last one stay working directories, and the history that announced them is
+    /// gone: the message names them.
+    fn name_the_folder(&mut self) {
+        if let Some((actions, _)) = &self.actions {
+            let actions = actions.lock().unwrap_or_else(|e| e.into_inner());
             let places = actions.places();
             if let Some(root) = places.root() {
                 self.chat
@@ -2593,7 +2610,6 @@ impl Conversation {
             }
             self.places = Some(places);
         }
-        self.placeholder = None;
     }
 
     /// Whether the Session's name is its terminal title (`terminalTitleFromRename`): such a
@@ -2805,6 +2821,12 @@ impl Conversation {
     /// Takes the way to the agent view out of the footer.
     pub(super) fn turn_off_agent_view(&mut self) {
         self.agents.view_off = true;
+    }
+
+    /// Whether Left before any text leaves the Session for the agent view: not with that view
+    /// switched off or below a panel.
+    pub(super) fn opens_agents(&self) -> bool {
+        !self.agents.view_off && !self.modal()
     }
 
     /// Draws the frame in `theme`.

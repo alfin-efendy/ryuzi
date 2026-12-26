@@ -42,6 +42,10 @@ const FILTERS: &str = include_str!("../../../tests/fixtures/background/agents-fi
 const OPEN: &str = include_str!("../../../tests/fixtures/background/agent-view-open-120x40.json");
 const OPTIONS: &str =
     include_str!("../../../tests/fixtures/background/agent-view-options-120x40.json");
+const SUBAGENT: &str =
+    include_str!("../../../tests/fixtures/background/subagent-background-120x40.json");
+const ACTIONS: &str =
+    include_str!("../../../tests/fixtures/background/agent-view-actions-120x40.json");
 const OTHER: &str = "claude-sonnet-4-6";
 /// Row 2 with the tests' Model id (ADR 0001), its effort and the Workspace in the home folder, in
 /// place of the recording's `New sessions: Opus 5.5 · medium effort · ~\ws`.
@@ -67,13 +71,20 @@ fn recorded(launch: &Value) -> Vec<(String, Vec<String>)> {
     let mut rows = vec![String::new(); SIZE.1];
     let mut screens = Vec::new();
     for step in launch["steps"].as_array().unwrap() {
-        for (index, text) in step["rows"].as_object().unwrap() {
+        for (index, text) in step["rows"].as_object().into_iter().flatten() {
             let index: usize = index.parse().unwrap();
             rows[index] = ryuzi(index, text.as_str().unwrap());
         }
         screens.push((step["label"].as_str().unwrap().to_owned(), rows.clone()));
     }
     screens
+}
+
+/// The recorded screens of the launch `label` of agent-view-actions-120x40.json.
+fn actions(label: &str) -> Vec<(String, Vec<String>)> {
+    let fixture: Value = serde_json::from_str(ACTIONS).unwrap();
+    let launches = fixture["launches"].as_array().unwrap();
+    recorded(launches.iter().find(|of| of["label"] == label).unwrap())
 }
 
 fn screen_of(screens: &[(String, Vec<String>)], label: &str) -> Vec<String> {
@@ -1461,4 +1472,199 @@ fn bypass_disabled_by_a_setting_is_dropped_without_a_warning() {
         1,
         "{left:?}"
     );
+}
+
+/// AC2 against subagent-background-120x40.json `bg-panel` and agent-view-actions-120x40.json
+/// `idle`: Left in a shell with an empty composer opens the agent view with the Session in it,
+/// selected under Needs input below the row that says where it went; Enter returns to it, Left
+/// there comes back to the view, and two Ctrl+C leave the Session running.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn left_in_a_shell_opens_the_view_with_its_session_and_enter_returns() {
+    let fixture: Value = serde_json::from_str(SUBAGENT).unwrap();
+    // Each step of this recording holds its whole screen.
+    let steps = fixture["launches"][0]["steps"].as_array().unwrap();
+    let step = steps.iter().find(|step| step["label"] == "bg-panel");
+    let want = screen_of(&recorded(&json!({"steps": [step]})), "bg-panel");
+    let case = Case::new("BG_LAUNCHED");
+    let mut steps = vec![
+        wait_for("composer", "? for shortcuts"),
+        text("type", "Run background agent."),
+        keys("submit", &["Enter"]),
+        wait_for("reply", "BG_LAUNCHED"),
+        wait_for("idle", "? for shortcuts"),
+        keys("left-key", &["Left"]),
+        wait_for("left", "enter to return"),
+        keys("enter-key", &["Enter"]),
+        wait_for("returned", "● BG_LAUNCHED"),
+        keys("left-key-2", &["Left"]),
+        checkpoint(wait_for("left-2", "enter to return")),
+        keys("exit-1", &["Ctrl+C"]),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    let mut sessions = Vec::new();
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_observed(&[], &case.ws, SIZE, &steps, &extra, |record| {
+            if record["label"].str() == "left-2" {
+                let (status, listed) = case.piped(&["agents", "--json", "--all"]);
+                assert_eq!(status, 0, "{listed}");
+                sessions = serde_json::from_str::<Vec<Value>>(&listed).unwrap();
+            }
+        });
+    assert_eq!(capture.exit_code(), 0);
+    assert_rows(&capture, "left", &want);
+    let left = capture.screen("left");
+    assert_eq!(left["buffer"].str(), "alternate");
+    assert_eq!(left["title"].str(), "1 awaiting input · ryuzi agents");
+    let returned = capture.screen("returned");
+    let rows: Vec<String> = (0..SIZE.1).map(|index| row(returned, index)).collect();
+    for said in ["❯ Run background agent.", "● BG_LAUNCHED"] {
+        assert_eq!(
+            rows.iter().filter(|row| *row == said).count(),
+            1,
+            "{rows:#?}"
+        );
+    }
+    assert!(rows[39].starts_with("  ⏸ manual mode on"), "{rows:#?}");
+    assert_eq!(row(capture.screen("left-2"), 5), want[5]);
+    let [session] = &sessions[..] else {
+        panic!("one Session: {sessions:?}");
+    };
+    assert_eq!(session["kind"], "background");
+    assert_eq!(session["name"], "Run background agent.");
+    assert_eq!(case.main_requests().len(), 1);
+}
+
+/// agent-view-actions-120x40.json, `shell-ends`: Left before any prompt opens the view with a
+/// Session that waits for its first one; two Ctrl+C there end that Session with the view, as its
+/// banner says, and leave no job.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_left_before_any_prompt_ends_with_the_view() {
+    let recorded = actions("shell-ends");
+    let case = Case::new("NOT_ASKED");
+    let mut steps = vec![
+        wait_for("composer", "? for shortcuts"),
+        keys("left-key", &["Left"]),
+        wait_for("left", "enter to return"),
+        keys("exit-1", &["Ctrl+C"]),
+        quick(wait_for("exit-1-shown", "again to exit")),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    let capture = case
+        .probe
+        .launch_with(&[], &case.ws, SIZE, &steps, &case.extra());
+    assert_eq!(capture.exit_code(), 0);
+    for label in ["left", "exit-1-shown"] {
+        assert_rows(&capture, label, &screen_of(&recorded, label));
+    }
+    let (status, listed) = case.piped(&["agents", "--json", "--all"]);
+    assert_eq!((status, listed.trim()), (0, "[]"));
+    let jobs = fs::read_dir(case.probe.profile.join("jobs")).unwrap();
+    let jobs: Vec<_> = (jobs.flatten()).filter(|job| job.path().is_dir()).collect();
+    assert!(jobs.is_empty(), "{jobs:?}");
+    assert_eq!(case.main_requests(), Vec::<Value>::new());
+}
+
+/// The first prompt of a Session that was left before any can be a reply from the view: the banner
+/// then says that it keeps running, and it does.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_left_before_any_prompt_stays_once_it_was_replied_to() {
+    let case = Case::new("FIRST_REPLY");
+    let mut steps = vec![
+        wait_for("composer", "? for shortcuts"),
+        keys("left-key", &["Left"]),
+        wait_for("left", "ctrl+c twice exits and ends it"),
+        text("open", " "),
+        wait_for("opened", "space to close"),
+        text("type", "FIRST_PROMPT"),
+        keys("send", &["Enter"]),
+        wait_for("sent", "ctrl+c twice exits and it keeps running"),
+        checkpoint(wait_for("answered", "FIRST_REPLY")),
+        keys("exit-1", &["Ctrl+C"]),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    let mut jobs = Vec::new();
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_observed(&[], &case.ws, SIZE, &steps, &extra, |record| {
+            if record["label"].str() == "exit-1" {
+                let (_, listed) = case.piped(&["agents", "--json", "--all"]);
+                jobs = serde_json::from_str::<Vec<Value>>(&listed).unwrap();
+            }
+        });
+    assert_eq!(capture.exit_code(), 0);
+    let hint = "  Press Ctrl-C again to exit · 1 agent will keep running";
+    assert_eq!(row(capture.screen("exit-1"), 39), hint);
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    let left = fs::read_dir(case.probe.profile.join("jobs")).unwrap();
+    assert_eq!(left.flatten().filter(|job| job.path().is_dir()).count(), 1);
+    let [request] = &case.main_requests()[..] else {
+        panic!("one request");
+    };
+    assert_eq!(last_user_text(request), "FIRST_PROMPT");
+}
+
+/// agent-view-actions-120x40.json, `shell-empty`: once its Session was opened again the banner
+/// says that it keeps running, and it does; Escape opens it as Enter does. Its first prompt runs
+/// in it.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn a_session_left_before_any_prompt_stays_once_it_was_opened_again() {
+    let recorded = actions("shell-empty");
+    let case = Case::new("FIRST_REPLY");
+    let idle = "manual mode on · ? for shortcuts";
+    let mut steps = vec![
+        wait_for("composer", "? for shortcuts"),
+        keys("left-key", &["Left"]),
+        wait_for("left", "enter to return"),
+        keys("enter-key", &["Enter"]),
+        wait_for("returned", idle),
+        keys("left-key-2", &["Left"]),
+        wait_for("left-2", "enter to return"),
+        keys("escape-key", &["Esc"]),
+        wait_for("escaped", idle),
+        text("type", "FIRST_PROMPT"),
+        keys("submit", &["Enter"]),
+        wait_for("first", "● FIRST_REPLY"),
+        wait_for("idle", idle),
+        keys("left-key-3", &["Left"]),
+        checkpoint(wait_for("after", "enter to return")),
+        keys("exit-1", &["Ctrl+C"]),
+    ];
+    steps.extend(exit_after_first_ctrl_c("exit-1"));
+    let mut sessions = Vec::new();
+    let extra = case.extra();
+    let capture = case
+        .probe
+        .launch_observed(&[], &case.ws, SIZE, &steps, &extra, |record| {
+            if record["label"].str() == "after" {
+                let (status, listed) = case.piped(&["agents", "--json", "--all"]);
+                assert_eq!(status, 0, "{listed}");
+                sessions = serde_json::from_str::<Vec<Value>>(&listed).unwrap();
+            }
+        });
+    assert_eq!(capture.exit_code(), 0);
+    for label in ["left", "left-2"] {
+        assert_rows(&capture, label, &screen_of(&recorded, label));
+    }
+    let after = screen_of(&recorded, "after");
+    assert_eq!(row(capture.screen("after"), 5), after[5]);
+    let shown = row(capture.screen("after"), 12);
+    assert!(
+        shown.starts_with("❯ ✻ current session  FIRST_REPLY"),
+        "{:?}",
+        (3..16)
+            .map(|i| row(capture.screen("after"), i))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    let [request] = &case.main_requests()[..] else {
+        panic!("one request");
+    };
+    assert_eq!(last_user_text(request), "FIRST_PROMPT");
 }
