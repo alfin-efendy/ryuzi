@@ -23,6 +23,8 @@ The Anthropic-stream ticket's wave 7 cycle observed a case outside any fixture (
 - **It is not a retry under ADR 0009.** No content was streamed, the first request was answered, and the follow-up carries new content. ADR 0009's rule against re-sending after content has streamed is unchanged.
 - **At most one follow-up per Turn** until the turn-streaming characterization measures what the comparator does when the follow-up also has no content block.
 
+**Amended 2026-12-25.** A Turn also goes on, as on the comparator, from a reply that stopped before it was finished: once after a reply the Provider's safety check stopped, and up to twice in a row after one that stopped for a tool call it does not hold ([unfinished reply](../../tests/fixtures/print/unfinished-reply.json)). Such a reply may have streamed content. ADR 0009's rule still stands: the request was answered to its end, and the next one ends with a note about the reply, so nothing is sent again.
+
 Rationale: an answered request with no visible output leaves the user with nothing. The comparator's follow-up turns that into a reply, and a script sees the same bytes and status from both programs. The text is a short instruction to the model, not prose that ADR 0025 has Ryuzi write itself. Bounding the follow-ups keeps F05's rule against duplicate chargeable requests until the repeated case is measured.
 
 ## Options not chosen

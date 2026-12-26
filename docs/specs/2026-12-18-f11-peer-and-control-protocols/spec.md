@@ -4,8 +4,8 @@ spec_id: f11-peer-and-control-protocols
 status: in-progress
 size: standard
 created: 2026-12-18
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:7f2eeb85ce7c4ecf6c20491098c54eb4438477f65dae0d9ee00afac022f2334f"
+approved: "2026-12-25 by alfin-efendy"
+approved_digest: "sha256:229edde8b488785610b67ae07872e7ddfcd0e3b692acc4582d935aa39b8f2963"
 language: id
 published: []
 tickets: ""

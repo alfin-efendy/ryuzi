@@ -51,6 +51,32 @@ pub fn report_wheel_read(read: std::time::Instant) {
     let _ = read;
 }
 
+/// The test build appends to the file `INTERRUPT_READ_LOG` names, when it is set, one line for
+/// each read with a Ctrl+C as the shell takes it up: when it `arrived` at the console and when it
+/// was taken up, in Unix milliseconds, and for how many the console and the shell's own reader
+/// `held` it back. A test whose Ctrl+C had no effect tells by it whether the shell read the
+/// press. Any other build does nothing.
+pub fn report_interrupt_read(arrived: std::time::Instant, held: std::time::Duration) {
+    #[cfg(feature = "testing")]
+    if let Some(log) = std::env::var_os("INTERRUPT_READ_LOG") {
+        use std::io::Write;
+        let taken = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let arrival = taken.saturating_sub(arrived.elapsed());
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log);
+        if let Ok(mut file) = file {
+            let (arrival, taken) = (arrival.as_millis(), taken.as_millis());
+            let _ = writeln!(file, "{arrival} {taken} {}", held.as_millis());
+        }
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = (arrived, held);
+}
+
 /// The user explicitly selected the clipboard in the export dialog, or copied a mouse selection.
 /// The test build writes to the synthetic clipboard `CLIPBOARD_STAND_IN_LOG` names, when it is
 /// set, one JSON line per write in the form of tools/clipboard-stand-in's log.

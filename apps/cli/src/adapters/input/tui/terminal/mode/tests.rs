@@ -279,7 +279,7 @@ fn turn_keys_idle_prefix() {
     units.push(0xd83d);
     assert!(reader::send_text(&mut units, &console.wake, 0, 0));
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-    console.last_read -= Duration::from_secs(1);
+    console.taken -= Duration::from_secs(1);
     units.push(0xde00);
     units.extend("\x1b[201~1".encode_utf16());
     assert!(reader::send_text(&mut units, &console.wake, 0, 1));
@@ -298,10 +298,10 @@ fn turn_keys_paste_idle() {
     let mut console = console();
     deliver(&console, "\x1b[200~unfinished");
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-    console.last_read -= Duration::from_secs(1);
+    console.taken -= Duration::from_secs(1);
     deliver(&console, "2");
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(&console, "\x032");
     // As in fixtures/authorization/turn-keys-120x40.json (k-early-paste),
     // the digit belongs to the paste. This read restarts the idle interval.
@@ -316,11 +316,11 @@ fn turn_keys_paste_idle() {
 }
 
 fn stalled_paste_interrupt(console: &mut Console) -> Input {
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(console, "\x031");
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
     assert!(console.parser.pasting());
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(console, "\x03");
     let Some(Event::Input(input)) = console.next(Some(Instant::now())).unwrap() else {
         panic!("expected an interrupt");
@@ -1837,7 +1837,7 @@ fn turn_keys_boundary_partial_interrupt() {
     units.push(0xd83d);
     assert!(reader::send_text(&mut units, &console.wake, 0, 0));
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     units.push(3);
     assert!(reader::send_text(&mut units, &console.wake, 0, 1));
     assert_eq!(
@@ -1864,11 +1864,11 @@ fn turn_keys_boundary_idle_paste() {
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
     console.prompt_deadline = Some(Instant::now());
     assert!(console.draw_prompt(|| Ok(())).unwrap());
-    console.last_read -= PASTE_IDLE * 2;
+    console.taken -= PASTE_IDLE * 2;
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
     deliver(&console, "1\r\x03\x1b[20");
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(&console, "1~2");
     assert_eq!(
         console.next(Some(Instant::now())).unwrap(),
@@ -1888,7 +1888,7 @@ fn turn_keys_boundary_picker_paste() {
     deliver(&console, "\x1b[200~before");
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
     console.cutoff(|| Ok(0)).unwrap();
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(&console, "\r\x1b[201~x");
     assert_eq!(
         console.next(Some(Instant::now())).unwrap(),
@@ -2230,7 +2230,7 @@ fn turn_keys_interrupt_at_timeout() {
     deliver(&console, "\x1b[200~a");
     console.draw_prompt(|| panic!("early")).unwrap();
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(&console, "\x03");
     console.prompt_deadline = Some(Instant::now());
     console.draw_prompt(|| Ok(())).unwrap();
@@ -2290,7 +2290,7 @@ fn turn_keys_paste_timeout() {
         })
         .unwrap();
     assert!(drawn);
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(&console, "\x03\r");
     // Keep the early paste on the composer side (fixtures/authorization/
     // turn-keys-120x40.json, k-early-paste), including the embedded Enter.
@@ -2309,7 +2309,7 @@ fn turn_keys_paste_interrupt() {
     deliver(&console, "\x1b[200~unfinished");
     console.draw_prompt(|| panic!("early")).unwrap();
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-    console.last_read -= PASTE_IDLE;
+    console.taken -= PASTE_IDLE;
     deliver(&console, "\x03");
     assert_eq!(
         console.next(Some(Instant::now() + ESCAPE_HOLD)).unwrap(),
@@ -2420,7 +2420,7 @@ fn encoded_interrupt_abandons_a_stalled_paste() {
         deliver(&console, "\x1b[200~unfinished");
         console.draw_prompt(|| panic!("early")).unwrap();
         assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
-        console.last_read -= PASTE_IDLE;
+        console.taken -= PASTE_IDLE;
         deliver(&console, interrupt);
         assert_eq!(
             console.next(Some(Instant::now() + ESCAPE_HOLD)).unwrap(),

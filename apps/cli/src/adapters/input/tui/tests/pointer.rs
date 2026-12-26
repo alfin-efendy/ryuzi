@@ -400,6 +400,24 @@ fn screen_selection_joins_soft_wraps_but_preserves_hard_breaks() {
     assert_eq!(shell.selected_text(), "ab ab lastword\nSecond line");
 }
 
+/// A line after a list item wraps under the item's text, and a copy joins its rows without that
+/// indent (R13; ticket 133).
+#[test]
+fn a_copy_joins_the_rows_of_a_line_after_a_list_item() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let line = "ab ".repeat(37) + "lastword";
+    shell.transcript[2] = Entry::reply(format!("- item\n{line}"));
+    let row = row_of(&shell, "- item") + 1;
+    assert_eq!(shell.screen()[row + 1], "    lastword");
+    report(
+        &mut shell,
+        &format!("\x1b[<0;3;{row}M\x1b[<32;12;{}M", row + 2),
+        Instant::now(),
+    );
+    assert_eq!(shell.selected_text(), format!("- item\n  {line}"));
+}
+
 #[test]
 fn screen_selection_starts_above_an_open_question() {
     let mut boot = Boot::default();

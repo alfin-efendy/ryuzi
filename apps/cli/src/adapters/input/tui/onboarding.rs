@@ -15,7 +15,7 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::building::approved_with;
 use super::composer::EXIT_WINDOW;
-use super::dialogs::ask_with;
+use super::dialogs::{ask_with, expire_hint, hinted, second_press};
 use super::keybindings::{self, file::Profile as Bindings, Chords, Context, Resolved};
 use super::keys::{Input, Key};
 use super::powerup;
@@ -88,7 +88,7 @@ pub(super) fn run<P: Profile>(
             &mut terminal,
             &header,
             picker.first_run_rows(width, &theme),
-            console.dialog_interrupt.is_some(),
+            hinted(console).is_some(),
         );
         force_color_output(!disabled);
         result?;
@@ -151,7 +151,7 @@ pub(super) fn run<P: Profile>(
             &mut terminal,
             &header,
             with_warning(security_notes()),
-            console.dialog_interrupt.is_some(),
+            hinted(console).is_some(),
         )?;
         match next_key(console)? {
             Some(Key::Enter) => break,
@@ -182,7 +182,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     let mut focus = 0;
     let mut drawn = false;
     let take = loop {
-        let armed = console.dialog_interrupt.is_some();
+        let armed = hinted(console).is_some();
         draw(&mut terminal, &header, step_rows(width, focus), armed)?;
         if !drawn {
             console.first_frame()?;
@@ -222,7 +222,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
             rows.extend(panel.rows(width));
             // On the main screen the list's upper rule is a dialog's rule (c-tour, row 1).
             rows[1] = "─".repeat(width);
-            draw(&mut terminal, &[], rows, console.dialog_interrupt.is_some())?;
+            draw(&mut terminal, &[], rows, hinted(console).is_some())?;
             match next_key_by(console, panel.deadline())? {
                 Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
                 Some(Key::CtrlC) | None => {}
@@ -336,35 +336,24 @@ fn draw(
     Ok(())
 }
 
-/// The next key, keeping a first Ctrl+C armed only for the exit window.
-fn next_key(console: &mut Console) -> io::Result<Option<Key>> {
+/// The next key, or none once the hint of a first Ctrl+C is over.
+pub(super) fn next_key(console: &mut Console) -> io::Result<Option<Key>> {
     next_key_by(console, None)
 }
 
 /// As [`next_key`], and none at `tick` either, when a lesson's demo moves on.
 fn next_key_by(console: &mut Console, tick: Option<Instant>) -> io::Result<Option<Key>> {
     loop {
-        let armed = console.dialog_interrupt;
-        let until = armed.map(|pressed| pressed + EXIT_WINDOW);
+        let until = hinted(console).map(|pressed| pressed + EXIT_WINDOW);
         match console.next(until.into_iter().chain(tick).min())? {
             None => {
-                console.dialog_interrupt =
-                    armed.filter(|pressed| Instant::now() < *pressed + EXIT_WINDOW);
+                expire_hint(console);
                 return Ok(None);
             }
             Some(Event::Input(Input::Key(key))) => return Ok(Some(key)),
             Some(_) => {}
         }
     }
-}
-
-/// Whether this Ctrl+C is the second within the exit window; the first arms it.
-fn second_press(console: &mut Console) -> bool {
-    let at = console.last_read;
-    console
-        .dialog_interrupt
-        .replace(at)
-        .is_some_and(|pressed| at < pressed + EXIT_WINDOW)
 }
 
 /// Ctrl+C twice clears onboarding and restores the main screen.

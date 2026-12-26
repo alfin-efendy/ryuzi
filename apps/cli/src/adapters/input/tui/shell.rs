@@ -2618,7 +2618,7 @@ impl Shell<'_> {
         drawing: &mut Drawing<impl Backend>,
         first: &mut bool,
     ) -> io::Result<Option<(usize, Vec<Effect>)>> {
-        if let Some(at) = console.dialog_interrupt.take() {
+        if let Some((at, _)) = console.dialog_interrupt.take() {
             if self.composer.interrupt(at, true) {
                 return Ok(Some((drawing.size()?.0, vec![Effect::Exit])));
             }

@@ -22,6 +22,7 @@ use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod left_behind;
 pub mod mcp;
+pub mod mcp_result;
 pub mod mcp_task;
 pub mod messaging;
 pub mod monitor;
@@ -109,6 +110,10 @@ pub struct Actions<E: Effects> {
     /// which it moves one. Fields drop in order: those calls end before their servers.
     mcp_tasks: mcp_task::McpTasks,
     mcp: Option<Box<dyn mcp::Mcp>>,
+    /// How large a tool server's result may be.
+    result_limits: mcp_result::Limits,
+    /// What counts a tool server's result: the driver sets it to the account of each reply.
+    result_counter: Arc<Mutex<Option<super::chat::ResultCounter>>>,
     #[cfg(any(test, feature = "testing"))]
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
     judgement: SharedJudgement,
@@ -323,6 +328,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         let (call, report, meta) = answered.unwrap();
@@ -1073,6 +1079,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         assert_eq!(turn.denials.len(), 1);
@@ -1122,6 +1129,7 @@ mod tests {
                     ..Default::default()
                 })
             },
+            &mut 0,
         )
         .unwrap();
         assert_eq!(reports, [Report::Denied]);
@@ -1705,6 +1713,7 @@ mod tests {
             &Cancel::default(),
             &mut |_, _| Ok(()),
             &mut |_, _, _| panic!("unexpected hook"),
+            &mut 0,
         )
         .unwrap();
         let Message::UserBlocks(blocks) = &turn.messages[1] else {
@@ -1718,6 +1727,66 @@ mod tests {
             "<tool_use_error>Error: No such tool available: mcp__peer__echo. peer unavailable</tool_use_error>"
         );
         assert!(turn.denials.is_empty());
+    }
+
+    /// The wait for a result's count is stopped as a web tool's request is. What follows the
+    /// count is an ordinary tool's again: Esc then stops the batch, and leaves the interrupt of
+    /// the Turn's requests alone.
+    #[test]
+    fn a_result_that_was_counted_leaves_its_call_an_ordinary_tools() {
+        use crate::adapters::output::{credentials, recording::Recording};
+        use crate::application::chat::{Chat, Credential};
+        struct Long(mcp::Server);
+        impl mcp::Mcp for Long {
+            fn servers(&self) -> &[mcp::Server] {
+                std::slice::from_ref(&self.0)
+            }
+            fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
+                Ok(mcp::CallResult {
+                    content: vec![serde_json::json!({"type":"text","text":"x".repeat(60_000)})],
+                    is_error: false,
+                    plain_error: false,
+                    reconnected_server: None,
+                })
+            }
+        }
+        let recording = Recording::new("anthropic", "Anthropic", &["m"], Some("m")).shared();
+        let key = Credential::api_key("synthetic");
+        let store = credentials::Memory::default().with("anthropic", key);
+        let mut chat = Chat::new(vec![recording.clone()], Box::new(store));
+        chat.login("anthropic").unwrap();
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.set_mcp(Long(mcp::Server {
+            name: "peer".into(),
+            source: "dynamic",
+            display_name: Some("Peer".into()),
+            instructions: None,
+            tools: vec![mcp::Tool {
+                title: None,
+                name: "echo".into(),
+                description: None,
+                input_schema: serde_json::json!({"type":"object"}),
+            }],
+        }));
+        let counter = chat.submit("Go.").unwrap().result_counter();
+        assert!(counter.is_some());
+        *actions.result_counter().lock().unwrap() = counter;
+        let call = ToolUse {
+            id: "toolu_1".into(),
+            name: "mcp__peer__echo".into(),
+            input: serde_json::Map::new(),
+        };
+        let cancel = Cancel::default();
+        assert!(cancel.start(Worker::Tools));
+        let grant = Grant::Rule(Source::CliArg);
+        let (result, _) = actions.run_mcp(&call, grant, "m", &mut Vec::new(), &cancel);
+        assert_eq!(result.content.len(), 60_000);
+        assert_eq!(recording.counts().len(), 1);
+        assert!(!cancel.stopped());
+        assert!(cancel.escape(false, false));
+        assert!(cancel.is_cancelled() && cancel.hooks().is_set());
+        assert!(!cancel.interrupt.is_set());
     }
 
     #[test]
@@ -3644,13 +3713,14 @@ mod tests {
             self.discarded.push(file.to_owned());
         }
 
-        fn save_mcp_png(
+        fn save_mcp_picture(
             &mut self,
             folder: &Path,
             server: &str,
+            extension: &str,
             data: &[u8],
         ) -> io::Result<PathBuf> {
-            let file = folder.join(format!("{server}.png"));
+            let file = folder.join(format!("{server}.{extension}"));
             self.files.insert(file.clone(), data.to_vec());
             Ok(file)
         }
@@ -4260,6 +4330,7 @@ mod tests {
             model: model.into(),
             text,
             stop_reason: Some(stop.into()),
+            refused: false,
             usage: Usage {
                 input_tokens: 12,
                 output_tokens: 5,
@@ -4575,6 +4646,7 @@ mod tests {
                     Step::Running(_) => "run".to_owned(),
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
+                    Step::Reported(_) => "reported".to_owned(),
                     Step::AgentStarted(_)
                     | Step::AgentAnswered(..)
                     | Step::AgentPart(_)
@@ -4586,6 +4658,7 @@ mod tests {
                     Step::Delegated(_) => "delegated".to_owned(),
                     Step::Progress(_) => "progress".to_owned(),
                     Step::TakePrompts(_) => unreachable!("not interactive"),
+                    Step::GoingOn(..) => unreachable!("each reply is finished"),
                 })
             },
             &Cancel::default(),
@@ -5885,6 +5958,7 @@ mod tests {
                 Ok(())
             },
             &mut |_, _, _| None,
+            &mut 0,
         )
         .unwrap();
         assert_eq!(
@@ -5968,6 +6042,7 @@ mod tests {
             &Cancel::default(),
             &mut |_, _| Ok(()),
             &mut |_, _, _| None,
+            &mut 0,
         )
         .unwrap();
         assert!(turn.denials.is_empty());
@@ -6056,6 +6131,7 @@ mod tests {
                 &Cancel::default(),
                 &mut |_, _| Ok(()),
                 &mut |_, _, _| None,
+                &mut 0,
             )
             .unwrap();
             let mut expected = vec!["began b1", "answered t1", "ended b1", "answered stop"];
@@ -6118,6 +6194,7 @@ mod tests {
             &Cancel::default(),
             &mut |_, _| Ok(()),
             &mut |_, _, _| None,
+            &mut 0,
         )
         .unwrap();
         assert!(actions.effects.stops.is_empty());

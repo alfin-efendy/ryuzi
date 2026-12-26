@@ -14,6 +14,7 @@ mod key_handling;
 mod list_agents;
 mod login;
 mod loops;
+mod observers;
 mod own_calls;
 mod panels;
 mod peers;
@@ -100,7 +101,7 @@ use crate::domain::permission::{self, Ask, Mode, Places, Rule};
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
-use crate::domain::turn::{self, is_blank, Connection, TurnError};
+use crate::domain::turn::{self, is_blank, Connection, TurnError, Unfinished};
 use at_work::{AtWork, Whose, Working};
 use panels::{status_account_kind, PanelHost};
 use permission_rows::{
@@ -506,8 +507,12 @@ enum Event {
     },
     /// What keeps a configured tool hook from running, told once.
     Notice(String),
+    /// The Turn goes on from a reply that stopped before it was finished, with the notice of it.
+    GoingOn(Unfinished, String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
+    /// The Turn's next request carries this report of an observer.
+    Reported(tools::agent::observers::Report),
     /// A TaskStop call ended a background command; the background commands still running.
     Stopped(Vec<tools::RunningShell>),
     TakePrompts(Handoff),
@@ -549,6 +554,9 @@ impl Event {
             | driver::Event::StopCapped(text)
             | driver::Event::Reminded(text)
             | driver::Event::PicturesRemoved(text) => Event::Notice(text),
+            driver::Event::GoingOn(why, model) => {
+                Event::GoingOn(why, failure::going_on(why, &model))
+            }
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
@@ -575,6 +583,7 @@ impl Event {
             },
             driver::Event::Notice(text) => Event::Notice(text),
             driver::Event::Loaded(_, files) => Event::Loaded(files),
+            driver::Event::Reported(report) => Event::Reported(report),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
             driver::Event::Progress(done) if done.tool.is_none() => {
                 let totals = (done.tokens, done.tool_uses, done.duration_ms);

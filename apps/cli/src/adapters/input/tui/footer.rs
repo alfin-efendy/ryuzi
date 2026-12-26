@@ -649,6 +649,7 @@ mod tests {
                     content: "B".into(),
                     text_block: false,
                     image: None,
+                    blocks: Vec::new(),
                     outcome: Outcome::Ran(None),
                 }),
             ]),
@@ -815,6 +816,7 @@ mod tests {
                 content: "https://example.test/issue/9".into(),
                 text_block: false,
                 image: None,
+                blocks: Vec::new(),
                 outcome: Outcome::Ran(None),
             })]),
             Message::UserBlocks(vec![Content::Text(
