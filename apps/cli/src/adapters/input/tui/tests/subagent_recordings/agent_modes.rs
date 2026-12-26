@@ -288,6 +288,119 @@ fn a_dialog_in_the_background_gives_the_choices_of_the_session() {
     }
 }
 
+/// The conversation of a Session in the default mode whose sub-agent, of a type that names
+/// `mode`, works within its call and once more within a message to it: it puts a task on the list
+/// and reads a file in each run, and the main conversation then lists the tasks, changes the file
+/// and runs the command the sub-agent ran. The person lets the sub-agent's edit and its command
+/// through with the second choice. What every request said, the last screen, and what the Session
+/// then has.
+fn worked(mode: Option<&str>) -> (Vec<String>, Vec<String>, String) {
+    let load = |id: &str, name: &str| {
+        let query = json!({"query": format!("select:{name}")});
+        vec![tool_call(id, "ToolSearch", query)]
+    };
+    let task = |id: &str, subject: &str| {
+        let task = json!({"subject": subject, "description": "Do it."});
+        vec![tool_call(id, "TaskCreate", task)]
+    };
+    let note = r"D:\p\ws\note.txt";
+    let read = |id: &str| vec![tool_call(id, "Read", json!({"file_path": note}))];
+    let edit = |id: &str, old: &str, new: &str| {
+        let input = json!({"file_path": note, "old_string": old, "new_string": new});
+        vec![tool_call(id, "Edit", input)]
+    };
+    let check = |id: &str| vec![tool_call(id, "Bash", json!({"command": "npm run check"}))];
+    let mut turns = vec![delegate(), load("load-create", "TaskCreate")];
+    turns.extend([task("first", "In its call"), read("read-1")]);
+    turns.extend([text("CHILD_DONE"), text("MAIN_ONE"), vec![]]);
+    turns.extend([task("second", "In its next run"), read("read-2")]);
+    turns.extend([edit("child-edit", "ONE", "TWO"), check("child-bash")]);
+    turns.push(text("REPORT_TWO"));
+    turns.push(load("load-list", "TaskList"));
+    turns.push(vec![tool_call("list", "TaskList", json!({}))]);
+    turns.extend([edit("main-edit", "TWO", "THREE"), check("main-bash")]);
+    turns.push(text("CALL_DONE"));
+    let all = turns.len();
+    let mut provider = anthropic().turns(turns);
+    let send = provider.hold_prompt("Go on.");
+    let mut agent = reviewer(mode, &[]);
+    agent.tools = Listed::All;
+    let setup = Setup {
+        agents: vec![agent],
+        switches: within(),
+        ..Setup::default()
+    };
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
+    put_file(&record.files, Path::new(note), b"ONE\n");
+    shell.prompt("Delegate it.");
+    let (handed_back, _) = answer(&record.provider.requests(), "toolu_agent");
+    let id = regex::Regex::new(r"agentId: (\w+)").unwrap();
+    let id = id.captures(&handed_back).unwrap()[1].to_owned();
+    let message = json!({"to": id, "message": "Go on with it."});
+    send.send(vec![tool_call("send", "SendMessage", message)])
+        .unwrap();
+    shell.enter("Go on.");
+    for title in ["Edit file", "Bash command"] {
+        let title = format!(" {title} · from the reviewer agent");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+        assert!(shell.screen().contains(&title), "{:#?}", shell.screen());
+        shell.key(Key::Char('2'));
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), all, "{mode:?}");
+    let changing = regex::Regex::new(r"duration_ms: \d+").unwrap();
+    let said = |request: &Request| {
+        // The run a message starts within itself is offered ListAgents only with a mode of its
+        // own (ledger, R19).
+        let tools = request.tools.iter().map(|tool| tool.name);
+        let tools: Vec<&str> = tools.filter(|name| *name != "ListAgents").collect();
+        let said = format!("{:?} {tools:?} {:?}", request.messages, request.context);
+        changing.replace_all(&said, "").replace(&id, "AGENT")
+    };
+    let requests = requests.iter().map(said).collect();
+    let judged = tools::judged(&record.judgement);
+    let session = format!(
+        "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+        judged.shell_mode(),
+        judged.places,
+        judged.policy,
+        judged.active_agent,
+        record.file(note),
+        record.rules(),
+        record.ran()
+    );
+    drop(judged);
+    (requests, shell.screen(), session)
+}
+
+/// What a sub-agent with a mode of its own shares with its Session and what it keeps for itself is
+/// what one without shares and keeps, in its call and in a run that a message starts: its tasks
+/// are the Session's, the tools it loaded and the files it read are its own, and what the person
+/// answers in its dialog changes the Session.
+#[test]
+fn a_definition_that_names_the_sessions_mode_changes_nothing() {
+    let (requests, screen, session) = worked(None);
+    let rule = r#"["Bash(npm run *)"] ["npm run check", "npm run check"]"#;
+    for has in ["AcceptEdits", "THREE", rule] {
+        assert!(session.contains(has), "{has}: {session}");
+    }
+    let listed = &requests[requests.len() - 2];
+    for task in ["In its call", "In its next run"] {
+        assert!(listed.contains(task), "{listed}");
+    }
+    let (own, own_screen, own_session) = worked(Some("default"));
+    for (at, (own, plain)) in own.iter().zip(&requests).enumerate() {
+        let mut both = own.char_indices().zip(plain.chars());
+        let parted = both.find(|((_, own), plain)| own != plain);
+        let parted = parted.map_or(own.len().min(plain.len()), |((at, _), _)| at);
+        assert!(own == plain, "request {at} parts at: {}", &own[parted..]);
+    }
+    assert_eq!(own_screen, screen);
+    assert_eq!(own_session, session);
+}
+
 /// The view of a sub-agent shows its prompt alone before what it did, in its detailed transcript
 /// too, where its definition names skills as where it names none (views of the recording). Its
 /// first request has the skills' bodies.

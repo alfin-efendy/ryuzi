@@ -3070,10 +3070,13 @@ fn drive<E: Effects>(
     } else {
         actions.judgement = child.judgement.clone();
     }
+    let mut shown = None;
     if follows {
         let own = judged(&child.judgement).active_agent.clone();
-        judged(&parent).active_agent = own;
+        shown = std::mem::replace(&mut judged(&parent).active_agent, own);
         actions.agents.live = Some(parent.clone());
+        // Its tasks go on the Session's list, as on the Session's own judgement.
+        actions.agents.shares_tasks = true;
     }
     let inventory = actions.judgement();
     if !apart {
@@ -3320,7 +3323,8 @@ fn drive<E: Effects>(
     }
     if follows {
         actions.agents.live = None;
-        judged(&parent).active_agent = None;
+        actions.agents.shares_tasks = false;
+        judged(&parent).active_agent = shown;
     }
     actions.judgement = parent;
     let own_reads = std::mem::replace(&mut actions.read, reads);

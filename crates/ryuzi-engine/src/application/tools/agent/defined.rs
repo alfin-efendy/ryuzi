@@ -163,7 +163,8 @@ mod tests {
     use super::super::super::permission::{Kind, Places, Policy, Rule, Source};
     use super::super::super::tests::{call, places, reply, Memory};
     use super::super::super::{Check, ClientCapabilities, Grant, Report};
-    use super::super::{prepare, run, Cancel, Child, Scope, ToolUse, TurnRequest};
+    use super::super::{prepare, run, run_with_questions};
+    use super::super::{Answer, Cancel, Child, Scope, ToolUse, TurnRequest};
     use super::*;
     use crate::domain::agent::agent;
     use crate::domain::command::{Catalog, Command, Origin, PromptFile, SkillError, SkillPrompt};
@@ -451,6 +452,52 @@ mod tests {
                 assert_eq!(written, runs, "{what}");
             }
         }
+    }
+
+    /// The shell's dialog names the sub-agent it is about: once one with a mode of its own has
+    /// ended, the one that started it within its call again.
+    #[test]
+    fn a_dialog_after_a_nested_sub_agent_names_the_one_that_started_it() {
+        let mut memory = Memory::default();
+        let mut actions = session(Entrypoint::Shell, Mode::Default, &mut memory);
+        actions.agents.foreground = true;
+        let delegate = |id: &str, kind: &str| {
+            let input = serde_json::json!({
+                "description": "Work", "prompt": "Look.", "subagent_type": kind
+            });
+            call(id, "Agent", &input.to_string())
+        };
+        let done = || reply(vec![Content::Text("Done.".into())], "end_turn");
+        let uses = |call: ToolUse| reply(vec![Content::ToolUse(call)], "tool_use");
+        let mut replies = [
+            uses(delegate("b", "plan")),
+            uses(write("inner.txt")),
+            done(),
+            uses(write("outer.txt")),
+            done(),
+        ]
+        .into_iter();
+        let session = actions.judgement();
+        let mut asked = Vec::new();
+        run_with_questions(
+            &mut actions,
+            &delegate("a", "plain"),
+            Grant::Mode,
+            &mut |_| Ok(replies.next().unwrap()),
+            &Cancel::default(),
+            &mut Vec::new(),
+            &mut |_, _, _| None,
+            &mut |_, _| {
+                asked.push(judged(&session).active_agent.clone());
+                Answer::Yes
+            },
+            &mut |_, _| {},
+            &[],
+            "",
+        )
+        .unwrap();
+        assert_eq!(asked, [Some("plan".into()), Some("plain".into())]);
+        assert_eq!(judged(&session).active_agent, None);
     }
 
     /// A teammate takes neither the mode nor the skills of its definition in the comparator, and
