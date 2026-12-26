@@ -16,11 +16,11 @@
  "conditions": [
   "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-opus-5-5); proxy variables name a dead loopback port; no sign-in; one launch at a time. stdin is a pipe closed at once.",
   "The server is a scripted MCP server (f12_82_peer.py), named 'peer' in the workspace's mcp.json, passed with --mcp-config mcp.json. A stdio one is started by the comparator as the absolute py314 python.exe; an HTTP one listens on a loopback port and serves each connection on its own, answering a tools/call either with one JSON body once it is done (http, JSON answers), or with an event stream whose head goes at once and whose answer follows (event-stream answers), or on the GET stream of the legacy transport (sse). Its tools: slow answers 'slow done: <text>' after `ms` milliseconds (6000 without it), quick at once, hold never, quit ends the server. It logs what it receives and sends with milliseconds since it started, and the connection's number in the order they were opened.",
-  "The Model calls the server's tool hold, which is never answered. 1.5 s after the server got the call a helper attaches to the comparator's hidden console and raises CTRL_C_EVENT for every process attached to it. The comparator starts with Ctrl+C processing enabled, as from a shell.",
+  "The Model calls the server's tool hold, which is never answered, in the cases named two with a call of quick after it in the same reply. 1.5 s after the server got the call a helper attaches to the comparator's hidden console and raises CTRL_C_EVENT for every process attached to it. The comparator starts with Ctrl+C processing enabled, as from a shell.",
   "The case's env is set under the reference's names (CLAUDE_CODE_*, CLAUDE_*); Ryuzi reads them under their RYUZI_ names (ADR 0004)."
  ],
- "summary": "Ctrl+C in print mode ends a tool server's waiting call as it ends a Bash call: the user record of the rejection with its tool_use_result and tool_result_meta, the user record of the interruption, and the result are those of print/interrupt-during-tool-call.json but for the call's ID, the texts word for word. The tool result is not sent, stderr stays empty and the exit code is 0, whichever transport the server has and whether calls may move. A stdio server is told of the cancellation with the reason 'AbortError: user-cancel' before its input closes; an HTTP server sees only the end of the call's connection.",
- "coverage": "Every run of a case agreed. A call whose event stream was already open gave the same records in two runs and is left out. Not recorded: Ctrl+C while a moved call waits, Ctrl+Break, the legacy SSE transport, and text output.",
+ "summary": "Ctrl+C in print mode ends a tool server's waiting call as it ends a Bash call: the user record of the rejection with its tool_use_result and tool_result_meta, the user record of the interruption, and the result are those of print/interrupt-during-tool-call.json but for the call's ID, the texts word for word. The tool result is not sent, stderr stays empty and the exit code is 0, whichever transport the server has and whether calls may move. A second call of the same reply gets the same rejection and never reaches the server; num_turns counts it too. A stdio server is told of the cancellation with the reason 'AbortError: user-cancel' before its input closes; an HTTP server sees only the end of the call's connection.",
+ "coverage": "Every run of a case agreed. A call whose event stream was already open gave the same records in two runs and is left out, and so are the tool_progress records of one run that took long. Not recorded: Ctrl+C while a moved call waits, Ctrl+Break, the legacy SSE transport, and text output.",
  "normalizations": [
   "Each request keeps what is new in it; atSeconds counts from the first request. The peer's log starts at the first tools/call; what came before is named. Socket errors at the end of a run are left out.",
   "The records' texts are named by the recording they equal, never repeated here. Volatile record members (uuid, session_id, written_at, timestamp) and costs are left out."
@@ -44,13 +44,15 @@
    "server": "http, JSON answers",
    "queue": [
     {
-     "queuedToolUse": {
-      "id": "toolu_ih_1",
-      "name": "mcp__peer__hold",
-      "input": {
-       "text": "one"
+     "queuedToolUses": [
+      {
+       "id": "toolu_ih_1",
+       "name": "mcp__peer__hold",
+       "input": {
+        "text": "one"
+       }
       }
-     }
+     ]
     },
     {
      "text": "Done."
@@ -134,13 +136,15 @@
    "server": "stdio",
    "queue": [
     {
-     "queuedToolUse": {
-      "id": "toolu_is_1",
-      "name": "mcp__peer__hold",
-      "input": {
-       "text": "one"
+     "queuedToolUses": [
+      {
+       "id": "toolu_is_1",
+       "name": "mcp__peer__hold",
+       "input": {
+        "text": "one"
+       }
       }
-     }
+     ]
     },
     {
      "text": "Done."
@@ -212,6 +216,213 @@
    }
   },
   {
+   "name": "http-two",
+   "about": "As http, with a second call in the same reply, which waits for the first.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {},
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUses": [
+      {
+       "id": "toolu_iu_1",
+       "name": "mcp__peer__hold",
+       "input": {
+        "text": "one"
+       }
+      },
+      {
+       "id": "toolu_iu_2",
+       "name": "mcp__peer__quick",
+       "input": {
+        "text": "two"
+       }
+      }
+     ]
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "runs": 3,
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "stderrUtf8": ""
+    },
+    "providerRequests": 1,
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 12661,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "hold",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 15044,
+       "connection": 1,
+       "event": "closedByClient",
+       "callId": 2
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "assistant",
+      "user",
+      "user",
+      "user",
+      "result/error_during_execution"
+     ],
+     "result": {
+      "is_error": true,
+      "terminal_reason": "aborted_tools",
+      "stop_reason": "tool_use",
+      "num_turns": 4,
+      "errors": [
+       "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "stdio-two",
+   "about": "As stdio, with a second call in the same reply, which waits for the first.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {},
+   "server": "stdio",
+   "queue": [
+    {
+     "queuedToolUses": [
+      {
+       "id": "toolu_iv_1",
+       "name": "mcp__peer__hold",
+       "input": {
+        "text": "one"
+       }
+      },
+      {
+       "id": "toolu_iv_2",
+       "name": "mcp__peer__quick",
+       "input": {
+        "text": "two"
+       }
+      }
+     ]
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "runs": 2,
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "stderrUtf8": ""
+    },
+    "providerRequests": 1,
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 236,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "hold",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 2065,
+       "received": "notifications/cancelled",
+       "params": {
+        "requestId": 2,
+        "reason": "AbortError: user-cancel"
+       }
+      },
+      {
+       "tMs": 2137,
+       "event": "eof"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "assistant",
+      "user",
+      "user",
+      "user",
+      "result/error_during_execution"
+     ],
+     "result": {
+      "is_error": true,
+      "terminal_reason": "aborted_tools",
+      "stop_reason": "tool_use",
+      "num_turns": 4,
+      "errors": [
+       "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"
+      ]
+     }
+    }
+   }
+  },
+  {
    "name": "http-auto",
    "about": "As http, with the automatic move on: the call has not run long enough to move.",
    "argv": [
@@ -231,13 +442,15 @@
    "server": "http, JSON answers",
    "queue": [
     {
-     "queuedToolUse": {
-      "id": "toolu_ia_1",
-      "name": "mcp__peer__hold",
-      "input": {
-       "text": "one"
+     "queuedToolUses": [
+      {
+       "id": "toolu_ia_1",
+       "name": "mcp__peer__hold",
+       "input": {
+        "text": "one"
+       }
       }
-     }
+     ]
     },
     {
      "text": "Done."
@@ -323,13 +536,15 @@
    "server": "stdio",
    "queue": [
     {
-     "queuedToolUse": {
-      "id": "toolu_it_1",
-      "name": "mcp__peer__hold",
-      "input": {
-       "text": "one"
+     "queuedToolUses": [
+      {
+       "id": "toolu_it_1",
+       "name": "mcp__peer__hold",
+       "input": {
+        "text": "one"
+       }
       }
-     }
+     ]
     },
     {
      "text": "Done."

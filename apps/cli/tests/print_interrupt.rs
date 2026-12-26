@@ -706,7 +706,7 @@ fn interrupted_call(case: &Json, event: u32) -> (Vec<Json>, Vec<Json>, Vec<Json>
     let (dirs, scripts) = (FreshDirs::new(), FreshDirs::new());
     let log = scripts.harness().join("peer.jsonl");
     let mut args = vec!["--log", log.to_str().unwrap(), "--name", "peer-server"];
-    args.extend(["--list-names", "hold", "--fault", "1=hang"]);
+    args.extend(["--list-names", "hold,quick", "--fault", "1=hang"]);
     let mut _listening = None;
     let server = if case["server"].str() == "stdio" {
         json!({"command": mcp_peer::peer(), "args": args})
@@ -727,10 +727,12 @@ fn interrupted_call(case: &Json, event: u32) -> (Vec<Json>, Vec<Json>, Vec<Json>
     };
     let config = json!({"mcpServers": {"peer": server}}).to_string();
     std::fs::write(dirs.workspace.join("mcp.json"), config).unwrap();
-    let call = &case["queue"][0]["queuedToolUse"];
-    let (id, name) = (call["id"].str(), call["name"].str());
-    let script = common::mock::tool_use_script("msg_hold", id, name, &call["input"].to_text());
-    let queue = scripts.harness().join("call.sse");
+    let calls = case["queue"][0]["queuedToolUses"].array();
+    let inputs: Vec<String> = calls.iter().map(|call| call["input"].to_text()).collect();
+    let calls = calls.iter().zip(&inputs);
+    let calls = calls.map(|(call, input)| (call["id"].str(), call["name"].str(), input.as_str()));
+    let script = common::mock::tool_uses_script("msg_hold", &calls.collect::<Vec<_>>());
+    let queue = scripts.harness().join("calls.sse");
     std::fs::write(&queue, script).unwrap();
     let Json::Object(env) = &case["env"] else {
         panic!("env");
@@ -767,7 +769,9 @@ fn received<'a>(peer: &'a [Json], method: &str) -> Vec<&'a Json> {
 /// and the Turn as it does for a command (print/interrupt-during-tool-call.json): the rejection,
 /// the interruption and the result, with nothing more sent to the Provider, whichever transport
 /// the server has and whether its calls may move. The server is told that the call is cancelled;
-/// the recorded one over HTTP sees only the end of its connection.
+/// the recorded one over HTTP sees only the end of its connection. A later call of the same reply
+/// never reaches it. The recorded run also writes that call's rejection and counts it in
+/// `num_turns`, where Ryuzi only journals the call as cancelled (F05 R16).
 #[test]
 fn ctrl_c_during_a_servers_call_rejects_it_and_stops_the_turn() {
     if !ctrl_c_delivered() {
@@ -783,25 +787,40 @@ fn ctrl_c_during_a_servers_call_rejects_it_and_stops_the_turn() {
         let name = case["name"].str();
         let (records, mock, peer) = interrupted_call(case, CTRL_C_EVENT);
         let expected = &case["expect"]["stdout"];
-        assert_eq!(kinds(&records), expected["sequence"].strings(), "{name}");
+        let calls = case["queue"][0]["queuedToolUses"].array();
+        let later = calls.len() - 1;
+        let mut sequence = expected["sequence"].strings();
+        assert!(sequence
+            .drain(3 + later..3 + 2 * later)
+            .all(|kind| kind == "user"));
+        assert_eq!(kinds(&records), sequence, "{name}");
+        let [rejected, interrupted, result] = &records[2 + later..] else {
+            panic!("{name}: {records:?}");
+        };
         // The recorded texts but for the call's ID.
-        let id = case["queue"][0]["queuedToolUse"]["id"].str();
+        let id = calls[0]["id"].str();
         let of_call = |json: &Json| Json::parse(&json.to_text().replace("toolu_c05w3_000001", id));
-        assert_eq!(records[2]["message"], of_call(&command[2]["message"]));
+        assert_eq!(rejected["message"], of_call(&command[2]["message"]));
         for field in ["tool_use_result", "tool_result_meta"] {
             let recorded = of_call(&command[2]["fields"][field]);
-            assert_eq!(records[2][field], recorded, "{name}: {field}");
+            assert_eq!(rejected[field], recorded, "{name}: {field}");
         }
-        assert_eq!(records[3]["message"], command[3]["message"], "{name}");
+        assert_eq!(interrupted["message"], command[3]["message"], "{name}");
         let Json::Object(fields) = &expected["result"] else {
             panic!("result");
         };
         for (field, value) in fields {
-            assert_eq!(&records[4][field.as_str()], value, "{name}: {field}");
+            let value = match field.as_str() {
+                "num_turns" => &Json::Number((value.integer() - later as i64) as f64),
+                _ => value,
+            };
+            assert_eq!(&result[field.as_str()], value, "{name}: {field}");
         }
         let requests = mock.iter().filter(|r| r["type"].str() == "request");
         assert_eq!(requests.count(), 1, "{name}: the tool result was sent");
-        let call = received(&peer, "tools/call")[0]["id"].integer();
+        let sent = received(&peer, "tools/call");
+        assert_eq!(sent.len(), 1, "{name}: a later call was sent: {sent:?}");
+        let call = sent[0]["id"].integer();
         let told = received(&peer, "notifications/cancelled");
         assert_eq!(told.len(), 1, "{name}: {told:?}");
         let told = &told[0]["params"];
@@ -819,6 +838,8 @@ fn ctrl_break_during_a_servers_call_ends_the_process_with_no_final_record() {
     let recording = common::fixture("print/interrupt-during-mcp-call.json");
     for case in recording["cases"].array() {
         let (records, _, _) = interrupted_call(case, CTRL_BREAK_EVENT);
-        assert_eq!(kinds(&records), ["system/init", "assistant"]);
+        let calls = case["queue"][0]["queuedToolUses"].array().len();
+        assert_eq!(kinds(&records)[0], "system/init");
+        assert_eq!(kinds(&records)[1..], vec!["assistant"; calls]);
     }
 }
