@@ -263,6 +263,39 @@ fn a_queued_prompt_goes_along() {
     assert!(format!("{:?}", requests[1].messages.last()).contains("NEXT_PROMPT"));
 }
 
+/// A prompt its hooks still look at is in no journal, so a second press takes it along: the Session
+/// it opens asks its own hooks. With nothing before it, that Session is a new one.
+#[test]
+fn a_prompt_its_hooks_look_at_goes_along() {
+    for later in [false, true] {
+        let scratch = Scratch::new("left-hook");
+        let mut boot = Boot::default();
+        let hook = "case $(cat) in *HELD*) until test -e go; do sleep 0.1; done;; esac";
+        let hooks = serde_json::json!({"UserPromptSubmit": [lifecycle_hooks::group(hook)]});
+        let turns = vec![text("The reply."); 2];
+        let (mut shell, record) = lifecycle_hooks::lifecycle(&mut boot, &scratch, hooks, turns);
+        shell.conversation.service = refused;
+        if later {
+            shell.prompt("FIRST_PROMPT");
+        }
+        shell.enter("HELD_PROMPT");
+        let start = Instant::now();
+        shell.leave_for_agents(start);
+        stays(&mut shell, start);
+        shell.leave_for_agents(start + Duration::from_secs(1));
+        let launch = asked_for(&mut shell);
+        assert_eq!(launch.prompt.as_deref(), Some("HELD_PROMPT"));
+        assert!(!asks_again(&launch));
+        assert_eq!(launch.resumed.is_some(), later);
+        assert_eq!(named(&launch).0, "HELD_PROMPT");
+        assert_eq!(record.provider.requests().len(), usize::from(later));
+        // The service refused the Session: the prompt is sent here once its hook has ended.
+        std::fs::write(scratch.0.join("go"), "").unwrap();
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(record.provider.requests().len(), 1 + usize::from(later));
+    }
+}
+
 /// `late-question`: ten seconds after the key the shell says that a question waits; it is left
 /// once that is answered and the call has run.
 #[test]

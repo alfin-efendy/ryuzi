@@ -765,7 +765,10 @@ fn rewind_summary_held_escape() {
         assert_eq!(std::fs::read(&path).unwrap(), before);
 
         if arrow {
-            deliver(&console, "[D");
+            // Read within the hold, however late the shell gets to it.
+            let (frame, _) = console.reader.lock().unwrap().batch(2);
+            let at = console.last_read + Duration::from_millis(1);
+            send_at(&console, frame, "[D", at);
         }
         // A poll can come before the 50 ms hold expires.
         for _ in 0..3 {

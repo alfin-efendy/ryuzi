@@ -54,7 +54,10 @@ impl Backgrounding {
 impl Conversation {
     /// Runs `/background`, typed as `line` with `prompt`, in the Session `session` working in
     /// `workspace`: a background Session sends its Client to the agent view and drops the prompt;
-    /// any other shell hands its conversation over, unless it has none yet.
+    /// any other shell hands its conversation over, unless it has none yet. A prompt its hooks
+    /// still look at is none (slash-background-hook-120x40.json): with nothing before it the
+    /// notice for the row above the draft is given back and the Turn goes on; otherwise the prompt
+    /// is left behind, and the copy waits for one.
     pub(in super::super) fn background(
         &mut self,
         line: String,
@@ -62,18 +65,22 @@ impl Conversation {
         session: &str,
         workspace: &Path,
         transcript: &mut Vec<Entry>,
-    ) {
+    ) -> Option<&'static str> {
         if let Some(job) = self.job.clone() {
             self.keep_command(&line, "background", prompt, NO_CONTENT, transcript);
             give_to_view(&job, transcript);
-            return;
+            return None;
         }
         if !self.begun() {
             self.keep_command(&line, "background", prompt, NOTHING_YET, transcript);
-            return;
+            return None;
+        }
+        if self.judged().is_some() && !self.said() {
+            return Some(NOTHING_YET);
         }
         let launch = self.handed_launch(Source::Slash, prompt, session, workspace);
         self.hand_over(Some(line), launch);
+        None
     }
 
     /// Sends the Client of this background Session to the agent view, as Left asks on an empty
@@ -96,7 +103,7 @@ impl Conversation {
     ) {
         let prompt = Draft::join(prompts).echo();
         let mut launch = self.handed_launch(Source::Left, &prompt, session, workspace);
-        if !self.begun() {
+        if !self.said() && (self.running.is_none() || self.judged().is_some()) {
             launch.resumed = None;
         }
         self.hand_over(None, launch);
@@ -110,12 +117,20 @@ impl Conversation {
         turn || self.operation.is_some() || self.user_shell.is_some()
     }
 
-    /// The prompt that waits for an automatic compaction.
-    pub(in super::super) fn compacted_for(&self) -> Option<&Draft> {
+    /// The prompt that no journal holds yet: it waits for an automatic compaction or for its hooks.
+    pub(in super::super) fn unrecorded_prompt(&self) -> Option<&Draft> {
+        if let Some(running) = self.judged() {
+            return running.prompt.as_ref();
+        }
         match self.operation.as_ref()?.automatic.as_ref()? {
             Waiting::Prompt(waiting) => Some(&waiting.submission.draft),
             Waiting::Job(_) => None,
         }
+    }
+
+    /// The running Turn while hooks still look at its prompt, which they may block or add to.
+    fn judged(&self) -> Option<&Running> {
+        (self.running.as_ref()).filter(|_| self.turns.prompt_in_hooks())
     }
 
     /// Whether the words of a reply come in now.
@@ -144,6 +159,11 @@ impl Conversation {
     /// (agent-view-leaving-120x40.json, `shell-only`), a reply or a running Turn. What a command
     /// of Ryuzi's said is nothing.
     fn begun(&self) -> bool {
+        self.running.is_some() || self.said()
+    }
+
+    /// Whether the history holds something to hand over.
+    fn said(&self) -> bool {
         let command =
             |text: &str| text.starts_with("<local-command-") || text.starts_with("<command-name>");
         let said = |message: &Message| match message {
@@ -153,7 +173,7 @@ impl Conversation {
             }
             _ => true,
         };
-        self.running.is_some() || self.chat.history().iter().any(said)
+        self.chat.history().iter().any(said)
     }
 
     /// Asks the service for the Session `launch`, as the command `line` or the Left key wants it.
@@ -176,7 +196,8 @@ impl Conversation {
     /// The request of `source` that hands the Session `session` in `workspace` over as a copy: the
     /// launch's options with the Model or Combo and the permission mode the shell has now, during
     /// a Turn the request to answer it again, and `prompt`. One given with `/background` takes the
-    /// Turn's place; one that waited for the Turn follows it.
+    /// Turn's place; one that waited for the Turn follows it. A Turn whose prompt hooks still look
+    /// at has nothing to answer.
     fn handed_launch(
         &self,
         source: Source,
@@ -192,15 +213,19 @@ impl Conversation {
         }
         let mode = self.mode().name().to_owned();
         options.extend(["--permission-mode".to_owned(), mode]);
-        if self.running.is_some() && (prompt.is_empty() || source == Source::Left) {
+        let turn = self.running.as_ref();
+        let judged = self.judged().is_some();
+        if turn.is_some() && !judged && (prompt.is_empty() || source == Source::Left) {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
         // The job is named after the prompt given with the command, or else the conversation's last
         // one (agent-view-leaving-120x40.json, `named`; chunk-91ax2v50.js, `aUt`).
         let given = prompt.clone().filter(|_| source == Source::Slash);
+        // A prompt `/background` leaves behind names nothing (slash-background-hook-120x40.json).
+        let running = turn.filter(|_| !judged || source == Source::Left);
         let intent = given
-            .or_else(|| self.running.as_ref()?.prompt.as_ref().map(Draft::text))
+            .or_else(|| running?.prompt.as_ref().map(Draft::text))
             .or_else(|| self.chat.history().iter().rev().find_map(typed))
             .or_else(|| self.begun().then(|| UNNAMED.to_owned()));
         let reply = (self.chat.history().iter().rev()).find_map(replied);
@@ -245,6 +270,7 @@ impl Conversation {
         };
         match (answer, handoff.line) {
             (Ok(held), line) => {
+                self.turns.handed_over();
                 self.leave_work();
                 drop(held);
                 Some(match line {
@@ -352,7 +378,8 @@ impl Conversation {
         if self.running.is_none() {
             return;
         }
-        // An unconfirmed prompt is waited for: the copy takes it from the journal.
+        // An unconfirmed prompt is waited for: the copy takes it from the journal, unless its
+        // hooks were still at it.
         let deadline = Instant::now() + Duration::from_secs(5);
         while matches!(self.turns.interrupt(), Interrupted::Stopping) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
