@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, TurnHooks, TurnLog};
 use crate::application::chat::{Delta, Outgoing};
+use crate::application::pricing::Usd;
 use crate::application::retry::Interrupt;
 use crate::application::session::Recorder;
 use crate::application::tools::agent::observers::{Deliver, Observing, Pairing};
@@ -243,6 +244,18 @@ pub struct Launcher<E: Effects> {
     parent: Parent<E>,
     outgoing: Arc<Outgoing>,
     session: Arc<SessionState>,
+    budget: Option<Budget>,
+}
+
+/// The budget of a Turn, which its sub-agents spend from while their calls wait for them.
+#[derive(Clone)]
+pub(super) struct Budget {
+    pub(super) limit: Usd,
+    /// What stops the Turn.
+    pub(super) turn: Interrupt,
+    /// Whether a sub-agent reached it, or used something at a cost nobody knows, so that it
+    /// cannot hold: nothing more is asked for.
+    pub(super) over: Arc<AtomicBool>,
 }
 
 /// How a sub-agent's end reaches the main conversation's Actions: under their lock, once no Turn
@@ -265,20 +278,24 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             parent: Parent::Locked(Arc::downgrade(parent)),
             outgoing,
             session,
+            budget: None,
         }
     }
 
-    /// A launcher whose sub-agents' ends arrive on `arrival` ([`Actions::arrival`]).
+    /// A launcher whose sub-agents' ends arrive on `arrival` ([`Actions::arrival`]), in a Turn
+    /// with the `budget`.
     pub(super) fn arriving(
         arrival: Sender<Arrived>,
         arrived: fn(),
         outgoing: Arc<Outgoing>,
         session: Arc<SessionState>,
+        budget: Option<Budget>,
     ) -> Self {
         Self {
             parent: Parent::Arriving(arrival, arrived),
             outgoing,
             session,
+            budget,
         }
     }
 
@@ -289,6 +306,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             parent: Parent::Detached,
             outgoing,
             session,
+            budget: None,
         }
     }
 
@@ -347,6 +365,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let launching = Launching {
                 outgoing: self.outgoing.clone(),
                 hooks: hooks.clone(),
+                budget: self.budget.clone(),
             };
             let starting = Starting {
                 session: self.session.clone(),
@@ -372,6 +391,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let outgoing = self.outgoing.clone();
         let session = self.session.clone();
         let child = id.clone();
+        let awaited = (task.launched.as_ref()).and_then(|launched| launched.awaited.clone());
+        let budget = self.budget.clone();
         let worker = thread::spawn(move || {
             let id = child;
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
@@ -385,12 +406,22 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                         return Err(TurnError::Failed(why.clone()));
                     }
                     // A tool's helper request and a foreground Agent call run on this same
-                    // thread. Only the background agent's own requests have a watchdog, and
-                    // only they are what its progress summaries describe and what a
-                    // workflow counts its agent's blocks from.
+                    // thread. Only the background agent's own requests have a watchdog, once
+                    // no call waits for it, and only they are what its progress summaries
+                    // describe and what a workflow counts its agent's blocks from.
                     let own = agent.filter(|turn| turn.id == id);
-                    let timeout = stall.filter(|_| own.is_some());
                     let seeing_own = seen.as_ref().filter(|_| own.is_some());
+                    let waiting = awaited.as_ref().filter(|_| own.is_some());
+                    let watched_now = own.is_some() && waiting.is_none_or(|call| call.moved());
+                    let timeout = stall.filter(|_| watched_now);
+                    // While its call waits for it, it spends within the budget of the Turn.
+                    let budget = || {
+                        let waiting = awaited.as_ref().is_some_and(|call| !call.moved());
+                        budget.as_ref().filter(|_| waiting)
+                    };
+                    if let Some(budget) = budget().filter(|b| b.over.load(Ordering::SeqCst)) {
+                        return Err(TurnError::Invalid(super::exceeded(budget.limit)));
+                    }
                     let watch = summarizing
                         .as_ref()
                         .zip(own)
@@ -401,6 +432,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     // Told once for each request of the sub-agent's own, at the first thing
                     // its reply reports (chunk-dy1shxyf.js, `responded`).
                     let mut unanswered = warming.as_ref().filter(|_| own.is_some());
+                    let asking = awaited.as_ref().filter(|_| agent.is_some());
+                    if let Some(call) = asking {
+                        call.asking(true);
+                    }
                     let follow = |on: &mut dyn FnMut(&mut Following)| {
                         if let Some(follows) = follows.as_ref().filter(|_| own.is_some()) {
                             follows(on);
@@ -421,6 +456,16 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                                 (&replying, own, &streamed)
                             {
                                 replied(tokens(&part.usage));
+                            }
+                            if let (Streamed::FollowUp(_), Some(budget)) = (&streamed, budget()) {
+                                if super::metered(&outgoing, Some(budget.limit)) {
+                                    budget.turn.set();
+                                    cancel.stop();
+                                    return;
+                                }
+                            }
+                            if let Some(call) = waiting {
+                                call.part(&streamed);
                             }
                             if let (Some(seen), Streamed::Block(part)) = (seeing_own, &streamed) {
                                 let mut seen = lock(seen);
@@ -454,6 +499,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                             interrupt,
                         )
                     });
+                    if let Some(call) = asking.filter(|_| reply.is_ok()) {
+                        call.asking(false);
+                    }
                     if let Ok(reply) = &reply {
                         follow(&mut |count| count.replied(reply, Instant::now()));
                     }
@@ -468,14 +516,20 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     if let Some((watch, _)) = watch {
                         lock(watch).replied(&reply, Instant::now());
                     }
+                    let mut charged = Ok(None);
                     let replied = match &reply {
                         Ok(reply) => {
                             // The Session's running total counts each reply as it comes, as it
-                            // counts a Turn's, with no budget of a Turn to reach.
+                            // counts a Turn's. In the background there is no budget of a Turn to
+                            // reach.
                             let mut spending = spend(&session.spending);
-                            spending.limit = None;
-                            let _ =
+                            let within = budget();
+                            spending.limit = within.map(|budget| budget.limit);
+                            charged =
                                 spending.charge(outgoing.answering(), &reply.model, &reply.usage);
+                            if let (Err(_) | Ok(Some(_)), Some(budget)) = (&charged, within) {
+                                budget.over.store(true, Ordering::SeqCst);
+                            }
                             Some(&reply.usage)
                         }
                         Err(
@@ -490,8 +544,17 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     };
                     if let Some(replied) = replied {
                         usage = std::mem::take(&mut usage) + replied.clone();
+                        if let Some(call) = &awaited {
+                            call.spent(replied);
+                        }
                     }
-                    reply
+                    if let (Some(call), Ok(reply)) = (waiting, &reply) {
+                        call.reply(&reply.text, &reply.content);
+                    }
+                    match charged? {
+                        None => reply,
+                        Some(limit) => Err(TurnError::Invalid(super::exceeded(limit))),
+                    }
                 },
                 &mut |message, detail| match &mut transcript {
                     Some(kept) => kept.record(message, detail),
@@ -520,6 +583,13 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let mut end = end;
             if let Some(launched) = end.as_mut().and_then(|end| end.ended.launched.as_mut()) {
                 launched.usage = usage.clone();
+            }
+            // A call that waited for it to its end takes that up in its own Turn.
+            if let Some(call) = awaited {
+                let end = end.as_ref().filter(|_| !cancel.is_cancelled());
+                if call.done(end) {
+                    return;
+                }
             }
             // A stopped sub-agent ends with no notification, as when its stop removed it: also
             // when it was stopped while the main conversation's Turn held the Actions.
@@ -1088,10 +1158,12 @@ fn ask_client(
 }
 
 /// What print mode's sub-agents, started at their calls, run with: the `Outgoing` of the
-/// Provider, account and Model that answer the Turn that runs, and the hooks of its tool calls.
+/// Provider, account and Model that answer the Turn that runs, the hooks of its tool calls, and
+/// its budget.
 pub(super) struct Launching {
     pub(super) outgoing: Arc<Outgoing>,
     pub(super) hooks: Option<TurnHooks>,
+    pub(super) budget: Option<Budget>,
 }
 
 /// What starts background sub-agents at their calls ([`start`]): the Session, where their ends
@@ -1119,12 +1191,15 @@ pub(super) fn start<E: Effects + Send + 'static>(
     let Some(starting) = with.downcast_mut::<Starting<E>>() else {
         return;
     };
-    let (outgoing, hooks) = match &starting.launching {
-        Some(fixed) => (fixed.outgoing.clone(), fixed.hooks.clone()),
-        None => match &*lock(&starting.session.launching) {
-            Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
+    let (outgoing, hooks, budget) = {
+        let running = lock(&starting.session.launching);
+        match starting.launching.as_ref().or(running.as_ref()) {
+            Some(with) => {
+                let budget = with.budget.clone();
+                (with.outgoing.clone(), with.hooks.clone(), budget)
+            }
             None => return,
-        },
+        }
     };
     let session = starting.session.clone();
     let launcher = Launcher::arriving(
@@ -1132,6 +1207,7 @@ pub(super) fn start<E: Effects + Send + 'static>(
         starting.arrived,
         outgoing,
         session,
+        budget,
     );
     let effects = starting.nesting.effects.clone();
     while let Some((child, cancel)) = ChildRequest::next(parent, || effects()) {

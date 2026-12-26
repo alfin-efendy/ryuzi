@@ -456,6 +456,7 @@ macro_rules! strings {
             Entry::Agent {
                 managed: _,
                 row,
+                done: _,
                 result,
                 prompt,
                 label,

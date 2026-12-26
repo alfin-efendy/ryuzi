@@ -910,6 +910,12 @@ impl Records {
             self.moved(began);
             return;
         }
+        // The start of a sub-agent whose call waited for it was told as it started
+        // (fixtures/background/agent-switches-print.json, p-auto).
+        if began.launched.as_ref().is_some_and(agent::Launched::moved) {
+            self.moves(began);
+            return;
+        }
         self.tasks_changed(&began.running, process::now_ms());
         let task = &began.task.id;
         let mut record = json!({"type":"system","subtype":"task_started","task_id":task,
@@ -953,6 +959,14 @@ impl Records {
         record["is_backgrounded"] = json!(false);
         record["task_type"] = json!("local_bash");
         system(record, &self.session);
+        self.moves(began);
+    }
+
+    /// Writes the records of the move of a task whose start is told: the background tasks
+    /// running with it, then that it runs there.
+    fn moves(&self, began: &Background) {
+        let task = &began.task.id;
+        let run = self.run_id(task);
         self.tasks_changed(&began.running, process::now_ms());
         let record = json!({"type":"system","subtype":"task_updated","task_id":task,
             "run_id":run,"patch":{"is_backgrounded":true}});

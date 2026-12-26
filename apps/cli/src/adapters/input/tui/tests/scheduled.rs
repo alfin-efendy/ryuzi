@@ -6,7 +6,7 @@ use crate::application::tools::cron::Job;
 const PROMPT: &str = "Say the fire word.";
 
 /// A one-shot job of the Session due at `next`, in milliseconds since the Unix epoch.
-fn job(prompt: &str, next: f64) -> Job {
+pub(super) fn job(prompt: &str, next: f64) -> Job {
     Job {
         wake_up: None,
         id: "0123abcd".into(),
@@ -21,7 +21,7 @@ fn job(prompt: &str, next: f64) -> Job {
     }
 }
 
-fn plant(record: &ToolRecord, job: Job) {
+pub(super) fn plant(record: &ToolRecord, job: Job) {
     crate::application::tools::judged(&record.judgement).plant_job(job);
 }
 
@@ -1495,9 +1495,16 @@ fn a_due_job_keeps_its_row_under_a_classic_compaction() {
     }
 }
 
-/// A wake-up's row that a classic compaction moves is still the one a quiet tick folds.
+/// A wake-up's row that a compaction came before is still the one a quiet tick folds, also where the
+/// classic renderer moves it.
 #[test]
-fn a_quiet_tick_folds_the_one_before_it_after_a_classic_compaction() {
+fn a_quiet_tick_folds_the_one_before_it_after_a_compaction() {
+    for renderer in [Renderer::Classic, Renderer::Fullscreen] {
+        quiet_tick_after_a_compaction(renderer);
+    }
+}
+
+fn quiet_tick_after_a_compaction(renderer: Renderer) {
     let scratch = Scratch::new("scheduled-compact-tick");
     let project = scratch.0.join(".ryuzi");
     std::fs::create_dir_all(&project).unwrap();
@@ -1523,7 +1530,7 @@ fn a_quiet_tick_folds_the_one_before_it_after_a_classic_compaction() {
         vec![],
         true,
     );
-    shell.composer.set_renderer(Renderer::Classic);
+    shell.composer.set_renderer(renderer);
     shell.prompt("First.");
     shell.prompt("Second.");
     for prompt in ["x".repeat(400_000), "Check.".into()] {
@@ -1541,7 +1548,11 @@ fn a_quiet_tick_folds_the_one_before_it_after_a_classic_compaction() {
     );
     let screen = shell.screen();
     let replies = screen.iter().filter(|row| row.starts_with("● "));
-    assert_eq!(replies.collect::<Vec<_>>(), ["● Again."], "{screen:#?}");
+    let shown: &[&str] = match renderer {
+        Renderer::Classic => &["● Again."],
+        Renderer::Fullscreen => &["● One.", "● Two.", "● Again."],
+    };
+    assert_eq!(replies.collect::<Vec<_>>(), shown, "{screen:#?}");
 }
 
 /// Esc during the compaction that goes before a job's prompt ends that run: the interruption is

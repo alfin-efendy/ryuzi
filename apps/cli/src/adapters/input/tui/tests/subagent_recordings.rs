@@ -6,6 +6,7 @@ use crate::application::tools::{self, search};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
+mod agent_switches;
 mod shell_offer;
 mod teammates;
 mod wraps;
@@ -95,6 +96,8 @@ struct Setup {
     policy: Policy,
     switches: Switches,
     defaults: Defaults,
+    /// The time by which a call waits for its sub-agent under the automatic switch.
+    pace: Option<Arc<dyn Pace>>,
     /// The Providers beside the one the conversation goes to.
     others: Vec<Arc<Recording>>,
 }
@@ -111,7 +114,7 @@ fn agent_shell(boot: &mut Boot, provider: Recording, policy: Policy) -> (Shell<'
         switches,
         ..Setup::default()
     };
-    agent_shell_from(boot, provider, setup)
+    background_shell_from(boot, provider, setup)
 }
 
 /// [`agent_shell`] with agent teams on or off.
@@ -144,6 +147,9 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
     let mut actions = Actions::new(setup.policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     actions.enable_agents_with(&Default::default(), Vec::new(), None, setup.switches);
+    if let Some(pace) = setup.pace {
+        actions.pace_agent_moves(pace);
+    }
     actions.set_subagent_defaults(setup.defaults);
     let record = ToolRecord {
         provider: provider.shared(),
@@ -798,8 +804,14 @@ fn subagent_run() {
         let main = queue[1]["text"].as_str().unwrap();
         let turns = vec![queued(agent), text(child), text(main)];
         let mut boot = Boot::default();
-        let (mut shell, record) =
-            agent_shell(&mut boot, anthropic().turns(turns), Policy::default());
+        let setup = Setup {
+            switches: Switches {
+                fork: Fork::Off,
+                ..Switches::default()
+            },
+            ..Setup::default()
+        };
+        let (mut shell, record) = background_shell_from(&mut boot, anthropic().turns(turns), setup);
         let steps = &run["steps"];
         let steps_rx = shell.conversation.hold_steps();
         shell.enter(steps[3]["input"]["text"].as_str().unwrap());
@@ -826,12 +838,14 @@ fn subagent_run() {
         assert!(result(&requests[2], "toolu_sa_tr_1").contains(child));
         let screen = shell.screen();
         assert_eq!(screen[8], rows["8"]);
-        assert!(screen[9].ends_with(child));
-        assert_eq!(screen[11], steps[8]["rows"]["11"]);
+        // Its totals, and its report in the detailed transcript
+        // (agent-switches-120x40.json, disable-agent).
+        assert!(screen[9].starts_with("  ⎿ \u{a0}Done (") && !screen[9].contains("tool use"));
+        assert_eq!(screen[12], steps[8]["rows"]["11"]);
         shell.key(Key::CtrlO);
         let detailed = shell.screen();
         assert_eq!(detailed[8], rows["8"]);
-        assert_eq!(detailed[9], screen[9]);
+        assert!(detailed[9].ends_with(child));
         assert_eq!(detailed[11].trim(), agent["input"]["prompt"]);
         assert!(detailed[13].ends_with(&requests[1].model));
         shell.key(Key::CtrlO);
@@ -921,7 +935,7 @@ fn subagent_bash() {
         let rows = &steps[step]["rows"];
         assert_eq!(screen[6], rows["6"]);
         assert_eq!(screen[8], rows["8"]);
-        assert_eq!(screen[11], rows["17"]);
+        assert_eq!(screen[12], rows["17"]);
         if step == 7 {
             shell.key(Key::Enter);
         }
@@ -958,14 +972,14 @@ fn subagent_bash_prompt() {
     for row in [6, 8, 27, 28, 31] {
         assert_eq!(screen[row], rows[row.to_string()]);
     }
-    assert_eq!(screen[9], "  ⎿  Bash(mkdir probe-dir-4)");
+    assert_eq!(screen[9], "  ⎿ \u{a0}Bash(mkdir probe-dir-4)");
     assert!(record.ran().is_empty());
     assert_eq!(record.provider.requests().len(), 2);
     shell.key(Key::Enter);
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(record.ran(), ["mkdir probe-dir-4"]);
     assert!(record.rules().is_empty());
-    assert_eq!(shell.screen()[11], steps[1]["rows"]["17"]);
+    assert_eq!(shell.screen()[12], steps[1]["rows"]["17"]);
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 4);
     assert_eq!(requests[1].messages, [user("Run mkdir probe-dir-4.")]);
@@ -1020,7 +1034,7 @@ fn subagent_write_modes() {
         }
         shell.key(Key::Esc);
         shell.wait(|s| !s.conversation.busy());
-        assert_eq!(shell.screen()[11], fixture["outcomes"][mode]["17"]);
+        assert_eq!(shell.screen()[12], fixture["outcomes"][mode]["17"]);
         assert!(record.rules().is_empty());
         let requests = record.provider.requests();
         assert_eq!(requests.len(), 4);
@@ -1062,7 +1076,7 @@ fn subagent_escape() {
     drop(gate);
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(shell.screen()[8], steps[8]["rows"]["8"]);
-    assert!(shell.screen()[11].contains("Interrupted"));
+    assert!(shell.screen()[12].contains("Interrupted"));
     let next = steps[9]["input"]["text"].as_str().unwrap();
     shell.prompt(next);
     let screen = shell.screen();

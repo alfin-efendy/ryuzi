@@ -1182,8 +1182,7 @@ fn run<E: Effects>(
         request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
     };
     let mut launch = None;
-    let metered = options.budget.is_some()
-        && (outgoing.is_combo() || outgoing.recipient() != "opencode-free");
+    let metered = metered(&outgoing, options.budget);
     let mut fallback = options.fallback;
     let parts = send.clone();
     let mut delta = |delta| match delta {
@@ -1316,12 +1315,18 @@ fn run<E: Effects>(
                 || actions.starts_workflow_agents()
                 || actions.starts_teammates();
             let sub_hooks = hooks.as_ref().map(TurnHooks::for_sub_agents);
+            let over = Arc::new(AtomicBool::new(false));
             let launching = |outgoing: &Outgoing| {
                 if starts {
                     *lock(&session.launching) =
                         outgoing.launching().map(|outgoing| launcher::Launching {
                             outgoing: Arc::new(outgoing),
                             hooks: sub_hooks.clone(),
+                            budget: options.budget.map(|limit| launcher::Budget {
+                                limit,
+                                turn: ended.clone(),
+                                over: over.clone(),
+                            }),
                         });
                 }
             };
@@ -1348,8 +1353,9 @@ fn run<E: Effects>(
             let before_last = RefCell::new(Usage::default());
             let mut reached: Option<Reached> = None;
             let mut helper_error: Option<String> = None;
+            // What the sub-agents that calls waited for used on threads of their own.
+            let waited = RefCell::new(Usage::default());
             let reminders = outgoing.request.context.reminders.len();
-            let exceeded = |limit: Usd| format!("Error: Exceeded USD budget ({limit})");
             let limits = Limits {
                 max_turns: options.max_turns,
                 bounded,
@@ -1405,6 +1411,15 @@ fn run<E: Effects>(
                                 }
                             }
                             count_saved(&outgoing, counts, &ended);
+                            let used = waited.take();
+                            if used != Usage::default() {
+                                spent.isolated = std::mem::take(&mut spent.isolated) + used;
+                                let limit = options.budget;
+                                let limit = limit.filter(|limit| {
+                                    spending().total >= *limit || over.load(Ordering::SeqCst)
+                                });
+                                helper_error = helper_error.take().or(limit.map(exceeded));
+                            }
                             if let Some(error) = helper_error.take() {
                                 reached = partial.take().map(|mut reply| {
                                     reply.content.clear();
@@ -1755,6 +1770,14 @@ fn run<E: Effects>(
                         Step::Ended(ended) => Event::Ended(ended.clone()),
                         Step::Delegated(task) => Event::Delegated(task.clone()),
                         Step::Progress(progress) => Event::Progress(progress.clone()),
+                        Step::AgentPart(part) => Event::AgentPart(part.clone()),
+                        Step::AgentReply(text, content) => {
+                            Event::AgentReply(text.to_owned(), content.to_vec())
+                        }
+                        Step::AgentSpent(used) => {
+                            waited.replace_with(|before| std::mem::take(before) + used.clone());
+                            return;
+                        }
                         Step::TakePrompts(prompts) => {
                             let (reply, waiting) = mpsc::channel();
                             if steps.send(Event::TakePrompts(reply)).is_ok() {
@@ -1778,6 +1801,7 @@ fn run<E: Effects>(
                 &limits,
                 (&send, &hooks_stop),
             );
+            spent.isolated = std::mem::take(&mut spent.isolated) + waited.take();
             if let Some(prior) = prior.filter(|_| stop.is_cancelled() || stop.stopped()) {
                 for id in actions.monitor_ids() {
                     if !prior.contains(&id) {
@@ -1884,6 +1908,17 @@ fn run<E: Effects>(
 /// What a limit that the Turn reached keeps: the reply so far, the messages and denials the
 /// Turn added, and the end.
 type Reached = (Reply, Vec<Message>, Vec<ToolUse>, Ending);
+
+/// What a request answers that reached the Turn's budget `limit`.
+fn exceeded(limit: Usd) -> String {
+    format!("Error: Exceeded USD budget ({limit})")
+}
+
+/// Whether the requests on `outgoing` spend from a `budget`: an automatic follow-up of theirs,
+/// which reports no usage, is then refused.
+fn metered(outgoing: &Outgoing, budget: Option<Usd>) -> bool {
+    budget.is_some() && (outgoing.is_combo() || outgoing.recipient() != "opencode-free")
+}
 
 /// The Session's running total and the Turn's budget, behind their lock for one charge.
 fn spend(spending: &Mutex<Spending>) -> MutexGuard<'_, Spending> {
