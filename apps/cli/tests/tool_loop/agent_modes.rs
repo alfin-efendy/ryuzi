@@ -87,6 +87,16 @@ fn writes(workspace: &Path, kind: &str, route: &str) -> Vec<String> {
 
 /// A run with the definitions `types` and `args` after the other arguments, however it ends.
 fn started(args: &[&str], types: &Value, scripts: impl Fn(&Path) -> Vec<String>) -> ToolRun {
+    configured(json!({}), args, types, scripts)
+}
+
+/// The same with the user's settings `user`.
+fn configured(
+    user: Value,
+    args: &[&str],
+    types: &Value,
+    scripts: impl Fn(&Path) -> Vec<String>,
+) -> ToolRun {
     let argv = [&ARGS[..], args].concat();
     // The skills of the recording, which a type has only where its definition names them.
     let recording = recording();
@@ -97,7 +107,10 @@ fn started(args: &[&str], types: &Value, scripts: impl Fn(&Path) -> Vec<String>)
     });
     let types = ("ws/agents.json".to_owned(), types.to_string().into_bytes());
     let setup = Setup {
-        settings: vec![("local", recording["skills"]["localSettings"].to_string())],
+        settings: vec![
+            ("local", recording["skills"]["localSettings"].to_string()),
+            ("user", user.to_string()),
+        ],
         contents: skills.chain([types]).collect(),
         folders: vec!["root/outside"],
         ..Setup::default()
@@ -317,6 +330,35 @@ fn a_mode_or_skills_the_schema_does_not_take_end_the_launch() {
             Some(write) => assert_writes(&run, "reviewer", std::slice::from_ref(write)),
             None => assert!(run.requests.is_empty() && run.stdout().is_empty(), "{name}"),
         }
+    }
+}
+
+/// A hook of the Session is told the mode a sub-agent's call is judged in, not the Session's own.
+#[test]
+fn a_hook_is_told_the_mode_a_definition_names() {
+    let hook = json!([{"matcher": "Write", "hooks": [
+        {"type": "command", "command": "cat >> hook.jsonl"}
+    ]}]);
+    let user = json!({"hooks": {"PreToolUse": hook}});
+    for (session, recorded) in recording()["hookModes"]["told"].as_object().unwrap() {
+        let kinds = || recorded.as_object().unwrap().keys().map(String::as_str);
+        let args = ["--permission-mode", session];
+        let run = configured(user.clone(), &args, &types(kinds()), |workspace| {
+            let each = kinds().flat_map(|kind| {
+                let mut writes = writes(workspace, kind, "");
+                writes.remove(1);
+                [vec![delegate(kind)], writes].concat()
+            });
+            each.chain([text_script("msg_main", "MAIN_DONE")]).collect()
+        });
+        let told = std::fs::read_to_string(run.dirs.workspace.join("hook.jsonl")).unwrap();
+        let told = told.lines().map(|line| {
+            let input: Value = serde_json::from_str(line).unwrap();
+            let id = input["tool_use_id"].as_str().unwrap();
+            let kind = id.strip_suffix("_in").unwrap().to_owned();
+            (kind, input["permission_mode"].clone())
+        });
+        assert_eq!(Value::Object(told.collect()), *recorded, "{session}");
     }
 }
 
