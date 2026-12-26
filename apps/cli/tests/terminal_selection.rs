@@ -20,7 +20,7 @@ mod mouse;
 #[path = "common/prompt_clicks.rs"]
 mod prompt_clicks;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 
 use common::json::Json;
@@ -30,6 +30,7 @@ use common::shell::{
     raw, row, sleep, substitute, text, wait_for, wait_for_inverse, wait_for_not_inverse,
     wait_for_rows, wait_gone, Capture, Probe, Step, CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
+use common::waits::{cell_waits, cells, inverse, plain, push_waited, push_waits, Wait};
 
 const FIXTURE: &str = "terminal/mouse-selection-120x40.json";
 /// The rows above the notice row: the transcript's at 120x40.
@@ -669,9 +670,6 @@ struct Posted {
     drawn: Option<String>,
 }
 
-/// A wait, still to be given its step label.
-type Wait = Box<dyn Fn(&str) -> Step>;
-
 /// What a recorded snapshot shows of what an input can change.
 #[derive(Default)]
 struct Shown {
@@ -696,31 +694,6 @@ impl Shown {
     }
 }
 
-/// The cells of inverse runs given as (row, first column, column after the last).
-fn cells(runs: &[(usize, usize, usize)]) -> BTreeSet<(usize, usize)> {
-    runs.iter()
-        .flat_map(|&(row, from, to)| (from..to).map(move |column| (row, column)))
-        .collect()
-}
-
-fn inverse((row, column): (usize, usize)) -> Wait {
-    Box::new(move |label| wait_for_inverse(label, row, column))
-}
-
-fn plain((row, column): (usize, usize)) -> Wait {
-    Box::new(move |label| wait_for_not_inverse(label, row, column))
-}
-
-/// The waits for the far cell of what appears in inverse video and of what disappears, from the
-/// recorded runs `before` an input to those `after` it.
-fn cell_waits(before: &[(usize, usize, usize)], after: &[(usize, usize, usize)]) -> Vec<Wait> {
-    let (was, is) = (cells(before), cells(after));
-    let mut waits: Vec<Wait> = Vec::new();
-    waits.extend(is.difference(&was).last().map(|&cell| inverse(cell)));
-    waits.extend(was.difference(&is).last().map(|&cell| plain(cell)));
-    waits
-}
-
 /// The wait for a text the recording shows after an input and not before it (`has`), or the
 /// other way round (`had`).
 fn text_wait(text: &str, had: bool, has: bool) -> Option<Wait> {
@@ -736,30 +709,6 @@ fn text_wait(text: &str, had: bool, has: bool) -> Option<Wait> {
 fn notice_wait(notice: &str) -> Wait {
     let rows = [(NOTICE_ROW, ending_at(notice, 118))];
     Box::new(move |label| wait_for_rows(label, &rows, 40))
-}
-
-/// Adds `action`, a step labelled `label`, its snapshot taken once `waits` have seen what it
-/// changes; with none, once the screen is quiet. Returns the label of the input's write.
-fn push_waited(steps: &mut Vec<Step>, label: &str, action: Step, waits: Vec<Wait>) -> String {
-    if waits.is_empty() {
-        steps.push(action);
-        return label.to_owned();
-    }
-    steps.push(acting(action));
-    push_waits(steps, label, waits);
-    format!("{label} input")
-}
-
-/// Adds `waits`, the last under `label`: its snapshot is taken once every one has passed.
-fn push_waits(steps: &mut Vec<Step>, label: &str, waits: Vec<Wait>) {
-    let last = waits.len() - 1;
-    for (n, wait) in waits.iter().enumerate() {
-        steps.push(if n == last {
-            wait(label)
-        } else {
-            quick(wait(&format!("{label} {n}")))
-        });
-    }
 }
 
 /// The waits for what the recording says the input of `label` changes from the snapshot before
@@ -898,27 +847,30 @@ fn replay(name: &str) {
         selected = !recorded_selection(step).is_empty();
     }
     steps.extend(exit_by_ctrl_c_twice());
-    // A starved shell takes a notice away late, by any time, but not every notice of every launch.
-    // A notice that stays longer than recorded is late each time.
-    let mut shortest: BTreeMap<i64, i64> = BTreeMap::new();
-    let late = |shortest: &BTreeMap<i64, i64>| shortest.iter().any(|(lasts, ms)| *ms > lasts + 600);
+    // A starved shell takes a notice away late, by any time, but not the same notice in every
+    // launch. A notice that stays longer than recorded is late each time.
+    let mut shortest = vec![i64::MAX; gone.len()];
+    let late = |shortest: &[i64]| -> Vec<String> {
+        (gone.iter().zip(shortest))
+            .filter(|(gone, ms)| **ms > gone.lasts + 600)
+            .map(|(gone, ms)| format!("{}: {ms} ms, recorded {} ms", gone.label, gone.lasts))
+            .collect()
+    };
     let mut launches = 0;
     let (capture, writes) = loop {
         launches += 1;
         let (capture, writes) = launch(&reply, &steps, Some(case));
-        for gone in &gone {
-            let shown = gone.shown(&capture, name);
-            let least = shortest.entry(gone.lasts).or_insert(shown);
-            *least = shown.min(*least);
+        for (least, gone) in shortest.iter_mut().zip(&gone) {
+            *least = gone.shown(&capture, name).min(*least);
         }
-        if launches == 3 || !late(&shortest) {
+        if launches == 3 || late(&shortest).is_empty() {
             break (capture, writes);
         }
     };
+    let late = late(&shortest);
     assert!(
-        !late(&shortest),
-        "{name}: the shortest time a notice showed in {launches} launches, by the recorded one, \
-         in ms: {shortest:?}"
+        late.is_empty(),
+        "{name}: the shortest time a notice showed in {launches} launches: {late:?}"
     );
 
     assert_reply_rows(&capture, case, tall);

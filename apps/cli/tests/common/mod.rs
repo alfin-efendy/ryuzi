@@ -11,6 +11,8 @@ pub mod plugin;
 pub mod shell;
 pub mod tools;
 #[cfg(windows)]
+pub mod waits;
+#[cfg(windows)]
 pub mod worktree;
 
 use std::env;

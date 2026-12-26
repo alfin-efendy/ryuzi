@@ -192,7 +192,7 @@ struct Runner {
 const AFTER_EXIT_QUIET_MS: u64 = 50;
 
 /// The step actions, as `timing.jsonl` names a step's kind.
-const ACTIONS: [&str; 15] = [
+const ACTIONS: [&str; 16] = [
     "keys",
     "text",
     "paste",
@@ -203,6 +203,7 @@ const ACTIONS: [&str; 15] = [
     "waitFor",
     "waitForInverse",
     "waitForNotInverse",
+    "waitForBackground",
     "waitForGone",
     "waitExit",
     "terminate",
@@ -537,6 +538,18 @@ impl Runner {
                     .get(row)
                     .and_then(|line| line.cells.get(column))
                     .is_some_and(|cell| cell.attrs.inverse)
+            })?;
+            outcome.insert("matched".into(), json!(found));
+        } else if let Some(cell) = step.get("waitForBackground") {
+            let (row, column, colour): (usize, usize, String) =
+                serde_json::from_value(cell.clone())
+                    .map_err(|_| "waitForBackground needs [row, column, colour]")?;
+            let found = self.wait_until(timeout, |r| {
+                r.screen
+                    .visible()
+                    .get(row)
+                    .and_then(|line| line.cells.get(column))
+                    .is_some_and(|cell| cell.attrs.bg.describe() == colour)
             })?;
             outcome.insert("matched".into(), json!(found));
         } else if let Some(gone) = str_field(step, "waitForGone") {
@@ -988,18 +1001,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Runs PowerShell, which draws an `X` in inverse video at the top left, redraws it plain
-    /// 1.5 s later and then waits, with `steps` after its first output, and returns the steps'
-    /// records.
+    /// Runs PowerShell, which draws an `X` in inverse video at the top left and redraws it plain
+    /// 1.5 s later ([`redrawn_cell`]).
     fn inverse_cell_then_plain(name: &str, steps: serde_json::Value) -> Vec<serde_json::Value> {
+        redrawn_cell(name, ["7", "0"], steps)
+    }
+
+    /// Runs PowerShell, which draws an `X` at the top left with the first of the two `styles`,
+    /// redraws it with the second 1.5 s later and then waits, with `steps` after its first output,
+    /// and returns the steps' records.
+    fn redrawn_cell(
+        name: &str,
+        [first, second]: [&str; 2],
+        steps: serde_json::Value,
+    ) -> Vec<serde_json::Value> {
         let dir =
             std::env::temp_dir().join(format!("conpty-capture-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let powershell = format!(r"{system_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
-        let script = "$e=[char]27;[Console]::Write($e+'[7mX');Start-Sleep -Milliseconds 1500;\
-                      [Console]::Write($e+'[1;1H'+$e+'[0mX');Start-Sleep 10";
+        let script = format!(
+            "$e=[char]27;[Console]::Write($e+'[{first}mX');Start-Sleep -Milliseconds 1500;\
+             [Console]::Write($e+'[1;1H'+$e+'[{second}mX');Start-Sleep 10"
+        );
         let scenario = serde_json::json!({
             "executable": powershell,
             "args": ["-NoProfile", "-NoLogo", "-Command", script],
@@ -1036,6 +1061,28 @@ mod tests {
             records[1]["screen"]["rows"][0].as_str().unwrap().trim(),
             "X"
         );
+    }
+
+    #[test]
+    fn wait_for_background_waits_until_the_cell_has_the_colour() {
+        let records = redrawn_cell(
+            "background",
+            ["0", "48;2;55;55;55"],
+            serde_json::json!([
+                { "label": "drawn", "waitFor": "X", "timeoutMs": 20000, "required": true, "settle": false },
+                { "label": "default", "waitForBackground": [0, 0, ""], "timeoutMs": 300, "settle": false },
+                { "label": "marked", "waitForBackground": [0, 0, "#373737"], "timeoutMs": 20000, "required": true },
+                { "label": "beside", "waitForBackground": [0, 1, "#373737"], "timeoutMs": 300 }
+            ]),
+        );
+        let matched: Vec<&serde_json::Value> = records
+            .iter()
+            .map(|record| &record["outcome"]["matched"])
+            .collect();
+        assert_eq!(matched[..4], [true, true, true, false]);
+        // The redraw comes 1.5 s after the first draw, so the wait did not match at once.
+        let (drawn, marked) = (&records[0]["atMs"], &records[2]["atMs"]);
+        assert!(marked.as_u64().unwrap() - drawn.as_u64().unwrap() >= 1000);
     }
 
     #[test]

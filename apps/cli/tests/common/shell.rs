@@ -95,6 +95,16 @@ pub fn wait_for_not_inverse(label: &str, row: usize, column: usize) -> Step {
     ))
 }
 
+/// Waits until a cell's background is `colour` as the styles write it (`#373737`), or the default
+/// one when that is empty, then lets the output settle: a mark that changes no text.
+pub fn wait_for_background(label: &str, row: usize, column: usize, colour: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitForBackground": [{row}, {column}, {}], "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        quote(colour)
+    ))
+}
+
 /// Observe the cursor through the multi-click window before sending another
 /// independent click in a neighbouring cell (chunk-jejvrp4j.js GJt).
 pub fn wait_for_single_click(label: &str, row: usize, column: usize) -> Step {
