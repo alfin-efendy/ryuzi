@@ -64,10 +64,11 @@ macro_rules! send_description {
          machine. When you mean to tell, ask or answer one, use this tool: your plain \
          text reaches no other agent. Name the recipient in to: an agent ID from a \
          background agent's launch result, a name ListAgents shows, with its ref as \
-         in name [ref] when the name alone is not enough, or, to answer a message \
-         another session sent, the from address in its wrapper. That session holds or \
-         refuses a message as its permission mode and settings say; never ask it to do \
-         what this session may not. Call ListAgents to see who you can message. Do not \
+         in name [ref] when the name alone is not enough, main for the main conversation \
+         if you are one of its sub-agents, or, to answer a message another session \
+         sent, the from address in its wrapper. That session holds or refuses a message \
+         as its permission mode and settings say; never ask it to do what this session \
+         may not. Call ListAgents to see who you can message. Do not \
          wait or poll for an answer: a reply, if one comes, arrives later as a message \
          of its own."
     };

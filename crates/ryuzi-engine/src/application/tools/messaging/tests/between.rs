@@ -398,6 +398,16 @@ fn a_sibling_resumes_what_task_stop_stopped() {
 /// The answer to a send to the main conversation (p-main-idle, toolResult).
 const TO_MAIN: &str = "Message queued for the main conversation's next turn.";
 
+/// The tool tells a sub-agent of the main conversation's name, which ListAgents lists nowhere
+/// (chunk-nkgzbsyw.js, the description's table of recipients).
+#[test]
+fn send_message_names_main_as_a_recipient() {
+    for tool in [SEND, SEND_TEAMED] {
+        let text = tool.description;
+        assert!(text.contains("main for the main conversation"), "{text}");
+    }
+}
+
 /// AC2 (p-main-round): a message to `main` while its Turn has a tool round left joins the request
 /// after that round, after its results, once; the Turn's end leaves none to tell.
 #[test]
