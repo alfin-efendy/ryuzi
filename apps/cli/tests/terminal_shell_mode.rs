@@ -191,7 +191,7 @@ impl Launch {
         env: &[(&'static str, String)],
         steps: impl FnOnce(&Probe, &str) -> Vec<Step>,
     ) -> Launch {
-        let probe = Probe::new();
+        let probe = Probe::with_short_home();
         let ws = probe.dir("ws");
         probe.seed_profile(&[&ws]);
         if let Some(settings) = settings {
@@ -843,13 +843,11 @@ fn ctrl_b_moves_a_command_to_the_background() {
     });
     let replace = with_python(&py);
     check_running(run.screen("running"), &steps[1], &replace);
-    // The existing exit dialog has one fewer choice (terminal_shell), so the
-    // description is one row lower than the recording's row 33.
     let description = steps[3]["rows"]["33"]
         .str()
         .replace("{pythonPrefix}", &py[..49]);
-    assert_eq!(row(run.screen("dialog"), 34), description);
-    assert_eq!(row(run.screen("ended"), 34), description);
+    assert_eq!(row(run.screen("dialog"), 33), description);
+    assert_eq!(row(run.screen("ended"), 33), description);
     assert_eq!(row(run.screen("dialog"), 27), "");
     assert_eq!(
         row(run.screen("ended"), 39),
@@ -872,7 +870,13 @@ fn ctrl_b_moves_a_command_to_the_background() {
         row(run.screen("moved"), 39),
         "  ⏸ manual mode on · 1 shell · ↓ to manage"
     );
-    check_step(run.screen("ended"), &steps[4], &replace, "ended");
+    // They stand a row higher where the output file's path takes one row, not two.
+    let ended = run.screen("ended");
+    let first = (0..40).find(|at| row(ended, *at).starts_with("● Background command"));
+    for at in [11, 12, 14] {
+        let want = replace(steps[4]["rows"][at.to_string().as_str()].str());
+        assert_eq!(row(ended, first.unwrap() + at - 11), want);
+    }
     let requests = run.requests();
     assert_eq!(requests.len(), 1);
     let blocks = shell_blocks(&requests[0]["messages"][0]);

@@ -6,6 +6,7 @@ use super::super::theme::THEMES;
 use super::option_clicks::{click, click_text, row_of, SCREEN};
 use super::*;
 use crate::domain::permission::Launch;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Publishes the frame of the open dialog at `shown`.
 pub(super) fn publish(shell: &mut Shell, shown: Instant) {
@@ -541,8 +542,13 @@ fn a_click_on_a_destination_saves_as_enter_on_it_does() {
     );
 }
 
-/// The exit dialog over one background command.
+/// The exit dialog over one background command, in a Session that nothing keeps.
 fn leaving(boot: &mut Boot) -> Shell<'_> {
+    leaving_from(boot, None)
+}
+
+/// The exit dialog over one background command, in a Session `journal` keeps.
+fn leaving_from<'a>(boot: &'a mut Boot, journal: Option<&Path>) -> Shell<'a> {
     let call = tool_call(
         "bg",
         "Bash",
@@ -550,7 +556,15 @@ fn leaving(boot: &mut Boot) -> Shell<'_> {
             "run_in_background": true}),
     );
     let turns = vec![vec![call], text("Started.")];
-    let (mut shell, _) = tool_shell(boot, turns, allow_bash(), None);
+    let (mut shell, _) = match journal {
+        Some(journal) => journal_shell(boot, turns, allow_bash(), None, journal),
+        None => tool_shell(boot, turns, allow_bash(), None),
+    };
+    // Answers when nothing looks any more.
+    shell.conversation.service = |_, _| {
+        thread::sleep(Duration::from_secs(1));
+        Err("no service in a test".into())
+    };
     shell.prompt("Go.");
     shell.key(Key::CtrlC);
     shell.key(Key::CtrlC);
@@ -567,6 +581,22 @@ fn a_click_on_an_exit_choice_answers_as_enter_on_it_does() {
     compare(
         &["1. Exit and stop tasks", "2. Stay"],
         leaving,
+        |shell, effects| (state(shell, effects), effects.contains(&Effect::Exit)),
+    );
+    // Two tests run this at once.
+    static RUN: AtomicUsize = AtomicUsize::new(0);
+    let run = || RUN.fetch_add(1, Ordering::SeqCst);
+    let scratch = Scratch::new(&format!("click-exit-choices-{}", run()));
+    compare(
+        &[
+            "1. Exit and stop tasks",
+            "2. Move to background and exit",
+            "3. Stay",
+        ],
+        |boot| {
+            let journal = scratch.0.join(format!("session-{}.jsonl", run()));
+            leaving_from(boot, Some(&journal))
+        },
         |shell, effects| (state(shell, effects), effects.contains(&Effect::Exit)),
     );
 }

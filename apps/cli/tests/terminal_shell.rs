@@ -19,7 +19,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, composer_header, fixture_rows,
-    forward, header_row, inverse_cells, keys, keys_apart, quick, row, sleep, substitute, text,
+    forward, header_row, inverse_cells, keys, keys_apart, quick, raw, row, sleep, substitute, text,
     tree, wait_exit, wait_for, wait_for_within, wait_gone, Probe, Step, COMMAND, DUMMY_KEY,
     PRODUCT, TEMPORARY, VERSION,
 };
@@ -1667,7 +1667,9 @@ fn two_launches_granting_trust_at_once_keep_both_records() {
             keys_apart("accept", &["Down", "Enter"], 50),
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
             sleep("stay", stay),
-            keys_apart("ctrl-c", &["Ctrl+C", "Ctrl+C"], 100),
+            // One write: the exit window runs from the shell's reading of the first press to its
+            // reading of the second, which two writes do not bound on a busy machine.
+            raw("ctrl-c", "\x03\x03"),
             wait_exit("exit"),
         ]
     };
@@ -3251,15 +3253,12 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
     assert_eq!(row(capture.screen("draft"), 37), "❯\u{a0}still here");
     for label in ["dialog", "again-dialog"] {
         let screen = capture.screen(label);
-        // One fewer option than bash-process-control-120x40.json. This second
-        // command was moved with Ctrl+B and has its own description.
+        // This second command was moved with Ctrl+B and has its own description.
         for (index, template) in fixture_rows(&steps[9]["rows"], SIZE.0, "") {
             match index {
-                27 | 36 => continue,
-                33 => assert_eq!(row(screen, 34), "  shell · Wait for exit"),
-                37 => assert_eq!(row(screen, 37), template.replace("3.", "2.")),
-                39 => assert_eq!(row(screen, 39), template),
-                _ => assert_eq!(row(screen, index + 1), template),
+                27 => continue,
+                33 => assert_eq!(row(screen, 33), "  shell · Wait for exit"),
+                _ => assert_eq!(row(screen, index), template),
             }
         }
     }

@@ -1,3 +1,4 @@
+use super::super::background_exit::Asked;
 use super::*;
 
 impl Conversation {
@@ -24,7 +25,17 @@ impl Conversation {
             Some(Panel::Background(_)) => self.background_key(key, transcript),
             Some(Panel::BackgroundExit(dialog)) => {
                 if dialog.key(key) {
+                    let (asked, typed) = (dialog.asked, dialog.typed.take());
                     self.panel = None;
+                    if let Some(line) = typed {
+                        // The classic renderer has drawn the line above the question.
+                        let drawn = &mut Vec::new();
+                        let transcript = match asked {
+                            Asked::Classic => drawn,
+                            _ => transcript,
+                        };
+                        self.keep_command(&line, "exit", "", hand_over::NO_CONTENT, transcript);
+                    }
                 }
             }
             Some(Panel::WorktreeExit(dialog)) => {

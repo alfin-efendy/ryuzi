@@ -16,7 +16,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -26,7 +26,7 @@ use serde_json::Value;
 use super::bash::{utf16_len, utf16_prefix};
 use super::mcp::{Answer, CallResult, ServerTask, Tasks};
 use super::monitor::escape;
-use super::{Actions, Background, Cancel, Effects, Notification, RunningShell, Task, Told};
+use super::{board, Actions, Background, Cancel, Effects, Notification, RunningShell, Task, Told};
 use crate::domain::retry::js_integer;
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::reminder;
@@ -261,6 +261,7 @@ pub struct McpTask {
     remote: Option<ServerTask>,
     /// The shell moved it, whose end tells its servers nothing.
     kept: bool,
+    _posted: Option<Arc<board::Posted>>,
 }
 
 impl McpTask {
@@ -586,6 +587,7 @@ pub(super) fn task(
         cancel,
         remote: None,
         kept: false,
+        _posted: None,
     }
 }
 
@@ -793,6 +795,8 @@ impl<E: Effects> Actions<E> {
         };
         task.remote = remote;
         task.kept = self.judged().entrypoint() == Entrypoint::Shell;
+        let posted = (self.board).post(board::Kind::Call, &task.description(), task.started);
+        task._posted = Some(posted);
         self.mcp_tasks.register(task);
         text
     }

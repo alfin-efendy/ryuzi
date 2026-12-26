@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::Terminal;
 
+use super::background_exit::Asked;
 use super::boot::{count_offer, Boot};
 use super::building::{shown_folder, Housekeeping};
 use super::cancellation::{Action, Cancellation, Dismiss};
@@ -451,7 +452,9 @@ impl Shell<'_> {
             return Vec::new();
         }
         let panel = self.export.is_some() || self.conversation.panel_open();
-        if input == Input::Key(Key::CtrlC) && self.conversation.powerup_open() {
+        if input == Input::Key(Key::CtrlC)
+            && (self.conversation.powerup_open() || self.conversation.moves_out())
+        {
             return Vec::new();
         }
         if input == Input::Key(Key::CtrlC)
@@ -478,7 +481,7 @@ impl Shell<'_> {
             // (fixtures/background/second-interrupt-120x40.json).
             let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
             if self.composer.interrupt(read, modal) {
-                if self.conversation.ask_background_exit() {
+                if self.ask_exit(None) {
                     return Vec::new();
                 }
                 return vec![Effect::Exit];
@@ -619,6 +622,10 @@ impl Shell<'_> {
                     .finish_model_pick(&mut self.transcript, &mut self.composer);
                 if self.conversation.exit_confirmed() {
                     return vec![Effect::Exit];
+                }
+                if self.conversation.move_chosen() {
+                    self.conversation.move_out(&self.session, &self.workspace);
+                    return Vec::new();
                 }
                 match self.conversation.offer_answer.take() {
                     Some(fullscreen_offer::Answer::Try) => return vec![Effect::TryFullscreen],
@@ -762,7 +769,7 @@ impl Shell<'_> {
                 self.conversation.command_at(self.queue.len());
             }
             match effect {
-                Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
+                Effect::Exit if ctrl_c && self.ask_exit(None) => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
@@ -1128,12 +1135,13 @@ impl Shell<'_> {
         Ran::Key(match action {
             // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
             // with a draft waiting, the Turn keeps its prompt and shows its interruption row
-            // (fixtures/terminal/ctrlc-during-turn-120x40.json). Otherwise, also while a
-            // stopped Turn still winds down
-            // (fixtures/background/second-interrupt-120x40.json), and as the second press after
-            // one that armed the exit (a dialog's), the double press.
+            // (fixtures/terminal/ctrlc-during-turn-120x40.json). A compaction and a command of
+            // shell mode are stopped alike (fixtures/background/exit-dialog-kinds-120x40.json,
+            // compacting and shell-mode-ctrlc). Otherwise, also while a stopped Turn still winds
+            // down (fixtures/background/second-interrupt-120x40.json), and as the second press
+            // after one that armed the exit (a dialog's), the double press.
             "app:interrupt"
-                if self.conversation.turn_running()
+                if self.conversation.busy()
                     && !self.conversation.stopping()
                     && self.export.is_none()
                     && !self.conversation.modal()
@@ -1564,13 +1572,19 @@ impl Shell<'_> {
     /// Runs `/background`, typed as `line` with `prompt`.
     fn background(&mut self, line: String, prompt: &str) {
         self.begin_submission();
-        self.conversation.background(
+        let notice = self.conversation.background(
             line,
             prompt,
             &self.session,
             &self.workspace,
             &mut self.transcript,
         );
+        if let Some(notice) = notice {
+            // Recorded up for more than 6.5 s, and gone by the Turn's end 8.4 s after the command.
+            let period = std::time::Duration::from_secs(8);
+            self.composer
+                .post_key_notice(notice, Instant::now(), period);
+        }
     }
 
     /// Runs `command`, typed in shell mode, sending its output to the Model at once unless
@@ -2345,15 +2359,57 @@ impl Shell<'_> {
         }
     }
 
-    /// The ending when the person leaves, `typed` being the line of the command that said so. The
-    /// Session's worktree goes with it, or stays: there is no ending while the shell asks which
-    /// (fixtures/background/worktree-shell-120x40.json). A background Session leaves its worktree
-    /// to its job.
+    /// Asks about the work that ends with the shell, `typed` being the line of the command that
+    /// ends it. Whether there is any to ask about.
+    fn ask_exit(&mut self, typed: Option<String>) -> bool {
+        let by_command = typed.is_some();
+        // Typed while something runs, the command leaves no line
+        // (exit-dialog-kinds-120x40.json, busy-slash-stay, compacting and classic-busy).
+        let line = typed.filter(|_| !self.conversation.busy());
+        let (asked, printed) = match (self.composer.classic, by_command) {
+            // The classic renderer prints the command above the question.
+            (true, _) => (Asked::Classic, line.clone()),
+            (_, true) => (Asked::ByCommand, None),
+            (_, false) => (Asked::ByKey, None),
+        };
+        let asks = self.conversation.ask_background_exit(asked, line);
+        let result = Vec::new();
+        let printed = printed.map(|line| Entry::Submitted { line, result });
+        self.transcript.extend(printed.filter(|_| asks));
+        asks
+    }
+
+    /// The ending once the service answered a handoff: under the block of the Session it holds or
+    /// as the agent view, or with the reason under the resume hint where the person had chosen to
+    /// exit (fixtures/background/exit-dialog-kinds-120x40.json, fail-daemon).
+    pub(super) fn handed_off(&self, answer: HandedOff, columns: usize) -> Ending {
+        match answer {
+            HandedOff::Block(block) => Ending {
+                block: Some(block),
+                ..quit(0)
+            },
+            HandedOff::View(short) => Ending {
+                agents: Some(short),
+                ..quit(0)
+            },
+            HandedOff::Failed(reason) => {
+                let mut ending = self.exit(columns);
+                ending.message.push(reason);
+                ending
+            }
+        }
+    }
+
+    /// The ending when the person leaves, `typed` being the line of the command that said so.
+    /// There is none while the shell asks about the work that ends with it, or what becomes of
+    /// the Session's worktree (fixtures/background/worktree-shell-120x40.json). A background
+    /// Session leaves its worktree to its job.
     pub(super) fn leave(&mut self, typed: Option<String>, columns: usize) -> Option<Ending> {
         let ending = self.exit(columns);
         let worktree = self.conversation.worktree();
         let Some(session) = worktree.filter(|_| !self.conversation.hosted) else {
-            return Some(ending);
+            let asks = !self.conversation.hosted && self.ask_exit(typed);
+            return (!asks).then_some(ending);
         };
         let parting = if self.conversation.worktree_exit_open() {
             // Ctrl+C twice at the question ends the shell without an answer: the worktree stays
@@ -2944,17 +3000,8 @@ impl Shell<'_> {
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
-            // The service holds the handed-over Session: the shell ends.
-            if let Some(handed) = self.departed(Instant::now()) {
-                let (block, agents) = match handed {
-                    HandedOff::Block(block) => (Some(block), None),
-                    HandedOff::View(short) => (None, Some(short)),
-                };
-                return Ok(Ending {
-                    block,
-                    agents,
-                    ..quit(0)
-                });
+            if let Some(answer) = self.departed(Instant::now()) {
+                return Ok(self.handed_off(answer, drawing.size()?.0));
             }
         }
     }

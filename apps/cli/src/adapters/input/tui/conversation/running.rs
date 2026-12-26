@@ -1812,8 +1812,9 @@ impl Call {
     }
 
     /// The call by itself while it runs or waits, as the detailed transcript will show it, a
-    /// command with its state, and the `time` it has run, in place of its result; `waiting`, another call runs before it. None
-    /// for a call the transcript shows no more of there. A `preview` cuts a long command.
+    /// command with its state, and the `time` it has run, in place of its result; `waiting`, another
+    /// call runs before it. None for a call the transcript shows no more of there. A `preview` cuts
+    /// a long command.
     pub(super) fn opened_rows(
         &self,
         now: Instant,

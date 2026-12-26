@@ -1,3 +1,4 @@
+use super::super::background_exit::{self, Choice, Kind, Work};
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, worktree_exit, Input};
@@ -64,8 +65,45 @@ impl Conversation {
         }
     }
 
-    pub(in super::super) fn ask_background_exit(&mut self) -> bool {
-        if self.turn_running() || self.modal() {
+    /// The work that ends with the shell, as the question at exit lists it
+    /// (exit-dialog-kinds-120x40.json): what runs in the background, not what a call of the
+    /// running Turn waits for (agent-front, call-keys).
+    pub(super) fn ending_work(&self) -> Vec<Work> {
+        let posted = self.board.tasks();
+        let posted = posted.iter().map(|task| {
+            let kind = match task.kind {
+                tools::board::Kind::Command => Kind::Shell,
+                tools::board::Kind::Monitor => Kind::Monitor,
+                tools::board::Kind::Call => Kind::Call,
+            };
+            (task.started, Work::task(kind, &task.description))
+        });
+        let agents = (self.agents.active.iter())
+            .filter(|agent| !self.agents.awaited.contains(&agent.task.id))
+            .map(|agent| &agent.shell)
+            .map(|agent| (agent.started, Work::task(Kind::Agent, &agent.description)));
+        // A teammate that waits for mail does no work.
+        let mates = self.agents.mates.team.members();
+        let mates = (mates.iter().filter(|mate| !mate.idle))
+            .map(|mate| (mate.started, Work::task(Kind::Teammate, &mate.description)));
+        let runs = self.workflows.running();
+        let runs = runs.map(|(started, about)| (started, Work::task(Kind::Workflow, about)));
+        let tasks = posted.chain(agents).chain(mates).chain(runs);
+        let zone = &crate::adapters::output::process::local_offset_ms;
+        let now = crate::adapters::output::process::now_ms() as i64;
+        let jobs = tools::judged(&self.judgement).ending_jobs(now, zone);
+        let jobs = jobs.iter().map(|job| Work::job(&job.schedule, &job.prompt));
+        background_exit::listed(tasks.collect(), jobs.collect())
+    }
+
+    /// Asks what becomes of the work that ends with the shell: `asked` how, `typed` being the line
+    /// of the command that did. Whether there is any.
+    pub(in super::super) fn ask_background_exit(
+        &mut self,
+        asked: background_exit::Asked,
+        typed: Option<String>,
+    ) -> bool {
+        if self.modal() {
             return false;
         }
         // The worktree's question, if there is one, takes this one's place
@@ -73,14 +111,21 @@ impl Conversation {
         if self.worktree().is_some() && !self.hosted {
             return false;
         }
-        self.snapshot_shells();
-        if self.footer_shells.is_empty() && self.footer_mcp.is_empty() {
+        let work = self.ending_work();
+        if work.is_empty() {
             return false;
         }
-        self.panel = Some(Panel::BackgroundExit(
-            super::super::background_exit::Dialog::open(&self.footer_shells, &self.footer_mcp),
-        ));
+        let dialog = background_exit::Dialog::open(work, asked, typed, self.can_move());
+        self.panel = Some(Panel::BackgroundExit(dialog));
         true
+    }
+
+    /// Whether the Session can go to the background: there is an agent view to find it in, it is
+    /// not there already, and it holds something its journal keeps, or can (chunk-91ax2v50.js
+    /// `XCc`).
+    fn can_move(&self) -> bool {
+        let kept = self.session_kept() || self.journal.is_some() && self.only_local_commands();
+        !self.agents.view_off && !self.hosted && kept && self.begun()
     }
 
     /// Whether a background agent runs: what `chat:killAgents` stops.
@@ -104,8 +149,20 @@ impl Conversation {
     }
 
     pub(in super::super) fn exit_confirmed(&self) -> bool {
-        matches!(&self.panel, Some(Panel::BackgroundExit(dialog)) if dialog.confirmed)
-            || self.worktree_answer().is_some()
+        self.exit_choice() == Some(Choice::Exit) || self.worktree_answer().is_some()
+    }
+
+    /// What the person chose at the question about the running work.
+    fn exit_choice(&self) -> Option<Choice> {
+        match &self.panel {
+            Some(Panel::BackgroundExit(dialog)) => dialog.chosen(),
+            _ => None,
+        }
+    }
+
+    /// Whether the person chose to move the Session to the background there.
+    pub(in super::super) fn move_chosen(&self) -> bool {
+        self.exit_choice() == Some(Choice::Move)
     }
 
     /// Asks what becomes of the Session's worktree.

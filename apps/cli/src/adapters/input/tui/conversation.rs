@@ -128,7 +128,9 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
-pub(super) use hand_over::HandedOff;
+#[cfg(test)]
+pub(super) use hand_over::Held;
+pub(super) use hand_over::{HandedOff, Service};
 pub(super) use submit::TURNS;
 
 fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
@@ -223,10 +225,10 @@ pub struct Conversation {
     /// The Left key that waits for the Session's work to end.
     pub(super) departure: Option<Departure>,
     /// Asks the background service for a Session, which the tests answer themselves.
-    pub(super) service: hand_over::Service,
+    pub(super) service: Service,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
-    /// The launch options a Session handed over with `/background` takes.
+    /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
@@ -342,6 +344,8 @@ pub struct Conversation {
     agents: background::Agents,
     /// The workflow runs shown (F12 R66).
     workflows: workflows::Workflows,
+    /// The background tasks that run, also while a Turn holds the Actions.
+    board: tools::board::Board,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
     /// As `footer_shells`, the MCP calls moved to the background.
@@ -1649,7 +1653,10 @@ impl Conversation {
             hosted: false,
             job: None,
             departure: None,
-            service: super::agent_view::hand_over,
+            service: |workspace, launch| {
+                let held = super::agent_view::hand_over(workspace, launch)?;
+                Ok(Box::new(held))
+            },
             job_reports: Default::default(),
             relaunch: Vec::new(),
             chat,
@@ -1714,6 +1721,7 @@ impl Conversation {
             footer: super::footer::Footer::default(),
             agents: background::Agents::default(),
             workflows: Default::default(),
+            board: Default::default(),
             footer_shells: Vec::new(),
             footer_mcp: Vec::new(),
             stop_rows: Vec::new(),
@@ -2167,6 +2175,7 @@ impl Conversation {
             // Turn ended.
             shared.look_for_jobs(process::now_ms() as i64);
             self.judgement = shared.judgement();
+            self.board = shared.board();
             self.workflows
                 .follow(shared.launched_workflows(), shared.orchestration());
             #[cfg(test)]
@@ -3326,6 +3335,35 @@ mod tests {
                 "<command-name>/rename</command-name>".into(),
             )]));
         assert!(!view.only_local_commands());
+    }
+
+    /// A Session of shell mode's commands is written as it is handed over. The service would find
+    /// nothing to open where that fails, so it is not asked.
+    #[test]
+    fn a_session_that_cannot_be_written_is_not_handed_over() {
+        struct Full;
+        impl crate::application::session::Journal for Full {
+            fn append(&mut self, _: &Record) -> Result<(), String> {
+                Err("The disk is full.".into())
+            }
+        }
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        view.chat
+            .append_local(Message::UserBlocks(vec![Content::Text(
+                "<bash-input>npm test</bash-input>".into(),
+            )]));
+        view.open_journal(Recorder::new(Box::new(Full)), &Reopened::default());
+        view.service = |_, _| Err("The service was asked.".into());
+        view.leave_for_agents(&[], "session", std::path::Path::new("ws"));
+        let mut transcript = Vec::new();
+        let until = Instant::now() + Duration::from_secs(10);
+        while transcript.is_empty() && Instant::now() < until {
+            assert_eq!(view.handed_off(&mut transcript), None);
+            thread::yield_now();
+        }
+        let refused = "Couldn't open the agent view: The disk is full.";
+        assert_eq!(transcript, [Entry::Notice(refused.into())]);
     }
 
     #[test]

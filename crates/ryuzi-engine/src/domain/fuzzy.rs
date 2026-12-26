@@ -76,7 +76,7 @@ impl Pattern {
             matched |= grade > 0.0;
             total += grade.abs();
         }
-        matched.then(|| total / self.pieces.len() as f64)
+        matched.then_some(total / self.pieces.len() as f64)
     }
 }
 

@@ -651,15 +651,29 @@ fn print_carries_an_event_within_the_turn_and_the_last_line_with_the_end() {
     assert_eq!(results(&run.records()).len(), 2);
 }
 
+/// One json run in a new [`workspace`] whose monitor runs `command`, for `timeout_ms` at most,
+/// once the run has logged that its Turn ended and it waits for its tasks.
+fn run_after_the_turn(command: &str, timeout_ms: u64) -> Run {
+    let dirs = workspace(json!({"allow": ["Monitor"]}));
+    let log = forward(&dirs.harness().join("engine.log"));
+    // The awaited words are cut in two, so that the command's own text in the log does not hold
+    // them.
+    let command = format!(
+        "until grep -qs 'waiting for back''ground tasks' '{log}'; do sleep 0.1; done; {command}"
+    );
+    let argv = argv(&[&JSON[..], &["--debug-file", &log]].concat());
+    launch(&dirs, &argv, &[], &watching(monitor(&command, timeout_ms)))
+}
+
 /// Print mode waits for a monitor that still runs when its Turn has ended, and json output
 /// prints the last Turn's result: after a monitor's end its origin names the task's run, after
 /// an expiry it names none.
 #[test]
 fn print_waits_for_a_monitor_and_json_output_names_the_run_of_an_end_only() {
-    let queue = watching(monitor("sleep 2; echo W1", 10000));
-    let (run, _dirs) = run_in(json!({"allow": ["Monitor"]}), &argv(&JSON), &[], &queue);
+    // A line without its end is told with the command's end, however late that comes.
+    let run = run_after_the_turn("printf W1", 60000);
     assert_eq!(run.bodies.len(), 4);
-    task(&run, &id(2), "10s");
+    task(&run, &id(2), "1m");
     assert_eq!(tag(prompt(&run, 3), "event"), Some("W1"));
     let result = run.result();
     assert_eq!(result["result"], "Mock reply.");
@@ -672,8 +686,7 @@ fn print_waits_for_a_monitor_and_json_output_names_the_run_of_an_end_only() {
     assert_eq!(origin["producer"], "session-task");
     assert!(origin["runId"].is_string());
 
-    let queue = watching(monitor("echo EX_1; sleep 60", 3000));
-    let (run, _dirs) = run_in(json!({"allow": ["Monitor"]}), &argv(&JSON), &[], &queue);
+    let run = run_after_the_turn("echo EX_1; sleep 60", 10000);
     assert_eq!(run.bodies.len(), 5);
     let result = run.result();
     assert_eq!(result["result"], "Mock reply.");

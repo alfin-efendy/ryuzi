@@ -866,6 +866,7 @@ impl<E: Effects> Actions<E> {
         worker.find_skills = self.find_skills;
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
+        worker.board = self.board.of(cancel);
         worker.agents.ancestors.clone_from(&self.agents.ancestors);
         worker
             .agents

@@ -4,7 +4,7 @@ use crate::adapters::output::hooks::Commands;
 use serde_json::{json, Value};
 use std::fs;
 
-fn group(command: &str) -> Value {
+pub(super) fn group(command: &str) -> Value {
     json!({"hooks":[{"type":"command","command":command}]})
 }
 
@@ -46,7 +46,7 @@ fn interactive(
     )
 }
 
-fn lifecycle<'a>(
+pub(super) fn lifecycle<'a>(
     boot: &'a mut Boot,
     scratch: &Scratch,
     hooks: Value,

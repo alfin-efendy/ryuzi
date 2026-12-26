@@ -77,6 +77,7 @@ fn schedule(name: &str) -> Vec<(&'static str, usize, Until)> {
             (ALPHA, 2, Sent(sm)),
             (BETA, 0, MainAnswered(6)),
         ],
+        "p-fg" => vec![(ALPHA, 2, MainAnswered(3))],
         _ => Vec::new(),
     }
 }

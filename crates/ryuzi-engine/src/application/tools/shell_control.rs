@@ -76,6 +76,7 @@ pub(super) struct Started {
     pub(super) shell: RunningShell,
     pub(super) owner: Option<agent::Owner>,
     pub(super) watch: Option<monitor::Shared>,
+    pub(super) _posted: Arc<board::Posted>,
 }
 
 /// How a command came to run in the background: a Bash call asked for it, the user moved a
@@ -209,6 +210,12 @@ impl<E: Effects> Actions<E> {
     /// each with when it was set up and its description.
     pub fn stop_observers(&self) -> Vec<(Instant, String)> {
         (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
+    }
+
+    /// Lists the background commands and the moved calls to tool servers that run, the
+    /// sub-agents' too, also while a Turn holds these Actions.
+    pub fn board(&self) -> board::Board {
+        self.board.clone()
     }
 
     /// Where the watch of each workflow run goes as it launches, for a Client that shows it.

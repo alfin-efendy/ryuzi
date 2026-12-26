@@ -1270,7 +1270,8 @@ fn a_due_job_a_hook_blocks_says_why() {
 fn escape_while_a_hook_looks_at_a_jobs_prompt() {
     let scratch = Scratch::new("scheduled-hook-escape");
     let mut boot = Boot::default();
-    let once = "if ! test -e once; then touch once; sleep 2; echo REFUSED >&2; exit 2; fi";
+    // The hook runs until Esc ends it.
+    let once = "if ! test -e once; then touch once; sleep 60; echo REFUSED >&2; exit 2; fi";
     let hooks = serde_json::json!({"UserPromptSubmit": command(once)});
     let (mut shell, record) = hooked(&mut boot, &scratch, hooks);
     plant(&record, job(PROMPT, 0.0));

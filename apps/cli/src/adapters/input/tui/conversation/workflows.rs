@@ -120,6 +120,14 @@ impl Workflows {
         seen
     }
 
+    /// The running workflows, with when each started and what it does.
+    pub(super) fn running(&self) -> impl Iterator<Item = (Instant, &str)> {
+        let running = self.runs.iter().map(|run| &run.watch);
+        running
+            .filter(|watch| watch.state() == State::Running)
+            .map(|watch| (watch.since(), watch.about()))
+    }
+
     /// Takes up the runs launched since it last looked.
     pub(super) fn take_up(&mut self) {
         let mut launched = self.launched.lock().unwrap_or_else(|p| p.into_inner());
