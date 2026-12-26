@@ -202,6 +202,17 @@ struct Moving<'a> {
 }
 
 fn moving<'a>(boot: &'a mut Boot, name: &str, mode: &str, turns: Vec<Vec<Content>>) -> Moving<'a> {
+    moving_after(100, boot, name, mode, turns)
+}
+
+/// As [`moving`], but the shell moves a call after `ms`.
+fn moving_after<'a>(
+    ms: u64,
+    boot: &'a mut Boot,
+    name: &str,
+    mode: &str,
+    turns: Vec<Vec<Content>>,
+) -> Moving<'a> {
     // Each test's folder is its own: they run at once, and the peer is let answer by a file there.
     let dir = Scratch::new(&format!("mcp-move-{name}"));
     let provider = anthropic().turns(turns).shared();
@@ -223,7 +234,7 @@ fn moving<'a>(boot: &'a mut Boot, name: &str, mode: &str, turns: Vec<Vec<Content
     let actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell)
         .with_shell_mcp(ShellMcp {
-            delay: Some(Duration::from_millis(100)),
+            delay: Some(Duration::from_millis(ms)),
             tasks: Tasks::Apart,
         });
     let judgement = actions.judgement();
@@ -463,7 +474,8 @@ fn a_call_is_answered_beside_a_moved_one() {
             call("toolu_two", "quick", "two"),
             text("Started."),
         ];
-        let mut moved = moving(&mut boot, name, mode, turns);
+        // The quick call is answered before it would move, on a loaded machine too.
+        let mut moved = moving_after(2000, &mut boot, name, mode, turns);
         moved.shell.prompt("Run the tools.");
         let done = moved.row("✻ ");
         assert!(done.ends_with(" · 1 MCP task still running"), "{done}");
