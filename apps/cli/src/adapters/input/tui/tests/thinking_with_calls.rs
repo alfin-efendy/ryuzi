@@ -522,6 +522,187 @@ fn the_screen_reader_counts_thinking_with_reads_and_reads_commands_apart() {
     main_replays("reader-worded");
 }
 
+/// The blocks of a recorded `reply`.
+fn blocks(reply: &Value) -> Vec<Content> {
+    let mut blocks = Vec::new();
+    let (mut open, mut thinking, mut written) = (None, false, String::new());
+    for event in reply.as_array().unwrap() {
+        match delta(event, &mut open, &mut thinking) {
+            Some(Delta::Thinking(text) | Delta::Text(text)) => written.push_str(&text),
+            Some(Delta::ToolUse(call)) => blocks.push(Content::ToolUse(call)),
+            Some(Delta::BlockEnd) if thinking => blocks.push(Content::Thinking {
+                took: (!written.is_empty()).then_some(Duration::from_secs(3)),
+                thinking: std::mem::take(&mut written),
+                signature: String::new(),
+                origin: None,
+            }),
+            Some(Delta::BlockEnd) => blocks.push(Content::Text(std::mem::take(&mut written))),
+            _ => {}
+        }
+    }
+    blocks
+}
+
+/// The rows of the agent's view of `conversation` at `now`, without its prompt.
+fn viewed(conversation: &Conversation, now: Instant, detailed: bool) -> Vec<String> {
+    let running = conversation.agent_running(now, WIDTH, detailed);
+    let (running, counted) = running.map_or((None, false), |(rows, counted)| (Some(rows), counted));
+    let entries = conversation.agent_entries(counted).iter();
+    let rows = entries.flat_map(|entry| entry.transcript_rows(WIDTH, detailed, false));
+    plain(
+        rows.chain(running.into_iter().flat_map(|laid| laid.rows))
+            .collect(),
+    )
+}
+
+/// Hands the replies and results of the variant `name` to an agent's view, one record after
+/// another, and compares the rows each leaves with the states recorded from that reply on: those of
+/// a running call stand in the recording's order, and the last state is the one its results leave.
+fn view_replays(name: &str) {
+    let variant = variant(name);
+    let (mate, detailed) = (name.starts_with("mate-"), name.ends_with("-detail"));
+    let mut boot = Boot::default();
+    let places = Places {
+        working: vec![PathBuf::from(format!(r"{RUN}\ws"))],
+        home: None,
+    };
+    let (mut shell, _) = tool_shell_in(
+        &mut boot,
+        vec![text("Unused.")],
+        Policy::default(),
+        None,
+        places,
+        vec![],
+    );
+    let conversation = &mut shell.conversation;
+    let same = |got: &[String], want: &[String]| match detailed {
+        // The recorded screen has scrolled.
+        true => !want.is_empty() && got.ends_with(want),
+        false => got == want,
+    };
+    let start = Instant::now();
+    let mut messages = Vec::new();
+    for (at, reply) in variant["replies"].as_array().unwrap().iter().enumerate() {
+        // Ryuzi's view gets a reply when it is whole.
+        let events = reply.as_array().unwrap();
+        let whole = events
+            .iter()
+            .rposition(|e| e["event"] == "content_block_stop");
+        let states: Vec<Vec<String>> = (events[whole.unwrap()..].iter())
+            .flat_map(|event| event["shown"].as_array().into_iter().flatten())
+            .map(|state| agents_rows(&state["rows"]))
+            .collect();
+        let blocks = blocks(reply);
+        let calls = blocks.iter().filter_map(|block| match block {
+            Content::ToolUse(call) => Some(call.clone()),
+            _ => None,
+        });
+        let calls: Vec<ToolUse> = calls.collect();
+        messages.push(Message::AssistantBlocks(blocks));
+        let mut from = 0;
+        for (index, call) in calls.iter().enumerate() {
+            conversation.view_messages(&messages, mate, start);
+            // The film has some of the Reads while they run.
+            let hint = (call.file_path()).map(|path| format!("⎿  {}", &path[RUN.len() + 4..]));
+            let film = |state: &Vec<String>| state.last() == hint.as_ref();
+            if hint.is_none() || states.iter().any(film) {
+                for seconds in [0, 3] {
+                    let now = start + Duration::from_secs(seconds);
+                    let got = viewed(conversation, now, detailed);
+                    let found = states[from..].iter().position(|want| same(&got, want));
+                    let found = found.unwrap_or_else(|| {
+                        let states = &states[from..];
+                        panic!("{name}: reply {at}, call {index}: {got:#?} is none of {states:#?}")
+                    });
+                    from += found;
+                }
+            }
+            let (failed, content) = result(call);
+            let result = ToolResult::ran(&call.id, content, failed.then_some(true));
+            messages.push(Message::UserBlocks(vec![Content::ToolResult(result)]));
+        }
+        conversation.view_messages(&messages, mate, start);
+        let got = viewed(conversation, start, detailed);
+        let want = states.last().unwrap();
+        assert!(
+            same(&got, want),
+            "{name}: after reply {at}: {got:#?}, recorded {want:#?}"
+        );
+    }
+}
+
+/// The recorded rows of an agent's view under its prompt, as they are compared.
+fn agents_rows(rows: &Value) -> Vec<String> {
+    let rows = rows.as_object().unwrap().values();
+    let rows: Vec<String> = rows.map(|row| row.as_str().unwrap().to_owned()).collect();
+    let ends = |row: &String| {
+        row.starts_with("{rule}")
+            || row.starts_with(['·', '✢', '✳', '✶', '✻', '✽', '*', '─'])
+            || row.trim_start().starts_with("Showing detailed transcript")
+    };
+    let end = rows.iter().position(ends).unwrap_or(rows.len());
+    let prompt = |row: &String| row.starts_with(['❯', '›']);
+    let start = rows[..end].iter().rposition(prompt).map_or(0, |at| at + 1);
+    plain(rows[start..end].to_vec())
+}
+
+/// An agent's view counts all its group holds with the calls that run, names the latest command
+/// and shows no thinking's text; a teammate's is drawn the same.
+#[test]
+fn an_agents_view_counts_what_its_running_group_holds() {
+    view_replays("view-silent");
+    view_replays("view-worded");
+    view_replays("view-mixed");
+    view_replays("mate-worded");
+}
+
+/// The rows of a call that was refused after thinking end their group: the call that runs next has
+/// rows of its own under them.
+#[test]
+fn a_refused_calls_rows_stay_while_the_next_call_runs() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![text("Unused.")], Policy::default(), None);
+    let bash = |id: &str, command: &str| match tool_call(id, "Bash", json!({"command": command})) {
+        Content::ToolUse(call) => call,
+        _ => unreachable!(),
+    };
+    let (refused, next) = (bash("t1", "mkdir one"), bash("t2", "mkdir two"));
+    let thinking = Content::Thinking {
+        thinking: "I make a folder.".into(),
+        signature: String::new(),
+        origin: None,
+        took: Some(Duration::from_secs(3)),
+    };
+    let denied = ToolResult::not_run(
+        "t1",
+        "Permission to use Bash with command mkdir one has been denied.",
+    );
+    let messages = [
+        Message::AssistantBlocks(vec![thinking, Content::ToolUse(refused)]),
+        Message::UserBlocks(vec![Content::ToolResult(denied)]),
+        Message::AssistantBlocks(vec![Content::ToolUse(next)]),
+    ];
+    let start = Instant::now();
+    let conversation = &mut shell.conversation;
+    conversation.view_messages(&messages[..2], false, start);
+    let refused = viewed(conversation, start, false);
+    assert!(
+        refused[0].starts_with("Thought for , did not run 1 call"),
+        "{refused:#?}"
+    );
+    conversation.view_messages(&messages, false, start);
+    let running = ["Running 1 shell command…", "⎿  $ mkdir two"].map(str::to_owned);
+    let rows = viewed(conversation, start, false);
+    assert_eq!(rows, [refused, running.to_vec()].concat());
+}
+
+/// In the detailed transcript each call of an agent's reply says that it runs.
+#[test]
+fn an_agents_detailed_view_draws_each_running_call() {
+    view_replays("view-worded-detail");
+    view_replays("view-silent-detail");
+}
+
 /// The records of each recorded script give the entries it left as it ran.
 #[test]
 fn each_recorded_scripts_records_give_its_entries() {

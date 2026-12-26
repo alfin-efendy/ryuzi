@@ -47,6 +47,11 @@ pub fn silent(members: &[Folded]) -> bool {
     members.iter().all(|m| m.kind == Kind::Unshown)
 }
 
+/// Whether the group of `members` takes no more: a call that did not run ended its rows.
+pub fn closed(members: &[Folded]) -> bool {
+    members.last().is_some_and(|last| last.kind == Kind::NotRun)
+}
+
 /// One call of a group, or one thinking.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folded {

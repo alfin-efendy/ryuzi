@@ -5,6 +5,7 @@
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
+mod at_work;
 mod background;
 mod clicks;
 mod hand_over;
@@ -97,6 +98,7 @@ use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
+use at_work::{AtWork, Whose, Working};
 use panels::{status_account_kind, PanelHost};
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
@@ -180,44 +182,6 @@ pub(super) fn spinner_frame(elapsed: Duration, reduced_motion: bool) -> char {
     }
     let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
     SPINNER[frame]
-}
-
-/// A spinner row: the glyph and `verb`, then in brackets the elapsed time, the token `count`
-/// where there is one, and `note`. With neither, the time shows once it is past [`TIMER`].
-fn spinner_row(
-    glyph: char,
-    verb: &str,
-    elapsed: Duration,
-    count: Option<String>,
-    note: &str,
-) -> String {
-    let mut row = format!("{glyph} {verb}…");
-    if let Some(count) = count {
-        row.push_str(&format!(" ({} · {count}{note})", duration(elapsed)));
-    } else if !note.is_empty() || elapsed > TIMER {
-        row.push_str(&format!(" ({}{note})", duration(elapsed)));
-    }
-    row
-}
-
-/// What a spinner row says of the Model's thinking: words that change as it goes on, then how
-/// long it took in whole seconds (fixtures/terminal/spinner-token-count-120x40.json).
-fn thinking_note(note: Option<Note>) -> String {
-    let words = match note {
-        None => return String::new(),
-        Some(Note::Thought(took)) => {
-            let seconds = (took.as_millis() + 500) / 1_000;
-            return format!(" · thought for {}s", seconds.max(1));
-        }
-        Some(Note::Thinks(so_far)) => match so_far.as_secs() {
-            0..10 => "thinking",
-            10..20 => "still thinking",
-            20..30 => "thinking more",
-            30..45 => "thinking some more",
-            _ => "deep in thought",
-        },
-    };
-    format!(" · {words}")
 }
 
 /// A running group's first two cells, `shown` after it was first drawn: blinking between '● '
@@ -2922,17 +2886,11 @@ impl Conversation {
             Some(_) => running.progress.counted(),
             None => tokens,
         };
-        let elapsed = now.saturating_duration_since(running.started);
-        let glyph = spinner_frame(elapsed, self.reduced_motion);
-        let note = thinking_note(running.progress.thinking.note(now));
-        let count = (tokens > 0).then(|| format!("↓ {} tokens", workflows::thousands(tokens)));
-        let verb = &running.look.verb;
-        Some(spinner_row(glyph, verb, elapsed, count, &note))
+        Some(running.working(now, tokens).row(now, self.reduced_motion))
     }
 
-    /// The tip row under the spinner row: the tip picked when the last Turn ended, or the /btw
-    /// tip when the Turn's look allows it and the Turn was older than [`spinner::TIP_AFTER`]
-    /// when its rows were last drawn again; none while a retry row takes the spinner's place.
+    /// The tip row under the spinner row ([`at_work::Working::tip`]); none while a retry row takes
+    /// the spinner's place.
     pub fn tip(&self) -> Option<String> {
         if self.operation.is_some() {
             return None;
@@ -2941,8 +2899,8 @@ impl Conversation {
             .running
             .as_ref()
             .filter(|running| running.wait.is_none())?;
-        let age = running.redrawn.saturating_duration_since(running.started);
-        spinner::tip_row(&running.look, self.picked_tip.as_ref(), age)
+        let working = running.working(running.redrawn, 0);
+        working.tip(self.picked_tip.as_ref())
     }
 
     /// The screen was resized at `now`, which draws the running Turn's rows again.
@@ -2952,29 +2910,25 @@ impl Conversation {
         }
     }
 
+    /// The calls of `running`, as they are drawn.
+    fn at_work<'a>(&self, running: &'a Running) -> AtWork<'a> {
+        AtWork {
+            calls: &running.calls,
+            whose: Whose::Turn {
+                cancel: &running.cancel,
+                hosted: self.hosted,
+            },
+            still: self.reduced_motion,
+            focus: self.preferences.focus,
+            thinks: running.progress.thinking.going_on(),
+        }
+    }
+
     /// Whether the running Turn's rows stand for the group ending the transcript, whose last
-    /// entry is `last`: while a call of it runs or ran last (fixtures/terminal/
-    /// grouped-bash-120x40.json, m4-active and g1-active), and while thinking is what it holds
-    /// (thinking-with-calls-120x40.json). The detailed transcript draws it in its place.
+    /// entry is `last`. The detailed transcript draws it in its place.
     pub fn folding(&self, last: Option<&Entry>) -> bool {
-        let (Some(running), Some(Entry::Group(members))) = (&self.running, last) else {
-            return false;
-        };
-        if self.opened() {
-            return false;
-        }
-        match running.calls.shown_call() {
-            Some(call) if call.kind() == Some(grouped::Kind::Unshown) => false,
-            // One that asks too (thinking-with-calls-120x40.json, main-asks).
-            Some(call) if matches!(call.phase, Phase::Asking | Phase::Running | Phase::Ran) => {
-                call.kind().is_some()
-            }
-            Some(call) => {
-                call.counted().is_some()
-                    && (members.iter().all(Folded::is_thought) || running.calls.begun())
-            }
-            None => running.calls.thinks(last),
-        }
+        let folds = |running: &Running| self.at_work(running).folds(last);
+        self.running.as_ref().is_some_and(folds) && !self.opened()
     }
 
     /// Whether each call and thinking of a group is drawn by itself: in the detailed transcript,
@@ -3106,8 +3060,8 @@ impl Conversation {
                 }
                 Part::Command(call) => {
                     let still = self.reduced_motion;
-                    let cancel = &running.cancel;
-                    let opened = call.opened_rows(now, width, cancel, still, waiting, Some(3));
+                    let time = call.progress(now, &running.cancel);
+                    let opened = call.opened_rows(now, width, time, still, waiting, Some(3));
                     waiting = true;
                     opened.unwrap_or_default()
                 }
@@ -3127,151 +3081,16 @@ impl Conversation {
     }
 
     /// The rows of what the running Turn does on a screen `width` columns wide at `now`, whose
-    /// transcript ends with `last`: those of its call; or, while thinking is all its open group
-    /// holds, from the block's stop until the text block after it stops, how long the Model came
-    /// to it, which goes on until other content comes, and the thinking's text
-    /// (fixtures/terminal/thinking-with-calls-120x40.json; spinner-token-count-120x40.json,
-    /// other-thinking).
+    /// transcript ends with `last`.
     pub fn group(&self, now: Instant, width: usize, last: Option<&Entry>) -> Option<Laid> {
         if self.usage_open() {
             return self.spinner(now).map(|row| vec![row].into());
         }
-        let running = self.running.as_ref()?;
-        if self.opened() {
-            return self.opened_group(running, now, width);
+        let at_work = self.at_work(self.running.as_ref()?);
+        match self.opened() {
+            true => at_work.opened(now, width, self.detailed),
+            false => at_work.rows(now, width, last),
         }
-        let still = self.reduced_motion;
-        // The files attached so far stand under the group's active row, but in the focus view
-        // (reopened-call-kinds-120x100.json, loaded-full and loaded-focus).
-        let folded = last.filter(|_| self.folding(last));
-        let loaded = || match self.preferences.focus {
-            true => Vec::new(),
-            false => grouped::loaded(running.calls.open(folded)),
-        };
-        let mut counts = running.calls.counts(last);
-        // The focus view shows no thinking's text (thinking-with-calls-120x40.json, focus-worded).
-        let thought = || {
-            let thinking = running.calls.thinking.as_ref();
-            (thinking.filter(|_| !self.preferences.focus))
-                .and_then(|thinking| thinking.rows(now, width))
-        };
-        let Some(call) = running.calls.shown_call() else {
-            let thinking =
-                (running.calls.thinking.as_ref()).filter(|_| running.calls.thinks(last))?;
-            let since = now.saturating_duration_since(thinking.stopped);
-            if running.progress.thinking.going_on() {
-                counts.think(since);
-            }
-            let title = format!("{}{}…", bullet(since, still), counts.words(true));
-            let mut rows = Laid::from(vec![title]);
-            rows.append(thought().unwrap_or_default());
-            rows.append(loaded().into());
-            return Some(rows);
-        };
-        let mut writes = running
-            .calls
-            .pending
-            .iter()
-            .filter(|c| c.tool == "Write")
-            .peekable();
-        let batch = matches!(
-            (call.phase, call.tool.as_str()),
-            (Phase::Asking, "Write") | (Phase::Running, "Bash")
-        ) && writes.peek().is_some();
-        let rows_for = |call: &Call, batch| {
-            let thinking = (call.counted().is_some() && counts.thinks())
-                .then(thought)
-                .flatten();
-            call.rows(Active {
-                now,
-                width,
-                cancel: &running.cancel,
-                batch,
-                still,
-                hosted: self.hosted,
-                counts,
-                begun: running.calls.begun(),
-                thinking,
-            })
-        };
-        let mut rows = rows_for(call, batch);
-        if batch {
-            // The move shortcut belongs below the whole group.
-            let hint = rows.rows.pop_if(|row| row == MOVE_HINT);
-            for next in writes {
-                rows.push(String::new());
-                rows.append(rows_for(next, false));
-            }
-            rows.rows.extend(hint);
-        }
-        rows.append(loaded().into());
-        call.push_after(&mut rows, width);
-        Some(rows)
-    }
-
-    /// What `running` does, each call by itself: the one that ran last as the transcript will hold
-    /// it, with what came after it, then the one that runs and those that wait
-    /// (fixtures/terminal/thinking-with-calls-120x40.json, main-worded-detail and verbose-worded).
-    fn opened_group(&self, running: &Running, now: Instant, width: usize) -> Option<Laid> {
-        let mut parts: Vec<Laid> = Vec::new();
-        let mut waiting = false;
-        for call in running.calls.call.iter().chain(&running.calls.pending) {
-            if call.rests() {
-                let mut entries = Vec::new();
-                call.record_run(&mut entries);
-                for left in &call.after {
-                    leave(left.clone(), &mut entries);
-                }
-                parts.extend(entries.iter().map(|entry| entry.laid(width, true, false)));
-                continue;
-            }
-            let streams = call.phase == Phase::Streaming;
-            if !call.shows_running() || self.detailed && streams {
-                continue;
-            }
-            // Its tool alone, until its block stopped (thinking-with-calls-120x40.json,
-            // verbose-worded).
-            if streams && call.counted().is_some() {
-                parts.push(vec![format!("● {}", call.tool)].into());
-                continue;
-            }
-            let still = self.reduced_motion;
-            let opened = call.opened_rows(now, width, &running.cancel, still, waiting, None);
-            waiting |= call.phase != Phase::Asking;
-            parts.push(opened.unwrap_or_else(|| {
-                call.rows(Active {
-                    now,
-                    width,
-                    cancel: &running.cancel,
-                    batch: false,
-                    still,
-                    hosted: self.hosted,
-                    counts: running.calls.counts(None),
-                    begun: true,
-                    thinking: None,
-                })
-            }));
-        }
-        // The detailed transcript shows no call before its block stopped.
-        if let Some(call) = running.calls.coming.as_ref().filter(|_| !self.detailed) {
-            parts.push(vec![format!("● {}", call.tool)].into());
-        }
-        let mut laid = Laid::default();
-        for part in parts.into_iter().filter(|part| !part.is_empty()) {
-            if !laid.is_empty() {
-                laid.push(String::new());
-            }
-            laid.append(part);
-        }
-        if (running.calls.call.as_ref()).is_some_and(|call| call.offers_move(now, &running.cancel))
-        {
-            let hint = match self.detailed {
-                true => MOVE_CHORD_HINT,
-                false => MOVE_HINT,
-            };
-            laid.push(hint.to_owned());
-        }
-        (!laid.is_empty()).then_some(laid)
     }
 }
 
@@ -4138,22 +3957,17 @@ mod tests {
     }
 
     /// `call` alone in its group.
-    fn active<'a>(
-        call: &Call,
-        now: Instant,
-        cancel: &'a Cancel,
-        still: bool,
-        hosted: bool,
-    ) -> Active<'a> {
+    fn active(call: &Call, now: Instant, cancel: &Cancel, still: bool, hosted: bool) -> Active {
         let mut counts = grouped::Counts::default();
         counts.add(call.counted().iter());
         Active {
             now,
             width: 120,
-            cancel,
+            time: call.progress(now, cancel),
+            moves: true,
             batch: false,
             still,
-            hosted,
+            counted: hosted,
             counts,
             begun: false,
             thinking: None,

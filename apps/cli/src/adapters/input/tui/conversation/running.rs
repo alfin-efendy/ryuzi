@@ -74,6 +74,20 @@ pub(super) struct Running {
     pub(super) report: Option<TitleRoute>,
 }
 
+impl Running {
+    /// What the spinner's rows tell of the Turn at `now`, whose replies come to `tokens`.
+    pub(super) fn working(&self, now: Instant, tokens: u64) -> Working<'_> {
+        Working {
+            look: &self.look,
+            started: self.started,
+            redrawn: self.redrawn,
+            tokens,
+            note: self.progress.thinking.note(now),
+            awaited: false,
+        }
+    }
+}
+
 /// The calls of a conversation on their way to its entries, and what the group that ends these
 /// waits for: the running Turn's, as their events come, and those of the records of an agent or of
 /// a reopened Session, in the order of the records. Every entry of a reply and of a result comes
@@ -1290,19 +1304,20 @@ impl Calls {
 }
 
 /// What the rows of a running call take besides the call.
-pub(super) struct Active<'a> {
+pub(super) struct Active {
     pub(super) now: Instant,
     pub(super) width: usize,
-    /// The shell command that runs, for its time and lines.
-    pub(super) cancel: &'a Cancel,
+    /// How long the shell command has run and the lines it wrote, once that shows.
+    pub(super) time: Option<(String, String)>,
+    /// A row offers to move the shell command to the background ([`AtWork`]).
+    pub(super) moves: bool,
     /// Write calls wait after it, whose rows come under its own
     /// (fixtures/authorization/edit-write-remaining-120x40.json).
     pub(super) batch: bool,
     /// Its mark stands (reduced-motion-120x40.json).
     pub(super) still: bool,
-    /// No Model names what runs: the row counts in every phase
-    /// (bg-worktree-permission.json, attach row 8).
-    pub(super) hosted: bool,
+    /// Its row counts its group in every phase ([`AtWork`]).
+    pub(super) counted: bool,
     /// What its group comes to with it and the calls that wait
     /// (thinking-with-calls-120x40.json).
     pub(super) counts: grouped::Counts,
@@ -1595,14 +1610,15 @@ impl Call {
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json),
     /// or held at '● ' when `still` (reduced-motion-120x40.json).
-    pub(super) fn rows(&self, active: Active<'_>) -> Laid {
+    pub(super) fn rows(&self, active: Active) -> Laid {
         let Active {
             now,
             width,
-            cancel,
+            time,
+            moves,
             batch,
             still,
-            hosted,
+            counted: always,
             counts,
             begun,
             thinking,
@@ -1641,9 +1657,8 @@ impl Call {
         }
         // A call of a group is counted until its reply ended, unless one before it ran
         // (fixtures/terminal/thinking-with-calls-120x40.json, main-silent and main-asks).
-        let counted = matches!(self.phase, Phase::Streaming | Phase::Stopped)
-            && !begun
-            && self.counted().is_some();
+        let waits = matches!(self.phase, Phase::Streaming | Phase::Stopped) && !begun;
+        let counted = (always || waits) && self.counted().is_some();
         // A Read names its file
         // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
         let reading = self.file.as_ref().filter(|_| self.tool == "Read");
@@ -1651,10 +1666,9 @@ impl Call {
         // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
         // 'Update(multi.txt)').
         let changing = self.header().filter(|_| self.phase != Phase::Streaming);
-        // A background Session has no headline: its only classifier surface is `bg`, whose sink
-        // is the job's state (chunk-zq5ajjkk.js zhc/Ghc). Its active group then shows its count in
-        // every phase (chunk-d6s07s7y.js dR, no `Wf`; bg-worktree-permission.json, attach row 8).
-        let headline = self.description.as_ref().filter(|_| !hosted);
+        // Without a Model's headline no row shows the description: a background Session's only
+        // classifier surface is `bg`, whose sink is the job's state (chunk-zq5ajjkk.js zhc/Ghc).
+        let headline = self.description.as_ref().filter(|_| !always);
         let title = match (self.phase, headline, reading, changing, &self.pattern) {
             _ if counted => format!("{}…", counts.words(true)),
             // chunk-apeq4vjx.js, lee and getActivityDescription. Only the title is cut.
@@ -1677,31 +1691,16 @@ impl Call {
             _ if self.counted().is_some() => format!("{}…", counts.words(true)),
             _ => format!("Running 1 {}…", noun(&self.tool)),
         };
-        let mut rows = vec![format!("{blink}{title}")];
-        if self.phase == Phase::Running && self.tool == "Bash" {
-            if let Some((time, count)) = self.progress(now, cancel) {
-                // The count comes before the time, then the ellipsis (chunk-d6s07s7y.js dR).
-                if batch || hosted {
-                    rows[0] = format!("{blink}{} · {time}…", counts.words(true));
-                } else {
-                    rows[0].push_str(&format!(" · {time}"));
-                }
-                if let Some(thinking) = thinking {
-                    let mut rows = wrapped(&rows[0], 2, width);
-                    rows.append(thinking);
-                    return rows;
-                }
-                rows.extend(
-                    self.target()
-                        .map(|target| format!("  ⎿  {target} ({time}{count})")),
-                );
-                rows.push(MOVE_HINT.to_owned());
-                return rows.into();
-            }
-        }
+        let time = time.filter(|_| self.phase == Phase::Running && self.tool == "Bash");
+        let title = match &time {
+            // The count comes before the time, then the ellipsis (chunk-d6s07s7y.js dR).
+            Some((time, _)) if batch || always => format!("{} · {time}…", counts.words(true)),
+            Some((time, _)) => format!("{title} · {time}"),
+            None => title,
+        };
         // A row wider than the screen is broken by cell, its title two cells in and its target
         // five (fixtures/terminal/tool-call-rows-wide-120x40.json).
-        let mut rows = wrapped(&rows[0], 2, width);
+        let mut rows = wrapped(&format!("{blink}{title}"), 2, width);
         // The calls refused with the user's words come before the target
         // (fixtures/authorization/bash-prompt-amend-120x40.json, the second prompt).
         if let Some((_, count)) = self
@@ -1728,7 +1727,14 @@ impl Call {
                 _ => self.target(),
             };
             if let Some(target) = target {
-                rows.append(wrapped(&format!("  ⎿  {target}"), 5, width));
+                let ran = time
+                    .as_ref()
+                    .map(|(time, lines)| format!(" ({time}{lines})"));
+                let target = format!("  ⎿  {target}{}", ran.unwrap_or_default());
+                rows.append(wrapped(&target, 5, width));
+            }
+            if time.is_some() && moves {
+                rows.push(MOVE_HINT.to_owned());
             }
         }
         rows
@@ -1738,8 +1744,16 @@ impl Call {
     /// the background.
     pub(super) fn progress(&self, now: Instant, cancel: &Cancel) -> Option<(String, String)> {
         let shell = cancel.foreground();
-        let shell = shell.as_ref().filter(|shell| shell.call == self.id)?;
-        let (elapsed, lines) = shell.progress(now)?;
+        self.ran_for(shell.as_ref()?, now)
+    }
+
+    /// The same of the command `shell`.
+    pub(super) fn ran_for(
+        &self,
+        shell: &bash::Foreground,
+        now: Instant,
+    ) -> Option<(String, String)> {
+        let (elapsed, lines) = (shell.call == self.id).then(|| shell.progress(now))??;
         let count = match lines {
             0 => String::new(),
             1 => " · 1 line".to_owned(),
@@ -1754,13 +1768,13 @@ impl Call {
     }
 
     /// The call by itself while it runs or waits, as the detailed transcript will show it, a
-    /// command with its state in place of its result; `waiting`, another call runs before it. None
+    /// command with its state, and the `time` it has run, in place of its result; `waiting`, another call runs before it. None
     /// for a call the transcript shows no more of there. A `preview` cuts a long command.
     pub(super) fn opened_rows(
         &self,
         now: Instant,
         width: usize,
-        cancel: &Cancel,
+        time: Option<(String, String)>,
         still: bool,
         waiting: bool,
         preview: Option<usize>,
@@ -1769,7 +1783,7 @@ impl Call {
             return None;
         }
         let title = self.expanded_title()?;
-        let state = match (self.tool.as_str(), self.progress(now, cancel)) {
+        let state = match (self.tool.as_str(), time) {
             ("Bash", _) if waiting => Some("Waiting…".to_owned()),
             ("Bash", Some((time, count))) => Some(format!("Running… ({time}{count})")),
             ("Bash", None) => Some("Running…".to_owned()),
@@ -1905,11 +1919,6 @@ impl Call {
             self.tool.as_str(),
             "TaskStop" | "EnterWorktree" | "ExitWorktree"
         ) && disabled(unwrapped(content))
-    }
-
-    /// The command of a Bash call that neither searches, reads nor lists.
-    pub(super) fn plain_command(&self) -> Option<&str> {
-        self.command.as_deref().filter(|_| self.alone())
     }
 
     /// What the call leaves for its group's active row: its command, file or pattern. A Bash
@@ -2385,9 +2394,7 @@ pub(super) fn join(member: Folded, transcript: &mut Vec<Entry>) {
         // member that is counted starts a group of its own.
         Some(Entry::Group(members))
             if (member.kind == grouped::Kind::Unshown || !grouped::silent(members))
-                && members
-                    .last()
-                    .is_some_and(|last| last.kind != grouped::Kind::NotRun) =>
+                && !grouped::closed(members) =>
         {
             members.push(member)
         }
