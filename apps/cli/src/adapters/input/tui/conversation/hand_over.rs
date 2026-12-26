@@ -339,7 +339,8 @@ impl Conversation {
     /// What goes along with the conversation as it is now: the rules and folders of the Session,
     /// and what is told of the work that `ended`. Only Left takes the task list and the `words` of
     /// a reply that had come (slash-background-state-120x40.json, `tasks`, `cut` and `left`;
-    /// agent-view-leaving-120x40.json, `words`).
+    /// agent-view-leaving-120x40.json, `words`). These go to files: no credential Ryuzi holds goes
+    /// there. A rule and a folder are what they were given as, or they would not hold.
     fn carried(
         &self,
         asker: &Asker,
@@ -347,14 +348,20 @@ impl Conversation {
         ended: &[left_behind::Work],
     ) -> Carried {
         let left = matches!(asker, Asker::Left);
-        let tasks = match left {
+        let mut tasks = match left {
             true => tools::judged(&self.judgement).tasks().to_vec(),
             false => Vec::new(),
         };
+        let mut ended = left_behind::ended(ended);
+        let mask = self.credential_mask();
+        (tasks.iter_mut()).for_each(|task| mask.redact_json(None, task));
+        for text in ended.iter_mut().flat_map(|notices| &mut notices.texts) {
+            *text = mask.redact(text);
+        }
         Carried {
             tasks,
             words: words.filter(|_| left),
-            ended: left_behind::ended(ended),
+            ended,
             ..self.grants()
         }
     }
@@ -391,7 +398,11 @@ impl Conversation {
             saved.pop();
         }
         let said = format!("{}{}", running.reply, running.block);
-        left_behind::words(super::submit::unrecorded(&said, &saved))
+        // Before it is cut, which would leave a credential's end.
+        let words = self
+            .credential_mask()
+            .redact(super::submit::unrecorded(&said, &saved));
+        left_behind::words(&words)
     }
 
     /// Leaves the Session `session` what the agents of the workflow runs among `ended` gave, for

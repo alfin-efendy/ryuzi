@@ -326,6 +326,60 @@ fn what_stands_as_the_shell_is_left_goes_along() {
     }
 }
 
+/// What goes along is kept in files, and no credential that Ryuzi holds goes there: not in a task,
+/// in the words of a reply, or in what is told of ended work.
+#[test]
+fn no_credential_goes_along_in_a_file() {
+    let scratch = Scratch::new("left-credential");
+    let mut boot = Boot::default();
+    let words = format!("{ANTHROPIC_KEY} is the key.");
+    // Its last words go along, and the cut would leave the key's end.
+    let words = format!("{words}{}", "a".repeat(16 * 1024 - words.len() + 5));
+    let call = [text(&words), vec![bash_call("a", "wait", "Wait")]].concat();
+    let release = Arc::new(AtomicBool::new(false));
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().turns(vec![call, text("Done.")]).shared(),
+        allow_bash(),
+        Some(("wait", release.clone())),
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell.conversation.service = refused;
+    let task = serde_json::json!({"id": "1", "subject": "Try the key", "description": "",
+        "metadata": {"token": ANTHROPIC_KEY}, "status": "pending", "blocks": [], "blockedBy": []});
+    let reopened = Reopened {
+        tasks: vec![task],
+        ..Reopened::default()
+    };
+    (shell.conversation).open_journal(cleared_journal(&scratch), &reopened);
+    let prompt = format!("Try {ANTHROPIC_KEY} again.");
+    exit_kinds::plant(&record, exit_kinds::job("*/7 * * * *", &prompt));
+    shell.enter("TOOL_PROMPT");
+    shell.wait(|_| record.ran() == ["wait"]);
+    // Its words came before the call ran.
+    shell.tick(Instant::now());
+    let start = Instant::now();
+    shell.leave_for_agents(start);
+    shell.leave_for_agents(start + Duration::from_secs(1));
+    let carried = asked_for(&mut shell).carried.unwrap();
+    assert_eq!(carried.tasks[0]["metadata"]["token"], "<token>");
+    let words = carried.words.unwrap();
+    assert!(
+        words.starts_with("<token> is the key.aaa"),
+        "{}",
+        &words[..40]
+    );
+    let ended = &carried.ended[0].texts[0];
+    assert!(
+        ended.contains("Stopped scheduled task: Try <token> again."),
+        "{ended}"
+    );
+    release.store(true, Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
 /// What a shell sent along that tells of ended work with `notice`.
 fn telling(notice: &str) -> Carried {
     let notices = Notices {
