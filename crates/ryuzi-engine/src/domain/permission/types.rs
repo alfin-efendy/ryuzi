@@ -69,8 +69,9 @@ impl DeclaredMode {
     /// The mode the sub-agent runs in when the conversation that starts it is in `session`: the
     /// one named, while that conversation is in default or dontAsk. In any other mode it keeps
     /// that one, as it does when the definition names bypassPermissions, which only a Session in
-    /// that mode gives, or a mode Ryuzi does not have (chunk-4zpg8dzx.js, `es` and `zl`;
-    /// chunk-4z78tg5j.js, `$Gn`; chunk-apeq4vjx.js, `cei`: read from source).
+    /// that mode gives, or a mode Ryuzi does not have (fixtures/background/agent-modes-print.json,
+    /// foreground; chunk-4zpg8dzx.js, `es` and `zl`; chunk-4z78tg5j.js, `$Gn`; chunk-apeq4vjx.js,
+    /// `cei`).
     pub fn within(self, session: Mode) -> Mode {
         match (session, self) {
             (_, DeclaredMode::Auto | DeclaredMode::Mode(Mode::BypassPermissions)) => session,
@@ -516,9 +517,8 @@ mod tests {
     use super::*;
 
     /// The mode a sub-agent runs in, for each mode of the conversation that starts it and each
-    /// mode its definition names (chunk-4zpg8dzx.js, `es`, with `zl` for bypassPermissions;
-    /// chunk-4z78tg5j.js, `$Gn`; chunk-apeq4vjx.js, `cei`: read from source. Only default with
-    /// acceptEdits is recorded: agent-options-print.json, m2-permissionMode).
+    /// mode its definition names (fixtures/background/agent-modes-print.json, foreground, where
+    /// auto is not available).
     #[test]
     fn a_definitions_mode_counts_in_a_session_in_default_or_dont_ask_alone() {
         use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};

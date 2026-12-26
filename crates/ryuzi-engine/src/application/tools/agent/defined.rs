@@ -371,7 +371,8 @@ mod tests {
     }
 
     /// The mode of a sub-agent that another one starts builds on that one's, not on the
-    /// Session's (chunk-4zpg8dzx.js, `es` on the caller's context; read from source).
+    /// Session's (fixtures/background/agent-modes-print.json, nested; the other pairs are read from
+    /// source, chunk-4zpg8dzx.js, `es` on the caller's context).
     #[test]
     fn a_nested_sub_agents_mode_builds_on_that_of_the_one_that_starts_it() {
         for entrypoint in CLIENTS {
