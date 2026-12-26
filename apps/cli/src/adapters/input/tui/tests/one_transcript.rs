@@ -472,8 +472,8 @@ fn a_call_that_ran_reopens_as_it_showed() {
                 turns: vec![
                     vec![read_call("r1", "child/file.txt"), read_call("r2", "a.txt")],
                     vec![read_call("r3", "a.txt")],
-                    text("So."),
                     vec![
+                        Content::Text("So.".into()),
                         read_call("r4", "other/file.txt"),
                         bash_call("b", "echo four", "Four"),
                         write_call("w", "new.txt", "new\n"),
@@ -972,8 +972,10 @@ fn a_call_that_was_refused_reopens_as_it_showed() {
                         json!({"file_path": "new.txt", "content": "one\n"}),
                     )],
                     vec![tool_call("u", "NoSuchTool", json!({}))],
-                    text("So."),
-                    vec![tool_call("v", "NoSuchTool", json!({}))],
+                    vec![
+                        Content::Text("So.".into()),
+                        tool_call("v", "NoSuchTool", json!({})),
+                    ],
                     text("Done."),
                 ],
                 ..Default::default()
