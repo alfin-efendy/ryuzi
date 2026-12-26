@@ -526,6 +526,22 @@ fn a_call_that_asked_reopens_as_it_showed() {
             one(bash("mkdir named"), worded(0, "and tell me")),
         ),
         (
+            "a Yes with words before other calls of its reply",
+            Script {
+                files: &[("a.txt", "a\n")],
+                turns: vec![
+                    vec![
+                        bash_call("b1", "mkdir one", "One"),
+                        bash_call("b2", "mkdir two", "Two"),
+                        read_call("r", "a.txt"),
+                    ],
+                    text("Done."),
+                ],
+                keys: vec![worded(0, "and tell me"), worded(0, "this one too")],
+                ..Default::default()
+            },
+        ),
+        (
             "a No with words, then a Yes",
             Script {
                 turns: vec![bash("mkdir one"), bash("mkdir two"), text("Done.")],

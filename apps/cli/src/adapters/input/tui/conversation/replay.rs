@@ -547,7 +547,11 @@ impl<'a> Replay<'a> {
         if call.name == "Agent" && matches!(report, Report::Ran { .. }) && !failed {
             self.agent(call, content);
         }
-        self.calls.said.clone_from(&kept.words);
+        if kept.words.is_some() {
+            // It asked in its place, which left the words added to the Yes before.
+            self.calls.select(id, &mut self.entries);
+            self.calls.said.clone_from(&kept.words);
+        }
         self.answer(id, &report, (content, kept.hook), failed);
         if let (Report::Worktree { record, .. }, true) =
             (&report, tools::worktree::is_tool(&call.name))
