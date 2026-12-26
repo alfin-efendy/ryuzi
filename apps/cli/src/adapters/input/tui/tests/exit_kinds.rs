@@ -9,7 +9,7 @@ use crate::application::tools::cron::Job;
 use crate::application::tools::workflow::{State, Watch};
 use crate::domain::background::{Launch, Source, REPLY_ON_RESUME};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 const DAY: i64 = 24 * 3_600_000;
 
@@ -576,6 +576,49 @@ fn a_running_turn_is_moved_at_once() {
     let block = ending.block.unwrap();
     let named = "stop this session\n1 shell, 1 monitor couldn't be moved and were stopped.\n";
     assert!(block.ends_with(named), "{block}");
+}
+
+/// move-ctrlc and move-twice: no key takes the Session back while the service is asked for it.
+#[test]
+fn keys_do_nothing_while_the_session_moves() {
+    static ANSWERS: AtomicBool = AtomicBool::new(false);
+    fn waits(_: &Path, _: &Launch) -> Result<Held, String> {
+        while !ANSWERS.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(Box::new(()))
+    }
+    let scratch = Scratch::new("exit-kinds-moving");
+    let mut boot = Boot::default();
+    let calls = vec![shell_call("bg", "Held shell")];
+    let (mut shell, _) = worked(&mut boot, &scratch, calls);
+    shell.conversation.service = waits;
+    ask(&mut shell);
+    assert!(shell.key(Key::Char('2')).is_empty());
+    let moving = shell.screen();
+    assert_eq!(
+        moving[39],
+        recorded("move-ctrlc", "moving-c").last().unwrap().1
+    );
+    let keys = [
+        Key::Char('2'),
+        Key::Enter,
+        Key::Esc,
+        Key::CtrlC,
+        Key::CtrlC,
+        Key::CtrlD,
+        Key::CtrlD,
+    ];
+    for key in keys {
+        assert!(shell.key(key).is_empty(), "{key:?}");
+        assert_eq!(shell.screen(), moving, "{key:?}");
+    }
+    ANSWERS.store(true, Ordering::SeqCst);
+    let until = Instant::now() + Duration::from_secs(10);
+    while (shell.conversation.handed_off(&mut shell.transcript)).is_none() {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
 }
 
 /// fail-daemon and fail-jobs: the person chose to exit, so the shell exits, with the reason under

@@ -452,7 +452,9 @@ impl Shell<'_> {
             return Vec::new();
         }
         let panel = self.export.is_some() || self.conversation.panel_open();
-        if input == Input::Key(Key::CtrlC) && self.conversation.powerup_open() {
+        if input == Input::Key(Key::CtrlC)
+            && (self.conversation.powerup_open() || self.conversation.moves_out())
+        {
             return Vec::new();
         }
         if input == Input::Key(Key::CtrlC)

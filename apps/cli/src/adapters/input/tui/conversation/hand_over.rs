@@ -110,6 +110,13 @@ impl Conversation {
         }
     }
 
+    /// Whether the Session moves out after the question at exit, which no key takes back
+    /// (exit-dialog-kinds-120x40.json, move-ctrlc).
+    pub(in super::super) fn moves_out(&self) -> bool {
+        matches!(&self.panel, Some(Panel::Backgrounding(handoff))
+            if matches!(handoff.asker, Asker::Exit(_)))
+    }
+
     /// Sends the Client of this background Session to the agent view, as Left asks on an empty
     /// composer: the Session runs on (agent-view-actions-120x40.json, `attached`).
     pub(in super::super) fn give_client(&self, transcript: &mut Vec<Entry>) {
