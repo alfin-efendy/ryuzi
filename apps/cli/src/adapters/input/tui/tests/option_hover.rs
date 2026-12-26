@@ -131,10 +131,10 @@ fn replay(name: &str, rows: &[Row], open: impl for<'a> Fn(&'a mut Boot) -> Shell
                     })
                     .collect();
                 effects = send(&mut shell, &reports.concat(), at);
-                if reports.len() == 1 {
-                    let after = shell.conversation.panel_at(WIDTH, HEIGHT);
-                    assert_eq!(after, before, "{label}: the panel's rows");
-                }
+                // Only a click changes a row, where the recording's screen changed too.
+                let after = shell.conversation.panel_at(WIDTH, HEIGHT);
+                let changed = !step["rows"].is_null();
+                assert_eq!(after != before, changed, "{label}: the panel's rows");
             }
             for key in step["keys"].as_array().into_iter().flatten() {
                 effects.extend(shell.key(match key.as_str().unwrap() {
