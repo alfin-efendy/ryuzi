@@ -69,10 +69,10 @@ fn recorded(name: &str) -> Vec<(String, Json, Marks)> {
 fn changes(name: &str, before: &Marks, after: &Marks) -> Vec<Wait> {
     let drawn = (after.marked.iter())
         .filter(|(cell, colour)| before.marked.get(cell) != Some(colour))
-        .last();
+        .next_back();
     let gone = (before.marked.keys())
         .filter(|cell| !after.marked.contains_key(cell))
-        .last();
+        .next_back();
     let mut waits = Vec::new();
     waits.extend(drawn.map(|(&cell, colour)| background(cell, colour)));
     waits.extend(gone.map(|&cell| background(cell, "")));
