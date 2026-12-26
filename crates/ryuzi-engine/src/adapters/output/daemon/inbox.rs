@@ -1014,7 +1014,9 @@ mod tests {
             let mut client = Connection::connect(inbox.path(), Instant::now() + SEND_WAIT)
                 .unwrap()
                 .into_file();
-            writeln!(client, "{frame}\n{auth}{good}").unwrap();
+            // In one write: the inbox may close the connection after the first line.
+            let lines = format!("{frame}\n{auth}{good}\n");
+            client.write_all(lines.as_bytes()).unwrap();
             reader_closed(&mut client, SEND_WAIT);
             assert!(inbox.take_deliveries().is_empty());
         }

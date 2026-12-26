@@ -212,6 +212,8 @@ struct SessionState {
     workers: Mutex<launcher::Workers>,
     /// The workflow switches of the Session ([`Handle::orchestrate`]).
     orchestration: OnceLock<Switches>,
+    /// Another process goes on with the Session ([`Handle::handed_over`]).
+    handed_over: AtomicBool,
 }
 
 /// A hook's progress as print mode writes it in stream-json: the hook's event, its name (the
@@ -1081,6 +1083,12 @@ fn run<E: Effects>(
                 false => (hooks.submit(prompt, mode, &ended, &mut notice))
                     .map_err(PromptFailure::Blocked)?,
             };
+            let unjudged = !prompt_hooks_ran && ended.is_set() && hooks.judges_prompts();
+            if unjudged && session.handed_over.load(Ordering::SeqCst) {
+                return Err(PromptFailure::Blocked(
+                    "The Session was handed over.".into(),
+                ));
+            }
         }
         if let Some(journal) = &journal {
             let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
@@ -2377,13 +2385,15 @@ impl Confirmation {
 }
 
 /// A submitted Turn: what stops it, its worker log, the confirmation of its
-/// prompt's record while it is awaited, whether it was signalled, where it is, whether it has
-/// ended, and how a new owner thread takes the Session's next Turns once it is interrupted.
+/// prompt's record while it is awaited, whether hooks may still block the prompt before that,
+/// whether it was signalled, where it is, whether it has ended, and how a new owner thread takes
+/// the Session's next Turns once it is interrupted.
 struct Current {
     interrupt: Interrupt,
     cancel: Cancel,
     log: Arc<Mutex<TurnLog>>,
     first: Option<Arc<Mutex<Confirmation>>>,
+    hooked: bool,
     signalled: bool,
     phase: Arc<Mutex<Phase>>,
     ended: Arc<AtomicBool>,
@@ -2466,6 +2476,9 @@ impl<E: Effects + Send + 'static> Handle<E> {
             first: turn
                 .confirms_record()
                 .then(|| Arc::new(Mutex::new(Confirmation::Waiting(first)))),
+            hooked: turn.submitted().is_some()
+                && !turn.input.prompt_hooks_ran
+                && (turn.input.hooks.as_ref()).is_some_and(TurnHooks::judges_prompts),
             signalled: false,
             phase: phase.clone(),
             ended: ended.clone(),
@@ -2510,6 +2523,23 @@ impl<E: Effects + Send + 'static> Handle<E> {
             Some(first) => lock(&first).result(true).expect("waited for the record"),
             None => Ok(()),
         }
+    }
+
+    /// Whether the current prompt's hooks still look at it, so that it is neither recorded nor
+    /// refused.
+    pub fn prompt_in_hooks(&self) -> bool {
+        let mut shared = self.lock();
+        let first = shared
+            .current()
+            .filter(|turn| turn.hooked)
+            .and_then(|turn| turn.first.as_ref());
+        first.is_some_and(|first| lock(first).result(false).is_none())
+    }
+
+    /// Another process goes on with the Session: a prompt whose hooks an interrupt stops from now
+    /// on is not recorded, as that process would send it with nothing having judged it.
+    pub fn handed_over(&self) {
+        self.owner.session.handed_over.store(true, Ordering::SeqCst);
     }
 
     /// Adds to each Turn what `switches` ask of the Model: the `ultracode` setting's standing

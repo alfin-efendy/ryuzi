@@ -555,6 +555,15 @@ fn a_replacement_that_cannot_start_is_tried_again() {
     owned.end();
 }
 
+/// Waits until the service has taken the worker of `short` off its list: the last it does when it
+/// gives a Session up, after the job's record and the log.
+fn worker_leaves(probe: &Probe, short: &str) {
+    wait_for(Duration::from_secs(10), "the worker to leave", || {
+        let roster = probe.read("daemon/roster.json");
+        roster["workers"][short].is_null().then_some(())
+    });
+}
+
 /// A replacement whose Session's process cannot open the conversation, which another process took
 /// meanwhile, is given up with what that process printed, and not tried again
 /// (chunk-dmyq58fg.js `preInitErrorTail`, not measured).
@@ -582,13 +591,13 @@ fn a_session_that_cannot_resume_is_given_up_with_what_it_printed() {
     let job = wait_for(DELAY + SLACK, "the Session to be given up", || {
         Some(probe.job(&short)).filter(|job| job["state"] == "failed")
     });
+    worker_leaves(&probe, &short);
     let detail = job["detail"].as_str().unwrap();
     let printed = detail.strip_prefix("exit 1 before init — ");
     assert!(
         printed.is_some_and(|text| text.contains(&session)),
         "{detail:?}"
     );
-    assert!(probe.read("daemon/roster.json")["workers"][&short].is_null());
     let log = fs::read_to_string(probe.profile.join("daemon.log")).unwrap();
     assert_eq!(log.matches("bg respawned").count(), 1, "{log}");
     assert!(log.contains(&format!("bg settled {short} (crashed): {detail}")));
@@ -660,7 +669,7 @@ fn a_session_whose_program_is_gone_is_given_up_with_the_reason() {
     });
     let why = "Ryuzi is updating — run your command again to use the new version";
     assert_eq!(given_up, (json!("failed"), why.to_owned()));
-    assert!(probe.read("daemon/roster.json")["workers"][&short].is_null());
+    worker_leaves(&probe, &short);
     owned.end();
 }
 
