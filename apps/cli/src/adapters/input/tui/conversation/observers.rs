@@ -24,7 +24,7 @@ pub(super) struct Watcher {
 }
 
 impl Watcher {
-    fn runs(&self) -> bool {
+    pub(super) fn runs(&self) -> bool {
         self.state == Shown::Running
     }
 

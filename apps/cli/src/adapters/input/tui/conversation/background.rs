@@ -83,6 +83,11 @@ impl Conversation {
             .filter(|agent| !self.agents.awaited.contains(&agent.task.id))
             .map(|agent| &agent.shell)
             .map(|agent| (agent.started, Work::task(Kind::Agent, &agent.description)));
+        // An observer at work is one more (observer-review-120x40.json, exit-move).
+        let observers = (self.agents.observers.rows.iter())
+            .filter(|row| row.runs())
+            .map(|row| &row.task.shell)
+            .map(|row| (row.started, Work::task(Kind::Agent, &row.description)));
         // A teammate that waits for mail does no work.
         let mates = self.agents.mates.team.members();
         let mates = (mates.iter().filter(|mate| !mate.idle))
@@ -91,7 +96,7 @@ impl Conversation {
         let runs = runs.map(|(started, about)| (started, Work::task(Kind::Workflow, about)));
         let tasks = posted
             .chain(agents)
-            
+            .chain(observers)
             .chain(mates)
             .chain(runs);
         let zone = &crate::adapters::output::process::local_offset_ms;

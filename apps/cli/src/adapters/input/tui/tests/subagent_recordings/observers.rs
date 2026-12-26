@@ -871,6 +871,36 @@ fn left_does_not_wait_for_an_observer() {
     answered(&mut shell, &observer, "OBS_ONE");
 }
 
+/// /exit asks about an observer at work as about a background sub-agent (exit-command and
+/// exit-move), and not about one at rest. Ctrl+C twice leaves without the question, since the
+/// first interrupts it (exit).
+#[test]
+fn the_exit_question_names_an_observer_at_work() {
+    let run = Watched::new("exit-command");
+    let mut boot = Boot::default();
+    let (mut shell, record, observer) = greeted(&mut boot, &run, 3);
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    assert!(shell.leave(Some("/exit".into()), WIDTH).is_none());
+    // This Session keeps no journal, so the choice to move it is not there.
+    let screen = shell.screen();
+    let quit = (run.launch["steps"].as_array().unwrap().iter()).find(|s| s["label"] == "quit");
+    for row in ["30", "31", "33"] {
+        let recorded = quit.unwrap()["rows"][row].as_str().unwrap();
+        assert!(screen.iter().any(|shown| shown == recorded), "{screen:#?}");
+    }
+    shell.key(Key::Esc);
+    answered(&mut shell, &observer, "OBS_ONE");
+    assert!(shell.leave(Some("/exit".into()), WIDTH).is_some());
+
+    shell.prompt("Say two.");
+    sent(&mut shell, &record, 2);
+    assert!(shell.leave(None, WIDTH).is_none());
+    shell.key(Key::Esc);
+    shell.key(Key::CtrlC);
+    assert!(shell.leave(None, WIDTH).is_some());
+}
+
 /// A reopened Session shows the row of a report that started a Turn and of one that came during a
 /// Turn, whose text the detailed transcript shows alone (reopened); a prompt that quotes one stays
 /// the user's (quoted).
