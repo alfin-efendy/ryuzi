@@ -1,7 +1,8 @@
 //! What a background Session is told of the work that ended with the shell that handed it over
-//! (fixtures/background/slash-background-state-120x40.json, `work-stops`; chunk-91ax2v50.js). The
-//! recorded commands and sub-agents go on in the Session; Ryuzi's end with their shell, so they
-//! are told of in the reference's words for those that could not go on.
+//! (fixtures/background/slash-background-state-120x40.json, `work-stops`). The recorded commands
+//! and sub-agents go on in the Session; Ryuzi's end with their shell, so they are told of in the
+//! words recorded where they could not go on (exit-dialog-kinds-120x40.json;
+//! subagent-background-120x40.json).
 
 use super::{bash, monitor};
 use crate::domain::background::Notices;
@@ -85,12 +86,11 @@ pub fn ended(work: &[Work]) -> Vec<Notices> {
 
 const UNFINISHED: &str = "didn't finish before the previous session ended";
 
-/// How many characters of a reply that was cut off go along, its last ones.
+/// How many characters of a reply that was cut off go along, its last ones (chunk-fmwk1yd3.js).
 const WORDS: usize = 16 * 1024;
 
 /// What goes along of `said`, the words of a reply that had come when its shell was left
-/// (fixtures/background/agent-view-leaving-120x40.json, `words`; chunk-5gvh4fmz.js), if they say
-/// anything.
+/// (fixtures/background/agent-view-leaving-120x40.json, `words`), if they say anything.
 pub fn words(said: &str) -> Option<String> {
     let said = said.trim();
     let over = said.chars().count().saturating_sub(WORDS);
