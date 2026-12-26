@@ -7,7 +7,7 @@
 - Deviates from reference: yes: a sub-agent's metadata names the effort its requests carry also when nothing asked for one, the `/tasks` rows name the effort beside the Model, and a resumed sub-agent keeps the effort level it started on
 - Spec: f12-background-and-delegated-work/R12; f12-background-and-delegated-work/R13; f12-background-and-delegated-work/R61
 - Amends: 0066
-- Amended by: none
+- Amended by: 0100
 - Superseded by: none
 
 ## Context
@@ -31,7 +31,7 @@ The shell read the agent files once, at its launch. Print mode kept nothing of a
 
 **The effort on the wire.** A chosen level goes out on every Provider that sends levels, where the Model has it; otherwise the level in force does. Each adapter tells which level a request carries (`Provider::effort_sent`, ADR 0097) by the rule it sends by, and one function, `Outgoing::agent_route`, decides a sub-agent's Model and level both for its requests and for whoever tells of it, so what is told and what is sent cannot differ.
 
-**A sub-agent keeps what it started on.** The Model and the level it starts on, or that it has none, stay its own for its whole run and for the runs a message resumes, whatever the Session changes to. They are settled when it is first told of, at its launch, so its row and its metadata say what its first request carries, although the Session can change while its worktree is made. On another Provider, whose Models are others, it takes the Model of the Turn that resumes it. A workflow's agent keeps both from its start on, when its metadata is written (ADR 0097).
+**A sub-agent keeps what it started on.** The Model and the level it starts on, or that it has none, stay its own for its whole run and for the runs a message resumes, whatever the Session changes to. They are settled when it is first told of, at its launch, so its row and its metadata say what its first request carries, although the Session can change while its worktree is made. On another Provider, whose Models are others, it takes the Model of the Turn that resumes it (replaced by [ADR 0100](0100-let-a-person-send-sub-agents-to-another-provider.md): it goes back to the Provider it ran on, except in a Combo). A workflow's agent keeps both from its start on, when its metadata is written (ADR 0097).
 
 **The metadata.** `agent-<id>.meta.json` holds:
 
