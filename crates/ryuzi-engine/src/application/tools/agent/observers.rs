@@ -33,7 +33,7 @@ use crate::domain::agent::{Agent, Tools};
 use crate::domain::context::Context;
 use crate::domain::journal::INTERRUPTED;
 use crate::domain::observer::{
-    delivery, escaped, sealed, tag_name, truncated, Item, Segment, PROMPT,
+    delivery, escaped, sealed, tag_name, truncated, units, Item, Segment, CAP, PROMPT,
 };
 use crate::domain::permission::{Kind as RuleKind, Places};
 use crate::domain::session::Message;
@@ -578,8 +578,12 @@ impl Pairing {
         let sent = Message::UserBlocks(blocks.clone());
         let mut opening = state.history.clone();
         // A delivery that failed or was interrupted left its digest without an answer.
+        let framing = usize::from(opening.len() == 1);
         match opening.last_mut() {
-            Some(Message::UserBlocks(last)) => last.extend(blocks),
+            Some(Message::UserBlocks(last)) => {
+                last.extend(blocks);
+                leave_out(last, framing);
+            }
             _ => opening.push(sent.clone()),
         }
         let cancel = Cancel::default();
@@ -708,6 +712,39 @@ impl Pairing {
         }
         lock(&self.state).history = history;
     }
+}
+
+/// What stands for the digests [`leave_out`] took out of a message.
+const LEFT_OUT: &str = "[Older digests that got no answer are left out here.]";
+
+/// Takes the oldest texts after the first `framing` blocks out of `blocks`, the last message of
+/// an observer's conversation, so that the digests no reply answered are never sent as more than
+/// one delivery holds, however often the Provider refuses them. The newest stays, and so do the
+/// results of the observer's calls. The comparator sends them all and compacts a conversation
+/// refused as too large (observer-review-120x40.json, refused); a sub-agent of Ryuzi's has no
+/// compaction.
+fn leave_out(blocks: &mut Vec<Content>, framing: usize) {
+    let mut room = CAP;
+    let mut kept = Vec::new();
+    let mut left = false;
+    for block in blocks.drain(framing.min(blocks.len())..).rev() {
+        if let Content::Text(text) = &block {
+            let size = units(text);
+            left |= text == LEFT_OUT || (room < CAP && size > room);
+            if left {
+                continue;
+            }
+            room = room.saturating_sub(size);
+        }
+        kept.push(block);
+    }
+    if left {
+        // The results of calls come first in a message.
+        let result = |block: &&Content| !matches!(block, Content::Text(_));
+        let at = kept.len() - kept.iter().rev().take_while(result).count();
+        kept.insert(at, Content::Text(LEFT_OUT.to_owned()));
+    }
+    blocks.extend(kept.into_iter().rev());
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1629,6 +1666,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// However often the Provider refuses an observer, no request to it holds more than the
+    /// words before its first digest and what one delivery may hold, the newest digest among it.
+    #[test]
+    fn digests_without_an_answer_do_not_pile_up() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        let texts = |blocks: &[Content]| -> Vec<String> {
+            let text = |block: &Content| match block {
+                Content::Text(text) => text.clone(),
+                other => format!("{other:?}"),
+            };
+            blocks.iter().map(text).collect()
+        };
+        let mut watching = None;
+        for turn in 1..=10 {
+            let prompt = format!("TURN_{turn}_{}", "p".repeat(15_000));
+            actions.observed_turn_begins(&Message::User(prompt), true);
+            actions.observed_turn_ends("completed");
+            let started = deliveries.try_iter().next();
+            observing.resume();
+            let started = started.or_else(|| deliveries.try_iter().next());
+            let observer: &Arc<Pairing> = watching.get_or_insert_with(|| started.unwrap());
+            let mut other = Memory::default();
+            let (worker, ..) = observer.next(&observing, &mut other).unwrap();
+            let opening = &worker.agents.queued[0].child.opening;
+            let [Message::UserBlocks(blocks)] = &opening[..] else {
+                panic!("{opening:?}");
+            };
+            let sent = texts(blocks);
+            assert!(sent[0].starts_with("You watch the agent"), "{turn}");
+            assert!(sent.last().unwrap().contains(&format!("TURN_{turn}_")));
+            let size: usize = sent[1..].iter().map(|text| units(text)).sum();
+            assert!(size <= CAP + LEFT_OUT.len(), "{turn}: {size}");
+            let left_out = sent.iter().filter(|text| *text == LEFT_OUT).count();
+            assert_eq!(left_out, usize::from(turn > 4), "{turn}");
+            assert_eq!(sent.len() - 1 - left_out, turn.min(4), "{turn}");
+            // The Provider refuses it.
+            observer.keep(opening, &[], false);
+            observer.ran(&observing, Usage::default(), true);
+            let mut after = Memory::default();
+            assert!(observer.next(&observing, &mut after).is_none());
+        }
+
+        // The results of the observer's calls stay first.
+        let result = Content::ToolResult(ToolResult::ran("r", "RESULT".to_owned(), None));
+        let long = Content::Text("l".repeat(CAP - 10));
+        let mut blocks = vec![result.clone(), long, Content::Text("NEWEST".repeat(3))];
+        leave_out(&mut blocks, 0);
+        assert_eq!(texts(&blocks[1..]), [LEFT_OUT, "NEWESTNEWESTNEWEST"]);
+        assert_eq!(texts(&blocks[..1]), texts(&[result]));
     }
 
     /// The last delivery can end between print mode's two looks, whether anything runs and

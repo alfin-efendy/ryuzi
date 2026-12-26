@@ -67,7 +67,8 @@ const CLOSES: [char; 8] = [
 /// What the Provider's own tags have before their names.
 const PREFIX: &str = "antml:";
 
-fn units(text: &str) -> usize {
+/// How many UTF-16 units `text` is long.
+pub fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
