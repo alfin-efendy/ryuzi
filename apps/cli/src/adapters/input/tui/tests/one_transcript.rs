@@ -10,7 +10,7 @@ use crate::application::session::Store as _;
 use crate::application::tools::agent::{Fork, Switches};
 use crate::domain::permission::Launch;
 
-const ID: &str = "77777777-7777-4777-8777-777777777777";
+pub(super) const ID: &str = "77777777-7777-4777-8777-777777777777";
 
 /// A Turn to run: the calls and texts of its replies, what it may do unasked, and the keys each of
 /// its questions is answered with.
@@ -52,7 +52,7 @@ impl crate::application::tools::Attachments for Nested {
     }
 }
 
-fn store(scratch: &Scratch) -> Projects {
+pub(super) fn store(scratch: &Scratch) -> Projects {
     Projects {
         workspace: scratch.0.clone(),
         data: scratch.0.join("data"),
@@ -148,8 +148,17 @@ fn both(name: &str, script: Script<'_>) -> (Vec<Entry>, Vec<Entry>) {
         }
     };
     let provider = provider.shared();
-    let (mut shell, _) =
+    let (mut shell, record) =
         tool_shell_prepared(&mut boot, provider, policy, held, at, files, true, prepare);
+    let (ran, files) = (record.ran.clone(), record.files.clone());
+    shell.conversation.background_agents(move || {
+        Box::new(MemoryEffects {
+            ran: ran.clone(),
+            held: None,
+            files: files.clone(),
+            ended: Arc::default(),
+        })
+    });
     if let Some(settings) = &script.hooks {
         shell.conversation.hooks = Some(ToolHooks::new(
             Commands::shell_from_settings(settings),
@@ -487,6 +496,20 @@ pub(super) fn agent(id: &str, description: &str, prompt: &str, background: bool)
 const PLAN: &str = "profile/plans/plan-quiet-river.md";
 
 const NOTEBOOK: &str = r##"{"cells":[{"cell_type":"code","execution_count":null,"id":"c1","metadata":{},"outputs":[],"source":["print(1)"]},{"cell_type":"markdown","id":"c2","metadata":{},"source":["# Two"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"##;
+
+/// The recorded case `name` of sub-agents and Writes, live and reopened.
+pub(super) fn recorded(name: &str) -> Value {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../../tests/fixtures/terminal/reopened-agents-and-writes-120x100.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    cases
+        .iter()
+        .find(|case| case["case"] == name)
+        .unwrap()
+        .clone()
+}
 
 /// The calls that asked, answered in every way.
 #[test]

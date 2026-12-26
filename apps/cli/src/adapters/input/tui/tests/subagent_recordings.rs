@@ -807,6 +807,8 @@ fn subagent_run() {
         let child = queue[2]["text"].as_str().unwrap();
         let main = queue[1]["text"].as_str().unwrap();
         let turns = vec![queued(agent), text(child), text(main)];
+        let mut provider = anthropic().turns(turns);
+        (provider.input_tokens, provider.output_tokens) = (12, 5);
         let mut boot = Boot::default();
         let setup = Setup {
             switches: Switches {
@@ -815,7 +817,7 @@ fn subagent_run() {
             },
             ..Setup::default()
         };
-        let (mut shell, record) = background_shell_from(&mut boot, anthropic().turns(turns), setup);
+        let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
         let steps = &run["steps"];
         let steps_rx = shell.conversation.hold_steps();
         shell.enter(steps[3]["input"]["text"].as_str().unwrap());
@@ -844,7 +846,7 @@ fn subagent_run() {
         assert_eq!(screen[8], rows["8"]);
         // Its totals, and its report in the detailed transcript
         // (agent-switches-120x40.json, disable-agent).
-        assert!(screen[9].starts_with("  ⎿ \u{a0}Done (") && !screen[9].contains("tool use"));
+        assert_eq!(screen[9], "  ⎿ \u{a0}Done (17 tokens)");
         assert_eq!(screen[12], steps[8]["rows"]["11"]);
         shell.key(Key::CtrlO);
         let detailed = shell.screen();

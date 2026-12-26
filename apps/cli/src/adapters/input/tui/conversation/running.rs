@@ -1347,7 +1347,7 @@ pub(super) struct Call {
     agent: Option<(String, String)>,
     agent_calls: Vec<String>,
     /// What the sub-agent that ran within the call came to ([`Call::agent_done`]).
-    done: Option<String>,
+    pub(super) done: Option<String>,
     /// An Agent call of the fork type.
     forks: bool,
     pub(super) move_drawn: bool,
@@ -1587,18 +1587,27 @@ impl Call {
         format!("{kind}({description})")
     }
 
-    /// The result a sub-agent that completed within its call shows under it
+    /// The result a sub-agent that completed within its call shows under it, with those of its
+    /// tokens, tool uses and milliseconds, its `totals`, that come to something
     /// (fixtures/background/agent-switches-120x40.json, disable-agent; without a call,
-    /// agent-switch-rows-120x40.json, row-end).
-    pub(super) fn agent_done(done: &tools::agent::Progress) -> String {
-        let uses = match done.tool_uses {
-            0 => String::new(),
-            1 => "1 tool use · ".to_owned(),
-            uses => format!("{uses} tool uses · "),
-        };
-        let tokens = super::workflows::thousands(done.tokens);
-        let time = duration(Duration::from_millis(done.duration_ms));
-        format!("Done ({uses}{tokens} tokens · {time})")
+    /// agent-switch-rows-120x40.json, row-end; within a second,
+    /// fixtures/terminal/reopened-agents-and-writes-120x100.json, agents).
+    pub(super) fn agent_done(totals: Option<(u64, usize, u64)>) -> String {
+        let (tokens, uses, ms) = totals.unwrap_or_default();
+        let came = [
+            (uses > 0).then(|| {
+                format!(
+                    "{uses} {}",
+                    if uses == 1 { "tool use" } else { "tool uses" }
+                )
+            }),
+            (tokens > 0).then(|| format!("{} tokens", super::workflows::thousands(tokens))),
+            (ms >= 1000).then(|| duration(Duration::from_millis(ms))),
+        ];
+        match came.into_iter().flatten().collect::<Vec<_>>().join(" · ") {
+            came if came.is_empty() => "Done".into(),
+            came => format!("Done ({came})"),
+        }
     }
 
     pub(super) fn agent_progress(block: &Content) -> Option<String> {

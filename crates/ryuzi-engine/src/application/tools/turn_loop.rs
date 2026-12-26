@@ -911,7 +911,7 @@ pub fn run_with_hooks<E: Effects>(
                     }
                     (result, report)
                 } else if call.name == agent::SPEC.name {
-                    agent::run_with_questions(
+                    let outcome = agent::run_with_questions(
                         actions,
                         call,
                         grant,
@@ -923,7 +923,9 @@ pub fn run_with_hooks<E: Effects>(
                         observe,
                         &wire,
                         &model,
-                    )?
+                    )?;
+                    tool_record = actions.agents.totals.take().map(ToolRecord::Used);
+                    outcome
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(
                         call,

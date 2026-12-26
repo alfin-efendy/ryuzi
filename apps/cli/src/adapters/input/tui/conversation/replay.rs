@@ -545,7 +545,7 @@ impl<'a> Replay<'a> {
             self.questions(call, &report, kept);
         }
         if call.name == "Agent" && matches!(report, Report::Ran { .. }) && !failed {
-            self.agent(call, content);
+            self.agent(call, content, kept);
         }
         if kept.words.is_some() {
             // It asked in its place, which left the words added to the Yes before.
@@ -714,8 +714,9 @@ impl<'a> Replay<'a> {
         (self.calls.call.as_ref()).is_some_and(|call| call.phase == Phase::Asking)
     }
 
-    /// Takes what the sub-agent of `call` handed back in `content`, or that it was launched.
-    fn agent(&mut self, call: &ToolUse, content: &str) {
+    /// Takes what the sub-agent of `call` handed back in `content` and came to, or that it was
+    /// launched.
+    fn agent(&mut self, call: &ToolUse, content: &str, kept: &Kept) {
         let said = tools::agent::final_message(content);
         // An agent's view lists none of the agents it launched to manage.
         let lists = matches!(self.source.of, Of::Session { .. });
@@ -725,6 +726,8 @@ impl<'a> Replay<'a> {
             self.launched.push(title);
         }
         if let Some(shown) = self.calls.select(&call.id, &mut self.entries) {
+            shown.done = (said.as_ref())
+                .map(|_| Call::agent_done(tools::agent::totals(kept.used.as_ref(), content)));
             shown.result = said.map(|text| web_permission_text(&text, false).into_owned());
         }
     }

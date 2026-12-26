@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::messaging::{Inbox, Listed, Status};
 use super::structured_output;
@@ -578,6 +578,9 @@ pub struct Runner {
     pub(super) resumed: VecDeque<Queued>,
     /// The resumed run a SendMessage call runs within itself, with background tasks off.
     pub(super) within: Option<Queued>,
+    /// What the sub-agent that completed within the running Agent call came to, for the call's
+    /// record ([`Final::totals`]).
+    pub(super) totals: Option<Value>,
     pub(super) active: Vec<Active>,
     /// The sub-agents of the main conversation, from their launches on and after their ends, for
     /// ListAgents, /list-agents and SendMessage's lookup ([`super::messaging`]).
@@ -1179,6 +1182,15 @@ pub struct Final {
     pub tokens: u64,
     pub tool_uses: usize,
     pub duration_ms: u64,
+}
+
+impl Final {
+    /// What the journal keeps of it beside the call's result: the members of the comparator's
+    /// object that say what the sub-agent came to (bg-switch-disable-print.json, tool_use_result).
+    fn totals(&self) -> Value {
+        json!({"status": "completed", "totalDurationMs": self.duration_ms,
+            "totalTokens": self.tokens, "totalToolUseCount": self.tool_uses})
+    }
 }
 
 /// A sub-agent's tool use as print mode's task_progress record tells it
@@ -1979,6 +1991,26 @@ pub fn final_message(content: &str) -> Option<String> {
             .collect::<Vec<_>>()
             .join("\n"),
     )
+}
+
+/// The tokens, the tool uses and the milliseconds of the sub-agent whose call has the result
+/// `content`: as the journal keeps them in `used` ([`Final::totals`]), or, in a Session of an
+/// earlier version, as the hand-back ends with them, which that of a one-shot type does not.
+pub fn totals(used: Option<&Value>, content: &str) -> Option<(u64, usize, u64)> {
+    let number = |name: &str| used.and_then(|used| used[name].as_u64());
+    if let Some(tokens) = number("totalTokens") {
+        let uses = number("totalToolUseCount")? as usize;
+        return Some((tokens, uses, number("totalDurationMs")?));
+    }
+    let (_, usage) = content.rsplit_once("\n<usage>subagent_tokens: ")?;
+    let (tokens, usage) = usage.split_once("\ntool_uses: ")?;
+    let (uses, elapsed) = usage.split_once("\nduration_ms: ")?;
+    let elapsed = elapsed.strip_suffix("</usage>")?;
+    Some((
+        tokens.parse().ok()?,
+        uses.parse().ok()?,
+        elapsed.parse().ok()?,
+    ))
 }
 
 /// The result of a foreground Agent call whose sub-agent `child` ended with `text`: the text
@@ -3627,6 +3659,9 @@ pub(super) fn run_with_questions<E: Effects>(
         })),
         Ended::Failed(reason) | Ended::Terminated(reason) => Some(Err(reason.clone())),
     };
+    if let Some(Ok(end)) = &end {
+        actions.agents.totals = Some(end.totals());
+    }
     if let (Some(mut task), Some(end)) = (delegated, end) {
         if let Some(launched) = &mut task.launched {
             launched.end = Some(end);
@@ -3876,6 +3911,24 @@ mod tests {
         }
         assert_eq!(final_message("Async agent launched.\n  Later."), None);
         assert_eq!(final_message(HANDED_BACK), None);
+    }
+
+    /// What a sub-agent came to is read from the journal's object, and without one from the end
+    /// of the text the Model read, never from the report in it.
+    #[test]
+    fn the_totals_come_from_the_journal_or_the_end_of_a_hand_back() {
+        let usage = "<usage>subagent_tokens: 17\ntool_uses: 2\nduration_ms: 345</usage>";
+        let report = handed_back(usage);
+        assert_eq!(totals(None, &report), None);
+        let whole = format!("{report}\nagentId: a0123456789abcdef\n{usage}");
+        assert_eq!(totals(None, &whole), Some((17, 2, 345)));
+        let end = Final {
+            text: "Done.".into(),
+            tokens: 13,
+            tool_uses: 1,
+            duration_ms: 1_000,
+        };
+        assert_eq!(totals(Some(&end.totals()), &whole), Some((13, 1, 1_000)));
     }
 
     #[test]

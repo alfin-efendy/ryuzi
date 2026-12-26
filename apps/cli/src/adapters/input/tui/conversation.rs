@@ -568,7 +568,8 @@ impl Event {
             driver::Event::Loaded(_, files) => Event::Loaded(files),
             driver::Event::Stopped(stopped) => Event::Stopped(stopped.running),
             driver::Event::Progress(done) if done.tool.is_none() => {
-                Event::AgentDone(Call::agent_done(&done))
+                let totals = (done.tokens, done.tool_uses, done.duration_ms);
+                Event::AgentDone(Call::agent_done(Some(totals)))
             }
             // The shell's Actions take up no end within a Turn and tell no start, and only print
             // mode tells a sub-agent's progress.
