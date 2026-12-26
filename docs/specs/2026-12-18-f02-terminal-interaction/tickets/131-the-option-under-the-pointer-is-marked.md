@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/131
 type: story
 title: "The option under the pointer is marked"
-status: ready-for-agent
+status: done
 blocked_by: [129, 130]
 covers: [R22, R65]
 areas: [dialogs/option-hover]
