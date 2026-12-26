@@ -1,7 +1,8 @@
 //! The launch options beside `--bg` and `--help` of the background commands (ticket
 //! f12-background-and-delegated-work/92, R39 and R43), at seam AS4: the piped Client in a temporary
 //! profile and Workspace, and what the job, the Session's screen and the request at the mock
-//! Provider then show, against tests/fixtures/background/bg-launch-options-piped.json.
+//! Provider then show, against tests/fixtures/background/bg-launch-options-piped.json and
+//! bg-launch-values-piped.json.
 //!
 //! Ryuzi hands the options over in the agent view's order, so the words of a Session's process are
 //! not the recorded ones; what the Session does with them is compared.
@@ -14,6 +15,8 @@ mod mcp_peer;
 
 const OPTIONS: &str =
     include_str!("../../../../tests/fixtures/background/bg-launch-options-piped.json");
+const VALUES: &str =
+    include_str!("../../../../tests/fixtures/background/bg-launch-values-piped.json");
 /// The recorded prompt.
 const PROMPT: &str = "BLO_PROMPT";
 
@@ -25,8 +28,9 @@ fn recorded_launch(recording: &Value, case: &str, label: &str) -> Value {
         .clone()
 }
 
-/// A seeded probe with what the recording's run folder holds: the agent blo-reviewer, the folder
-/// `extra`, trusted, and `other`, not, and the plugin `plug` beside the Workspace.
+/// A seeded probe with what the recordings' run folder holds: the agent blo-reviewer, the folder
+/// `extra`, trusted, `other` and the repository `repo`, not, and the plugin `plug` beside the
+/// Workspace.
 pub(super) fn placed() -> Probe {
     let probe = Probe::seeded();
     let run = probe.dirs.harness().to_path_buf();
@@ -41,6 +45,8 @@ pub(super) fn placed() -> Probe {
     );
     write(run.join("extra/blo-extra.txt"), "BLO_EXTRA_FILE\n");
     write(run.join("other/blo-other.txt"), "BLO_OTHER_FILE\n");
+    write(run.join("repo/.git/HEAD"), "ref: refs/heads/main\n");
+    write(run.join("repo/inner/blo-inner.txt"), "BLO_INNER_FILE\n");
     write(
         run.join("plug/.ryuzi-plugin/plugin.json"),
         r#"{"name": "blo-plug", "version": "1.0.0", "description": "BLO plugin."}"#,
@@ -470,25 +476,63 @@ fn a_usage_error_fails_the_session_not_the_launch() {
     owned.end();
 }
 
-/// AC4 against `add-dir-untrusted`: the Session would take an added folder without a question, so
-/// one that is not trusted ends the launch.
+/// Runs the recorded words `argv` with the run folder as the home folder, as
+/// bg-launch-values-piped.json has it.
+fn at_home(probe: &Probe, argv: &Value, mock: &MockProvider) -> Run {
+    let argv = placed_words(probe, argv);
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut command = probe.command(&probe.workspace, &argv, mock);
+    for name in ["USERPROFILE", "HOME"] {
+        command.env(name, probe.dirs.harness());
+    }
+    run(command)
+}
+
+/// AC4 against `add-dir-untrusted`, `home`, `repository` and `beside`: the Session would take an
+/// added folder without a question, so one that is not trusted ends the launch, however it is
+/// named, before the consent to bypass and an unknown option are looked at.
 #[test]
 fn an_added_folder_that_is_not_trusted_ends_the_launch() {
-    let recording = recorded(OPTIONS);
+    let (options, values) = (recorded(OPTIONS), recorded(VALUES));
     let probe = placed();
-    let owned = Owned::new(&probe);
+    let mut owned = Owned::new(&probe);
     let mock = probe.mock();
-    let expected = recorded_launch(&recording, "add-dir-untrusted", "before");
-    let argv = placed_words(&probe, &expected["argv"]);
-    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let run = probe.bg(&argv, &mock);
     let folder = probe.dirs.harness().to_string_lossy().into_owned();
-    assert_eq!(
-        run.stderr,
-        ryuzi(&expected["stderrUtf8"]).replace("{run}", &folder)
-    );
-    assert_eq!((run.status.code(), run.stdout.as_str()), (Some(1), ""));
-    nothing_started(&probe, "the refusal");
+    for (recording, case, label) in [
+        (&options, "add-dir-untrusted", "before"),
+        (&values, "home", "untrusted"),
+        (&values, "home", "untrusted-second"),
+        (&values, "home", "home-itself"),
+        (&values, "repository", "inside"),
+        (&values, "repository", "root"),
+        (&values, "beside", "folder-and-bypass"),
+        (&values, "beside", "folder-and-unknown"),
+    ] {
+        let expected = recorded_launch(recording, case, label);
+        let run = at_home(&probe, &expected["argv"], &mock);
+        assert_eq!(
+            run.stderr,
+            ryuzi(&expected["stderrUtf8"]).replace("{run}", &folder),
+            "{case}/{label}"
+        );
+        assert_eq!(
+            (run.status.code(), run.stdout.as_str()),
+            (Some(1), ""),
+            "{case}/{label}"
+        );
+    }
+    nothing_started(&probe, "a refusal");
+
+    let expected = recorded_launch(&values, "home", "trusted");
+    let run = at_home(&probe, &expected["argv"], &mock);
+    owned.record();
+    assert_eq!(run.status.code(), Some(0), "{}", run.stderr);
+    let extra = probe.dirs.harness().join("extra");
+    let extra = extra.to_string_lossy().into_owned();
+    let request = turn(&mock, PROMPT, 1).to_string();
+    assert!(request.contains(&extra.replace('\\', r"\\")), "{request}");
+    let options = kept(&probe, &short_of(&run.stdout));
+    assert!(options.contains(&extra), "{options:?}");
     owned.end();
 }
 

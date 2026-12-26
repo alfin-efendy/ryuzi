@@ -3,12 +3,12 @@
 //! (chunk-6cmfpxzf.js `ie`, chunk-jf5bp8cv.js `IFs`,
 //! fixtures/background/agent-view-options-120x40.json and bg-launch-options-piped.json).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{Invocation, Reopen};
-use crate::adapters::output::{instructions, mcp, settings};
+use crate::adapters::output::{instructions, mcp, profile, settings};
 use crate::domain::background::{DISPATCHED, LAUNCHED};
-use crate::domain::permission::{Mode, Source, SourceSettings};
+use crate::domain::permission::{Mode, Places, Source, SourceSettings};
 
 /// The options of `agents` and `--bg` that take no value.
 const FLAGS: [&str; 5] = [
@@ -118,6 +118,16 @@ pub fn launched(given: &[String], cwd: &Path) -> Result<ViewOptions, String> {
     carried(given, cwd, None, LAUNCHED)
 }
 
+/// The folder a Session in `workspace` takes for `--add-dir <value>`: `~` and what follows `~/`
+/// from the home folder, any other relative path from the Workspace.
+pub fn added_folder(value: &str, workspace: &Path) -> PathBuf {
+    let places = Places {
+        working: vec![workspace.to_path_buf()],
+        home: profile::home_dir(),
+    };
+    places.directory(value)
+}
+
 /// [`view`] and [`launched`], for the Client that writes `mark`.
 fn carried(
     given: &[String],
@@ -149,6 +159,12 @@ fn carried(
             .to_string_lossy()
             .into_owned(),
     };
+    // `--bg` checks the trust of an added folder, so its job names the one it checked
+    // (bg-launch-values-piped.json, `home`).
+    let place = |name: &str, value: &str| match (name, mark) {
+        ("--add-dir", LAUNCHED) => added_folder(value, cwd).to_string_lossy().into_owned(),
+        _ => absolute(value),
+    };
 
     // The launch's own options, in the reference's order.
     let mut groups: Vec<Vec<String>> = Vec::new();
@@ -163,7 +179,7 @@ fn carried(
         "--add-dir",
         "--mcp-config",
     ] {
-        groups.extend(values(name).map(|value| vec![name.to_owned(), absolute(value)]));
+        groups.extend(values(name).map(|value| vec![name.to_owned(), place(name, value)]));
     }
     if let Some(value) = last("--setting-sources") {
         groups.push(vec![format!("--setting-sources={value}")]);

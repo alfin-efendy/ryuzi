@@ -547,14 +547,15 @@ fn bypass_confirmed(workspace: &Path) -> bool {
     matches!(consent, settings::BypassConsent::File(file) if settings::bypass_consent(file))
 }
 
-/// The first folder that `--add-dir` names among `words`, exists and is not trusted, with the
-/// repository it is in (chunk-06334fgv.js `In`).
-fn untrusted_folder(words: &[String]) -> Option<String> {
+/// The first folder that a Session in `workspace` with the options `words` adds, that exists and
+/// is not trusted, with the repository it is in (chunk-06334fgv.js `In`;
+/// bg-launch-values-piped.json, `home` and `repository`).
+fn untrusted_folder(words: &[String], workspace: &Path) -> Option<String> {
     let folder = values(words, "--add-dir")
-        .map(Path::new)
+        .map(|value| view_options::added_folder(value, workspace))
         .find(|folder| folder.is_dir() && !profile::workspace_trusted(folder))?;
     Some(
-        match repository::root(folder).filter(|root| root != folder) {
+        match repository::root(&folder).filter(|root| *root != folder) {
             Some(root) => format!(
                 "{} (part of the repository at {})",
                 folder.display(),
@@ -579,9 +580,9 @@ fn has_agent(name: &str, words: &[String], workspace: &Path) -> bool {
 /// `--bg [prompt]`: checks the launch, makes sure the profile's service runs, hands it the new
 /// Session with its `options`, or the conversation `resume` names, as a copy when `fork` asks for
 /// one, and prints the block once the service has acknowledged it. Nothing reaches stdout without
-/// that acknowledgement. Nobody is at the Session to agree to bypassing permissions or to an
-/// added folder, so both must have been agreed to in a shell before
-/// (bg-launch-options-piped.json, `bypass` and `add-dir-untrusted`).
+/// that acknowledgement. Nobody is at the Session to agree to an added folder or to bypassing
+/// permissions, so both must have been agreed to in a shell before
+/// (bg-launch-options-piped.json, `add-dir-untrusted` and `bypass`).
 pub fn launch(
     prompt: Option<String>,
     session_id: bool,
@@ -607,6 +608,12 @@ pub fn launch(
         Ok(options) => options,
         Err(message) => return refuse(&message, 1),
     };
+    if let Some(folder) = untrusted_folder(&options, &workspace) {
+        let message = format!(
+            "Added folder not trusted: {folder}. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `ryuzi` there once and accept the trust prompt."
+        );
+        return refuse(&message, 1);
+    }
     if may_bypass(&options) && !bypass_confirmed(&workspace) {
         return refuse(BYPASS_UNCONFIRMED, 1);
     }
@@ -614,12 +621,6 @@ pub fn launch(
         let message = format!(
             "Workspace not trusted. Run `ryuzi` in {} once and accept the trust prompt, then retry.",
             workspace.display()
-        );
-        return refuse(&message, 1);
-    }
-    if let Some(folder) = untrusted_folder(&options) {
-        let message = format!(
-            "Added folder not trusted: {folder}. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `ryuzi` there once and accept the trust prompt."
         );
         return refuse(&message, 1);
     }
