@@ -220,7 +220,9 @@ fn the_question_waits_for_a_draft_and_takes_no_digit() {
     let mut boot = Boot::default();
     let (mut shell, _record, second) = two_providers(&mut boot);
     shell.enter("Start it.");
+    let mut typed = Instant::now();
     for c in DRAFT.chars() {
+        typed = Instant::now();
         shell.key(Key::Char(c));
         let next = Instant::now() + Duration::from_millis(80);
         while Instant::now() < next {
@@ -229,9 +231,8 @@ fn the_question_waits_for_a_draft_and_takes_no_digit() {
             thread::sleep(Duration::from_millis(5));
         }
     }
-    let typed = Instant::now();
     shell.wait(|shell| shell.conversation.asking());
-    assert!(typed.elapsed() > Duration::from_millis(1_300));
+    assert!(typed.elapsed() >= Duration::from_millis(1_500));
     asked(&mut shell);
     for digit in ['1', '2', '\u{ff11}'] {
         shell.key(Key::Char(digit));
@@ -293,10 +294,10 @@ fn a_key_that_leaves_a_panel_holds_the_question_back() {
         thread::sleep(Duration::from_millis(5));
     }
     assert!(!shell.conversation.asking());
-    shell.key(Key::Esc);
     let left = Instant::now();
+    shell.key(Key::Esc);
     shell.wait(|shell| shell.conversation.asking());
-    assert!(left.elapsed() > Duration::from_millis(1_300));
+    assert!(left.elapsed() >= Duration::from_millis(1_500));
 }
 
 /// A sub-agent that the one on the other Provider started sends nothing there once the yes ended,
