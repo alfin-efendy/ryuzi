@@ -117,35 +117,37 @@ impl Fixture {
     /// Once `count` requests wait for an account.
     fn waiting(&self, count: usize) {
         let waiting = || self.chat.accounts().state().waiting.len();
-        for _ in 0..1000 {
-            if waiting() == count {
-                return;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        panic!("{} wait, not {count}", waiting());
+        assert!(comes(|| waiting() == count), "{} wait", waiting());
     }
 
-    /// Until the pause of any request is as `wanted` says.
+    /// Once `count` requests went out.
+    fn sent(&self, count: usize) {
+        assert!(comes(|| self.went().len() >= count), "{:?}", self.went());
+    }
+
+    /// Once the pause of any request is as `wanted` says.
     fn lasts(&self, wanted: impl Fn(Option<Pause>) -> bool) {
         let pause = || self.chat.accounts().pause(None);
-        for _ in 0..1000 {
-            if wanted(pause()) {
-                return;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        panic!("{:?}", pause());
+        assert!(comes(|| wanted(pause())), "{:?}", pause());
     }
 
     fn paused(&self) -> Pause {
-        for _ in 0..1000 {
-            if let Some(pause) = self.chat.accounts().pause(None) {
-                return pause;
-            }
-            thread::sleep(Duration::from_millis(5));
+        self.lasts(|pause| pause.is_some());
+        self.chat.accounts().pause(None).unwrap()
+    }
+}
+
+/// Whether `is` comes to hold: no test waits for it without an end.
+fn comes(is: impl Fn() -> bool) -> bool {
+    let began = Instant::now();
+    loop {
+        if is() {
+            return true;
         }
-        panic!("nothing waits");
+        if began.elapsed() > PROMPT {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -418,9 +420,7 @@ fn a_key_chosen_during_a_pause_takes_up_the_conversation_alone() {
     it.paused();
     let agent = AgentTurn::new("a".into());
     let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
-    while it.chat.accounts().state().waiting.len() < 2 {
-        thread::yield_now();
-    }
+    it.waiting(2);
     let key = Wallet::key("key");
     it.chat.select_account("home", "key", key).unwrap();
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
@@ -900,12 +900,8 @@ fn an_account_that_cannot_be_reached_for_now_is_tried_again() {
     let main = it.sends(&outgoing, None, &Interrupt::default());
     assert_eq!(it.paused().left, 60);
     it.wallet.pass(60 + MARGIN);
-    while it.went().len() < 3 {
-        thread::yield_now();
-    }
-    while it.paused().left != 120 {
-        thread::yield_now();
-    }
+    it.sent(3);
+    it.lasts(|pause| pause.is_some_and(|pause| pause.left == 120));
     it.home.refuse("spare", None);
     it.wallet.pass(120 + MARGIN);
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
@@ -1006,17 +1002,14 @@ fn a_machine_that_wakes_without_a_network_loses_nothing_that_waits() {
         it.paused();
         let agent = AgentTurn::new("a".into());
         let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
-        while it.chat.accounts().state().waiting.len() < 2 {
-            thread::yield_now();
-        }
+        it.waiting(2);
         for label in labels {
             it.home.refuse(label, Some(error.clone()));
         }
         let before = it.went().len();
         it.wallet.pass(8 * HOUR);
-        while it.went().len() == before || it.chat.accounts().pause(None).is_none() {
-            thread::yield_now();
-        }
+        it.sent(before + 1);
+        it.paused();
         for label in labels {
             it.home.refuse(label, None);
         }
@@ -1042,9 +1035,7 @@ fn an_account_signed_out_during_a_pause_ends_nothing_that_another_serves() {
     it.home.refuse("work", None);
     let before = it.went().len();
     it.wallet.pass(2 * HOUR + MARGIN);
-    while it.went().len() == before {
-        thread::yield_now();
-    }
+    it.sent(before + 1);
     it.wallet.pass(HOUR);
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
     let line = "spare could not take over, check it in /connect. Going on with work.";
@@ -1156,9 +1147,7 @@ fn a_pause_ends_at_the_earliest_reset() {
     it.paused();
     let agent = AgentTurn::new("a".into());
     let agent = it.sends(&outgoing, Some(&agent), &agents);
-    while it.chat.accounts().state().waiting.len() < 2 {
-        thread::yield_now();
-    }
+    it.waiting(2);
     let expected = Pause {
         provider: "Home".into(),
         at: "at 13:20".into(),
@@ -1198,9 +1187,7 @@ fn one_look_serves_all_that_wait() {
             it.sends(&outgoing, Some(&agent), &stop)
         })
         .collect();
-    while it.chat.accounts().state().waiting.len() < 10 {
-        thread::yield_now();
-    }
+    it.waiting(10);
     let read = || u128::from(it.wallet.read.load(SeqCst));
     let (before, began) = (read(), Instant::now());
     thread::sleep(Duration::from_millis(400));
@@ -1267,9 +1254,7 @@ fn a_request_nothing_needs_does_not_wait() {
         let (outgoing, stop) = (outgoing.clone(), stop.clone());
         thread::spawn(move || outgoing.helper("PAGE").unwrap().send(&stop).unwrap_err())
     };
-    while it.chat.accounts().state().waiting.len() < 2 {
-        thread::yield_now();
-    }
+    it.waiting(2);
     stop.set();
     assert_eq!(page.join().unwrap(), TurnError::Interrupted);
     assert!(main.recv_timeout(PROMPT).unwrap().is_err());
@@ -1367,12 +1352,8 @@ fn a_sub_agent_on_another_provider_moves_only_there_and_under_its_yes() {
             elsewhere.reach(&to, Default::default(), Default::default(), &|| false)
         })
     };
-    let release = loop {
-        if let Some(release) = chat.elsewhere().question() {
-            break release;
-        }
-        thread::yield_now();
-    };
+    assert!(comes(|| chat.elsewhere().question().is_some()));
+    let release = chat.elsewhere().question().unwrap();
     chat.answer_elsewhere(&release, true);
     agent.go(route.join().unwrap().ok().unwrap());
     let send = |stop: &Interrupt| outgoing.isolated(task(), Some(&agent), &mut |_| {}, stop);
@@ -1383,8 +1364,8 @@ fn a_sub_agent_on_another_provider_moves_only_there_and_under_its_yes() {
     away.refuse("spare", Some(weekly(80)));
     let ended = thread::scope(|scope| {
         let waits = scope.spawn(|| send(&stop));
-        while chat.accounts().pause(None).is_none() {
-            thread::yield_now();
+        if !comes(|| chat.accounts().pause(None).is_some()) {
+            stop.set();
         }
         chat.elsewhere().end(Some("away"));
         waits.join().unwrap().unwrap_err()
@@ -1409,9 +1390,7 @@ fn an_interrupt_ends_its_own_wait() {
     it.paused();
     let agent = AgentTurn::new("a".into());
     let agent = it.sends(&outgoing, Some(&agent), &other);
-    while it.chat.accounts().pause(Some(&other)).is_none() {
-        thread::yield_now();
-    }
+    it.waiting(2);
     turn.set();
     let ended = main.recv_timeout(PROMPT).unwrap();
     assert_eq!(ended.unwrap_err(), TurnError::Interrupted);
@@ -1478,9 +1457,7 @@ fn a_wrong_or_missing_reset_is_tried_again_after_a_growing_wait() {
             thread::sleep(Duration::from_millis(40));
             assert_eq!(it.went().len(), tries - 1, "{reset:?}, before {wait} s");
             it.wallet.pass(1 + MARGIN);
-            while it.went().len() < tries {
-                thread::yield_now();
-            }
+            it.sent(tries);
             it.paused();
         }
         it.home.refuse("work", None);
