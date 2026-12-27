@@ -2703,6 +2703,7 @@ fn prepare<E: Effects>(
         child.resumable = resumable(actions);
         child.continuable = continuable(actions);
         child.isolated = isolated;
+        child.choices.any = isolated;
         child.folder = shared_folder(actions, isolated);
         child.tap = watched;
         return Ok(child);
@@ -5228,6 +5229,31 @@ mod tests {
         };
         assert!(gone.starts_with("Agent type 'old' not found."), "{gone}");
         assert!(gone.contains("new, Plan, same"), "{gone}");
+    }
+
+    /// A fork in a worktree of its own was not launched with the defaults (ADR 0096), as any other
+    /// agent whose call names an isolation.
+    #[test]
+    fn an_isolation_is_a_choice_for_a_fork_too() {
+        let mut port = Worktrees {
+            repository: true,
+            ..Worktrees::default()
+        };
+        let places = super::super::tests::places();
+        let mut actions = Actions::new(Default::default(), places, &mut port);
+        actions.judged().entrypoint = Entrypoint::Shell;
+        actions.enable_agents(&Context::default(), Vec::new(), None);
+        for kind in ["fork", GENERAL] {
+            for (isolation, chosen) in [("", false), (r#","isolation":"worktree""#, true)] {
+                let input = format!(
+                    r#"{{"description":"Try","prompt":"Try it","subagent_type":"{kind}"{isolation}}}"#
+                );
+                let Ok(child) = prepare(&mut actions, &agent_call(&input), &[], "m", false) else {
+                    panic!("{kind} did not start");
+                };
+                assert_eq!(child.choices.any, chosen, "{kind}{isolation}");
+            }
+        }
     }
 
     /// An agent file of the fork type's name takes its place while it is there, also one that
