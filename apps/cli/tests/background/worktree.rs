@@ -497,7 +497,10 @@ fn a_worktree_session_reports_a_failed_job_update() {
         .unwrap();
     let mut extra = bench.extra();
     extra.push(("RYUZI_BACKGROUND_JOB", short.to_owned()));
-    let mut steps = vec![shell::wait_for("ready", "manual mode on")];
+    // The shell opens after git made the worktree, which a loaded machine takes long for: the time
+    // only ends a launch that hangs.
+    let ready = shell::wait_for_within("ready", "manual mode on", 120_000);
+    let mut steps = vec![ready];
     steps.extend(shell::exit_by_ctrl_c_twice());
     let capture = bench.term.launch_with(
         &["--session-id", id, "-w", "c12wt"],
