@@ -12,7 +12,7 @@ use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Unsaved};
 use crate::application::tools::tests::call as tool_call;
 use crate::application::tools::workflow::records::{
-    conversation, metadata, recorded, Header, Keeping, Place, Records,
+    conversation, folder, metadata, recorded, recorded_folder, Header, Keeping, Place, Records,
 };
 use crate::application::tools::workflow::{catalog, launch, Runs, SeenPhase, Standing};
 
@@ -886,6 +886,42 @@ fn an_agents_effort_is_told_once_it_starts_and_kept_in_the_snapshot() {
     let older = recorded(&snapshot.to_string()).unwrap();
     assert_eq!(older.agents[0].effort, None);
     assert_eq!(older.agents[0].label, "known");
+}
+
+/// A snapshot is a file, and what it holds is joined to a path only when it is a plain name: an ID
+/// with anything but letters, digits, `-` and `_` is none.
+#[test]
+fn a_snapshot_names_no_run_or_agent_by_a_path() {
+    let session = Path::new("session");
+    let run = "wf_0a1b2c3d-4e5";
+    assert_eq!(recorded_folder(session, run), Some(folder(session, run)));
+    for id in [
+        "",
+        ".",
+        "..",
+        "a/b",
+        r"a\b",
+        "../a",
+        "/a",
+        "C:a",
+        r"\\host\share",
+        "a.b",
+        "a b",
+    ] {
+        assert_eq!(recorded_folder(session, id), None, "{id:?}");
+        let snapshot = json!({"runId": run, "workflowName": "one", "summary": "One",
+        "status": "completed", "workflowProgress": [
+            {"type": "workflow_agent", "label": "bad", "state": "done", "agentId": id},
+            {"type": "workflow_agent", "label": "good", "state": "done", "agentId": "a1-B_2"},
+        ]});
+        let seen = recorded(&snapshot.to_string()).unwrap();
+        let ids: Vec<_> = seen
+            .agents
+            .iter()
+            .map(|agent| agent.id.as_deref())
+            .collect();
+        assert_eq!(ids, [None, Some("a1-B_2")], "{id:?}");
+    }
 }
 
 /// What a Client needs to open an agent: its ID, under which the run's folder keeps its

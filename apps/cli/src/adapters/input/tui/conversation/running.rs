@@ -1059,6 +1059,11 @@ pub(super) struct Call {
     /// it out ([`preview_hunks`]).
     pub(super) change: Option<tools::Change>,
     pub(super) hunks: Vec<Hunk>,
+    /// The call itself, where its own input is all that tells what it did
+    /// ([`Call::told_by_input`]).
+    pub(super) by_input: Option<ToolUse>,
+    /// Whether nothing tells where in the file the lines of its change stand.
+    unplaced: bool,
     /// Whether it ran with an error result.
     pub(super) failed: bool,
     /// The latest hint of the group this call may join, which a Bash search shows under its row
@@ -1176,6 +1181,8 @@ impl Call {
             declined: None,
             change: None,
             hunks: Vec::new(),
+            by_input: None,
+            unplaced: false,
             failed: false,
             hint: None,
             flat: false,
@@ -1678,7 +1685,10 @@ impl Call {
                 };
                 let (added, removed) = patch::counts(hunks);
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
-                let diff = diff_rows(&cut_hunks(hunks), DIFF_INDENT, None);
+                let diff = match self.unplaced {
+                    true => unnumbered_rows(&cut_hunks(hunks), DIFF_INDENT),
+                    false => diff_rows(&cut_hunks(hunks), DIFF_INDENT, None),
+                };
                 usage.added += added;
                 usage.removed += removed;
                 // chunk-2b7sfn90.js q counts the sign and caps each line at 2000 UTF-16 units.
@@ -1739,6 +1749,37 @@ impl Call {
             added,
             removed,
         }
+    }
+
+    /// The entry of a call that ran with the result `content`, from its own input, where nothing
+    /// else of it was kept: the answer a StructuredOutput call gave, as the reply it is, and what a
+    /// Write or an Edit changed. An Edit's input does not tell where in the file its lines stand,
+    /// so they have no numbers. None for a call that shows as in any transcript.
+    pub(super) fn told_by_input(&mut self, content: &str) -> Option<Entry> {
+        let call = self.by_input.take()?;
+        if call.name == tools::structured_output::NAME && !self.failed {
+            let answer = serde_json::to_string_pretty(&call.input).ok()?;
+            return Some(Entry::reply(format!("```json\n{answer}\n```")));
+        }
+        let header = self.header()?;
+        if self.failed {
+            return Some(self.not_changed(header, content));
+        }
+        let path = call.file_path().unwrap_or_default().into();
+        let Some(change) = tools::Change::told(&call, path) else {
+            return Some(Entry::Answered {
+                row: format!("● {header}"),
+                result: vec![content.to_owned()],
+            });
+        };
+        self.unplaced = change.before.is_some();
+        let mut entry = self.changed(header, &change, &mut SessionUsage::new());
+        if call.input.get("replace_all") == Some(&true.into()) {
+            if let Entry::FileChange { rows, .. } = &mut entry {
+                rows[1].push_str(" at every match");
+            }
+        }
+        Some(entry)
     }
 
     /// The entry of a file change refused with `content`, under its call's row `header`, live and

@@ -65,6 +65,19 @@ pub fn folder(session: &Path, run: &str) -> PathBuf {
     session.join("subagents").join("workflows").join(run)
 }
 
+/// The [`folder`] of the run `run` that a snapshot tells of, or none for an ID that is not
+/// [`plain`].
+pub fn recorded_folder(session: &Path, run: &str) -> Option<PathBuf> {
+    plain(run).then(|| folder(session, run))
+}
+
+/// Whether `id` can only name something in the folder it is joined to: it is made of letters,
+/// digits, `-` and `_`, as every ID a run gives is. A snapshot can hold any other.
+fn plain(id: &str) -> bool {
+    let allowed = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
+    !id.is_empty() && id.bytes().all(allowed)
+}
+
 /// The conversation of the agent `id` of a run, in the run's [`folder`].
 pub fn conversation(folder: &Path, id: &str) -> PathBuf {
     folder.join(format!("agent-{id}.jsonl"))
@@ -499,8 +512,8 @@ impl Progressed {
     }
 }
 
-/// The run that the [`snapshot`] `text` tells of, without its [`folder`], or none when it is no
-/// snapshot.
+/// The run that the [`snapshot`] `text` tells of, without its folder ([`recorded_folder`]), or
+/// none when it is no snapshot. An agent whose ID is not [`plain`] has none.
 pub fn recorded(text: &str) -> Option<Seen> {
     let snapshot: Value = serde_json::from_str(text).ok()?;
     let text = |value: &Value| value.as_str().map(str::to_owned);
@@ -539,7 +552,7 @@ pub fn recorded(text: &str) -> Option<Seen> {
             tokens: entry["tokens"].as_u64(),
             time: entry["durationMs"].as_u64().map(Duration::from_millis),
             idle: Duration::ZERO,
-            id: text(&entry["agentId"]),
+            id: text(&entry["agentId"]).filter(|id| plain(id)),
             kind: text(&entry["agentType"]),
             task: text(&entry["promptPreview"]),
             result: text(&entry["resultPreview"]),

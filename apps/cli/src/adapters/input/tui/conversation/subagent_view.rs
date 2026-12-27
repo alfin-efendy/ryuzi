@@ -134,6 +134,11 @@ impl Transcript for Watched {
 /// What the layout of a sub-agent's records takes besides them ([`transcript`]).
 pub(super) struct Run<'a> {
     pub(super) changes: &'a HashMap<String, tools::Change>,
+    /// The records are all there is of the sub-agent: what a call changed or answered is told
+    /// from its own input ([`Call::tell_by_input`]).
+    pub(super) by_input: bool,
+    /// The entry before the records, which a call among them can join.
+    pub(super) after: Option<Entry>,
     /// Takes the calls with no result yet while the sub-agent runs; none once it ended, which
     /// leaves them the rows of calls with no result.
     pub(super) pending: Option<&'a mut Vec<Call>>,
@@ -153,15 +158,22 @@ pub(super) struct Viewed {
 }
 
 impl Viewed {
-    /// A conversation that is kept elsewhere: its `entries` and its calls with no result yet,
-    /// which run since `since`.
-    pub(super) fn kept(entries: Vec<Entry>, running: Vec<Call>, since: Instant) -> Viewed {
-        Viewed {
-            entries,
-            running,
-            since: Some(since),
-            ..Viewed::default()
-        }
+    /// Goes on with `entries` in place of those from the one at `from` on, and with the calls with
+    /// no result yet, which run since `since`: for a conversation that is kept elsewhere. Gives how
+    /// many entries stay as they were.
+    pub(super) fn go_on(
+        &mut self,
+        from: usize,
+        entries: Vec<Entry>,
+        running: Vec<Call>,
+        since: Instant,
+    ) -> usize {
+        let before = self.entries[from..].iter().zip(&entries);
+        let same = before.take_while(|(old, new)| old == new).count();
+        self.entries.truncate(from + same);
+        self.entries.extend(entries.into_iter().skip(same));
+        (self.running, self.since) = (running, Some(since));
+        from + same
     }
 
     /// The entries, without the last where the running call's rows count it.
@@ -229,6 +241,7 @@ impl Conversation {
         labels: &[String],
     ) -> Vec<Entry> {
         let recorder = Recorder::new(Box::new(Unsaved));
+        let before = usize::from(run.after.is_some());
         let mut rows = transcript(
             records,
             self.places.as_ref(),
@@ -238,7 +251,7 @@ impl Conversation {
             Some(run),
         );
         let mut labels = labels.iter();
-        for entry in &mut rows {
+        for entry in rows.iter_mut().skip(before) {
             if let Entry::Reply { text, label } = entry {
                 *text = web_permission_text(text, true).into_owned();
                 *label = labels.next().cloned();
@@ -285,6 +298,8 @@ impl Conversation {
         if let Some(said) = &said {
             let run = Run {
                 changes: &said.changes,
+                by_input: false,
+                after: None,
                 pending: (!ended).then_some(&mut running),
             };
             entries.append(&mut self.agent_conversation(&said.records, run, &said.labels));

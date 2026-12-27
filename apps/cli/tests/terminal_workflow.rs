@@ -14,8 +14,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, raw, resize, row, sleep, text, tree,
-    wait_for, wait_for_within, Capture, Probe, Step,
+    acting, checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, raw, resize, row, sleep, text,
+    tree, wait_for, wait_for_within, wait_gone, Capture, Probe, Step,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -2056,6 +2056,31 @@ impl Case {
     }
 }
 
+/// Presses `key` and takes the screen, under the step `label`, once `shows` is on it.
+fn press_until(label: &str, key: &str, shows: &str) -> [Step; 2] {
+    [acting(press(label, key)), wait_for(label, shows)]
+}
+
+/// Presses `key` and takes the screen, under the step `label`, once no panel stands on it.
+fn press_closed(label: &str, key: &str) -> [Step; 2] {
+    [acting(press(label, key)), wait_gone(label, "▔▔▔")]
+}
+
+impl Case {
+    /// Presses `key` and takes the screen, under the step `label`, once the panel points where it
+    /// does on the recorded screen `label`: a screen taken before the key was drawn is not the one
+    /// to compare.
+    fn press_to(&self, label: &str, key: &str) -> [Step; 2] {
+        let rows = self.screen(label);
+        let panel = rows.iter().skip_while(|row| !row.starts_with('▔'));
+        let mut cells = panel.flat_map(|row| row.split('│'));
+        let pointed = cells.find(|cell| cell.contains('❯'));
+        let pointed = pointed.unwrap_or_else(|| panic!("no pointer on the screen {label}"));
+        let pointed = pointed.split("  ").next().unwrap();
+        press_until(label, key, &format!("│{pointed}"))
+    }
+}
+
 /// That no panel stands on the screen after step `step`: the empty composer is back between its
 /// rules, over its footer.
 fn assert_closed(capture: &Capture, step: &str) {
@@ -2453,10 +2478,10 @@ fn a_runs_agents_are_chosen_with_the_recorded_keys() {
     let mut steps = submit("run", "Run one.").to_vec();
     steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
     steps.extend(browse("again", "1/2 agents"));
+    steps.extend(case.press_to("right", "Right"));
+    steps.extend(case.press_to("right-left", "Left"));
+    steps.extend(press_closed("escape", "Escape"));
     steps.extend([
-        press("right", "Right"),
-        press("right-left", "Left"),
-        press("escape", "Escape"),
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
     ]);
@@ -2474,10 +2499,10 @@ fn a_runs_agents_are_chosen_with_the_recorded_keys() {
     let mut steps = submit("run", "Run one.").to_vec();
     steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
     steps.extend(browse("running", "0/1 agent"));
+    steps.extend(case.press_to("enter", "Enter"));
+    steps.extend(case.press_to("enter-escape", "Escape"));
+    steps.extend(press_closed("escape", "Escape"));
     steps.extend([
-        press("enter", "Enter"),
-        press("enter-escape", "Escape"),
-        press("escape", "Escape"),
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
     ]);
@@ -2495,11 +2520,9 @@ fn a_runs_agents_are_chosen_with_the_recorded_keys() {
     let mut steps = submit("run", "Run one.").to_vec();
     steps.push(wait_for("ran", "NOTIFIED-1-THIRTY-TWO"));
     steps.extend(browse("done", "Esc to close"));
-    steps.extend([
-        press("enter", "Enter"),
-        press("back", "Escape"),
-        press("close", "Escape"),
-    ]);
+    steps.extend(case.press_to("enter", "Enter"));
+    steps.extend(case.press_to("back", "Escape"));
+    steps.extend(press_closed("close", "Escape"));
     let capture = case.launch(steps, |_| {});
     for label in ["done", "enter", "back"] {
         case.assert_panel(&capture, label);
@@ -2689,6 +2712,153 @@ fn a_cached_agent_of_a_resumed_run_tells_the_effort_it_ran_at() {
     let conversation = ["❯ WF32-CHILD answer.", "", "● SECOND-ANSWER"];
     assert_eq!(opened[4..7], conversation, "{opened:#?}");
     assert_closed(&capture, "leave-run");
+}
+
+/// The files of the Session's project folder whose names end in `end`, parsed.
+fn records(case: &Case, end: &str) -> Vec<Value> {
+    let projects = case.probe.profile.join("projects");
+    let files = tree(&projects).into_iter();
+    files
+        .filter(|file| file.contains("/workflows/") && file.ends_with(end))
+        .map(|file| serde_json::from_slice(&fs::read(projects.join(file)).unwrap()).unwrap())
+        .collect()
+}
+
+/// ADR 0096 and 0098: an agent keeps the level it started at when /effort changes the Session's
+/// while it runs. Its next request carries it, and its row, its view, the run's snapshot and its
+/// metadata tell it, while the Session's own next request has the new one.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn an_agent_keeps_the_effort_it_started_at() {
+    let case = Case::held("wb-g-tools", &[(1, "WF32-CHILD read.")]);
+    let mut steps = submit("run", "Run one.").to_vec();
+    steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
+    steps.extend(submit("effort", "/effort high"));
+    steps.push(wait_for("changed", "Set effort level to high"));
+    steps.extend(browse("running", "0/1 agent"));
+    steps.extend([
+        checkpoint(sleep("release", 100)),
+        wait_for("done", "1/1 agent"),
+    ]);
+    steps.extend(press_until("agents", "Enter", "❯✔ reader"));
+    steps.extend(press_until("opened", "Enter", "ctrl+o to expand"));
+    steps.extend(press_until("back-to-agents", "Escape", "❯✔ reader"));
+    steps.extend(press_until("back-to-phases", "Escape", "❯ ✔ Agents"));
+    steps.extend(press_closed("closed", "Escape"));
+    steps.push(wait_for("told", "NOTIFIED-1-THIRTY-TWO"));
+    let capture = case.launch(steps, |label| {
+        if label == "release" {
+            case.open_gate(1);
+        }
+    });
+    let effort = |body: &Value| body["output_config"]["effort"].as_str().unwrap().to_owned();
+    let agent: Vec<String> = case.agent_requests().iter().map(effort).collect();
+    assert_eq!(agent, ["medium", "medium"]);
+    let main = case.main_requests();
+    assert_eq!(effort(&main[0]), "medium");
+    assert_eq!(effort(main.last().unwrap()), "high");
+    for step in ["running", "done"] {
+        let rows = panel_rows(&capture, step);
+        let told = |row: &String| row.contains(" reader       Opus 5.5 · medium effort ");
+        assert!(rows.iter().any(told), "{step}: {rows:#?}");
+    }
+    let opened = panel_rows(&capture, "opened");
+    let state = "  done · workflow-subagent · Opus 5.5 · medium effort · ";
+    assert!(opened[2].starts_with(state), "{opened:#?}");
+    let snapshot = records(&case, ".json");
+    let snapshot = snapshot.iter().find(|file| file.get("runId").is_some());
+    let entry = &snapshot.expect("the snapshot")["workflowProgress"][0];
+    assert_eq!(entry["effort"], "medium", "{entry}");
+    let metadata = records(&case, ".meta.json");
+    assert_eq!(metadata.len(), 1);
+    assert_eq!(metadata[0]["effort"], "medium", "{}", metadata[0]);
+}
+
+/// ADR 0098: an agent that wrote and edited a file and answered by a schema shows all three in its
+/// view, and the view keeps to the terminal's size as that changes, in both renderers.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn an_agent_that_wrote_and_answered_by_a_schema_shows_both() {
+    let mut writer = recorded("wb-g-tools");
+    writer["localSettings"]["permissions"]["allow"] =
+        serde_json::json!(["Workflow", "Write", "Edit"]);
+    writer["queue"][0]["input"]["script"] =
+        "export const meta = { name: 'written', description: 'Its agent writes a file' };\n\
+         const schema = { type: 'object', properties: { verdict: { type: 'string' } }, \
+         required: ['verdict'] };\n\
+         return await agent('WF32-CHILD write.', { label: 'writer', schema });\n"
+            .into();
+    writer["agentQueue"] = serde_json::json!([
+        {"tool": "Write", "id": "toolu_w", "input":
+            {"file_path": "{ws}\\note.txt", "content": "ONE\nTWO\n"}},
+        {"tool": "Edit", "id": "toolu_e", "input":
+            {"file_path": "{ws}\\note.txt", "old_string": "TWO", "new_string": "2\nTHREE"}},
+        {"tool": "StructuredOutput", "id": "toolu_s", "input": {"verdict": "FINE-VERDICT"}},
+    ]);
+    for renderer in ["fullscreen", "default"] {
+        let case = Case::of(writer.clone(), &[], None);
+        let settings = serde_json::json!({"theme": "auto", "tui": renderer});
+        case.probe.write_settings(&settings.to_string());
+        let mut steps = submit("run", "Run one.").to_vec();
+        steps.push(wait_for("done", "NOTIFIED-1-THIRTY-TWO"));
+        steps.extend(browse("browsed", "Esc to close"));
+        steps.extend(press_until("agents", "Enter", "❯✔ writer"));
+        steps.extend(press_until("opened", "Enter", "ctrl+o to expand"));
+        steps.extend(press_until("expanded", "Ctrl+O", "ctrl+o to collapse"));
+        steps.extend(press_until("folded", "Ctrl+O", "ctrl+o to expand"));
+        steps.extend([resize("middle", 60, 16), resize("small", 48, 14)]);
+        steps.extend(press_until("small-top", "Home", "❯ WF32-CHILD write."));
+        steps.extend(press_until("small-agents", "Escape", "❯✔ writer"));
+        steps.push(resize("large", 120, 40));
+        steps.extend(press_until("back-to-phases", "Escape", "❯ ✔ Agents"));
+        steps.extend(press_closed("closed", "Escape"));
+        let capture = case.launch(steps, |_| {});
+        assert_eq!(
+            fs::read_to_string(case.ws.join("note.txt")).unwrap(),
+            "ONE\n2\nTHREE\n"
+        );
+        let opened = panel_rows(&capture, "opened");
+        let conversation = [
+            "❯ WF32-CHILD write.",
+            "",
+            "● Write(note.txt)",
+            "  ⎿ \u{a0}Wrote 2 lines to note.txt",
+            "      1 ONE",
+            "      2 TWO",
+            "",
+            "● Update(note.txt)",
+            "  ⎿ \u{a0}Added 2 lines, removed 1 line",
+            "     -TWO",
+            "     +2",
+            "     +THREE",
+            "",
+            "● {",
+            "    \"verdict\": \"FINE-VERDICT\"",
+            "  }",
+        ];
+        assert_eq!(opened[4..20], conversation, "{renderer}: {opened:#?}");
+        let expanded = panel_rows(&capture, "expanded");
+        assert!(expanded[6].starts_with("● Write("), "{expanded:#?}");
+        assert!(expanded[6].ends_with("note.txt)"), "{expanded:#?}");
+        assert_eq!(panel_rows(&capture, "folded")[4..], opened[4..]);
+        for (step, columns, height, hint) in [
+            ("middle", 60, 16, "Esc to go back"),
+            ("small", 48, 14, "Esc to go back"),
+            ("small-top", 48, 14, "Esc to go back"),
+            ("small-agents", 48, 14, "  ↑/↓ to navigate · Esc to go back"),
+        ] {
+            let screen = capture.screen(step);
+            let rows: Vec<String> = (0..height).map(|n| row(screen, n)).collect();
+            assert!(
+                rows.iter().all(|row| row.chars().count() <= columns),
+                "{renderer}, {step}: {rows:#?}"
+            );
+            // Nothing is left under the panel, whose hint is its last row.
+            let last = rows.iter().rfind(|row| !row.is_empty()).unwrap();
+            assert!(last.ends_with(hint), "{renderer}, {step}: {rows:#?}");
+        }
+        assert_closed(&capture, "closed");
+    }
 }
 
 /// ADR 0098: a conversation longer than the view opens at its end and scrolls, by the keys the
