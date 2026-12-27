@@ -2489,7 +2489,7 @@ fn x_in_the_list_stops_the_chosen_run() {
     steps.extend(submit("run-2", "Run 2."));
     steps.push(wait_for("ran-2", "LAUNCHED-2-EIGHTY-EIGHT"));
     steps.extend(browse("list", "1 running"));
-    let pressed = [
+    let presses = [
         ("list-p", "p", None),
         ("list-down", "Down", Some("❯ ✔ quick-one")),
         ("list-ended-x", "x", None),
@@ -2498,7 +2498,7 @@ fn x_in_the_list_stops_the_chosen_run() {
         ("list-x", "x", Some("❯ ✘ held-one")),
         ("list-x-again", "x", None),
     ];
-    for (label, key, shows) in pressed {
+    for (label, key, shows) in presses {
         match shows {
             Some(shows) => steps.extend(pressed(label, key, shows)),
             None => steps.push(press(label, key)),
