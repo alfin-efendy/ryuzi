@@ -376,6 +376,12 @@ fn batch_in_a_repository_sends_the_expansion() {
     submit_batch("git", batch::prompt);
 }
 
+/// batch-command-120x40.json, paste: the Model gets the pasted text, not its placeholder.
+#[test]
+fn batch_sends_the_pasted_instruction() {
+    submit_batch("paste", batch::prompt);
+}
+
 /// batch-command-120x40.json, usage: without an instruction nothing is refused on the screen;
 /// the Model is told to ask for one.
 #[test]
