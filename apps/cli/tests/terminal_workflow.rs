@@ -14,8 +14,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, raw, resize, row, sleep, text, tree,
-    wait_for, wait_for_within, Capture, Probe, Step,
+    acting, checkpoint, exit_by_ctrl_c_twice, inverse_runs, keys, raw, resize, row, sleep, text,
+    tree, wait_for, wait_for_within, wait_gone, Capture, Probe, Step,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -2056,6 +2056,31 @@ impl Case {
     }
 }
 
+/// Presses `key` and takes the screen, under the step `label`, once `shows` is on it.
+fn press_until(label: &str, key: &str, shows: &str) -> [Step; 2] {
+    [acting(press(label, key)), wait_for(label, shows)]
+}
+
+/// Presses `key` and takes the screen, under the step `label`, once no panel stands on it.
+fn press_closed(label: &str, key: &str) -> [Step; 2] {
+    [acting(press(label, key)), wait_gone(label, "▔▔▔")]
+}
+
+impl Case {
+    /// Presses `key` and takes the screen, under the step `label`, once the panel points where it
+    /// does on the recorded screen `label`: a screen taken before the key was drawn is not the one
+    /// to compare.
+    fn press_to(&self, label: &str, key: &str) -> [Step; 2] {
+        let rows = self.screen(label);
+        let panel = rows.iter().skip_while(|row| !row.starts_with('▔'));
+        let mut cells = panel.flat_map(|row| row.split('│'));
+        let pointed = cells.find(|cell| cell.contains('❯'));
+        let pointed = pointed.unwrap_or_else(|| panic!("no pointer on the screen {label}"));
+        let pointed = pointed.split("  ").next().unwrap();
+        press_until(label, key, &format!("│{pointed}"))
+    }
+}
+
 /// That no panel stands on the screen after step `step`: the empty composer is back between its
 /// rules, over its footer.
 fn assert_closed(capture: &Capture, step: &str) {
@@ -2453,10 +2478,10 @@ fn a_runs_agents_are_chosen_with_the_recorded_keys() {
     let mut steps = submit("run", "Run one.").to_vec();
     steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
     steps.extend(browse("again", "1/2 agents"));
+    steps.extend(case.press_to("right", "Right"));
+    steps.extend(case.press_to("right-left", "Left"));
+    steps.extend(press_closed("escape", "Escape"));
     steps.extend([
-        press("right", "Right"),
-        press("right-left", "Left"),
-        press("escape", "Escape"),
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
     ]);
@@ -2474,10 +2499,10 @@ fn a_runs_agents_are_chosen_with_the_recorded_keys() {
     let mut steps = submit("run", "Run one.").to_vec();
     steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
     steps.extend(browse("running", "0/1 agent"));
+    steps.extend(case.press_to("enter", "Enter"));
+    steps.extend(case.press_to("enter-escape", "Escape"));
+    steps.extend(press_closed("escape", "Escape"));
     steps.extend([
-        press("enter", "Enter"),
-        press("enter-escape", "Escape"),
-        press("escape", "Escape"),
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
     ]);
@@ -2495,11 +2520,9 @@ fn a_runs_agents_are_chosen_with_the_recorded_keys() {
     let mut steps = submit("run", "Run one.").to_vec();
     steps.push(wait_for("ran", "NOTIFIED-1-THIRTY-TWO"));
     steps.extend(browse("done", "Esc to close"));
-    steps.extend([
-        press("enter", "Enter"),
-        press("back", "Escape"),
-        press("close", "Escape"),
-    ]);
+    steps.extend(case.press_to("enter", "Enter"));
+    steps.extend(case.press_to("back", "Escape"));
+    steps.extend(press_closed("close", "Escape"));
     let capture = case.launch(steps, |_| {});
     for label in ["done", "enter", "back"] {
         case.assert_panel(&capture, label);
