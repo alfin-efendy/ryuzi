@@ -107,10 +107,17 @@ impl Clients {
         clients.find(|client| client.number == number)
     }
 
-    /// What the servers of all these clients say of their tools, for the Model.
+    /// What the servers of all these clients say of their tools, for the Model. Of two servers of
+    /// one name the later client's speaks: a definition's own, not the Session's
+    /// (inline-same-name).
     pub(super) fn guidance(&self) -> Vec<String> {
+        let mut told: Vec<(String, String)> = Vec::new();
         let clients = self.0.iter().filter_map(|(hold, _)| hold.client());
-        clients.flat_map(|client| client.guidance()).collect()
+        for (name, text) in clients.flat_map(|client| client.guidance()) {
+            told.retain(|(known, _)| *known != name);
+            told.push((name, text));
+        }
+        told.into_iter().map(|(_, text)| text).collect()
     }
 
     /// Whether a conversation on another thread can use the client `number` now.

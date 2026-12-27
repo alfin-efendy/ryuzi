@@ -161,14 +161,19 @@ fn result(run: &ToolRun) -> Value {
     result.expect("a result record").clone()
 }
 
-/// The text of the tool result request `n` (counted from 0) carries last.
+/// The tool result that a request's last message of the user has: what tool servers say of their
+/// tools may follow that message.
+fn last_answer(request: &Value) -> &Value {
+    let mut messages = request["messages"].as_array().unwrap().iter();
+    let user = messages.rfind(|message| message["role"] == "user");
+    let mut blocks = user.unwrap()["content"].as_array().unwrap().iter();
+    let answer = blocks.find(|block| block["type"] == "tool_result");
+    answer.unwrap()
+}
+
+/// The text of the tool result that `request` carries last.
 fn last_result(request: &Value) -> String {
-    let messages = request["messages"].as_array().unwrap();
-    let content = &messages.last().unwrap()["content"];
-    let block = (content.as_array().unwrap().iter())
-        .find(|block| block["type"] == "tool_result")
-        .unwrap();
-    match &block["content"] {
+    match &last_answer(request)["content"] {
         Value::String(text) => text.clone(),
         blocks => (blocks.as_array().unwrap().iter())
             .filter_map(|block| block["text"].as_str())
@@ -517,14 +522,9 @@ fn def_json_with(members: Value, extra: &[&str]) -> Value {
     case
 }
 
-/// The tool result request `n` carries last, with its error flag.
+/// The error flag of the tool result that `request` carries last.
 fn last_result_flag(request: &Value) -> bool {
-    let messages = request["messages"].as_array().unwrap();
-    let content = &messages.last().unwrap()["content"];
-    let block = (content.as_array().unwrap().iter())
-        .find(|block| block["type"] == "tool_result")
-        .unwrap();
-    block["is_error"] == true
+    last_answer(request)["is_error"] == true
 }
 
 /// Ruling 05 (AC4): a definition that has a hook (m-hooks) is not started until Ryuzi runs hooks:
@@ -894,17 +894,22 @@ fn server_case(name: &str) -> Value {
     found.unwrap_or_else(|| panic!("no case {name}")).clone()
 }
 
+/// The markers of a case's servers that serve.
+const MARKERS: [&str; 4] = ["PROBE", "SESSION", "SLOW", "OTHER"];
+
 /// A recorded value with the test suite's server in the place of each `{server MARKER mode}`. Its
-/// log is `<marker>.jsonl` in the Workspace.
+/// instructions are the recorded INSTRUCTIONS_MARKER, its log is `<marker>.jsonl` in the Workspace.
 fn with_servers(value: &Value, root: &Path) -> Value {
     match value {
         Value::String(text) if text.starts_with("{server ") => {
             let mut words = text["{server ".len()..text.len() - 1].split(' ');
             let marker = words.next().unwrap();
+            let says = format!("INSTRUCTIONS_{marker}");
             let mut options = vec!["--list-names", "echo,second"];
             match words.next() {
-                None => {}
-                Some("slow") => options.push("--delay-list"),
+                None => options.extend(["--instructions", &says]),
+                Some("slow") => options.extend(["--delay-list", "--instructions", &says]),
+                Some("silent") => {}
                 // An option the server does not know ends it at once.
                 Some("exit") => options.push("--exit"),
                 Some(mode) => panic!("no mode {mode}"),
@@ -1106,6 +1111,16 @@ fn assert_served(name: &str, agent: &str) -> ToolRun {
             "{name}"
         );
     }
+    for marker in MARKERS {
+        let says = format!("INSTRUCTIONS_{marker}");
+        let told = &child["instructions"];
+        let since = told.get(marker).and(told["request"].as_u64());
+        for (request, number) in requests.iter().zip(1..) {
+            let times = request.to_string().matches(&says).count();
+            let recorded = since.is_some_and(|since| since <= number);
+            assert_eq!(times, usize::from(recorded), "{name} {says} {number}");
+        }
+    }
     let denied: Vec<Value> = (records(&run).last().unwrap()["permission_denials"].as_array())
         .into_iter()
         .flatten()
@@ -1121,7 +1136,7 @@ fn assert_served(name: &str, agent: &str) -> ToolRun {
 /// Those that end at once keep no log.
 fn assert_received(case: &Value, run: &ToolRun) {
     let processes = case["processes"].as_array().unwrap();
-    for marker in ["PROBE", "SESSION", "SLOW", "OTHER"] {
+    for marker in MARKERS {
         let recorded: Vec<&Value> = (processes.iter())
             .filter(|process| process["marker"] == marker && process["received"] != json!([]))
             .map(|process| &process["received"])
@@ -1235,7 +1250,8 @@ fn a_server_a_definition_names_is_offered_on_the_sessions_connection() {
 /// Ticket 77 (AC3): a sub-agent of a type without a tools list finds the tools of the Session's
 /// servers by ToolSearch, whatever type it is; one whose list does not name them has none, and
 /// `disallowedTools`, by the tool's or the server's name, and the Session's deny rules take them
-/// away.
+/// away. Beside an own server of the same name it calls the Session's, and is told what its own
+/// says of the tools, if that says anything (inline-same-name).
 #[test]
 fn a_sub_agent_without_a_list_has_the_sessions_servers() {
     for (name, agent) in [
@@ -1248,6 +1264,7 @@ fn a_sub_agent_without_a_list_has_the_sessions_servers() {
         ("session-disallowed-star", "reviewer"),
         ("session-deny", "reviewer"),
         ("inline-same-name", "reviewer"),
+        ("inline-same-name-silent", "reviewer"),
     ] {
         assert_served(name, agent);
     }

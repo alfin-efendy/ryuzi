@@ -197,14 +197,15 @@ impl Client {
         })
     }
 
-    /// What its connected servers say of their tools, for the Model.
-    pub(super) fn guidance(&self) -> Vec<String> {
+    /// What its connected servers say of their tools, for the Model, each with the server's name.
+    pub(super) fn guidance(&self) -> Vec<(String, String)> {
         let client = self.lock();
         let servers = client.as_ref().map_or(&[][..], |client| client.servers());
         let connected = servers
             .iter()
             .filter(|server| server.display_name.is_some());
-        connected.filter_map(guidance).collect()
+        let told = connected.filter_map(|server| Some((server.name.clone(), guidance(server)?)));
+        told.collect()
     }
 }
 

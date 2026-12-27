@@ -66,9 +66,6 @@ pub(super) fn serve<E: Effects>(
             (ToolServer::Named(name), _) => offer.tools_of(&session, name),
             (ToolServer::Own(..), Some(client)) => {
                 let tools = offer.hold(client.definitions(None));
-                if child.resumed.is_none() {
-                    offer.untold_guidance.extend(client.guidance());
-                }
                 own.push(client);
                 tools
             }
@@ -86,9 +83,10 @@ pub(super) fn serve<E: Effects>(
             return Err(refusal.clone());
         }
     }
-    drop(offer);
     actions.mcp = outer.with(&own);
     if child.resumed.is_none() {
+        offer.untold_guidance = actions.mcp.guidance();
+        drop(offer);
         list_tools(child);
     }
     Ok(Served {
