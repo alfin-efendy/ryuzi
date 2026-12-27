@@ -940,6 +940,9 @@ pub struct Outgoing {
     /// The route a person's yes opened, for what a sub-agent on another Provider and all it starts
     /// go out on ([`Outgoing::for_agent`]).
     route: Option<Route>,
+    /// What the request tells after its prompt of the workflow runs the person stopped: the
+    /// journal keeps it there, so that a reopened Session is not told of them again.
+    pub(super) stopped_runs: Vec<Message>,
     pub request: Request,
 }
 
@@ -1383,6 +1386,7 @@ impl Outgoing {
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
             route: self.route.clone(),
+            stopped_runs: Vec::new(),
             request: Request {
                 model,
                 messages: Vec::new(),
@@ -3047,6 +3051,9 @@ impl Chat {
         }
         crate::domain::session::push_prompt(&mut messages, prompt);
         messages.extend(self.session.carried().iter().cloned());
+        let carried = self.session.carried().iter();
+        let stopped_runs = carried.filter(|note| tools::workflow::tells_of_stop(note));
+        let stopped_runs = stopped_runs.cloned().collect();
         let mut context = self.conversation_context(&model, &mut messages);
         if !mentioned.notices.is_empty() {
             context = Arc::new(context.as_ref().clone().with_notices(&mentioned.notices));
@@ -3064,6 +3071,7 @@ impl Chat {
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
             route: None,
+            stopped_runs,
             request: Request {
                 model,
                 messages,
@@ -3091,6 +3099,7 @@ impl Chat {
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
             route: None,
+            stopped_runs: Vec::new(),
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
@@ -3218,10 +3227,8 @@ impl Chat {
 
     fn restore_context(&mut self, reopened: &crate::domain::journal::Reopened) {
         self.session.context_anchor = reopened.context_anchor;
-        if matches!(
-            reopened.repairs.last(),
-            Some(crate::domain::journal::Record::NoResponse)
-        ) {
+        let unanswered = crate::domain::journal::Record::NoResponse;
+        if reopened.repairs.contains(&unanswered) {
             self.session.context_anchor.observe(Default::default());
         }
         self.session

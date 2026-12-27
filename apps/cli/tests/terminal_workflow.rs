@@ -479,7 +479,8 @@ fn review() -> Vec<Step> {
 }
 
 /// The launch's result and the notification of a completed run, as the Model gets them: the
-/// facts of the recording, in the request after the launch and in the one the end starts.
+/// facts of the recording, in the request after the launch and in the one the end starts. The
+/// result ends by naming /workflows, which shows the run (ticket 99).
 fn assert_told(case: &Case, description: &str, result: &str) {
     let requests = case.main_requests();
     let (launched, error) = result_of(&requests[1], "toolu_wf53_1");
@@ -489,6 +490,10 @@ fn assert_told(case: &Case, description: &str, result: &str) {
         launched.contains(&format!("Summary: {description}")),
         "{launched}"
     );
+    let (_, last) = launched.rsplit_once("\n\n").unwrap();
+    for fact in ["notification", "/workflows"] {
+        assert!(last.contains(fact), "{fact}: {last}");
+    }
     let told = last_texts(&requests[2]);
     for fact in [
         "<status>completed</status>".to_owned(),
@@ -2034,6 +2039,13 @@ fn built(row: &str, no_agent: bool) -> String {
         };
         return format!("{told}  {time}");
     }
+    // One that was stopped tells no time.
+    let blank = " ".repeat(EFFORT.chars().count());
+    if let Some((agent, room)) = row.split_once(" · stopped  ") {
+        if agent.contains("│  ◌ ") && room.starts_with(&blank) {
+            return format!("{agent}{EFFORT} · stopped  {}", &room[blank.len()..]);
+        }
+    }
     let Some(hints) = row.strip_prefix("  ") else {
         return row.to_owned();
     };
@@ -2887,7 +2899,12 @@ fn an_agent_that_wrote_and_answered_by_a_schema_shows_both() {
             ("middle", 60, 16, "Esc to go back"),
             ("small", 48, 14, "Esc to go back"),
             ("small-top", 48, 14, "Esc to go back"),
-            ("small-agents", 48, 14, "  ↑/↓ to navigate · Esc to go back"),
+            (
+                "small-agents",
+                48,
+                14,
+                "  s to save · Enter to view · Esc to go back",
+            ),
         ] {
             let screen = capture.screen(step);
             let rows: Vec<String> = (0..height).map(|n| row(screen, n)).collect();

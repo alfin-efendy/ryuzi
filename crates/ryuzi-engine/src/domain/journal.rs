@@ -279,7 +279,8 @@ pub struct Reopened {
     pub summarized_prefix: bool,
     pub restored_skills: RestoredSkills,
     /// What the reopened Session owes its journal, written before its next prompt or summary: a result for
-    /// each Action whose start has none, then a reply for a Turn left on the user's side.
+    /// each Action whose start has none, then a reply for a Turn left on the user's side, then the
+    /// notice of the workflow runs that did not finish.
     pub repairs: Vec<Record>,
     /// The Provider-qualified Model the last recorded prompt was sent to, if any.
     pub route: Option<String>,

@@ -1104,7 +1104,8 @@ fn run<E: Effects>(
             journal
                 .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))
                 .map_err(PromptFailure::Journal)?;
-            for note in notes.iter().chain(&orchestration) {
+            let told = outgoing.stopped_runs.iter();
+            for note in told.chain(&notes).chain(&orchestration) {
                 journal.message(note).map_err(PromptFailure::Journal)?;
             }
         }

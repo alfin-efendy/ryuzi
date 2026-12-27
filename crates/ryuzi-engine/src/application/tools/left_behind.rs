@@ -89,7 +89,8 @@ pub fn ended(work: &[Work]) -> Vec<Notices> {
     .collect()
 }
 
-const UNFINISHED: &str = "didn't finish before the previous session ended";
+/// How a summary says that its work ended with its process.
+pub(super) const UNFINISHED: &str = "didn't finish before the previous session ended";
 
 /// How many characters of a reply that was cut off go along, its last ones (chunk-fmwk1yd3.js).
 const WORDS: usize = 16 * 1024;

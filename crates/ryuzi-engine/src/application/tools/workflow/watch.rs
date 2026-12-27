@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use super::super::mcp_task::StoppedByPerson;
 use super::super::{left_behind, monitor};
 use super::{Agents, State, Stop};
+use crate::domain::session::Message;
 
 /// What the Model is told of a run the person stopped, before its element: Ryuzi's own words with
 /// the recorded facts, that it is no user input and comes with the user's next message.
@@ -68,6 +69,13 @@ impl PartialEq for Watch {
 }
 
 impl Eq for Watch {}
+
+/// Whether `message` is what a prompt tells of a run the person stopped ([`Watch::stop_by_person`])
+/// or paused ([`Watch::pause_by_person`]).
+pub(in crate::application) fn tells_of_stop(message: &Message) -> bool {
+    let notices = [STOP_NOTICE, PAUSE_NOTICE];
+    matches!(message, Message::System(text) if notices.iter().any(|told| text.starts_with(told)))
+}
 
 impl Watch {
     /// The watch of a run without agents, described by its name, that stands as `state` says.
