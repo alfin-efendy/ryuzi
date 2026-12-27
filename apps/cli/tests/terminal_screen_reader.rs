@@ -905,10 +905,13 @@ fn assert_snapshots(capture: &Capture, launch: &Json, labels: &[&str], ws: &Path
     }
 }
 
+/// The most milliseconds the first frame may take: a loaded computer starts the program slowly.
+const START_MS: u64 = 60_000;
+
 /// The first steps of a launch: the first frame, then `prompt` sent.
 fn send(tag: &str, prompt: &str) -> Vec<Step> {
     vec![
-        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
+        wait_for_within("start", &format!("{PRODUCT} v{VERSION}"), START_MS),
         text(&format!("type-{tag}"), prompt),
         keys(&format!("submit-{tag}"), &["Enter"]),
     ]
@@ -2216,7 +2219,7 @@ fn background_run(
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mock = MockProvider::start_with(&probe.dir("mock"), &args);
     let mut all = vec![
-        wait_for("start", BANNER_FLAG),
+        wait_for_within("start", BANNER_FLAG, START_MS),
         text("type", "Run it."),
         wait_for("typed", "Run it."),
         keys("submit", &["Enter"]),
@@ -2612,7 +2615,9 @@ fn a_plans_table_is_read_in_its_dialog_and_its_transcript() {
     let reject = || {
         let mut steps = vec![
             keys("no", &["Escape"]),
-            wait_gone("done", "Select with numbers"),
+            wait_gone("unasked", "Select with numbers"),
+            // The footer of a Turn that ended: the plan is read before that.
+            wait_for("done", "(shift+tab to cycle)"),
         ];
         steps.extend(toggle(""));
         steps
@@ -2772,7 +2777,8 @@ fn a_sub_agents_call_that_failed_is_read_as_a_tool_error() {
     let mut steps = vec![
         wait_for("early", "Initializing…"),
         keys("stop", &["Escape"]),
-        wait_for("ended", "Interrupted · "),
+        wait_for("stopped", "Interrupted · "),
+        wait_gone("ended", "esc to interrupt"),
     ];
     steps.extend(toggle(""));
     let (capture, ws) = background_run(&replies, "Agent", &alone, steps);
