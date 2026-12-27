@@ -80,6 +80,12 @@ impl Fixture {
         keys.iter().map(label).collect()
     }
 
+    /// The lines of the moves since the last look.
+    fn lines(&mut self) -> Vec<String> {
+        let moves = self.chat.follow_moves().into_iter();
+        moves.map(|(_, line)| line).collect()
+    }
+
     fn turn(&mut self, prompt: &str) -> Result<Reply, TurnError> {
         let outgoing = self.chat.submit(prompt).unwrap();
         let reply = outgoing.run(&mut |_| {}, &Interrupt::default());
@@ -141,14 +147,14 @@ fn a_limit_moves_the_session_to_the_next_account_with_one_line() {
     let models: Vec<String> = (it.home.requests().into_iter()).map(|r| r.model).collect();
     assert_eq!(models, ["main", "main"]);
     assert_eq!(
-        it.chat.follow_moves(),
+        it.lines(),
         ["work reached its weekly limit, which resets 30 Dec 09:20. Going on with spare."]
     );
     assert_eq!(it.chat.selected_label("home"), Some("spare"));
     // The next Turn starts there, says nothing more, and leaves the saved default as it is.
     assert!(it.turn("Two").is_ok());
     assert_eq!(it.went(), ["work", "spare", "spare"]);
-    assert!(it.chat.follow_moves().is_empty());
+    assert!(it.lines().is_empty());
     assert_eq!(
         it.wallet.accounts.lock().unwrap()[0].secret(),
         "secret-work"
@@ -160,7 +166,7 @@ fn a_limit_moves_the_session_to_the_next_account_with_one_line() {
     assert!(it.turn("Three").is_ok());
     assert_eq!(it.went()[3..], ["spare", "third"]);
     assert_eq!(
-        it.chat.follow_moves(),
+        it.lines(),
         ["spare reached its limit. Going on with third."]
     );
 }
@@ -209,7 +215,7 @@ fn without_the_switch_a_limit_ends_the_request() {
     it.home.refuse("work", Some(weekly(70)));
     assert_eq!(it.turn("One").unwrap_err(), weekly(70));
     assert_eq!(it.went(), ["work"]);
-    assert!(it.chat.follow_moves().is_empty());
+    assert!(it.lines().is_empty());
     assert!(it.wallet.limits.lock().unwrap().is_empty());
 }
 
@@ -241,7 +247,7 @@ fn the_known_levels_prove_the_limit_of_a_subscriptions_429() {
         }
         it.home.refuse("work", Some(answered(429)));
         assert_eq!(it.turn("One").is_ok(), full);
-        let lines = it.chat.follow_moves();
+        let lines = it.lines();
         let line = "work reached its limit, which resets at 12:20. Going on with spare.";
         assert_eq!(lines, if full { vec![line] } else { Vec::new() });
     }
@@ -276,7 +282,7 @@ fn agents_refused_at_the_same_moment_make_one_move() {
     for agent in agents {
         assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
     }
-    assert_eq!(it.chat.follow_moves().len(), 1);
+    assert_eq!(it.lines().len(), 1);
     let went = it.went();
     assert_eq!(went.iter().filter(|label| *label == "spare").count(), 9);
     let reply = it.sends(&outgoing, Some(&late), &interrupt);
@@ -302,7 +308,7 @@ fn a_helper_and_a_summary_move_as_the_conversation_does() {
     assert!(helper.send(&Interrupt::default()).is_ok());
     assert!(summary.run(&mut |_| {}, &Interrupt::default()).is_ok());
     assert_eq!(it.went(), ["work", "work", "work", "spare", "spare"]);
-    assert_eq!(it.chat.follow_moves().len(), 1);
+    assert_eq!(it.lines().len(), 1);
 }
 
 /// Each account gets the conversation with its own reasoning alone, back and forth.
@@ -342,7 +348,7 @@ fn a_move_tells_labels_only() {
     it.home.refuse("work", Some(weekly(70)));
     it.home.refuse("spare", Some(weekly(80)));
     let error = it.turn("One").unwrap_err();
-    let told = format!("{:?} {error:?}", it.chat.follow_moves());
+    let told = format!("{:?} {error:?}", it.lines());
     assert!(told.contains("Going on with The account."), "{told}");
     assert!(!told.contains("id-") && !told.contains("secret-"), "{told}");
 }
@@ -358,7 +364,7 @@ fn an_account_that_cannot_take_over_is_passed_over() {
         assert!(it.turn("One").is_ok());
         assert_eq!(it.went(), ["work", "old", "spare"]);
         assert_eq!(
-            it.chat.follow_moves()[1],
+            it.lines()[1],
             "old could not take over, check it in /connect. Going on with spare."
         );
         it.home.refuse("spare", Some(weekly(80)));
@@ -403,6 +409,7 @@ fn a_pause_ends_at_the_earliest_reset() {
         provider: "Home".into(),
         at: "at 13:20".into(),
         left: 2 * HOUR,
+        alone: false,
     };
     assert_eq!(it.chat.accounts().pause(Some(&turn)), Some(expected));
     assert!(it.chat.accounts().pause(Some(&agents)).is_some());
@@ -417,7 +424,7 @@ fn a_pause_ends_at_the_earliest_reset() {
     assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
     assert_eq!(it.went(), ["work", "spare", "spare", "spare"]);
     assert_eq!(it.chat.accounts().pause(None), None);
-    assert_eq!(it.chat.follow_moves().len(), 1);
+    assert_eq!(it.lines().len(), 1);
 }
 
 /// With one account alone the switch gives the pause.
@@ -428,11 +435,12 @@ fn one_account_alone_waits_for_its_own_reset() {
     it.home.refuse("work", Some(weekly(3)));
     let outgoing = Arc::new(it.chat.submit("One").unwrap());
     let main = it.sends(&outgoing, None, &Interrupt::default());
-    assert_eq!(it.paused().at, "at 14:20");
+    let pause = it.paused();
+    assert_eq!((pause.at.as_str(), pause.alone), ("at 14:20", true));
     it.home.refuse("work", None);
     it.wallet.pass(3 * HOUR + MARGIN);
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
-    assert!(it.chat.follow_moves().is_empty());
+    assert!(it.lines().is_empty());
 }
 
 /// An interrupt ends the wait of its own request alone, at once.
@@ -478,7 +486,7 @@ fn another_account_or_the_switch_ends_a_pause() {
     (it.wallet.accounts.lock().unwrap()).push(Wallet::account("new"));
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
     assert_eq!(it.went(), ["work", "spare", "new"]);
-    assert_eq!(it.chat.follow_moves().len(), 2);
+    assert_eq!(it.lines().len(), 2);
 
     let (mut it, main) = waits();
     it.home.refuse("work", None);
@@ -486,7 +494,7 @@ fn another_account_or_the_switch_ends_a_pause() {
     it.chat.select_account("home", "work", work).unwrap();
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
     assert_eq!(it.went(), ["work", "spare", "work"]);
-    it.chat.follow_moves();
+    it.lines();
     assert_eq!(it.chat.selected_label("home"), Some("work"));
 
     let (it, main) = waits();
@@ -546,7 +554,7 @@ fn a_chosen_account_pulls_no_working_agent_along() {
     it.home.refuse("work", Some(weekly(70)));
     sends(&it);
     assert_eq!(it.went(), ["work", "work", "work", "third"]);
-    assert_eq!(it.chat.follow_moves().len(), 1);
+    assert_eq!(it.lines().len(), 1);
     assert_eq!(it.chat.selected_label("home"), Some("third"));
 }
 

@@ -3147,6 +3147,9 @@ impl Shell<'_> {
         let mut agent_hint = None;
         let mut spinner = self.conversation.spinner(Instant::now());
         let mut tip = self.conversation.tip();
+        if let Some((row, under)) = self.conversation.pause_rows(width) {
+            (spinner, tip) = (Some(row), under);
+        }
         let teammate = self.conversation.viewed_teammate();
         if let Some(member) = teammate {
             agent_hint = Some(format!(

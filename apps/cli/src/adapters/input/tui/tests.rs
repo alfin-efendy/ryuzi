@@ -50,6 +50,7 @@ use crate::domain::session::{Login, Message};
 use crate::domain::turn::{self, Answer, Connection, Limit, TurnError};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
+mod account_switch;
 mod argument_rows;
 #[cfg(windows)]
 mod authorization;

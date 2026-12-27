@@ -44,6 +44,8 @@ pub struct Pause {
     /// When it goes on, as a person reads it, and how many seconds that is from now.
     pub at: String,
     pub left: u64,
+    /// Whether it is the Provider's only account.
+    pub alone: bool,
 }
 
 /// What a Session knows of its Providers' accounts beside their credentials. Clones share it.
@@ -78,7 +80,8 @@ struct State {
     chosen: Vec<Place>,
     /// The moves the chat did not take up yet.
     moves: Vec<(String, Credential)>,
-    lines: Vec<String>,
+    /// Each move's Provider and line.
+    lines: Vec<(String, String)>,
     waiting: Vec<Waiting>,
 }
 
@@ -103,6 +106,7 @@ struct Waiting {
     name: String,
     model: String,
     until: u64,
+    alone: bool,
     interrupt: Interrupt,
     error: TurnError,
 }
@@ -212,6 +216,7 @@ impl Accounts {
             provider: waiting.name.clone(),
             at: saved.when(until),
             left: until.saturating_sub(saved.now()),
+            alone: waiting.alone,
         })
     }
 
@@ -451,6 +456,7 @@ impl Accounts {
                         name: provider.name().to_owned(),
                         model: model.to_owned(),
                         until,
+                        alone: accounts.len() == 1,
                         interrupt: interrupt.clone(),
                         error: error.clone(),
                     });
@@ -542,7 +548,7 @@ impl Accounts {
             }
             None => format!("{from} is at its limit. Going on with {to}."),
         };
-        state.lines.push(line.clone());
+        state.lines.push((provider.to_owned(), line.clone()));
         Some(line)
     }
 
@@ -568,7 +574,7 @@ impl Accounts {
     }
 
     /// The moves since the last look, and their lines.
-    fn taken(&self) -> (Vec<(String, Credential)>, Vec<String>) {
+    fn taken(&self) -> (Vec<(String, Credential)>, Vec<(String, String)>) {
         let mut state = self.state();
         let moves = std::mem::take(&mut state.moves);
         (moves, std::mem::take(&mut state.lines))
@@ -582,8 +588,8 @@ impl Chat {
     }
 
     /// Takes up the accounts that a limit moved the Session to, as if the person had chosen each
-    /// for this Session, and returns the lines that tell of the moves.
-    pub fn follow_moves(&mut self) -> Vec<String> {
+    /// for this Session, and returns the lines that tell of the moves, each with its Provider.
+    pub fn follow_moves(&mut self) -> Vec<(String, String)> {
         let (moves, lines) = self.accounts.taken();
         for (provider, key) in moves {
             self.subscriptions.retain(|(id, _)| *id != provider);
