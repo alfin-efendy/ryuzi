@@ -87,11 +87,13 @@ impl Conversation {
     /// any other shell hands its conversation over, unless it has none yet. A prompt its hooks
     /// still look at is none (slash-background-hook-120x40.json): with nothing before it the
     /// notice for the row above the draft is given back and the Turn goes on; otherwise the prompt
-    /// is left behind, and the copy waits for one.
+    /// is left behind, and the copy waits for one. What waits in a pause goes along as `waiting`,
+    /// before `prompt`.
     pub(in super::super) fn background(
         &mut self,
         line: String,
         prompt: &str,
+        waiting: &[Draft],
         session: &str,
         workspace: &Path,
         transcript: &mut Vec<Entry>,
@@ -108,11 +110,10 @@ impl Conversation {
         if self.judged().is_some() && !self.said() {
             return Some(NOTHING_YET);
         }
-        // A prompt that a paused summary goes before would wait for the reset with it: it goes along.
-        let waiting = self.unrecorded_prompt().filter(|_| self.paused());
-        let prompts = waiting.map(Draft::echo).into_iter();
+        let waiting = (!waiting.is_empty()).then(|| Draft::join(waiting).echo());
         let given = (!prompt.is_empty()).then(|| prompt.to_owned());
-        let prompt = prompts.chain(given).collect::<Vec<_>>().join("\n");
+        let prompts = waiting.into_iter().chain(given);
+        let prompt = prompts.collect::<Vec<_>>().join("\n");
         self.hand_over(Asker::Command(line), &prompt, session, workspace);
         None
     }

@@ -228,13 +228,15 @@ enum Ran {
 
 /// A queued command separates batches. Never send through it.
 pub(super) fn waiting_prompts(queue: &Queue) -> Vec<draft::Draft> {
-    queue
-        .iter()
-        .map_while(|effect| match effect {
-            Effect::Submit(line) => Some(line.clone()),
-            _ => None,
-        })
-        .collect()
+    queue.iter().map_while(queued_prompt).collect()
+}
+
+/// The prompt that `effect` sends, if it is one.
+pub(super) fn queued_prompt(effect: &Effect) -> Option<draft::Draft> {
+    match effect {
+        Effect::Submit(line) => Some(line.clone()),
+        _ => None,
+    }
 }
 
 /// Where the composer is drawn.
@@ -802,11 +804,12 @@ impl Shell<'_> {
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
                 // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
-                // and `busyWithQueuedPrompt`); with one it takes its turn, unless the Turn waits
-                // for an account to be usable again (ADR 0101).
+                // and `busyWithQueuedPrompt`); with one it takes its turn. While the Turn waits
+                // for an account to be usable again neither waits, and the queued prompts go
+                // along, unless something queued before a prompt would be lost (ADR 0101).
                 Effect::Background { line, prompt }
                     if prompt.is_empty()
-                        || self.conversation.paused()
+                        || self.conversation.paused() && self.lost().is_none()
                         || (self.queue.is_empty() && self.can_drain()) =>
                 {
                     self.background(line, &prompt)
@@ -1615,9 +1618,11 @@ impl Shell<'_> {
     /// Runs `/background`, typed as `line` with `prompt`.
     fn background(&mut self, line: String, prompt: &str) {
         self.begin_submission();
+        let waiting = self.waiting_in_a_pause();
         let notice = self.conversation.background(
             line,
             prompt,
+            &waiting,
             &self.session,
             &self.workspace,
             &mut self.transcript,

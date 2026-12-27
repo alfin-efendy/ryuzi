@@ -401,6 +401,8 @@ fn full<'a>(boot: &'a mut Boot, scratch: &Scratch) -> (Shell<'a>, ToolRecord, Ar
     let mut provider = anthropic().replying(&["1", "2", "THIRD_REPLY", "SUMMARY", "Done."]);
     (provider.input_tokens, provider.output_tokens) = (99_990, 5);
     let (mut shell, record, wallet) = over_in(boot, provider, Some(places));
+    let journal = scratch.0.join("session.jsonl");
+    open_in(&mut shell, &journal, Renderer::Fullscreen);
     for prompt in ["First.", "Second.", "THIRD_PROMPT"] {
         shell.prompt(prompt);
     }
@@ -429,6 +431,42 @@ fn a_paused_summary_is_left_at_once() {
         }
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// What the person typed on with while a summary or a Turn waits goes along with `/background`, in
+/// its order: after the prompt behind the summary and before the one given with the command. Where
+/// something queued cannot go along, a command with a prompt takes its turn behind it.
+#[test]
+fn background_takes_what_was_queued_in_a_pause_along() {
+    let scratch = Scratch::new("limit-queued");
+    let (mut full_boot, mut boot) = (Boot::default(), Boot::default());
+    let (mut summary, _full, _accounts) = full(&mut full_boot, &scratch);
+    let (mut turn, record, _wallet) = over(&mut boot, anthropic());
+    use_up(&record);
+    for (shell, prompt, behind) in [
+        (&mut summary, CROSSING, Some(CROSSING)),
+        (&mut turn, "AGENT_PROMPT", None),
+    ] {
+        for line in [prompt, "QUEUED_ONE", "QUEUED_TWO"] {
+            shell.enter(line);
+        }
+        shell.wait(|shell| shell.conversation.paused());
+        for (line, given) in [
+            ("/background", None),
+            ("/background Go on.", Some("Go on.")),
+        ] {
+            let launch = moved_by(shell, line);
+            let along = behind.into_iter().chain(["QUEUED_ONE", "QUEUED_TWO"]);
+            let along: Vec<_> = along.chain(given).collect();
+            assert_eq!(launch.prompt, Some(along.join("\n")), "{prompt}: {line}");
+            assert_eq!(asks_again(&launch), behind.is_none(), "{prompt}: {line}");
+        }
+        shell.enter("/compact");
+        let queued = shell.queue.len();
+        shell.enter("/background Go later.");
+        assert_eq!(shell.queue.len(), queued + 1);
+        assert!(!shell.conversation.modal());
     }
 }
 
