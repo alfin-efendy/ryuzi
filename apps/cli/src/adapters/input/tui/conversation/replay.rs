@@ -56,14 +56,24 @@ pub(super) enum Of<'a> {
         recorder: &'a Recorder,
         classic: bool,
     },
-    /// An agent's, with the change each call made, by the call's ID.
+    /// An agent's.
     Agent {
-        changes: &'a HashMap<String, tools::Change>,
+        changes: Changes<'a>,
         /// A teammate's prompts are its mail and the lines typed to it.
         mate: bool,
         /// The agent works: its calls with no result yet run.
         works: bool,
     },
+}
+
+/// What tells what the calls of an agent changed.
+#[derive(Clone, Copy)]
+pub(super) enum Changes<'a> {
+    /// The change each call made, by the call's ID.
+    Kept(&'a HashMap<String, tools::Change>),
+    /// Their own input, for the records are all there is of the agent ([`Call::told_by_input`]).
+    /// These go on from the entry `after`, which a call among them can join.
+    ByInput { after: Option<&'a Entry> },
 }
 
 /// A call with no result yet, and the checkpoint its Turn started at.
@@ -97,9 +107,16 @@ struct Replay<'a> {
 /// response requested.', is not shown. With it come the calls that still run, for an agent at
 /// work. The prompts a restore can go back to are added to `points`.
 pub(super) fn transcript(source: Source<'_>, points: &mut Vec<Point>) -> (Vec<Entry>, Calls) {
+    let before = match source.of {
+        Of::Agent {
+            changes: Changes::ByInput { after },
+            ..
+        } => after,
+        _ => None,
+    };
     let mut replay = Replay {
         source,
-        entries: Vec::new(),
+        entries: before.cloned().into_iter().collect(),
         calls: Calls::default(),
         asked: HashMap::new(),
         plan: None,
@@ -502,6 +519,16 @@ impl<'a> Replay<'a> {
                     flat: self.source.flat,
                 };
                 self.calls.asked(call, Instant::now(), &context);
+                let by_input = matches!(
+                    self.source.of,
+                    Of::Agent {
+                        changes: Changes::ByInput { .. },
+                        ..
+                    }
+                );
+                if let Some(asked) = self.calls.pending.last_mut().filter(|_| by_input) {
+                    asked.by_input = Some(call.clone());
+                }
                 self.asked.insert(&call.id, (call, self.checkpoint));
             }
             _ => {}
@@ -543,10 +570,13 @@ impl<'a> Replay<'a> {
             Outcome::NotRun if content == tools::CANCELLED => {
                 return self.calls.cancelled(id, &mut self.entries);
             }
-            Outcome::NotRun if content == REJECTED => match self.rejected(at, call, kept, point) {
-                Some(report) => report,
-                None => return self.calls.cancelled(id, &mut self.entries),
-            },
+            // The worktree that a stopped sub-agent left can follow the words.
+            Outcome::NotRun if content.starts_with(REJECTED) => {
+                match self.rejected(at, call, kept, point) {
+                    Some(report) => report,
+                    None => return self.calls.cancelled(id, &mut self.entries),
+                }
+            }
             Outcome::NotRun => match kept.redirection {
                 Some(source) => Report::RedirectionDenied(source),
                 None if kept.hook => Report::Denied,
@@ -649,7 +679,12 @@ impl<'a> Replay<'a> {
         point: Option<usize>,
     ) -> Option<tools::Change> {
         let recorder = match self.source.of {
-            Of::Agent { changes, .. } => return changes.get(&call.id).cloned(),
+            Of::Agent { changes, .. } => {
+                return match changes {
+                    Changes::Kept(changes) => changes.get(&call.id).cloned(),
+                    Changes::ByInput { .. } => None,
+                }
+            }
             Of::Session { recorder, .. } => recorder,
         };
         if call.name == "NotebookEdit" {

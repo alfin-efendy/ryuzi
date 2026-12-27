@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::domain::turn::{Answer, Connection, TurnError, Unfinished};
+use crate::domain::turn::{Answer, Connection, Reply, TurnError, Unfinished};
 
 /// The comparator's message for a connection that ended after the response started
 /// (fixtures/print/connection-reset-after-response-start.json), or was closed or reset before it
@@ -119,6 +119,27 @@ pub fn unfinished(why: Unfinished, model: &str) -> String {
     }
 }
 
+/// Why a sub-agent failed whose last `reply` was cut short at the output limit
+/// ([`Reply::cut_short`]), with its output tokens where the Provider told them: Ryuzi's own words,
+/// as the comparator's name a variable that Ryuzi does not read (f05-turns-and-streaming/R8).
+pub fn cut_short(reply: &Reply) -> String {
+    let after = match reply.usage.missing_output {
+        true => String::new(),
+        false => {
+            let tokens = reply.usage.context().output_tokens;
+            format!(", after {tokens} output tokens,")
+        }
+    };
+    let at = match reply.cut_call {
+        true => "in the middle of a tool call, which did not run",
+        false => "before it had any text",
+    };
+    format!("The last reply stopped at the output limit{after} {at}.")
+}
+
+/// The line behind a sub-agent's last text that the output limit cut, for its caller.
+pub const CUT_TEXT: &str = "\n[This reply was cut at the output limit.]";
+
 /// What the user is told as a Turn of `model` goes on from an unfinished reply: the comparator's
 /// notice for a refused one, and Ryuzi's own words for one without its call, which the
 /// comparator tells only the Model.
@@ -154,10 +175,21 @@ fn model_name(id: &str) -> String {
     named().unwrap_or_else(|| id.to_owned())
 }
 
+/// The comparator's message for an error status ([`status_text`]). One about the key names a
+/// Provider that is none of the conversation's, whose key a person takes for the one refused
+/// otherwise: Ryuzi's own.
+fn answered(answer: &Answer) -> String {
+    let text = status_text(answer);
+    match &answer.provider {
+        Some(provider) if matches!(answer.status, 401 | 403) => format!("{provider}: {text}"),
+        _ => text,
+    }
+}
+
 /// The comparator's message for an error status: a 401's own, a 429 as a rejected request with
 /// the Provider's message, a server error with its status, the message without its closing
 /// punctuation and the server-side advice, and any other status with its message.
-fn answered(answer: &Answer) -> String {
+fn status_text(answer: &Answer) -> String {
     let Answer {
         status, message, ..
     } = answer;
@@ -290,6 +322,28 @@ mod tests {
             reason(&stopped(None)),
             "API Error: The stream stopped before the reply was complete."
         );
+    }
+
+    /// A Provider that is none of the conversation's is named where it refuses the key: a person
+    /// has one for each. Its other answers and those of the conversation's own are as recorded.
+    #[test]
+    fn a_refused_key_names_a_provider_that_is_not_the_conversations() {
+        let told = |provider: Option<&str>, status, message: &str| {
+            let answer = Answer {
+                status,
+                message: message.into(),
+                provider: provider.map(str::to_owned),
+                ..Answer::default()
+            };
+            reason(&TurnError::Answered(Box::new(answer))).into_owned()
+        };
+        let there = Some("OpenAI");
+        for (status, message) in [(401, "Wrong key."), (403, ""), (403, "Not allowed.")] {
+            let own = told(None, status, message);
+            assert!(!own.contains("OpenAI"), "{own}");
+            assert_eq!(told(there, status, message), format!("OpenAI: {own}"));
+        }
+        assert_eq!(told(there, 429, "Slow."), told(None, 429, "Slow."));
     }
 
     /// The recorded text names Anthropic's policy, which holds for no other Provider's Model.

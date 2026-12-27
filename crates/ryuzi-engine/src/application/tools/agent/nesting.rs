@@ -209,6 +209,7 @@ impl Runner {
             max_turns: self.max_turns,
             defaults: self.defaults.clone(),
             models: self.models.clone(),
+            elsewhere: self.elsewhere.clone(),
             limits: self.limits,
             running: self.running.clone(),
             worktree_root: self.worktree_root.clone(),
@@ -217,6 +218,7 @@ impl Runner {
             observers_on: self.observers_on,
             observing: self.observing.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
+            keep: self.keep.clone(),
             ..Runner::default()
         }
     }

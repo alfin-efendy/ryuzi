@@ -1,11 +1,11 @@
 //! Sending one request of a Turn with ADR 0009's retries (ADR 0040): the request is sent again,
 //! to the same destination, while the retry rules allow, each wait announced first and cut short
-//! by an interrupt.
+//! by an interrupt or by the end of what the request goes out on.
 
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::domain::retry::{self, Decision, Retries};
 pub use crate::domain::retry::{Policy, Retrying};
@@ -21,7 +21,8 @@ pub enum Streaming {
 /// Sends a request with `exchange` and, while it fails before any response content and the retry
 /// rules allow, sends it again after the rules' wait. Each wait is announced to `retrying` first,
 /// a wait over a minute again every 30 s with the time left. An interrupt during a wait ends it,
-/// and the Turn, before any further request.
+/// and the Turn, before any further request, and so does the end of what the request goes out on
+/// ([`Interrupt::while_open`]), which is asked before each one.
 pub fn send<T>(
     interrupt: &Interrupt,
     exchange: &mut dyn FnMut(Streaming) -> Result<T, TurnError>,
@@ -45,6 +46,7 @@ pub fn send_with<T>(
     let mut retries = Retries::default();
     let mut random = random;
     let mut exchange = |streaming, policy: &mut Policy| {
+        interrupt.goes()?;
         if let Some(turn) = interrupt.turn() {
             turn.sent.fetch_add(1, Ordering::Relaxed);
         }
@@ -87,7 +89,7 @@ pub fn send_with<T>(
                     // Until the next announcement's time left, or the end of the wait.
                     let next = announced.get(at + 1).copied().unwrap_or_default();
                     if wait(due - next) {
-                        return Err(TurnError::Interrupted);
+                        return Err(interrupt.goes().err().unwrap_or(TurnError::Interrupted));
                     }
                 }
             }
@@ -104,7 +106,13 @@ fn random() -> f64 {
 /// The user's interrupt of a running Turn, shared by whoever waits or reads for it: once set, it
 /// stays set, wakes every wait and closes the connection being read.
 #[derive(Clone, Default)]
-pub struct Interrupt(Arc<Shared>, Option<Arc<RequestTurn>>);
+pub struct Interrupt(Arc<Shared>, Option<Arc<RequestTurn>>, Option<Open>);
+
+/// Whether what a request goes out on is still open, and if not why.
+type Open = Arc<dyn Fn() -> Result<(), TurnError> + Send + Sync>;
+
+/// How often a request that waits to be sent again asks [`Interrupt::while_open`]'s question.
+const STEP: Duration = Duration::from_millis(50);
 
 /// Shared by retries and tool continuations of one submission. The interrupt
 /// itself can outlive the submission (for example, in record input mode).
@@ -118,6 +126,8 @@ pub struct RequestTurn {
     account: Mutex<Option<AccountTurn>>,
     /// The effort a sub-agent's requests ask for in place of the Model's level in force.
     pub(crate) effort: Option<String>,
+    /// Whether they carry just that level, which was told of them, whatever is in force.
+    settled: bool,
     /// The bounds of a short helper request ([`RequestTurn::bounded`]).
     bounds: Option<Bounds>,
     /// How many requests went out in it.
@@ -151,6 +161,7 @@ impl RequestTurn {
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
             effort: None,
+            settled: false,
             bounds: None,
             sent: AtomicU32::new(0),
         }
@@ -166,8 +177,20 @@ impl RequestTurn {
     }
 
     /// This turn, its requests asking for `effort` when given.
-    pub(super) fn asking(self, effort: Option<String>) -> Self {
+    pub(crate) fn asking(self, effort: Option<String>) -> Self {
         Self { effort, ..self }
+    }
+
+    /// This turn, its requests carrying the level `effort`, or none for [`NO_EFFORT`], which was
+    /// told of them and which the Provider sends for it.
+    ///
+    /// [`NO_EFFORT`]: super::chat::NO_EFFORT
+    pub(crate) fn settled(self, effort: String) -> Self {
+        Self {
+            effort: Some(effort),
+            settled: true,
+            ..self
+        }
     }
 
     pub(crate) fn child(parent: &str, role: &str) -> Self {
@@ -224,11 +247,42 @@ struct State {
 
 impl Interrupt {
     pub fn for_turn(&self, turn: Option<Arc<RequestTurn>>) -> Self {
-        Self(self.0.clone(), turn)
+        Self(self.0.clone(), turn, self.2.clone())
+    }
+
+    /// This interrupt for a request on something that can end under it, as a person's consent
+    /// does: `open` is asked before each attempt and while one waits, and its error ends the
+    /// request. A reply that comes already is still read.
+    pub(crate) fn while_open(
+        &self,
+        open: impl Fn() -> Result<(), TurnError> + Send + Sync + 'static,
+    ) -> Self {
+        Self(self.0.clone(), self.1.clone(), Some(Arc::new(open)))
+    }
+
+    /// Whether another attempt may go, or why not.
+    pub(crate) fn goes(&self) -> Result<(), TurnError> {
+        match &self.2 {
+            _ if self.is_set() => Err(TurnError::Interrupted),
+            Some(open) => open(),
+            None => Ok(()),
+        }
     }
 
     pub fn turn(&self) -> Option<&RequestTurn> {
         self.1.as_deref()
+    }
+
+    /// The effort the request asks for in the place of its Model's level in force: a sub-agent's
+    /// own, or a short helper's.
+    pub(crate) fn effort(&self) -> Option<&str> {
+        self.turn()?.effort.as_deref()
+    }
+
+    /// [`Interrupt::effort`] when it is the level told of a sub-agent as it started, which its
+    /// requests carry although its Model does not list it.
+    pub(crate) fn settled_effort(&self) -> Option<&str> {
+        self.turn().filter(|turn| turn.settled)?.effort.as_deref()
     }
 
     /// The bounds of the request's turn, when it is a short helper's.
@@ -246,7 +300,12 @@ impl Interrupt {
 
     /// The follow-up to send for `reply` ([`Reply::follow_up`]): none for a bounded request.
     pub(crate) fn follow_up_of(&self, reply: &Reply) -> Option<&'static str> {
-        reply.follow_up().filter(|_| self.bounds().is_none())
+        (reply.follow_up(self.of_child())).filter(|_| self.bounds().is_none())
+    }
+
+    /// Whether the request is a sub-agent's or a helper's, not the main conversation's.
+    pub(crate) fn of_child(&self) -> bool {
+        self.turn().is_some_and(|turn| turn.helper)
     }
 
     /// Interrupts the Turn: wakes its wait and closes its connection.
@@ -283,21 +342,24 @@ impl Interrupt {
         self.state().close = None;
     }
 
-    /// Waits until `until`, or until the Turn is interrupted; true if it was.
+    /// Waits until `until`, or until the Turn is interrupted or what the request goes out on has
+    /// ended; true if either did.
     pub(crate) fn sleep_until(&self, until: Instant) -> bool {
         let mut state = self.state();
         loop {
-            if state.set {
+            if state.set || self.2.as_ref().is_some_and(|open| open().is_err()) {
                 return true;
             }
             let now = Instant::now();
             if now >= until {
                 return false;
             }
+            let left = until - now;
+            let step = self.2.as_ref().map_or(left, |_| left.min(STEP));
             state = self
                 .0
                 .woken
-                .wait_timeout(state, until - now)
+                .wait_timeout(state, step)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
@@ -312,6 +374,7 @@ impl Interrupt {
 mod tests {
     use super::*;
     use crate::domain::turn::Connection;
+    use std::sync::atomic::AtomicBool;
     use std::thread;
     use std::time::Duration;
 
@@ -416,6 +479,48 @@ mod tests {
         let (closed, closing) = std::sync::mpsc::channel();
         interrupt.on_set(Box::new(move || closed.send(()).unwrap()));
         assert!(closing.try_recv().is_ok());
+    }
+
+    /// What a request goes out on is asked before each attempt, and its end cuts a wait short: in
+    /// both cases nothing more is sent, and the request ends with the reason given.
+    #[test]
+    fn a_request_is_not_sent_again_on_what_has_ended() {
+        let ended = Arc::new(AtomicBool::new(false));
+        let asks = ended.clone();
+        let interrupt =
+            Interrupt::default().while_open(move || match asks.load(Ordering::SeqCst) {
+                false => Ok(()),
+                true => Err(TurnError::Failed("ENDED".into())),
+            });
+        // Its turn's requests, a follow-up's too, go out on the same.
+        let interrupt = interrupt.for_turn(Some(Arc::new(RequestTurn::new("s".into()))));
+        let mut sent = 0;
+        let started = Instant::now();
+        let mut attempt = |during: bool| {
+            let ending = ended.clone();
+            send::<()>(
+                &interrupt,
+                &mut |_| {
+                    sent += 1;
+                    Err(TurnError::Unreachable(Connection::Refused))
+                },
+                &mut |_| {
+                    assert!(during, "announced a retry");
+                    let ending = ending.clone();
+                    thread::spawn(move || {
+                        thread::sleep(Duration::from_millis(100));
+                        ending.store(true, Ordering::SeqCst);
+                    });
+                },
+            )
+        };
+        assert_eq!(attempt(true), Err(TurnError::Failed("ENDED".into())));
+        assert_eq!(attempt(false), Err(TurnError::Failed("ENDED".into())));
+        assert_eq!(sent, 1);
+        assert!(started.elapsed() < Duration::from_millis(450));
+        assert!(!interrupt.is_set());
+        interrupt.set();
+        assert_eq!(interrupt.goes(), Err(TurnError::Interrupted));
     }
 
     #[test]

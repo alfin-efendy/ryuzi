@@ -2,12 +2,12 @@
 //! fixtures/background/subagent-model-print.json: the call's `model` and `effort`, the `--agents`
 //! definition's, and the sub-agent variables, which the recording sets under the comparator's
 //! `CLAUDE_CODE_SUBAGENT_` names and Ryuzi reads under its `RYUZI_SUBAGENT_` names (ADR 0004).
-//! A Model family a source names goes out as the comparator's Model ID of it, as the recording's
-//! sub-agent request names it (spec f12-background-and-delegated-work R12). Which source wins is
-//! the recording's.
+//! A Model family a source names goes out as its newest Model, where the recording's sub-agent
+//! request names the comparator's (spec f12-background-and-delegated-work R12, ADR 0099). Which
+//! source wins is the recording's.
 use super::*;
 use common::mock::text_script;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// What the sub-agent's first message carries in every case of the recording.
 const TASK: &str = "Do CHILD_TASK_04.";
@@ -99,9 +99,9 @@ fn agent_tool(run: &ToolRun) -> Value {
     agent.expect("the Agent tool")
 }
 
-/// The Model the recording's sub-agent request names.
+/// The Model the recording's sub-agent request names, a family's as Ryuzi has it.
 fn recorded_model(case: &Value) -> &str {
-    recorded_sub_agent(case)["model"].as_str().unwrap()
+    common::family_model(recorded_sub_agent(case)["model"].as_str().unwrap())
 }
 
 fn model_cases() -> Vec<String> {
@@ -167,9 +167,9 @@ fn on_main(case: &str, main: &str) -> Value {
 
 /// Dogfood finding 2026-12-23 02:01: on claude-haiku-5-5, a background general-purpose call that
 /// names `sonnet` sent the family's name to the Anthropic API as the Model's, which it refused
-/// with 404. The sub-agent asks for the comparator's ID of the family (the recording's summary).
+/// with 404. The sub-agent asks for the family's newest Model (ADR 0099).
 #[test]
-fn a_background_call_naming_a_family_sends_the_comparators_model_id() {
+fn a_background_call_naming_a_family_sends_its_newest_model_id() {
     let mut case = on_main("x-bg-c", "claude-haiku-5-5");
     let input = &mut case["queue"][0]["queuedToolUse"]["input"];
     input["subagent_type"] = "general-purpose".into();
@@ -178,7 +178,9 @@ fn a_background_call_naming_a_family_sends_the_comparators_model_id() {
     let run = run(&case, &[]);
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
     assert_eq!(bodies(&run)[0]["model"], "claude-haiku-5-5");
-    assert_eq!(sub_agent(&run)["model"], "claude-sonnet-5-5");
+    assert_eq!(sub_agent(&run)["model"], "claude-sonnet-5-6");
+    assert_eq!(sub_agent(&run)["output_config"]["effort"], "medium");
+    assert_eq!(sub_agent(&run)["max_tokens"], 128_000);
 }
 
 /// A call naming the family of the main conversation's Model runs on that Model, not on the
@@ -430,7 +432,7 @@ fn a_background_launch_names_the_sub_agents_model() {
     let expected = recorded_model(&case);
     let recorded = case["expect"]["resolvedModel"].as_array().unwrap();
     assert_eq!(recorded.len(), 1);
-    assert_eq!(expected, recorded[0]);
+    assert_eq!(recorded_sub_agent(&case)["model"], recorded[0]);
     let run = run(&case, &[]);
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
     assert_eq!(sub_agent(&run)["model"], expected);
@@ -443,4 +445,98 @@ fn a_background_launch_names_the_sub_agents_model() {
         })
         .collect();
     assert_eq!(resolved, [expected]);
+}
+
+/// The metadata of the sub-agents a run kept, and how many conversations stand beside them.
+fn kept(run: &ToolRun) -> (Vec<Value>, usize) {
+    let (mut metadata, mut conversations) = (Vec::new(), 0);
+    let mut folders = vec![run.dirs.dir("config").join("projects")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                folders.push(path);
+            } else if name.starts_with("agent-") && name.ends_with(".meta.json") {
+                metadata.push(serde_json::from_slice(&fs::read(path).unwrap()).unwrap());
+            } else if name.starts_with("agent-") {
+                conversations += 1;
+            }
+        }
+    }
+    (metadata, conversations)
+}
+
+/// Print mode keeps each sub-agent beside the Session's transcript as the shell does: the Model
+/// as its call named it, or marked the one it ran on, and the effort its requests carried
+/// (subagent-scope-print.json and subagent-error-print.json, entriesAfterExit.metadata; the ID
+/// beside a family and the effort of one that asked for none are Ryuzi's own, ADR 0096). Without a persistent Session
+/// nothing is kept.
+#[test]
+fn print_mode_keeps_what_a_sub_agent_ran_on() {
+    let named = json!({"model": "haiku", "effort": "low", "run_in_background": false});
+    let runs = [
+        (
+            named,
+            json!({"requestShape": "foreground", "model": "haiku",
+                   "resolvedModel": "claude-haiku-5-5", "effort": "low"}),
+        ),
+        (
+            json!({"run_in_background": false}),
+            json!({"requestShape": "foreground", "model": "claude-opus-5-5",
+                   "modelNotNamed": true, "effort": "medium"}),
+        ),
+        (
+            json!({}),
+            json!({"requestShape": "background", "model": "claude-opus-5-5",
+                   "modelNotNamed": true, "launchedWithDefaults": true, "effort": "medium"}),
+        ),
+    ];
+    for (members, told) in runs {
+        for persist in [true, false] {
+            let mut input = json!({"description": "Do it", "prompt": TASK});
+            for (member, value) in members.as_object().unwrap() {
+                input[member] = value.clone();
+            }
+            let mut argv = vec!["-p", "Do the work.", "--model", "claude-opus-5-5"];
+            argv.extend((!persist).then_some("--no-session-persistence"));
+            let run = ToolRun::new(&argv, &Setup::default(), |_| {
+                vec![tool_use_script(
+                    "msg_a",
+                    "toolu_a",
+                    "Agent",
+                    &input.to_string(),
+                )]
+            });
+            assert_eq!(run.output.status.code(), Some(0), "{}", run.stderr());
+            let sent = sub_agent(&run);
+            assert_eq!(sent["output_config"]["effort"], told["effort"]);
+            let (metadata, conversations) = kept(&run);
+            if !persist {
+                assert_eq!((metadata.len(), conversations), (0, 0));
+                continue;
+            }
+            let mut want = json!({"agentType": "general-purpose", "isBuiltIn": true,
+                "description": "Do it", "toolUseId": "toolu_a", "spawnDepth": 1,
+                "requestNonInteractive": true, "pickedEffortModel": "claude-opus-5-5",
+                "finished": true});
+            for (member, value) in told.as_object().unwrap() {
+                want[member] = value.clone();
+            }
+            assert_eq!((metadata, conversations), (vec![want], 1));
+        }
+    }
+}
+
+/// A family the Session's Provider lists no Model of runs on the Session's Model, and the
+/// metadata names that Model, marked as one the call did not name (ADR 0099).
+#[test]
+fn the_metadata_names_the_model_that_ran_for_a_family_the_provider_lacks() {
+    let run = on_openai(Some("opus"), None, None);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let sent = &bodies(&run)[1];
+    let (metadata, _) = kept(&run);
+    assert_eq!(sent["model"], "gpt-mock");
+    assert_eq!(metadata[0]["model"], sent["model"], "{}", metadata[0]);
+    assert_eq!(metadata[0]["modelNotNamed"], true, "{}", metadata[0]);
 }

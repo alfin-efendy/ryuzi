@@ -61,6 +61,8 @@ impl Conversation {
         }
         took |= self.poll_agents(now, transcript);
         took |= self.workflows.refresh(now, transcript);
+        let elsewhere = self.chat.elsewhere();
+        elsewhere.keep_runs(|call| self.workflows.goes_on(call));
         // A background agent runs from the call that launched it, beside the Turn.
         took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {
@@ -352,6 +354,9 @@ impl Conversation {
                     if prompts.is_empty() && messages.is_empty() {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
+                    }
+                    if !prompts.is_empty() {
+                        self.chat.elsewhere().prompted();
                     }
                     let blocks = tools::waiting_blocks(
                         &prompts.iter().map(Draft::request).collect::<Vec<_>>(),

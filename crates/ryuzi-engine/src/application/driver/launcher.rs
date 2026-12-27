@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, TurnHooks, TurnLog};
+use crate::application::chat::elsewhere::Denial;
 use crate::application::chat::{Delta, Outgoing};
 use crate::application::pricing::Usd;
 use crate::application::retry::Interrupt;
@@ -31,6 +32,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::ToolUse;
 use crate::domain::model::ModelRef;
+use crate::domain::release::Picked;
 use crate::domain::session::Message;
 use crate::domain::turn::counting::Following;
 use crate::domain::turn::{Block, Event as Streamed, Reply, TurnError, Usage};
@@ -128,8 +130,9 @@ impl<E: Effects> Clone for Resuming<E> {
     }
 }
 
-/// What a Client keeps of a sub-agent's run, made for its task, if it keeps anything.
-pub type Keep = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
+/// What a Client keeps of a sub-agent's run, made for its task and what its requests go out on,
+/// if it keeps anything.
+pub type Keep = Arc<dyn Fn(&Background, &Outgoing) -> Option<Box<dyn Transcript>> + Send + Sync>;
 
 impl<E: Effects> Clone for Nesting<E> {
     fn clone(&self) -> Self {
@@ -377,13 +380,17 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             replying,
             follows,
         } = child;
+        // What it goes out on, its helpers' requests and what it starts included.
+        let launched = task.launched.as_ref();
+        let outgoing = launched.map(|agent| self.outgoing.for_agent(&agent.turn));
+        let outgoing = outgoing.unwrap_or_else(|| self.outgoing.clone());
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
                 Some((main, arrived)) => (main.clone(), *arrived, true),
                 None => (worker.arrival(), quiet as fn(), false),
             };
             let launching = Launching {
-                outgoing: self.outgoing.clone(),
+                outgoing: outgoing.clone(),
                 hooks: hooks.clone(),
                 budget: self.budget.clone(),
             };
@@ -408,13 +415,14 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             Parent::Arriving(arrival, arrived) => Parent::Arriving(arrival.clone(), *arrived),
             Parent::Detached => Parent::Detached,
         };
-        let outgoing = self.outgoing.clone();
         let session = self.session.clone();
         let child = id.clone();
         let awaited = (task.launched.as_ref()).and_then(|launched| launched.awaited.clone());
         let budget = self.budget.clone();
         let worker = thread::spawn(move || {
             let id = child;
+            // What is kept of its run opens where it works.
+            worker.isolate_agent(&cancel);
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
             let summarizing =
@@ -429,7 +437,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     // thread. Only the background agent's own requests have a watchdog, once
                     // no call waits for it, and only they are what its progress summaries
                     // describe and what a workflow counts its agent's blocks from.
-                    let own = agent.filter(|turn| turn.id == id);
+                    let own = agent.filter(|turn| turn.id == id && turn.converses());
                     let seeing_own = seen.as_ref().filter(|_| own.is_some());
                     let waiting = awaited.as_ref().filter(|_| own.is_some());
                     let watched_now = own.is_some() && waiting.is_none_or(|call| call.moved());
@@ -545,8 +553,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                             let mut spending = spend(&session.spending);
                             let within = budget();
                             spending.limit = within.map(|budget| budget.limit);
-                            charged =
-                                spending.charge(outgoing.answering(), &reply.model, &reply.usage);
+                            let answering = outgoing.answering_for(agent);
+                            charged = spending.charge(&answering, &reply.model, &reply.usage);
                             if let (Err(_) | Ok(Some(_)), Some(budget)) = (&charged, within) {
                                 budget.over.store(true, Ordering::SeqCst);
                             }
@@ -910,14 +918,32 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 .launched
                 .as_ref()
                 .expect("a workflow's agent is launched");
+            // One whose Model is another Provider's waits here, in its run's slot, for a person's
+            // answer (ADR 0100). The template is free while it waits.
+            let releasing = lock(&template).releasing();
+            let released = releasing.release(&task, &attempt.cancel);
+            if let Err(denial) = released {
+                let end = match denial {
+                    Denial::Refused(why) => End::Refused { why, model: None },
+                    Denial::Stopped => End::Stopped,
+                };
+                return Box::new(move || Spawned {
+                    id: String::new(),
+                    tools: Vec::new(),
+                    usage: Usage::default(),
+                    tokens: 0,
+                    tool_uses: 0,
+                    end,
+                    denials: Vec::new(),
+                    retyped: None,
+                });
+            }
             let turn = outgoing.model();
-            // The Model the agent's requests name ([`Outgoing::isolated`]): the one its call,
-            // type or the variables chose, else the Turn's.
-            let model = ModelRef {
-                provider: turn.provider.clone(),
-                id: launched.model.clone().unwrap_or_else(|| turn.id.clone()),
-            };
-            let retyped = (launched.model != asked.model).then(|| launched.model.clone());
+            // The Model the agent's requests name: the one its call, type or the variables chose,
+            // else the Turn's.
+            let model = outgoing.agent_route(&launched.turn).model;
+            let asked_for = asked.model.as_ref().map(Picked::name);
+            let retyped = (launched.model != asked_for).then(|| launched.model.clone());
             // The effort the call or a variable chose, else the level in force for the Turn:
             // what a type sets of its own goes with its name.
             let effort = (asked.effort)
@@ -946,12 +972,15 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     retyped: None,
                 });
             }
+            let route = outgoing.start_agent(&launched.turn);
             let recorder = (attempt.begin)(Began {
                 id: &id,
                 kind: &launched.kind,
                 built_in: launched.built_in,
-                model: &model.id,
+                sent: &route.model,
+                model: &outgoing.told(&route),
                 turn: &turn.id,
+                effort: route.effort.as_deref(),
             });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
@@ -1250,7 +1279,7 @@ pub(super) fn start<E: Effects + Send + 'static>(
     let launcher = Launcher::arriving(
         starting.arrival.clone(),
         starting.arrived,
-        outgoing,
+        outgoing.clone(),
         session,
         budget,
     );
@@ -1271,7 +1300,16 @@ pub(super) fn start<E: Effects + Send + 'static>(
         let ask = (starting.nesting.ask.clone()).unwrap_or_else(|| mpsc::channel().0);
         let nesting = starting.nesting.clone();
         let mut child = child.with_hooks(hooks.clone()).with_nesting(nesting);
-        if let Some(kept) = (starting.nesting.keep.as_ref()).and_then(|keep| keep(&child.task)) {
+        let turn = child.task.launched.as_ref().map(|agent| &agent.turn);
+        // The Model that writes these summaries is no other Provider's.
+        if turn.is_some_and(|turn| outgoing.answering_for(Some(turn)) != outgoing.answering()) {
+            child = child.with_label_writer(Writer::Short(None));
+        }
+        let kept = match &starting.nesting.keep {
+            Some(keep) => keep(&child.task, &outgoing),
+            None => parent.kept(&child.task),
+        };
+        if let Some(kept) = kept {
             child = child.with_transcript(kept);
         }
         launcher.launch(child, ask, cancel);

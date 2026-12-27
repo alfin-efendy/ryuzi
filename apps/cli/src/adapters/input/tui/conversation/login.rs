@@ -383,6 +383,9 @@ impl Conversation {
         let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
+        if let SwitchReason::SubAgents(release) = &panel.reason {
+            return self.chat.answer_elsewhere(release, true);
+        }
         if matches!(panel.reason, SwitchReason::Cache) {
             self.usage.cached = None;
             self.model(&panel.selector, panel.line, transcript);
@@ -403,6 +406,9 @@ impl Conversation {
         let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
+        if let SwitchReason::SubAgents(release) = &panel.reason {
+            return self.chat.answer_elsewhere(release, false);
+        }
         if matches!(panel.reason, SwitchReason::Cache) {
             self.open_model_picker();
             return;

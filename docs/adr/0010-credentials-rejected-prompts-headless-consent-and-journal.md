@@ -7,7 +7,7 @@
 - Deviates from reference: yes: an environment credential is never persisted, a failed first prompt stays in history, a headless history transfer is refused, a second writer of a Session is refused, and the journal is Ryuzi's own
 - Spec: f04/R15; f04/R50; f06/R1; f06/R8; f06/R10
 - Amends: none
-- Amended by: 0027; 0062
+- Amended by: 0027; 0062; 0100
 - Superseded by: none
 
 ## Context
@@ -24,6 +24,8 @@ The acceptance spec left four inputs open: saved-versus-environment credential p
 Rationale: an environment credential is an explicit choice for this process, and the approval prompt keeps a stray variable from switching accounts silently. Storing part of a key would copy a secret to disk. Headless runs have no channel bound to the Session, revision and destination, so they cannot give the consent [ADR 0001](0001-parity-contract.md) requires. A journal that cannot fence a stale writer or tell a missing result from a failed one would replay effects.
 
 **Amended 2026-12-16 (see 0062).** Part 4's journal stamps each reasoning block a Provider returns with its origin, the Provider and account identifier, when the reply arrives, and a block is sent only to that origin. The journal's reasoning block gains only the optional `origin` member; the earlier form without it is still read, and the record kinds are unchanged. A block without an origin, held only by journals of earlier development builds, stays in the journal and the transcript and is never sent, counted or compacted, whatever the destination; a message left without any block is left out of the request. Part 3 is unchanged: a refused or limited Combo target is passed over only to targets the history may go to, and never lets history reach a destination it has not reached without consent.
+
+**Amended 2026-12-27 (sub-agents on another Provider, ADR 0100).** Part 3 stays for headless modes, a sub-agent's Model of another Provider included. In the shell a person can let this Session's sub-agents go to another connected Provider. That yes is for the sub-agents' own conversations: the main conversation's history still needs its own consent.
 
 ## Options not chosen
 

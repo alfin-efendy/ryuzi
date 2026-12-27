@@ -114,6 +114,7 @@ pub(crate) fn answered<'a>(
         should_retry: owned("x-should-retry"),
         limit,
         gateway,
+        provider: None,
         pictures: Default::default(),
     }))
 }

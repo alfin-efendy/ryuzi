@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::chat::{
-    AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing, USER_INTERRUPT,
+    AgentTurn, AutoCompact, CompactionMetadata, CredentialMask, Delta, Outgoing, USER_INTERRUPT,
 };
 use super::hooks::{self, Hook, Input, Meta, Progress, PromptHooks};
 use super::pricing::{self, Spending, Usd};
@@ -1451,6 +1451,8 @@ fn run<E: Effects>(
                                             finished: now,
                                         },
                                         requests: 1,
+                                        after: None,
+                                        cut_call: false,
                                         content: Vec::new(),
                                     };
                                     reached = Some((
@@ -1683,6 +1685,7 @@ fn run<E: Effects>(
                             if let Some(error) = &helper_error {
                                 return Err(TurnError::Invalid(error.clone()));
                             }
+                            let own = agent.is_some_and(AgentTurn::converses);
                             let reply = outgoing.isolated(
                                 request,
                                 agent,
@@ -1690,7 +1693,7 @@ fn run<E: Effects>(
                                     if metered && matches!(part, Part::FollowUp(_)) {
                                         helper_error = Some(pricing::UNMETERED_FOLLOW_UP.into());
                                         ended.set();
-                                    } else if agent.is_some() && !apart {
+                                    } else if own && !apart {
                                         let _ = send.send(Event::AgentPart(part));
                                     }
                                 },
@@ -1721,14 +1724,14 @@ fn run<E: Effects>(
                                 }
                             };
                             *used = std::mem::take(used) + reply.usage.clone();
-                            if agent.is_some() && !apart {
+                            if own && !apart {
                                 let _ = send.send(Event::AgentReply(
                                     reply.text.clone(),
                                     reply.content.clone(),
                                 ));
                             }
-                            let charged =
-                                spending().charge(outgoing.answering(), &reply.model, &reply.usage);
+                            let answering = outgoing.answering_for(agent);
+                            let charged = spending().charge(&answering, &reply.model, &reply.usage);
                             let error = match charged {
                                 Ok(None) => return Ok(reply),
                                 Ok(Some(limit)) => exceeded(limit),
@@ -2625,6 +2628,19 @@ impl<E: Effects + Send + 'static> Handle<E> {
             nesting,
         };
         actions.start_agents_with(launcher::start::<E>, Box::new(starting));
+    }
+
+    /// Keeps the run of each sub-agent of the Session as `keep` makes it, for its task and what
+    /// answers the Turn when it starts (print mode, whose sub-agents its Client does not launch).
+    pub fn keep_agents(&self, keep: launcher::Keep) {
+        let Some(actions) = &self.actions else {
+            return;
+        };
+        let session = self.owner.session.clone();
+        lock(actions).keep_agents(Arc::new(move |task| {
+            let outgoing = lock(&session.launching).as_ref()?.outgoing.clone();
+            keep(task, &outgoing)
+        }));
     }
 
     /// Runs the observers of the Session's conversations, when its launch turned them on (F12

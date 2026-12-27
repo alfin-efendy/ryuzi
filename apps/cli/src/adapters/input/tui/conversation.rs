@@ -91,6 +91,7 @@ use crate::application::tools::{
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::agent::Agent;
 use crate::domain::background::{Carried, Rules};
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary, SavedMode};
@@ -98,6 +99,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
+use crate::domain::release::Release;
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
@@ -106,13 +108,14 @@ use at_work::{AtWork, Whose, Working};
 use panels::{status_account_kind, PanelHost};
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
-    preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT,
+    preview_hunks, prompt_cursor, quoted, search_summary, unnumbered_rows, written_rows,
+    CHOICE_INDENT,
 };
 pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT};
 #[cfg(test)]
 pub(super) use replay::preview;
 pub(super) use replay::previewed;
-use replay::{last_compaction, transcript, Of, Source as Replayed};
+use replay::{last_compaction, transcript, Changes, Of, Source as Replayed};
 use running::{
     leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
     McpTool, McpTools, Phase, Progress, Running, Stop, Wait, INTERRUPTION, STILL_RUNNING,
@@ -141,6 +144,9 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .unwrap_or_else(|p| p.into_inner())
         .transcript_path()
 }
+
+/// Reads the agents the Agent tool and the @ list offer, as their files are now.
+pub(super) type AgentFiles = Box<dyn Fn() -> Vec<Agent>>;
 
 /// The entry the classic renderer's screen starts with after a compaction: it names the journal's
 /// file, `path`, when there is one, and the /rewind point of the `/compact` `command`.
@@ -171,6 +177,9 @@ pub(super) const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
+/// How long the shell has had no key when the person is taken to write no prompt and to answer no
+/// panel, so that a question may open in the composer's place: Ryuzi's own (ADR 0100).
+const COMPOSING: Duration = Duration::from_millis(1_500);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
 /// How often a running group's first cells blink: Ryuzi's own period, as the fixture does not
@@ -275,10 +284,14 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    /// When the last key was read, whatever it went to.
+    pub(super) last_key: Option<Instant>,
     /// When the frame that first showed the open prompt was published.
     prompt_appeared: Option<Instant>,
     /// The command's dialog with options to click, and when a frame first showed it.
     dialog_shown: Option<(clicks::Dialogue, Instant)>,
+    /// The question about another Provider that is open, and when a frame first showed it.
+    release_shown: Option<(u64, Instant)>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -372,6 +385,10 @@ pub struct Conversation {
     journal: Option<SharedRecorder>,
     /// Reads what a submitted prompt's mentions attach; none attaches nothing.
     attach: Option<Attach>,
+    /// Reads the agent files as they are now.
+    agent_files: Option<AgentFiles>,
+    /// The agents a prompt took up, until the @ list has them.
+    fresh_agents: Option<Vec<Agent>>,
     /// The footer's mode and the policy shared with the running Turn. The Turn
     /// holds the Actions lock while waiting for replies, but not this one.
     judgement: tools::SharedJudgement,
@@ -1088,7 +1105,12 @@ enum Panel {
 
 enum SwitchReason {
     Cache,
-    Transfer { name: String, messages: usize },
+    Transfer {
+        name: String,
+        messages: usize,
+    },
+    /// Sub-agents are to go to another Provider than the conversation's (ADR 0100).
+    SubAgents(Release),
 }
 
 struct Switch {
@@ -1720,8 +1742,10 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            last_key: None,
             prompt_appeared: None,
             dialog_shown: None,
+            release_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1781,6 +1805,8 @@ impl Conversation {
             title_from_rename: true,
             wheel: Default::default(),
             attach: None,
+            agent_files: None,
+            fresh_agents: None,
             judgement: Default::default(),
             policy: None,
             picked_tip: None,
@@ -1860,6 +1886,29 @@ impl Conversation {
     pub fn with_attach(mut self, attach: Attach) -> Conversation {
         self.attach = Some(attach);
         self
+    }
+
+    /// Each prompt takes up the agent files as `read` gives them then.
+    pub(super) fn with_agent_files(mut self, read: AgentFiles) -> Conversation {
+        self.agent_files = Some(read);
+        self
+    }
+
+    /// The agents the last prompt took up, when they changed.
+    pub(super) fn take_fresh_agents(&mut self) -> Option<Vec<Agent>> {
+        self.fresh_agents.take()
+    }
+
+    /// Before a prompt goes out: the Agent tool lists and starts the agents whose files are there
+    /// now. A replaced Turn can still hold the Actions, so this goes through their judgement.
+    fn take_up_agent_files(&mut self) {
+        let Some(read) = &self.agent_files else {
+            return;
+        };
+        let agents = read();
+        if tools::judged(&self.judgement).refresh_agents(&agents) {
+            self.fresh_agents = Some(agents);
+        }
     }
 
     pub(super) fn recipient(&self, persist: bool) -> Option<String> {
@@ -2461,6 +2510,10 @@ impl Conversation {
         use super::cancellation::Dismiss::*;
         match self.panel.as_ref()? {
             Panel::Offer(_) | Panel::Effort(_) | Panel::PeerReview(_) => Some(Cancel),
+            Panel::Switch(super::conversation::Switch {
+                reason: SwitchReason::SubAgents(_),
+                ..
+            }) => Some(Question),
             Panel::Switch(_) => Some(Switch),
             Panel::Theme(picker) if picker.on_list() => Some(Cancel),
             Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
@@ -2537,10 +2590,13 @@ impl Conversation {
         true
     }
 
-    /// Whether a call's permission prompt is open, or its answer is not Yes and the Turn has not
+    /// Whether a call's permission prompt or a sub-agent's question about another Provider is
+    /// open, or its answer is not Yes and the Turn has not
     /// taken it yet.
     pub fn asking(&self) -> bool {
         matches!(self.panel, Some(Panel::Permission(_)))
+            || matches!(&self.panel, Some(Panel::Switch(switch))
+                if matches!(switch.reason, SwitchReason::SubAgents(_)))
             || self
                 .running
                 .as_ref()
@@ -2869,6 +2925,8 @@ impl Conversation {
             || self.job_reports.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
+            // What a stopped agent leaves is known once its run has ended.
+            || self.agents.leaving()
             // A teammate's row, its messages and its questions come from its own thread.
             || !self.agents.mates.is_empty()
             || self.agents.mates.deadline(now).is_some()
@@ -3363,7 +3421,7 @@ mod tests {
             rows.iter().filter(summary).count()
         };
         let agent = Of::Agent {
-            changes: &Default::default(),
+            changes: Changes::Kept(&Default::default()),
             mate: false,
             works: false,
         };

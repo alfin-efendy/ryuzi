@@ -5,11 +5,14 @@ use crate::application::tools::agent::{Defaults, Fork, Pace, Summaries, Switches
 use crate::application::tools::{self, search};
 use crate::domain::agent::Agent;
 use crate::domain::command::{Catalog, Command, SkillPrompt};
+use crate::domain::worktree;
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 mod agent_modes;
 mod agent_switches;
+mod choices;
+mod elsewhere;
 mod messages;
 mod observers;
 mod shell_offer;
@@ -22,6 +25,8 @@ struct Offline {
     /// Holds each command until the test releases it, which then prints what its last `echo`
     /// prints.
     gate: Option<Arc<Mutex<std::sync::mpsc::Receiver<()>>>>,
+    /// Runs as an isolated agent's worktree is made, which these Effects refuse without it.
+    making: Option<Box<dyn Fn() + Send>>,
 }
 
 impl Effects for Offline {
@@ -105,6 +110,27 @@ impl Effects for Offline {
     ) -> Result<search::SearchResult<search::FileHits>, String> {
         unreachable!()
     }
+
+    fn make_agent_worktree(
+        &mut self,
+        working: &Path,
+        name: &str,
+        _: &tools::Cancel,
+    ) -> Result<tools::agent::Checkout, worktree::Unmade> {
+        let making = self.making.as_ref();
+        making.ok_or(worktree::Unmade::NotARepository)?();
+        Ok(tools::agent::Checkout {
+            session: worktree::Session {
+                original: working.to_path_buf(),
+                path: working.join(r".ryuzi\worktrees").join(name),
+                branch: None,
+                repository: working.to_path_buf(),
+                lock: None,
+                made_from: None,
+            },
+            verify: Box::new(|_| false),
+        })
+    }
 }
 
 /// What a test sets for a shell with the Agent tool.
@@ -169,6 +195,7 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
         ran: Arc::clone(&ran),
         files: files.clone(),
         gate: None,
+        making: None,
     });
     let mut actions = Actions::new(setup.policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
@@ -283,6 +310,7 @@ fn background_shell_from(
             ran: ran.clone(),
             files: files.clone(),
             gate: None,
+            making: None,
         })
     });
     (shell, record)
@@ -1994,6 +2022,7 @@ fn viewing_with<'a>(
             ran: ran.clone(),
             files: files.clone(),
             gate: Some(gate.clone()),
+            making: None,
         })
     });
     if let Some(folder) = journal {
@@ -2538,6 +2567,7 @@ fn row_shell_with(
             ran: ran.clone(),
             files: files.clone(),
             gate: Some(gate.clone()),
+            making: None,
         })
     });
     (shell, record, open)

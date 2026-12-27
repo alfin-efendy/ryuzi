@@ -3408,6 +3408,40 @@ fn a_completed_empty_reply_gets_one_streaming_follow_up() {
     );
 }
 
+/// The body of a Codex request names the level [`codex_effort`] tells, for each effort and on
+/// both kinds of Model.
+#[test]
+fn a_codex_body_names_the_level_that_is_told() {
+    let done = final_text("OK");
+    let key = Credential::api_key(TOKEN);
+    for (model, lite, effort, level) in [
+        ("fixture-model", false, None, "low"),
+        ("fixture-model", false, Some("none"), "none"),
+        ("fixture-model", false, Some("high"), "high"),
+        ("gpt-6-sol", true, None, "medium"),
+        ("gpt-6-sol", true, Some("none"), "low"),
+        ("gpt-6-sol", true, Some("xhigh"), "xhigh"),
+    ] {
+        let (endpoint, worker) = mock(vec![sse(std::slice::from_ref(&done))]);
+        let mut request = request();
+        request.model = model.into();
+        send_to(
+            Target {
+                endpoint: &endpoint,
+                access: Access::Codex(&key, effort),
+            },
+            &request,
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap();
+        let sent = &worker.join().unwrap()[0].json;
+        assert_eq!(sent["reasoning"]["effort"], level, "{model}, {effort:?}");
+        assert_eq!(codex_effort(model, lite, effort), level, "{model}");
+    }
+}
+
 /// A short helper request on Codex, whose backend takes no output limit: nothing follows its
 /// reply up.
 #[test]
@@ -3498,4 +3532,35 @@ fn a_codex_incomplete_event_is_not_success() {
     let event = json!({"type":"response.incomplete","response":{"status":"incomplete"}});
     assert!(stream.apply(&event.to_string(), &mut sinks).is_err());
     assert!(stream.json_reply(&event["response"], &mut sinks).is_err());
+}
+
+/// What is told of a request on a ChatGPT account whose Models' levels are not known is what its
+/// body names: the adapter's own level, whatever was asked for.
+#[test]
+fn a_codex_body_names_the_level_that_is_told_without_a_listing() {
+    use crate::adapters::output::openai::OpenAi;
+    use crate::application::chat::{Provider, NO_EFFORT};
+    let grant = json!({"plan_provider":"openai","access_token":"synthetic"});
+    let key = Credential::oauth(grant, Some("told-without-listing".into()))
+        .unwrap()
+        .with_access_token("synthetic".into());
+    assert!(key.is_plan());
+    let adapter = OpenAi::new(|_| None);
+    for model in ["gpt-6.2-sol", "gpt-5.5-codex"] {
+        for asked in [None, Some("high"), Some(NO_EFFORT)] {
+            let told = adapter.effort_sent(model, &key, asked);
+            // What `stream` hands to the Codex request.
+            let level = adapter.effort.openai_level(model, &key, asked).unwrap();
+            let mut request = request();
+            request.model = model.into();
+            let turn = RequestTurn::new("one".into());
+            let identity = CodexIdentity::for_request(&request, &turn, &key);
+            let access = Access::Codex(&key, level.as_deref());
+            let body = input::body(&request, None, true, access, Some(&identity)).unwrap();
+            let body: Value = serde_json::from_str(&body).unwrap();
+            let sent = body["reasoning"]["effort"].as_str();
+            assert!(sent.is_some(), "{model}, {asked:?}");
+            assert_eq!(told.as_deref(), sent, "{model}, {asked:?}");
+        }
+    }
 }

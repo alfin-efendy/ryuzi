@@ -23,6 +23,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
 
+/// The Model ID Ryuzi sends for a family where the comparator's request names `recorded`: the
+/// recordings' `sonnet` is Sonnet 5.5, Ryuzi's the newest Sonnet (ADR 0099). No recorded case names
+/// that Model by its ID, and a recorded `opus` is the family of the main conversation's Model.
+pub fn family_model(recorded: &str) -> &str {
+    match recorded {
+        "claude-sonnet-5-5" => "claude-sonnet-5-6",
+        other => other,
+    }
+}
+
 /// Initial definitions in fixtures/context/tool-search-select-print.json, restricted to Ryuzi.
 /// Skill is eager in fixtures/extensions/skill-tool-print.json, even with no listed skill.
 /// fixtures/background/subagent-offer-print.json offers Agent first,

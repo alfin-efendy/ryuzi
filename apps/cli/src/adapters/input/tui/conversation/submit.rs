@@ -146,6 +146,7 @@ impl Conversation {
         if let Some(images) = &images {
             self.chat.note_prompt_context(images.clone());
         }
+        self.take_up_agent_files();
         let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
         if let Some(notice) = &self.job_reports.passed {
             request = behind(notice.clone(), request);
@@ -189,6 +190,7 @@ impl Conversation {
                 self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
+                self.chat.elsewhere().prompted();
                 self.resolve_agent_models(&outgoing);
                 let mode = self.mode();
                 let mut running = start(

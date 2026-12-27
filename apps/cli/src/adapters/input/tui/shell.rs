@@ -429,6 +429,16 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
+        let pointing = matches!(
+            input,
+            Input::Key(Key::Mouse(_) | Key::WheelUp | Key::WheelDown)
+        );
+        if !pointing {
+            self.conversation.last_key = Some(read);
+            if self.conversation.release_unsettled(read) {
+                return Vec::new();
+            }
+        }
         // With Vim on, INSERT and both visual modes take a pressed Esc before a running Turn
         // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
         // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
@@ -1067,7 +1077,7 @@ impl Shell<'_> {
                 _ => None,
             };
             match action {
-                Some(Action::Exit) if dialog != Dismiss::Switch => {}
+                Some(Action::Exit) if !matches!(dialog, Dismiss::Switch | Dismiss::Question) => {}
                 Some(action) => {
                     return self
                         .cancellation
@@ -2273,6 +2283,9 @@ impl Shell<'_> {
                 }
             }
         }
+        // The export dialog keeps its keys: a question about another Provider waits for it.
+        let asks = self.export.is_none() && self.conversation.poll_release(now, input_pending);
+        let took = took || asks;
         // What the viewed sub-agent did since the last frame, or that its view closed.
         let took = self.follow_agent_view(viewed.as_deref()) || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
@@ -2289,6 +2302,7 @@ impl Shell<'_> {
             self.composer.restore_shell(&command);
             self.scroll = 0;
         }
+        self.tick_agents();
         self.tick_skills(now);
         // The /powerup panel waits for its own chords (list-bindings-120x40.json).
         let panel_chord = self.conversation.powerup_open();
@@ -2340,6 +2354,13 @@ impl Shell<'_> {
             self.conversation.recalled_prompts();
             self.conversation.queue_paused = false;
             self.composer.take_back(&prompts);
+        }
+    }
+
+    /// The @ list offers the agents the last prompt took up ([`Conversation::submit`]).
+    fn tick_agents(&mut self) {
+        if let Some(agents) = self.conversation.take_fresh_agents() {
+            self.composer.set_agents(agents);
         }
     }
 
@@ -2743,6 +2764,10 @@ impl Shell<'_> {
         }
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
+        // The keys that a consent panel drops do not come here.
+        if self.conversation.history_frame().is_some() {
+            self.conversation.last_key = Some(console.last_read);
+        }
         // A lone ESC can still cancel the summary, even if a wake or an
         // earlier key in the same read reaches us before the hold expires.
         let defer_summary = self.conversation.rewind_open()

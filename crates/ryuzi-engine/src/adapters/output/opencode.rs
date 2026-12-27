@@ -300,6 +300,10 @@ impl Provider for OpenCodeGo {
         })
     }
 
+    fn effort_sent(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        self.effort.level_asked(Self::ID, model, asked).ok()?
+    }
+
     fn model_limits(&self, model: &str, _: &Credential) -> crate::domain::turn::ModelLimits {
         self.effort
             .go_model(model)
@@ -361,6 +365,10 @@ impl Provider for OpenCode {
             models: Some(vec![]),
             default: None,
         })
+    }
+    // Only the Anthropic route names a level, and it knows those of Claude Models alone.
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        Anthropic::new(|_| None).effort_sent(model, key, asked)
     }
     fn stream(
         &self,
@@ -641,6 +649,8 @@ mod tests {
                 finished: now,
             },
             requests: 1,
+            after: None,
+            cut_call: false,
             content: vec![
                 Content::ToolUse(call("ReadFile")),
                 Content::ToolUse(call("Bash")),

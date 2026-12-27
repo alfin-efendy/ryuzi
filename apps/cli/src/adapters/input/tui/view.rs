@@ -3993,6 +3993,20 @@ impl Frame<'_> {
     }
 }
 
+/// The rows of a conversation's `entry` as the transcript draws it among others, the blank row
+/// above it included; `detailed`, as the detailed transcript does.
+pub(super) fn entry_rows(entry: &Entry, width: usize, detailed: bool) -> Vec<String> {
+    let frame = Frame {
+        transcript: std::slice::from_ref(entry),
+        detailed,
+        ..Frame::default()
+    };
+    // The header between its two blank rows.
+    let above = header(width, frame.workspace, None).len() + 2;
+    let rows = frame.above_with(width, false, false).rows;
+    rows.into_iter().skip(above).collect()
+}
+
 /// The notice under the header, each row after [`STARTUP`].
 fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
     let Some(text) = startup else {

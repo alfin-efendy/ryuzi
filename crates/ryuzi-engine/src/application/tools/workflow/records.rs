@@ -59,6 +59,37 @@ pub struct Place {
     pub persisted: bool,
 }
 
+/// The folder of the journal of the run `run` and of its agents' metadata and conversations, in
+/// the Session whose folder is `session`.
+pub fn folder(session: &Path, run: &str) -> PathBuf {
+    session.join("subagents").join("workflows").join(run)
+}
+
+/// The [`folder`] of the run `run` that a snapshot tells of, or none for an ID that is not
+/// [`plain`].
+pub fn recorded_folder(session: &Path, run: &str) -> Option<PathBuf> {
+    plain(run).then(|| folder(session, run))
+}
+
+/// Whether `id` can only name something in the folder it is joined to: it is made of letters,
+/// digits, `-` and `_`, as every ID a run gives is. A run's snapshot or its journal can hold any
+/// other, and a run that is resumed takes its agents' from there.
+fn plain(id: &str) -> bool {
+    let allowed = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
+    !id.is_empty() && id.bytes().all(allowed)
+}
+
+/// The conversation of the agent `id` of a run, in the run's [`folder`], or none for an ID that is
+/// not [`plain`].
+pub fn conversation(folder: &Path, id: &str) -> Option<PathBuf> {
+    plain(id).then(|| folder.join(format!("agent-{id}.jsonl")))
+}
+
+/// The metadata of the agent `id` of a run, as its [`conversation`].
+pub fn metadata(folder: &Path, id: &str) -> Option<PathBuf> {
+    plain(id).then(|| folder.join(format!("agent-{id}.meta.json")))
+}
+
 /// The records of one run.
 pub struct Book {
     keeping: Keeping,
@@ -79,9 +110,8 @@ impl Book {
     }
 
     /// The folder of the run's journal and of its agents' conversations.
-    fn folder(&self) -> PathBuf {
-        let workflows = self.place.folder.join("subagents").join("workflows");
-        workflows.join(&self.run)
+    pub(super) fn folder(&self) -> PathBuf {
+        folder(&self.place.folder, &self.run)
     }
 
     pub fn journal(&self) -> PathBuf {
@@ -119,15 +149,13 @@ impl Book {
     /// one of its own, else the Session's.
     pub fn agent(&self, id: &str, meta: &Value, folder: Option<&Path>) -> Option<Recorder> {
         let records = &self.keeping.records;
-        let file = self.folder().join(format!("agent-{id}.meta.json"));
+        let file = metadata(&self.folder(), id)?;
         let _ = records.write(&file, &self.keeping.mask.redact(&meta.to_string()));
-        self.place.persisted.then(|| {
-            let file = self.folder().join(format!("agent-{id}.jsonl"));
-            let cwd = folder.unwrap_or(&self.place.cwd);
-            let mut recorder = Recorder::new(records.conversation(file, cwd));
-            recorder.protect(&self.keeping.mask);
-            recorder
-        })
+        let file = conversation(&self.folder(), id).filter(|_| self.place.persisted)?;
+        let cwd = folder.unwrap_or(&self.place.cwd);
+        let mut recorder = Recorder::new(records.conversation(file, cwd));
+        recorder.protect(&self.keeping.mask);
+        Some(recorder)
     }
 
     /// Writes the run's snapshot, `workflows/<runId>.json` in the Session's folder.
@@ -181,6 +209,8 @@ pub struct Told {
     /// The [`preview`] of its prompt.
     pub prompt: Option<String>,
     pub model: Option<String>,
+    /// The effort level the requests of its last attempt carry, when that is known.
+    pub effort: Option<String>,
     /// The agent of the call's last attempt, once one started.
     pub agent: Option<String>,
     pub stage: Stage,
@@ -210,6 +240,14 @@ pub struct Told {
     /// The [`preview`] of what it answered.
     pub result: Option<String>,
     pub error: Option<String>,
+}
+
+impl Told {
+    /// The call failed before an agent of it started: it tells only why
+    /// (workflow-agent-records-print.json, types-refused; chunk-dy1shxyf.js `Mt`).
+    fn unstarted(&self) -> bool {
+        self.stage == Stage::Error && self.started.is_none()
+    }
 }
 
 /// An entry of the snapshot's progress.
@@ -364,6 +402,7 @@ impl Progressed {
                 phase: call.phase.clone(),
                 standing,
                 model: call.model.clone(),
+                effort: call.effort.clone(),
                 isolated: call.isolated,
                 tokens: match standing {
                     Standing::Running => Some(call.tokens + call.replying).filter(|&some| some > 0),
@@ -374,6 +413,12 @@ impl Progressed {
                     Standing::Running => now.saturating_sub(call.changed),
                     _ => 0,
                 }),
+                id: call.agent.clone(),
+                kind: call.agent_type.clone().filter(|_| !call.unstarted()),
+                task: call.prompt.clone(),
+                result: call.result.clone(),
+                error: call.error.clone(),
+                cached: call.cached,
             });
         }
         (phases, agents)
@@ -400,9 +445,7 @@ impl Progressed {
     /// The entry of the call at `at`, its members in the comparator's order.
     fn entry(&self, at: usize) -> Value {
         let call = &self.calls[at];
-        // A call that failed before an agent of it started tells only why
-        // (workflow-agent-records-print.json, types-refused; chunk-dy1shxyf.js `Mt`).
-        let unstarted = call.stage == Stage::Error && call.started.is_none();
+        let unstarted = call.unstarted();
         let ended = matches!(call.stage, Stage::Done | Stage::Error) && !unstarted;
         let mut entry = Map::new();
         let mut put = |name: &str, value: Value| {
@@ -423,6 +466,8 @@ impl Progressed {
         }
         put("isolation", json!(call.isolated.then_some("worktree")));
         put("model", json!(call.model));
+        // Ryuzi's own member (ADR 0098).
+        put("effort", json!(call.effort));
         let stage = match call.stage {
             Stage::Start => "start",
             Stage::Progress => "progress",
@@ -467,7 +512,8 @@ impl Progressed {
     }
 }
 
-/// The run that the [`snapshot`] `text` tells of, or none when it is no snapshot.
+/// The run that the [`snapshot`] `text` tells of, without its folder ([`recorded_folder`]), or
+/// none when it is no snapshot. An agent whose ID is not [`plain`] has none.
 pub fn recorded(text: &str) -> Option<Seen> {
     let snapshot: Value = serde_json::from_str(text).ok()?;
     let text = |value: &Value| value.as_str().map(str::to_owned);
@@ -501,10 +547,17 @@ pub fn recorded(text: &str) -> Option<Seen> {
                 _ => Standing::Stopped,
             },
             model: text(&entry["model"]),
+            effort: text(&entry["effort"]),
             isolated: entry["isolation"] == "worktree",
             tokens: entry["tokens"].as_u64(),
             time: entry["durationMs"].as_u64().map(Duration::from_millis),
             idle: Duration::ZERO,
+            id: text(&entry["agentId"]),
+            kind: text(&entry["agentType"]),
+            task: text(&entry["promptPreview"]),
+            result: text(&entry["resultPreview"]),
+            error: text(&entry["error"]),
+            cached: entry["cached"] == true,
         });
     }
     phases.sort_by_key(|(index, _)| *index);
@@ -516,6 +569,7 @@ pub fn recorded(text: &str) -> Option<Seen> {
         took: Duration::from_millis(number(&snapshot["durationMs"])),
         total: number(&snapshot["agentCount"]) as usize,
         tokens: number(&snapshot["totalTokens"]),
+        folder: None,
         phases: phases.into_iter().map(|(_, phase)| phase).collect(),
         agents,
     })

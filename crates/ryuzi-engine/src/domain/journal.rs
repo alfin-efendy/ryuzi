@@ -14,6 +14,7 @@ use super::context::{Attachment, Count, Reading, RestoredSkills};
 use super::image::Removal;
 use super::permission::{Mode, Source};
 use super::session::{ContextAnchor, Message};
+use super::turn;
 
 /// Volume and full file ID from the open plan handle.
 pub type PlanFileId = (u64, [u8; 16]);
@@ -573,9 +574,15 @@ fn project(
     (history, starts, prefix, skills)
 }
 
-/// Results and interruption text share a user message, live and on reopen.
+/// Results and interruption text share a user message, live and on reopen. A follow-up's text
+/// joins it where the request had it: before the system messages that came after the results.
 pub fn push_message(history: &mut Vec<Message>, message: Message) {
-    match (history.last_mut(), message) {
+    let system = |message: &Message| matches!(message, Message::System(_));
+    let end = match turn::is_follow_up(&message) {
+        true => history.iter().rposition(|message| !system(message)),
+        false => history.len().checked_sub(1),
+    };
+    match (end.map(|end| &mut history[end]), message) {
         (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => joined.extend(blocks),
         (_, message) => history.push(message),
     }
@@ -794,6 +801,38 @@ mod tests {
     use super::*;
     use crate::domain::action::{Outcome, ToolUse, UNKNOWN_OUTCOME};
     use serde_json::Map;
+
+    /// A follow-up's text stands where the request had it, with the results and before a system
+    /// message that came after them, live and on reopen.
+    #[test]
+    fn a_follow_up_joins_the_results_before_a_system_message() {
+        let results = || vec![Content::ToolResult(ToolResult::ran("t1", "Done.", None))];
+        let update = Message::System("Now.".into());
+        let followed = "Output token limit hit. Resume directly — no apology, no recap of what \
+                        you were doing. Pick up mid-thought if that is where the cut happened. \
+                        Break remaining work into smaller pieces.";
+        let told = turn::follow_up_message(followed);
+        assert!(turn::is_follow_up(&told));
+        let Message::UserBlocks(text) = told.clone() else {
+            unreachable!()
+        };
+        let messages = [
+            Message::User("One.".into()),
+            Message::AssistantBlocks(vec![call("t1")]),
+            Message::UserBlocks(results()),
+            update.clone(),
+            told,
+        ];
+        let kept = messages.clone().map(Record::Message);
+        let mut live = Vec::new();
+        for message in messages {
+            push_message(&mut live, message);
+        }
+        assert_eq!(live.len(), 4);
+        assert_eq!(live[2], Message::UserBlocks([results(), text].concat()));
+        assert_eq!(live[3], update);
+        assert_eq!(history(&kept), live);
+    }
 
     fn call(id: &str) -> Content {
         Content::ToolUse(ToolUse {

@@ -262,7 +262,9 @@ impl Browser {
     }
 }
 
-fn moved(key: Key, at: usize, page: usize, last: usize) -> usize {
+/// Where `key` moves the first row shown from `at`, of a text that ends in sight from row `last`
+/// on in a view of `page` rows.
+pub(super) fn moved(key: Key, at: usize, page: usize, last: usize) -> usize {
     match key {
         Key::Home => 0,
         Key::End => last,

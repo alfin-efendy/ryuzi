@@ -24,7 +24,7 @@ use super::subscription::{
     order_body, plan_account_uuid, plan_device_id, plan_session_id, subscription_body,
 };
 use super::thinking::{plan_thinking_for, remember_thinking, thinking_for, Thinking};
-use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::chat::{Catalog, Credential, Delta, Provider, Request, NO_EFFORT};
 use crate::application::retry::{self, Interrupt, Streaming};
 use crate::application::tools::{web_search::Search, ToolSpec};
 use crate::domain::context::Context;
@@ -292,11 +292,14 @@ impl Anthropic {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let asked = interrupt.turn().and_then(|turn| turn.effort.as_deref());
-        let effort = self
-            .effort
-            .level_asked(Self::PROVIDER, request.model, asked)
-            .map_err(TurnError::Invalid)?;
+        let effort = match interrupt.settled_effort() {
+            // The last resort told of a sub-agent is no level its Model lists: another one the
+            // Session takes meanwhile does not replace it.
+            Some(told) => Some(told.to_owned()).filter(|told| told != NO_EFFORT),
+            None => (self.effort)
+                .level_asked(Self::PROVIDER, request.model, interrupt.effort())
+                .map_err(TurnError::Invalid)?,
+        };
         let bad_request_before_content = Cell::new(false);
         let mut exchange = Exchange {
             effort: effort.as_deref(),
@@ -348,7 +351,7 @@ impl Anthropic {
         event(Event::FollowUp(follow_up));
         exchange.follow_up = Some(follow_up);
         let next = self.attempts(&exchange, delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     /// Sends `request` with the retries ADR 0009 allows before response content, reporting each
@@ -402,9 +405,7 @@ impl Anthropic {
             (Streaming::On, limit - 1)
         };
         for _ in 0..remaining {
-            if interrupt.is_set() {
-                return Err(TurnError::Interrupted);
-            }
+            interrupt.goes()?;
             if !request.bad_request_before_content.get()
                 && !matches!(&result, Err(TurnError::Answered(answer)) if answer.status == 400 && !answer.account_refused && !answer.is_service_restriction() && answer.should_retry.as_deref() != Some("false"))
             {
@@ -491,14 +492,10 @@ impl Anthropic {
             }
             // `Effort::level` decides, the Model's default included, on a subscription as with
             // a key; a Model without effort gets no member.
-            if let Some(effort) = effort {
+            let unset = self.subscription && json.get("output_config").is_none();
+            let resort = || last_resort(thinking, interrupt.effort()).filter(|_| unset);
+            if let Some(effort) = effort.or_else(resort) {
                 json["output_config"] = json!({"effort":effort});
-            } else if self.subscription
-                && thinking == Thinking::Adaptive
-                && json.get("output_config").is_none()
-            {
-                // No default is known for this Model: the comparator's last resort.
-                json["output_config"] = json!({"effort": "high"});
             }
             if let Some(max) = max_tokens {
                 json["max_tokens"] = json!(max);
@@ -523,6 +520,8 @@ impl Anthropic {
         let keeps_system_turns = (model.starts_with("claude-opus")
             || model.starts_with("claude-fable")
             || model.starts_with("claude-sonnet-5-5")
+            // Documented (ADR 0099).
+            || model.starts_with("claude-sonnet-5-6")
             || model.starts_with("claude-haiku-5-5"))
             && !request.context.system.is_empty()
             && !request.tools.is_empty()
@@ -771,6 +770,12 @@ fn redact_subscription(mut error: TurnError, token: &str) -> TurnError {
     error
 }
 
+/// The comparator's last resort on a subscription, for a Model with adaptive `thinking` of which
+/// no default is known (ADR 0034): not for a request that asks for no level.
+fn last_resort(thinking: Thinking, asked: Option<&str>) -> Option<&'static str> {
+    (thinking == Thinking::Adaptive && asked != Some(NO_EFFORT)).then_some("high")
+}
+
 /// One request of a Turn: its content, the follow-up's text, if any, the key it is sent with,
 /// whether it is streamed, and whether an attempt before it got no response head within its
 /// first-byte window.
@@ -806,6 +811,12 @@ impl Provider for Anthropic {
 
     fn connect(&self, _credential: &Credential) -> Result<Catalog, String> {
         Ok(Catalog::default())
+    }
+
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = self.effort.level_asked(Self::PROVIDER, model, asked).ok()?;
+        let thinking = key.is_plan().then(|| plan_thinking_for(model));
+        level.or_else(|| last_resort(thinking?, asked).map(str::to_owned))
     }
 
     fn compaction_limits(
@@ -2407,18 +2418,26 @@ mod tests {
         limit!(dated, "claude-3-5-haiku-20241022", 8192);
         limit!(long_context, "claude-opus-5-5[1m]", 128000);
         limit!(unknown, "custom-model", 32000);
-        limit!(unknown_version, "claude-opus-5-6", 32000);
+        limit!(opus_5_6, "claude-opus-5-6", 128000);
+        limit!(sonnet_5_6, "claude-sonnet-5-6", 128000);
+        limit!(unknown_version, "claude-opus-5-7", 32000);
 
         /// A Model ID newer than the table keeps its family's 1M window for automatic compaction,
-        /// and the 32000 output the comparator sends for it (stock fix-compact-window,
-        /// sonnet56-ladder: `max_tokens` 32000, `[claude-code:unrecognized_model]`).
+        /// and the 32000 output the comparator sends for one it does not know (stock
+        /// fix-compact-window, sonnet56-ladder: `max_tokens` 32000,
+        /// `[claude-code:unrecognized_model]`).
         #[test]
         fn a_newer_model_of_a_family_keeps_its_window() {
             let client = Anthropic::new(|_| None);
-            for model in ["claude-sonnet-5-6", "claude-opus-5-6"] {
+            for (model, output) in [
+                ("claude-sonnet-5-7", 32000),
+                ("claude-opus-5-7", 32000),
+                ("claude-sonnet-5-6", 128000),
+                ("claude-opus-5-6", 128000),
+            ] {
                 let limits = client.compaction_limits(model, &Credential::api_key("public"), None);
                 assert_eq!(limits.context_window, Some(1_000_000), "{model}");
-                assert_eq!(limits.max_output_tokens, Some(32000), "{model}");
+                assert_eq!(limits.max_output_tokens, Some(output), "{model}");
             }
         }
 
@@ -2439,6 +2458,88 @@ mod tests {
             let sent = capture_bounded(client, &request, &interrupt).body;
             assert_eq!(sent["max_tokens"], 2108);
             assert_eq!(sent["output_config"]["effort"], "low");
+        }
+
+        /// What a sub-agent asks for goes out with a key and on a subscription alike, over the
+        /// level in force and over the last resort of adaptive thinking, which is sent only where
+        /// no level is known and none was asked for (F12 R12, R66; ADR 0034;
+        /// workflow-model-print.json, base, probes 0, 2, 11 and 17).
+        #[test]
+        fn a_sub_agents_request_carries_the_level_it_asks_for() {
+            use crate::adapters::output::catalog::Effort;
+            use crate::application::{chat::NO_EFFORT, retry::RequestTurn};
+            let messages = [Message::User("task".into())];
+            let model = "claude-opus-5-5";
+            let request = outbound(model, &messages);
+            let sent = |client: Anthropic, asked: Option<&str>| {
+                let turn = RequestTurn::child("s", "agent:a1").asking(asked.map(str::to_owned));
+                let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+                let body = capture_bounded(client, &request, &interrupt).body;
+                body["output_config"]["effort"].as_str().map(str::to_owned)
+            };
+            // The Model's own default is in force, or no level at all.
+            let listed = json!({"modelSettings":{"anthropic::claude-opus-5-5":{
+                "effortLevels":["low","medium"]}}});
+            for (settings, key, plan) in [
+                (json!({}), Some("medium"), Some("medium")),
+                (listed, None, Some("high")),
+            ] {
+                for (asked, key, plan) in [
+                    (None, key, plan),
+                    (Some("low"), Some("low"), Some("low")),
+                    (Some("bogus"), key, plan),
+                    (Some(NO_EFFORT), None, None),
+                ] {
+                    let client = || {
+                        let mut client = Anthropic::new(|_| None);
+                        client.effort = Effort::from_settings(&settings);
+                        client
+                    };
+                    let carried = (sent(client(), asked), sent(client().subscription(), asked));
+                    let expected = (key.map(str::to_owned), plan.map(str::to_owned));
+                    assert_eq!(carried, expected, "{settings}, {asked:?}");
+                    let grant = json!({"plan_provider":"anthropic","access_token":"synthetic"});
+                    let told = [
+                        Credential::api_key("synthetic"),
+                        Credential::oauth(grant, None).unwrap(),
+                    ]
+                    .map(|key| client().effort_sent(model, &key, asked));
+                    assert_eq!(told, [expected.0, expected.1], "{settings}, {asked:?}");
+                }
+            }
+        }
+
+        /// The last resort told of a sub-agent as it starts is what each of its requests carries,
+        /// although its Model lists no such level and the person picks another one meanwhile.
+        #[test]
+        fn a_sub_agent_keeps_the_last_resort_it_was_told() {
+            use crate::adapters::output::catalog::Effort;
+            use crate::application::{chat::NO_EFFORT, retry::RequestTurn};
+            let messages = [Message::User("task".into())];
+            let model = "claude-opus-5-5";
+            let request = outbound(model, &messages);
+            let client = |picked: bool| {
+                let mut client = Anthropic::new(|_| None).subscription();
+                client.effort = Effort::from_settings(&json!({"modelSettings":{
+                    "anthropic::claude-opus-5-5":{"effortLevels":["low","medium"]}}}));
+                if picked {
+                    client.effort.select("anthropic", model, "low").unwrap();
+                }
+                client
+            };
+            let grant = json!({"plan_provider":"anthropic","access_token":"synthetic"});
+            let key = Credential::oauth(grant, None).unwrap();
+            let told = client(false).effort_sent(model, &key, None).unwrap();
+            assert_eq!(told, "high");
+            for picked in [false, true] {
+                for (settled, level) in [(told.as_str(), Some("high")), (NO_EFFORT, None)] {
+                    let turn = RequestTurn::child("s", "agent:a1").settled(settled.to_owned());
+                    let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+                    let body = capture_bounded(client(picked), &request, &interrupt).body;
+                    let sent = body["output_config"]["effort"].as_str();
+                    assert_eq!(sent, level, "{picked}, {settled:?}");
+                }
+            }
         }
 
         /// The resend with the thinking type a Model requires counts among the sends a short
@@ -2491,6 +2592,43 @@ mod tests {
                 .refresh("anthropic", [(model.to_owned(), levels)].into());
             check(client, model, 8123);
         }
+    }
+
+    /// What Anthropic documents of Opus 5.6 and Sonnet 5.6 (ADR 0099): thinking is always adaptive,
+    /// medium is their effort, and a system message may stand among the others.
+    #[test]
+    fn the_5_6_models_are_asked_as_they_are_documented() {
+        let messages = [Message::User("One.".into()), Message::System("Now.".into())];
+        let context = crate::domain::context::Context {
+            system: vec![crate::domain::context::SystemBlock {
+                text: "Rules.".into(),
+                cached: false,
+            }],
+            ..Default::default()
+        };
+        let tools = [ToolSpec {
+            name: "Read",
+            description: "Reads a file.",
+            schema: r#"{"type":"object","properties":{}}"#,
+        }];
+        for model in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+            let mut request = outbound(model, &messages);
+            request.context = &context;
+            request.tools = &tools;
+            let plan = Anthropic::new(|_| None).subscription();
+            let body = capture_outbound(plan, &request).body;
+            assert_eq!(body["thinking"]["type"], "adaptive", "{model}");
+            assert_eq!(body["output_config"]["effort"], "medium", "{model}");
+            let roles: Vec<_> = (body["messages"].as_array().unwrap().iter())
+                .map(|message| message["role"].as_str().unwrap())
+                .collect();
+            assert_eq!(roles, ["user", "system"], "{model}");
+        }
+        // With a key the Model's own refusal names the type, in the words of the migration guides.
+        let refusal = "\"thinking.type.disabled\" is not supported for this model. Use \
+                       \"thinking.type.adaptive\" and to minimize thinking, set \
+                       \"output_config.effort\" to \"low\".";
+        assert_eq!(Thinking::required(refusal), Some(Thinking::Adaptive));
     }
 
     fn haiku_plan_request(tools: &[ToolSpec]) -> super::super::super::catalog::tests::WireRequest {

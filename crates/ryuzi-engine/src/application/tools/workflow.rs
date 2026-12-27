@@ -14,12 +14,12 @@
 //! What a launch's result, the notification's notes and the tool's descriptions tell the Model is
 //! Ryuzi's own wording (ADR 0025 as amended by ADR 0079); names, the input schema, the status
 //! words, the ID forms, the summaries and the first sentences of the errors are the recording's.
-//! A `name` runs the custom workflow of that name ([`lookup`]; ticket 45,
-//! fixtures/background/workflow-names-print.json), and a script's `workflow(name, args)` runs one
-//! as its child, one level deep. A script's agent() calls run agents of the default type on the
-//! Session's shared child runner, at most a limit of them at once for each run ([`agents`];
-//! ticket 44), where the client set that runner; elsewhere they fail with an error the script can
-//! catch.
+//! A `name` runs the custom workflow of that name, a plugin's as `plugin:name`, or a bundled one
+//! ([`lookup`]; ticket 45, fixtures/background/workflow-names-print.json), and a script's
+//! `workflow(name, args)` runs one as its child, one level deep. A script's agent() calls run
+//! agents of the default type on the Session's shared child runner, at most a limit of them at
+//! once for each run ([`agents`]; ticket 44), where the client set that runner; elsewhere they
+//! fail with an error the script can catch.
 //!
 //! A `scriptPath` runs the file it names, in the place of a name or a script beside it, and so
 //! does `workflow({ scriptPath })` ([`paths`]; ticket 46,
@@ -52,7 +52,7 @@ use crate::application::chat::CredentialMask;
 use crate::application::workflow::globals::{
     AgentCall, Callbacks, ChildScript, Globals, Progress, Reference, Resolution, Wall,
 };
-use crate::application::workflow::lookup::{Catalog, Found};
+use crate::application::workflow::lookup::{Catalog, Definition, Found};
 use crate::application::workflow::validation::{self, Origin, Validated};
 use crate::application::workflow::{bundled, scripts};
 use crate::application::workflow::{
@@ -177,7 +177,7 @@ pub const SPEC: ToolSpec = ToolSpec {
         model_option!(),
         effort_option!("this conversation's effort")
     ),
-    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"script":{"description":"The workflow script itself: `export const meta = { name, description, phases }` as a plain literal, then the body that calls agent(), parallel(), pipeline() and phase()","type":"string","maxLength":524288},"name":{"description":"The name of a saved workflow, built in or from .ryuzi/workflows/, to run in place of a script","type":"string"},"description":{"description":"Not used: the description comes from the script's meta","type":"string"},"title":{"description":"Not used: the title comes from the script's meta","type":"string"},"args":{"description":"A value the script reads as its global `args`, as given. Pass a list or an object as JSON, not as a string that holds JSON. Named workflows take their input here"},"scriptPath":{"description":"The path of a workflow script file. Each run saves its script in the session's folder and names the file in its result: edit that file and pass its path here to run it again without sending the whole script. It comes before script and name","type":"string"},"resumeFromRunId":{"description":"The run ID of an earlier run of this session to resume. Its agent() calls give their saved results again up to the first call that failed, changed, moved or never started; that call and every later one run anew. Stop the earlier run first with TaskStop","type":"string","pattern":"^wf_[a-z0-9-]{6,}$"}},"additionalProperties":false}"#,
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"script":{"description":"The workflow script itself: `export const meta = { name, description, phases }` as a plain literal, then the body that calls agent(), parallel(), pipeline() and phase()","type":"string","maxLength":524288},"name":{"description":"The name of a saved workflow to run in place of a script: a built-in one, one from .ryuzi/workflows/, or a plugin's as plugin:name","type":"string"},"description":{"description":"Not used: the description comes from the script's meta","type":"string"},"title":{"description":"Not used: the title comes from the script's meta","type":"string"},"args":{"description":"A value the script reads as its global `args`, as given. Pass a list or an object as JSON, not as a string that holds JSON. Named workflows take their input here"},"scriptPath":{"description":"The path of a workflow script file. Each run saves its script in the session's folder and names the file in its result: edit that file and pass its path here to run it again without sending the whole script. It comes before script and name","type":"string"},"resumeFromRunId":{"description":"The run ID of an earlier run of this session to resume. Its agent() calls give their saved results again up to the first call that failed, changed, moved or never started; that call and every later one run anew. Stop the earlier run first with TaskStop","type":"string","pattern":"^wf_[a-z0-9-]{6,}$"}},"additionalProperties":false}"#,
 };
 
 /// What an inline script nobody may approve gets, and the question that approves one: the
@@ -403,11 +403,11 @@ pub(super) fn rule_name(input: &Input) -> Option<&str> {
     named(input).filter(|_| input.script_path.as_deref().is_none_or(str::is_empty))
 }
 
-/// The catalog of the bundled workflows and the custom ones `found`, in which a script needs to
-/// pass validation to replace another (no plugin workflow is read yet: F10).
-pub(super) fn catalog(found: Found, runner: &dyn Runner) -> Catalog {
+/// The catalog of the bundled workflows, those of `plugins` and the custom ones `found`, in which
+/// a script needs to pass validation to replace another.
+pub(super) fn catalog(found: Found, plugins: Vec<Definition>, runner: &dyn Runner) -> Catalog {
     let valid = |script: &str| validation::validate(script, Origin::Stored, runner).is_ok();
-    Catalog::new(bundled::definitions(), Vec::new(), found, valid)
+    Catalog::new(bundled::definitions(), plugins, found, valid)
 }
 
 /// The validation stage of an input the schema took (chunk-8d7sd4x9.js, `validateInput`): a

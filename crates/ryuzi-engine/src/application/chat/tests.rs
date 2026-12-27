@@ -3949,6 +3949,229 @@ fn a_fork_summary_keeps_its_cache_boundary_on_the_parents_context() {
     assert_eq!(sent, [false, true]);
 }
 
+/// The Models and efforts of the sub-agents' requests a [`Levelled`] Provider got.
+type Routes = Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
+
+/// A Provider whose Model `small` has the level low alone, and any other the levels low and high,
+/// with the one in force `forced`.
+struct Levelled {
+    id: &'static str,
+    forced: std::sync::Mutex<&'static str>,
+    sent: Routes,
+}
+
+impl Provider for Levelled {
+    fn id(&self) -> &str {
+        self.id
+    }
+
+    fn name(&self) -> &str {
+        self.id
+    }
+
+    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog::default())
+    }
+
+    fn effort_sent(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        let forced = *self.forced.lock().unwrap();
+        let level = asked.unwrap_or(forced);
+        match model {
+            "small" => Some("low".into()),
+            _ if matches!(level, "low" | "high") => Some(level.into()),
+            _ => Some(forced.into()),
+        }
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        _: &Credential,
+        _: &mut dyn FnMut(Delta),
+        _: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let asked = interrupt.turn().and_then(|turn| turn.effort.clone());
+        let route = (request.model.clone(), asked);
+        self.sent.lock().unwrap().push(route);
+        Err(TurnError::Interrupted)
+    }
+}
+
+/// What a sub-agent's requests go out on is told as it is sent: the Model and the effort chosen
+/// for it, weighed against what the Model has, or the Turn's Model at the level in force. It keeps
+/// both when the Session's change, also in the run a message resumes, and goes back to the
+/// Provider it ran on when the Session is on another one (ADR 0100), but for another target of a
+/// Combo, on which it takes the Turn's Model.
+#[test]
+fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
+    let sent = Routes::default();
+    let provider = |id| {
+        Arc::new(Levelled {
+            id,
+            forced: std::sync::Mutex::new("high"),
+            sent: sent.clone(),
+        })
+    };
+    let (first, second) = (provider("first"), provider("second"));
+    let store = Memory::default()
+        .with("first", Credential::api_key("one"))
+        .with("second", Credential::api_key("two"));
+    let mut chat = Chat::new(vec![first.clone(), second], Box::new(store));
+    chat.login("first").unwrap();
+    chat.login("second").unwrap();
+    let route = |outgoing: &Outgoing, agent: &AgentTurn| {
+        let told = outgoing.agent_route(agent);
+        let request = outgoing.request.clone();
+        let interrupt = Interrupt::default();
+        let _ = outgoing.isolated(request, Some(agent), &mut |_| {}, &interrupt);
+        let last = sent.lock().unwrap().last().unwrap().clone();
+        assert_eq!((told.model.id.clone(), told.effort.clone()), last);
+        assert_eq!(outgoing.agent_route(agent), told);
+        [told.model.provider, last.0, last.1.unwrap()]
+    };
+    let chosen = |model: Option<&str>, effort: Option<&str>| {
+        let id = format!("{model:?}{effort:?}");
+        AgentTurn::chosen(id, model.map(str::to_owned), effort.map(str::to_owned))
+    };
+    chat.choose_headless("first::large").unwrap();
+    let outgoing = chat.submit("prompt").unwrap();
+    let (plain, asking) = (chosen(None, None), chosen(None, Some("low")));
+    let (small, wrong) = (
+        chosen(Some("small"), Some("high")),
+        chosen(None, Some("max")),
+    );
+    assert_eq!(route(&outgoing, &plain), ["first", "large", "high"]);
+    assert_eq!(route(&outgoing, &asking), ["first", "large", "low"]);
+    assert_eq!(route(&outgoing, &small), ["first", "small", "low"]);
+    assert_eq!(route(&outgoing, &wrong), ["first", "large", "high"]);
+
+    // Another Model, at another level, answers the Session now.
+    chat.fail();
+    *first.forced.lock().unwrap() = "low";
+    chat.choose_headless("first::other").unwrap();
+    let outgoing = chat.submit("next").unwrap();
+    let anew = chosen(None, None);
+    assert_eq!(route(&outgoing, &anew), ["first", "other", "low"]);
+    assert_eq!(route(&outgoing, &plain), ["first", "large", "high"]);
+    assert_eq!(route(&outgoing, &plain.fresh()), ["first", "large", "high"]);
+    assert_eq!(route(&outgoing, &small.fresh()), ["first", "small", "low"]);
+
+    chat.fail();
+    let mut back = chat.submit("back").unwrap();
+    // Another Provider answers the Session now.
+    let mut elsewhere = Outgoing {
+        provider: provider("second"),
+        ..outgoing
+    };
+    let small = small.fresh();
+    assert_eq!(route(&elsewhere, &small), ["first", "small", "low"]);
+    // In a Combo it goes to the target that answers.
+    elsewhere.credential.combo = true;
+    let small = small.fresh();
+    assert_eq!(route(&elsewhere, &small), ["second", "other", "high"]);
+    let ran = small.ran().unwrap();
+    assert_eq!(ran.model.qualified(), "second::other");
+    assert_eq!(ran.effort.as_deref(), Some("high"));
+    // Back on the first Provider it goes on as it was there.
+    back.credential.combo = true;
+    let small = small.fresh();
+    assert_eq!(route(&back, &small), ["first", "small", "low"]);
+    assert_eq!(small.ran().unwrap().model.qualified(), "first::small");
+}
+
+/// A Provider whose Models take the levels none, medium and high, with the one in force `forced`,
+/// if any, and whose requests name `own` where nothing gives a level, as a ChatGPT account's do.
+struct Unasked {
+    own: Option<&'static str>,
+    forced: std::sync::Mutex<Option<&'static str>>,
+    sent: std::sync::Mutex<Vec<Option<String>>>,
+}
+
+impl Provider for Unasked {
+    fn id(&self) -> &str {
+        "unasked"
+    }
+
+    fn name(&self) -> &str {
+        "Unasked"
+    }
+
+    fn connect(&self, _: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog::default())
+    }
+
+    fn effort_sent(&self, _: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = match asked {
+            Some(NO_EFFORT) => None,
+            Some(level @ ("none" | "medium" | "high")) => Some(level),
+            _ => *self.forced.lock().unwrap(),
+        };
+        level.or(self.own).map(str::to_owned)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        _: &mut dyn FnMut(Delta),
+        _: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let sent = match interrupt.settled_effort() {
+            Some(told) => Some(told.to_owned()).filter(|told| told != NO_EFFORT),
+            None => self.effort_sent(&request.model, key, interrupt.effort()),
+        };
+        self.sent.lock().unwrap().push(sent);
+        Err(TurnError::Interrupted)
+    }
+}
+
+/// What is told of a sub-agent as it starts is what each of its requests carries, whatever the
+/// Session changes to after that, also where no request can ask for it by name: a level the
+/// Provider sends of its own, which its Model does not list, and no level at all.
+#[test]
+fn a_sub_agents_requests_carry_the_level_told_as_it_starts() {
+    for (own, forced, chosen, level) in [
+        (Some("low"), Some("medium"), Some(NO_EFFORT), Some("low")),
+        (Some("low"), Some("medium"), Some("max"), Some("medium")),
+        (Some("low"), None, None, Some("low")),
+        (None, None, None, None),
+        (None, None, Some("max"), None),
+        (None, Some("none"), None, None),
+        (None, Some("medium"), Some(NO_EFFORT), None),
+    ] {
+        let provider = Arc::new(Unasked {
+            own,
+            forced: std::sync::Mutex::new(forced),
+            sent: Default::default(),
+        });
+        let store = Memory::default().with("unasked", Credential::api_key("one"));
+        let mut chat = Chat::new(vec![provider.clone()], Box::new(store));
+        chat.login("unasked").unwrap();
+        chat.choose_headless("unasked::large").unwrap();
+        let outgoing = chat.submit("prompt").unwrap();
+        let agent = AgentTurn::chosen("a1".into(), None, chosen.map(str::to_owned));
+
+        let told = outgoing.start_agent(&agent);
+
+        *provider.forced.lock().unwrap() = Some("high");
+        for agent in [&agent, &agent, &agent.fresh()] {
+            let request = outgoing.request.clone();
+            let interrupt = Interrupt::default();
+            let _ = outgoing.isolated(request, Some(agent), &mut |_| {}, &interrupt);
+        }
+        let case = format!("{own:?}, {forced:?}, {chosen:?}");
+        assert_eq!(told.effort.as_deref(), level, "{case}");
+        // A body's word `none` says that it asks for no level.
+        let sent = provider.sent.lock().unwrap().clone();
+        let sent = sent
+            .iter()
+            .map(|sent| sent.as_deref().filter(|level| *level != "none"));
+        assert_eq!(sent.collect::<Vec<_>>(), [level; 3], "{case}");
+    }
+}
+
 #[test]
 fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
     use crate::application::combo::parse_combos;
@@ -3992,6 +4215,8 @@ fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
                     finished: now,
                 },
                 requests: 1,
+                after: None,
+                cut_call: false,
                 content: vec![legacy_thinking(), Content::Text("ok".into())],
             })
         }

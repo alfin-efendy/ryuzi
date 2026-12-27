@@ -45,6 +45,9 @@ const REFRESH_LIMIT: Duration = Duration::from_secs(5);
 /// goes on with the local HEAD when the fetch fails.
 const FIRST_FETCH_LIMIT: Duration = Duration::from_secs(600);
 
+/// Why no worktree is made for a sub-agent that was stopped before.
+const STOPPED: &str = "the sub-agent was stopped before its worktree was made";
+
 /// The worktree for the Session of process `pid`, launched in `working` with -w: the one named
 /// `name` if it is there, or else a new one of that or a generated name in the repository that
 /// holds `working`. Only -w reuses a branch (ADR 0087, taken).
@@ -93,7 +96,7 @@ pub fn make(
 /// The worktree `name` of an Agent call with isolation "worktree": as EnterWorktree's, fresh,
 /// locked for the sub-agent (fixtures/background/subagent-worktree-print.json, fg-lock). The one
 /// an earlier attempt of a resumed workflow's call left kept is entered again ([`enter_kept`]).
-/// Once the sub-agent is `stopped`, no answer of origin is waited for, and none is made.
+/// Once the sub-agent is `stopped`, the fetch of its base is ended, and none is made.
 pub fn make_for_agent(
     working: &Path,
     name: &str,
@@ -204,8 +207,9 @@ fn add(
         .join("worktrees")
         .join(worktree::folder(&name));
     let base = git.base(settings.base_ref_head, stopped)?;
+    // Nothing was made yet, and what git makes from here on it finishes.
     if stopped() {
-        return Err(Refusal::Creating("it was stopped".into()));
+        return Err(Refusal::Creating(STOPPED.to_owned()));
     }
     let failure = |error| Refusal::Creating(format!("Failed to create worktree: {error}"));
     let there = !fresh && path.exists();
@@ -656,9 +660,13 @@ impl Git {
         limit: Duration,
         stopped: &dyn Fn() -> bool,
     ) -> Result<String, String> {
+        if stopped() {
+            return Err(STOPPED.to_owned());
+        }
         match unattended::run(self.fetch_command(branch), limit, stopped) {
             Ok(output) => said(output),
             Err(Unfinished::Failed(error)) => Err(error.to_string()),
+            Err(Unfinished::Stopped) => Err(STOPPED.to_owned()),
             Err(_) => Err(format!(
                 "git fetch did not finish in {} seconds",
                 limit.as_secs()
@@ -668,7 +676,7 @@ impl Git {
 
     /// The commit a new worktree starts at: the local HEAD with `baseRef: head`; otherwise
     /// origin's default branch, fetched unless FETCH_HEAD is less than a day old, or the local
-    /// HEAD when origin cannot be fetched or does not answer in time or before `stopped`.
+    /// HEAD when origin cannot be fetched, does not answer in time or the fetch is `stopped`.
     fn base(&self, head: bool, stopped: &dyn Fn() -> bool) -> Result<String, Refusal> {
         let resolve = |name: &str| {
             self.run(&self.root, &["rev-parse", "--verify", "--quiet", name])
@@ -821,6 +829,7 @@ mod tests {
 
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+    use crate::application::tools::Cancel;
 
     /// Two agents of a workflow end together: one's unlock takes a lock file away while git lists
     /// the worktrees for the other. The list is read again, so the other's unchanged worktree is
@@ -1388,6 +1397,44 @@ mod tests {
         );
         let known = Some(fixture.first);
         assert_eq!(made.made_from, known, "the known branch of origin");
+    }
+
+    /// The first fetch of origin's branch, which may take ten minutes, ends when the sub-agent the
+    /// worktree is for is stopped, and nothing is made then: no folder, no registration, no branch.
+    /// One stopped before the fetch asks origin nothing.
+    #[test]
+    fn a_stopped_agents_first_fetch_is_ended_and_no_worktree_is_made() {
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let cancel = Cancel::default();
+        let port = loopback({
+            let (accepted, cancel) = (Arc::clone(&accepted), cancel.clone());
+            move |mut stream| {
+                accepted.fetch_add(1, Ordering::SeqCst);
+                cancel.stop();
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(40)));
+                let mut sink = [0u8; 1024];
+                while stream.read(&mut sink).is_ok_and(|read| read > 0) {}
+            }
+        });
+        let fixture = fixture("fetch-stopped", port);
+        let _ambient = Ambient::set(&[("GIT_ALLOW_PROTOCOL", Some("file:http"))]);
+        let started = Instant::now();
+        for _ in 0..2 {
+            let settings = Settings::default();
+            let stopped = || cancel.is_cancelled();
+            let made = make_for_agent(&fixture.root, "agent-a1", &settings, 7, &stopped);
+            assert_eq!(made, Err(worktree::Unmade::Failed(STOPPED.to_owned())));
+        }
+        let waited = started.elapsed();
+        assert_eq!(accepted.load(Ordering::SeqCst), 1, "fetches that asked");
+        assert!(
+            waited < Duration::from_secs(30),
+            "the fetch was not ended, it took {waited:?}"
+        );
+        assert!(!fixture.root.join(".ryuzi").exists());
+        let git = |args: &[&str]| fixture.git.run(&fixture.root, args).unwrap();
+        assert_eq!(git(&["worktree", "list"]).lines().count(), 1);
+        assert_eq!(git(&["branch", "--list", "worktree-*"]), "");
     }
 
     /// The variables a built command sets (`None`: removes) in a test's own words.

@@ -25,7 +25,7 @@ use crate::domain::worktree;
 use serde_json::Value;
 
 /// How long a message waits for the run of a sub-agent that was stopped to end.
-const WINDING_DOWN: Duration = Duration::from_secs(10);
+pub(in super::super) const WINDING_DOWN: Duration = Duration::from_secs(10);
 
 /// What one run of a sub-agent leaves to go on from: its conversation, up to its last reply or,
 /// without one, its last request, what it has read of the files, and the answered calls of its
@@ -60,6 +60,13 @@ pub(in super::super) struct Kept {
     worktree: Option<(PathBuf, String)>,
     /// Its own worktree that was removed, which its next run is told.
     removed: Option<PathBuf>,
+}
+
+impl Kept {
+    /// The lines that name the worktree kept for it, each after a line feed.
+    pub(in super::super) fn worktree(&self) -> String {
+        super::worktree_lines(self.worktree.as_ref())
+    }
 }
 
 impl std::fmt::Debug for Kept {
@@ -146,7 +153,7 @@ impl<E: Effects> Actions<E> {
         message: &Sent,
         call: Option<&str>,
         modes: Vec<DeclaredMode>,
-    ) -> Result<Queued, &'static str> {
+    ) -> Result<Queued, String> {
         let kept = inbox.take_kept(WINDING_DOWN);
         let kept = kept.ok_or("nothing was kept of its last run to go on from")?;
         // It would work in a folder that is not there (chunk-r8434nwf.js, worktree_gone; read
@@ -155,7 +162,15 @@ impl<E: Effects> Actions<E> {
         if (worktree.or(kept.child.folder.as_ref())).is_some_and(|path| !self.effects.is_dir(path))
         {
             inbox.keep(kept);
-            return Err("the worktree it worked in no longer exists");
+            return Err("the worktree it worked in no longer exists".to_owned());
+        }
+        let mut kept = kept;
+        // A run that goes on by itself stays on the route it had.
+        if call.is_some() {
+            if let Err(why) = super::elsewhere::released_again(self, &mut kept.child) {
+                inbox.keep(kept);
+                return Err(why);
+            }
         }
         let Kept {
             mut child,
@@ -329,21 +344,24 @@ pub(in super::super) fn run_within<E: Effects>(
     // It works where its first run did, not where the sender does.
     let folder = child.folder.clone().map(Arc::new);
     let outer = std::mem::replace(&mut actions.agents.worktree_root, folder);
+    let mut held = super::Held::open(actions.agents.keep.as_ref(), &task);
+    let unopened = held.unopened.take();
     let ended = super::drive(
         actions,
         &child,
         &call.id,
         false,
-        send,
+        &mut super::recorded(&unopened, send),
         cancel,
         denials,
         before,
         ask,
-        &mut |_, _| Ok(()),
+        &mut |message, detail| held.record(message, detail),
         observe,
         tap,
         &mut run,
     );
+    held.ended(&ended);
     actions.agents.worktree_root = outer;
     let advice = match &ended {
         Ok(super::Ended::Terminated(_, advice)) => *advice,

@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -21,11 +21,15 @@ use super::{
     Message, Meta, Notification, Reply, Report, RunningShell, SharedJudgement, Step, Task, Told,
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
+use crate::application::chat::elsewhere::{Denial, Elsewhere};
 use crate::application::chat::{AgentTurn, Request};
+use crate::application::driver::launcher::Transcript;
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::model::ModelRef;
 use crate::domain::permission::{parsed_entry, DeclaredMode, Mode, Policy};
+use crate::domain::release::Picked;
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Unfinished, Usage};
@@ -35,6 +39,7 @@ mod awaited;
 pub use awaited::Awaited;
 mod defined;
 mod denied;
+mod elsewhere;
 mod narrowed;
 mod nesting;
 pub mod observers;
@@ -45,7 +50,7 @@ pub use progress::{
 };
 pub(in crate::application) use progress::{BOUNDS, TIMEOUT};
 mod resume;
-pub(super) use resume::{run_within, Kept};
+pub(super) use resume::{run_within, Kept, WINDING_DOWN};
 
 // The parts of the Agent tool's description, Ryuzi's own words (ADR 0025, ADR 0079). Which parts a
 // Session's description has follows its recorded description (fixtures/background/
@@ -403,7 +408,7 @@ impl Switches {
 
 /// A built-in agent type, in list order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BuiltIn {
+pub(super) enum BuiltIn {
     Explore,
     General,
     Plan,
@@ -570,8 +575,9 @@ pub struct Runner {
     /// ([`Actions::set_peers`]).
     pub(super) peers: Option<super::messaging::SharedPeers>,
     context: Context,
-    /// The agents of the launch's agent files, in the order of their names.
-    file_agents: Vec<Agent>,
+    /// The agents of the agent files, in the order of their names, as the last Agent call found
+    /// them ([`super::Judgement::refresh_agents`]).
+    file_agents: Arc<Vec<Agent>>,
     /// The built-in types the switches leave, in list order.
     built_ins: Vec<BuiltIn>,
     /// How the fork type is offered, `Off` beside an agent file of its name.
@@ -644,6 +650,13 @@ pub struct Runner {
     defaults: Defaults,
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
     models: Option<Models>,
+    /// Which other Providers its sub-agents may go to ([`Actions::release_subagents`]).
+    elsewhere: Option<Elsewhere>,
+    /// The sub-agent that runs within a call of these Actions, whose way what it starts goes
+    /// ([`Runner::go_with`]).
+    driving: Option<AgentTurn>,
+    /// The handle that stops the call these Actions run, for a call that waits for an answer.
+    pub(super) calling: Option<Cancel>,
     /// The limits on sub-agents ([`Actions::set_subagent_limits`]) and the Session's sub-agents
     /// running, and whether the background sub-agent these Actions run waited for its own.
     limits: Limits,
@@ -651,6 +664,10 @@ pub struct Runner {
     /// The progress summaries of the background sub-agents, when print mode has them on
     /// ([`Actions::set_progress_summaries`]).
     summaries: Option<Summaries>,
+    /// This worker's sub-agent where it runs, once [`Actions::isolate_agent`] moved it there.
+    ready: Option<Ready>,
+    /// What print mode keeps of each sub-agent's run ([`Actions::keep_agents`]).
+    keep: Option<KeepRun>,
     /// Background ancestors of this worker, even across print mode's hand-over.
     ancestors: Vec<(String, Cancel)>,
     parked: bool,
@@ -973,6 +990,7 @@ impl<E: Effects> Actions<E> {
         let mut worker = Self::new(Default::default(), self.places(), effects);
         worker.judgement = child.judgement.clone();
         worker.agents = self.agents.for_worker();
+        worker.agents.judge_models_on(child.turn.home());
         if child.awaited.is_some() {
             // A foreground sub-agent has no progress summaries, its reads bring it what a read
             // brings, and in the shell its tasks are the Session's.
@@ -1235,6 +1253,7 @@ struct Child {
     place: nesting::Place,
     /// Whether it runs in a worktree made for it ([`isolate`]).
     isolated: bool,
+    choices: Choices,
     /// The handle that stops it, when it is a teammate: it waits for mail between its Turns.
     mate: Option<Cancel>,
     /// Where messages sent to it wait for its next tool round.
@@ -1259,6 +1278,89 @@ struct Child {
     /// What watches its conversation.
     tap: Option<observers::Tap>,
 }
+
+/// Makes what a Client keeps of the run of a sub-agent, for its task, if it keeps anything.
+pub type KeepRun = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
+
+/// What was chosen for a sub-agent, for whoever tells of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choices {
+    /// Whether it runs within its call.
+    pub foreground: bool,
+    /// Whether its call, its type or the environment chose a Model, an effort or an isolation.
+    pub any: bool,
+    /// The Model as its call named it, when the call chose it.
+    pub named: Option<String>,
+    pub worktree: OwnWorktree,
+}
+
+/// Says in a sub-agent's metadata `meta` which Model it runs on, whose requests go to `sent`: as its
+/// call `named` it, while that names the Model, with the ID beside it when the word is another,
+/// else by the ID, marked (subagent-scope-print.json, entriesAfterExit.metadata;
+/// workflow-journal-print.json, keys; ADR 0096, ADR 0099). `elsewhere` names it with its Provider
+/// when that is another one than the conversation's, which goes before the call's word (ADR 0100).
+pub fn tell_model(meta: &mut Value, named: Option<&str>, sent: &ModelRef, elsewhere: Option<&str>) {
+    let named = named.filter(|named| sent.is_named_by(named));
+    let told = elsewhere.or(named).unwrap_or(&sent.id);
+    meta["model"] = told.into();
+    let members = meta.as_object_mut().expect("an object");
+    if elsewhere.is_none() && told != sent.id {
+        members.insert("resolvedModel".to_owned(), sent.id.clone().into());
+    } else {
+        members.shift_remove("resolvedModel");
+    }
+    if named.is_none() {
+        members.insert("modelNotNamed".to_owned(), true.into());
+    } else {
+        members.shift_remove("modelNotNamed");
+    }
+}
+
+/// The worktree made for a sub-agent alone, shared by whoever tells where it works: none before it
+/// is made, without one, and once it was removed.
+#[derive(Debug, Clone, Default)]
+pub struct OwnWorktree(Arc<(Mutex<Made>, Condvar)>);
+
+#[derive(Debug, Default)]
+struct Made {
+    /// Its folder and its branch.
+    place: Option<(PathBuf, String)>,
+    /// Whether the run it was made for has ended: one that is there then is kept.
+    settled: bool,
+}
+
+impl OwnWorktree {
+    pub fn folder(&self) -> Option<PathBuf> {
+        let made = self.held();
+        made.place.as_ref().map(|(folder, _)| folder.clone())
+    }
+
+    /// Whether the sub-agent's run has ended, after which one that is still there is kept.
+    pub fn settled(&self) -> bool {
+        self.held().settled
+    }
+
+    /// Its folder and its branch once the run of a sub-agent that was stopped has ended, which is
+    /// waited for, at most `wait`.
+    pub(super) fn left(&self, wait: Duration) -> Option<(PathBuf, String)> {
+        let running = |made: &mut Made| made.place.is_some() && !made.settled;
+        let made = self.0 .1.wait_timeout_while(self.held(), wait, running);
+        let made = made.unwrap_or_else(PoisonError::into_inner).0;
+        made.place.clone()
+    }
+
+    fn held(&self) -> MutexGuard<'_, Made> {
+        self.0 .0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl PartialEq for OwnWorktree {
+    fn eq(&self, other: &Self) -> bool {
+        self.folder() == other.folder()
+    }
+}
+
+impl Eq for OwnWorktree {}
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
 /// call's description, and its output file.
@@ -1290,6 +1392,11 @@ pub struct Launched {
     pub usage: Usage,
     /// The Model ID its requests name when its call, type or the environment chose one.
     pub model: Option<String>,
+    /// What its requests go out as ([`Outgoing::agent_route`]).
+    ///
+    /// [`Outgoing::agent_route`]: crate::application::chat::Outgoing::agent_route
+    pub turn: AgentTurn,
+    pub choices: Choices,
     /// Its depth, 1 for the main conversation's, and the ID of the sub-agent that launched it
     /// (fixtures/background/nested-agents-120x40.json, expected.files.metadata).
     pub depth: usize,
@@ -1514,7 +1621,9 @@ impl Child {
                 summaries: None,
                 denials: Vec::new(),
                 usage: Usage::default(),
-                model: self.turn.model().map(str::to_owned),
+                model: self.turn.model(),
+                turn: self.turn.clone(),
+                choices: self.choices.clone(),
                 depth: self.place.depth,
                 parent: self.place.parent.clone(),
                 stats: Stats::default(),
@@ -1614,6 +1723,7 @@ impl<E: Effects> Actions<E> {
             false => fork,
         };
         let foreground = switches.no_background;
+        let agents = Arc::new(agents);
         // An observer is a background sub-agent: none where nothing runs in the background.
         let observers_on = switches.observers && !switches.no_background;
         {
@@ -1621,6 +1731,8 @@ impl<E: Effects> Actions<E> {
             judged.teams = switches.teams;
             judged.agents = Scope::Main;
             judged.agent_list = list(&agents, &built_ins, &judged.policy);
+            judged.agent_files.clone_from(&agents);
+            judged.built_ins.clone_from(&built_ins);
             let general = find(&agents, &built_ins, GENERAL).is_ok();
             // Beside a deny rule for the fork type the tool does not describe it
             // (workflow-agent-types-print.json, agent-fork; agent-shell-offer-120x40.json,
@@ -1726,6 +1838,20 @@ impl<E: Effects> Actions<E> {
     }
 }
 
+impl super::Judgement {
+    /// Takes up `agents`, the agents as their files are now: the next request lists them, and the
+    /// next Agent call or workflow starts them. Whether they differ from those before. The
+    /// sub-agents that run keep the types they started with.
+    pub fn refresh_agents(&mut self, agents: &[Agent]) -> bool {
+        if *self.agent_files == agents {
+            return false;
+        }
+        self.agent_files = Arc::new(agents.to_vec());
+        self.agent_list = list(agents, &self.built_ins, &self.policy);
+        true
+    }
+}
+
 /// The agent types in list order, the order of their names ignoring case: the agent files' and
 /// the `built_ins`, which a file's agent of exactly the same name replaces
 /// (subagent-types-print.json, explore-file).
@@ -1784,8 +1910,9 @@ fn names_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// Resolves the Model a sub-agent's call, type or environment names to the Model ID its requests
-/// name, or gives the refusal that `--model` gives for it (ADR 0036).
-pub type Models = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+/// name, with the other Provider they are to go to if they are (ADR 0100), or gives the refusal
+/// that `--model` gives for it (ADR 0036).
+pub type Models = Arc<dyn Fn(&str) -> Result<Picked, String> + Send + Sync>;
 
 /// The sub-agent variables: RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE,
 /// RYUZI_SUBAGENT_EFFORT and RYUZI_WORKFLOW_SUBAGENT_MODEL, the comparator's
@@ -1926,7 +2053,7 @@ fn noted(spec: ToolSpec, note: &'static str) -> ToolSpec {
     ToolSpec { schema, ..spec }
 }
 
-/// The model member of the Agent tool's schema in print mode.
+/// The model member of the Agent tool's schema.
 const MODEL_MEMBER: &str = r#""model":{"type":"string","enum":["sonnet","opus","haiku","fable"],"description":"The Model family the sub-agent runs on. Leave it out for the Model its agent type names or, without one, this conversation's Model"},"#;
 
 impl<E: Effects> Actions<E> {
@@ -1979,6 +2106,12 @@ impl<E: Effects> Actions<E> {
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
     pub fn resolve_subagent_models(&mut self, models: Models) {
         self.agents.models = Some(models);
+    }
+
+    /// Lets the sub-agents go to the other Providers `elsewhere` answers for, a workflow's too.
+    /// Without, none goes to another Provider.
+    pub fn release_subagents(&mut self, elsewhere: Elsewhere) {
+        self.agents.elsewhere = Some(elsewhere);
     }
 
     /// What the Model and effort of a workflow run's agents are chosen from, an ignored model
@@ -2239,13 +2372,19 @@ fn hand_back(
         true => " (to continue this sub-agent, call SendMessage with this ID as `to`)",
         false => "",
     };
-    let worktree = kept.map_or_else(String::new, |(path, branch)| {
+    let worktree = worktree_lines(kept);
+    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+}
+
+/// The lines that name the worktree `kept` for a sub-agent in the result of its call, each after a
+/// line feed (subagent-worktree-print.json, fg-write).
+fn worktree_lines(kept: Option<&(PathBuf, String)>) -> String {
+    kept.map_or_else(String::new, |(path, branch)| {
         format!(
             "\nworktreePath: {}\nworktreeBranch: {branch}",
             path.display()
         )
-    });
-    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+    })
 }
 
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
@@ -2402,9 +2541,13 @@ fn prepare<E: Effects>(
     model: &str,
     teammate: bool,
 ) -> Result<Child, String> {
+    let (files, policy) = {
+        let judged = actions.judged();
+        (judged.agent_files.clone(), judged.policy.clone())
+    };
+    actions.agents.file_agents = files;
     let runner = &actions.agents;
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
-    let policy = actions.judged().policy.clone();
     let given = call.text("subagent_type");
     let forked = runner.forks(call);
     let kind = match given {
@@ -2566,15 +2709,21 @@ fn prepare<E: Effects>(
     );
     let model = match (model, actions.agents.models.clone()) {
         (Some(selected), Some(models)) => match models(&selected) {
-            Ok(id) => Some(id),
+            Ok(picked) => Some(picked),
             Err(text) => {
                 actions.agents.stats.failed += 1;
                 return Err(text);
             }
         },
-        (model, _) => model,
+        (model, _) => model.map(Picked::from),
     };
-    let turn = AgentTurn::chosen(id, model, effort);
+    let own = |_: &&str| !inherit && !actions.agents.defaults.force;
+    let choices = Choices {
+        any: model.is_some() || effort.is_some() || named_isolation.is_some(),
+        named: call.text("model").filter(own).map(str::to_owned),
+        ..Choices::default()
+    };
+    let turn = turn_on(id, model, effort);
     child.mcp_tools.clear();
     let frame = match teammate {
         true => team::INSTRUCTIONS,
@@ -2641,6 +2790,7 @@ fn prepare<E: Effects>(
         fork: None,
         place,
         isolated,
+        choices,
         mate: None,
         inbox: Default::default(),
         resumable: resumable(actions),
@@ -2659,6 +2809,12 @@ fn prepare<E: Effects>(
 fn shared_folder<E: Effects>(actions: &Actions<E>, isolated: bool) -> Option<PathBuf> {
     let folder = actions.agents.worktree_root.as_deref();
     folder.filter(|_| !isolated).cloned()
+}
+
+/// The requests of the sub-agent `id` on the Model `picked`, asking for `effort`.
+fn turn_on(id: String, picked: Option<Picked>, effort: Option<String>) -> AgentTurn {
+    let (model, to) = picked.map_or((None, None), |picked| (Some(picked.id), picked.to));
+    AgentTurn::chosen(id, model, effort).toward(to)
 }
 
 /// Gives the teammate `child` SendMessage outright whatever its type leaves it (chunk-azkw7jhh.js,
@@ -2746,12 +2902,14 @@ impl<E: Effects> Actions<E> {
         let mut child = self.judged().clone();
         child.agents = Scope::Child(Vec::new());
         child.mcp_tools.clear();
+        let file_agents = child.agent_files.clone();
         Template {
             places: self.places(),
             // The progress summaries are the Agent tool's background sub-agents' alone: the
             // comparator's workflow engine does not run its agents on the runner that
             // summarizes (chunk-4zpg8dzx.js, `GMe`).
             runner: Runner {
+                file_agents,
                 summaries: None,
                 ..self.agents.for_worker()
             },
@@ -2779,12 +2937,12 @@ impl Template {
         effects: Arc<dyn Fn() -> E + Send + Sync>,
     ) -> Isolate {
         let (places, live) = (self.places.clone(), self.live.clone());
-        Arc::new(move |name: &str| {
+        Arc::new(move |name: &str, cancel: &Cancel| {
             let origin = judged(&live).places.root().map(Path::to_path_buf);
             let origin = origin.unwrap_or_default();
             let mut actions = Actions::new(Default::default(), places.clone(), effects());
             let checkout = (actions.effects)
-                .make_agent_worktree(&origin, name, &Cancel::default())
+                .make_agent_worktree(&origin, name, cancel)
                 .map_err(|unmade| match unmade {
                     worktree::Unmade::NotARepository => NO_WORKFLOW_REPOSITORY.to_owned(),
                     worktree::Unmade::Failed(detail) => detail,
@@ -2825,7 +2983,7 @@ impl Template {
         worker.goes_on_after_no = true;
         let started = Instant::now();
         let mut child = Child {
-            turn: AgentTurn::chosen(task_id(started), ready.model, ready.effort),
+            turn: turn_on(task_id(started), ready.model, ready.effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
@@ -2842,6 +3000,7 @@ impl Template {
             fork: None,
             place: nesting::Place::outside_the_count(),
             isolated: false,
+            choices: Choices::default(),
             mate: None,
             inbox: Default::default(),
             resumable: false,
@@ -2915,6 +3074,7 @@ fn fork_child<E: Effects>(
         fork: Some((messages, tools)),
         place,
         isolated: false,
+        choices: Choices::default(),
         mate: None,
         inbox: Default::default(),
         resumable: false,
@@ -3046,7 +3206,93 @@ fn isolation<E: Effects>(
 /// check, so a replacement cannot inherit removal rights by reusing its path and Git metadata.
 pub struct Checkout {
     pub session: worktree::Session,
-    pub verify: Box<dyn FnOnce(&worktree::Session) -> bool>,
+    pub verify: Box<dyn FnOnce(&worktree::Session) -> bool + Send>,
+}
+
+/// A sub-agent where it runs: what it had before it moved to a worktree of its own, and the
+/// worktree made for it, if any, or why none could be made.
+struct Ready {
+    apart: resume::Apart,
+    made: Result<Option<Checkout>, String>,
+}
+
+/// Moves `child`, which `cancel` stops, to the worktree made for it, when it runs isolated.
+fn ready<E: Effects>(actions: &mut Actions<E>, child: &mut Child, cancel: &Cancel) -> Ready {
+    Ready {
+        apart: resume::apart(child.isolated, &child.context, &child.judgement),
+        made: isolate(actions, child, cancel),
+    }
+}
+
+/// What a Client keeps of a sub-agent that runs within a call: as of a background one's run, but
+/// on the thread of the call.
+struct Held {
+    kept: Option<Box<dyn Transcript>>,
+    /// Why its record could not be opened, which ends its run.
+    unopened: Option<String>,
+}
+
+impl Held {
+    fn open(keep: Option<&KeepRun>, task: &Background) -> Held {
+        let mut kept = keep.and_then(|keep| keep(task));
+        let opened = kept.as_mut().map_or(Ok(()), |kept| kept.open());
+        Held {
+            kept,
+            unopened: opened.err(),
+        }
+    }
+
+    fn record(
+        &mut self,
+        message: &Message,
+        detail: Option<super::RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        match &mut self.kept {
+            Some(kept) => kept.record(message, detail),
+            None => Ok(()),
+        }
+    }
+
+    fn ended(self, ended: &Result<Ended, TurnError>) {
+        if let Some(mut kept) = self.kept {
+            kept.ended(matches!(ended, Ok(Ended::Stopped) | Err(_)));
+        }
+    }
+}
+
+/// `send`, unless the sub-agent's record could not be opened for the reason `unopened`.
+fn recorded<'a>(
+    unopened: &'a Option<String>,
+    send: &'a mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+) -> impl FnMut(TurnRequest<'_>) -> Result<Reply, TurnError> + 'a {
+    move |request| match unopened {
+        Some(why) => Err(TurnError::Failed(why.clone())),
+        None => send(request),
+    }
+}
+
+impl<E: Effects> Actions<E> {
+    /// Keeps the run of each sub-agent launched from now on, those of sub-agents too, as `keep`
+    /// makes it for its task (print mode).
+    pub fn keep_agents(&mut self, keep: KeepRun) {
+        self.agents.keep = Some(keep);
+    }
+
+    /// What [`Actions::keep_agents`] keeps of the sub-agent `task`.
+    pub(in crate::application) fn kept(&self, task: &Background) -> Option<Box<dyn Transcript>> {
+        self.agents.keep.as_ref()?(task)
+    }
+
+    /// Moves the sub-agent these worker Actions hold ([`Actions::next_agent`]) to the worktree
+    /// made for it, when it runs isolated, before what is kept of its run opens there. Without
+    /// this step [`Actions::run_agent`] does it, which also tells why none could be made. No
+    /// worktree is made for one `cancel` stops before.
+    pub fn isolate_agent(&mut self, cancel: &Cancel) {
+        if let Some(mut queued) = self.agents.queued.pop_front() {
+            self.agents.ready = Some(ready(self, &mut queued.child, cancel));
+            self.agents.queued.push_front(queued);
+        }
+    }
 }
 
 /// Makes the worktree `agent-<agentId>` for `child` when it runs isolated, from the working
@@ -3054,7 +3300,8 @@ pub struct Checkout {
 /// working directory of its judgement and of its context, with the worktree's guidance and git
 /// status (subagent-worktree-print.json, fg-noop, the sub-agent's first request). The worktree is
 /// the child's own, apart from the Session's ([`Actions::worktree`]): made for this call, with its
-/// own lock and starting commit, which [`settle`] checks. Why none could be made otherwise.
+/// own lock and starting commit, which [`settle`] checks. Why none could be made otherwise, also
+/// when `cancel` stopped the child before.
 fn isolate<E: Effects>(
     actions: &mut Actions<E>,
     child: &mut Child,
@@ -3072,6 +3319,8 @@ fn isolate<E: Effects>(
             worktree::Unmade::Failed(detail) => detail,
         })?;
     enter(actions, child, &checkout.session.path);
+    let branch = checkout.session.branch.clone().unwrap_or_default();
+    child.choices.worktree.held().place = Some((checkout.session.path.clone(), branch));
     Ok(Some(checkout))
 }
 
@@ -3222,6 +3471,24 @@ fn settle<E: Effects>(
     (verified && !gone).then(|| (made.path, made.branch.unwrap_or_default()))
 }
 
+/// What [`settle`] leaves of the worktree `made` for `child`: once its folder is gone, nobody is
+/// told that the child works there.
+fn settle_own<E: Effects>(
+    actions: &mut Actions<E>,
+    child: &Child,
+    made: Option<Checkout>,
+    ended: &mut Result<Ended, TurnError>,
+) -> Option<(PathBuf, String)> {
+    let kept = settle(actions, &child.turn.id, made, ended);
+    let own = &child.choices.worktree;
+    let mut made = own.held();
+    (made.place).take_if(|(folder, _)| kept.is_none() && !actions.effects.exists(folder));
+    made.settled = true;
+    own.0 .1.notify_all();
+    drop(made);
+    kept
+}
+
 /// Keep the live shell policy, mode and places under the same lock the UI edits.
 /// Only the agent's tool inventory changes for the duration of the child Turn.
 fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) {
@@ -3284,6 +3551,8 @@ fn drive<E: Effects>(
         foreground: !apart,
         depth: child.place.depth,
     });
+    // A worker's own already goes the way of its sub-agent.
+    let parent_way = (!apart).then(|| actions.agents.go_with(&child.turn));
     let (limit, shell) = (child.limit, child.shell);
     let (asked, entrypoint) = {
         let judged = actions.judged();
@@ -3366,6 +3635,7 @@ fn drive<E: Effects>(
                     return send(request);
                 }
                 let conversation = matches!(request, TurnRequest::Conversation(..));
+                let helper = child.turn.helper();
                 let (messages, tools, context, turn) = match request {
                     TurnRequest::Conversation(wire, ..) => {
                         if answered() {
@@ -3397,7 +3667,7 @@ fn drive<E: Effects>(
                         vec![Message::User(prompt.into())],
                         Vec::new(),
                         Arc::default(),
-                        None,
+                        helper.as_ref(),
                     ),
                     TurnRequest::Isolated(..) => unreachable!("sent above"),
                 };
@@ -3475,9 +3745,22 @@ fn drive<E: Effects>(
         }
         // Replies that stopped before they were finished end the sub-agent as a failed request
         // does, not as one with nothing to say.
-        let result = result.and_then(|turn| {
+        let result = result.and_then(|mut turn| {
             let Some(why) = turn.unfinished else {
-                return Ok(turn);
+                // Nor does one the output limit cut short, after its follow-up too; text alone is
+                // its result, told as cut (ADR 0039). One that owes a structured output is
+                // reminded of it below.
+                let stopped = turn.stopped || cancel.is_cancelled();
+                if stopped || structured.is_some() || !turn.reply.at_limit() {
+                    return Ok(turn);
+                }
+                if !turn.reply.cut_short() {
+                    turn.reply.text.push_str(failure::CUT_TEXT);
+                    return Ok(turn);
+                }
+                terminated = Some("");
+                let reason = failure::cut_short(&turn.reply);
+                return Err(TurnError::Failed(format!("{TERMINATED}{reason}")));
             };
             terminated = Some(match why {
                 Unfinished::Refused => LEFT_TO_USER,
@@ -3585,6 +3868,9 @@ fn drive<E: Effects>(
     }
     actions.agent_owner = parent_owner;
     actions.agents.mail = parent_mail;
+    if let Some(way) = parent_way {
+        actions.agents.go_back(way);
+    }
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     }
@@ -3799,12 +4085,21 @@ pub(super) fn run_with_questions<E: Effects>(
         Ok(child) => child,
         Err(text) => return refused(text),
     };
+    child.turn = child.turn.within(actions.agents.driving.clone());
     if by_teammate && child.background {
         return refused(format!(
             "In-process teammates cannot spawn background agents: agent type '{}' is defined \
              with background: true.",
             child.kind
         ));
+    }
+    match elsewhere::released(actions, &child, cancel) {
+        Ok(()) => {}
+        Err(Denial::Refused(text)) => {
+            actions.agents.stats.failed += 1;
+            return refused(text);
+        }
+        Err(Denial::Stopped) => return Ok(rejected(&call.id, "")),
     }
     if let Some(name) = teammate {
         // A failed call, which the shell shows under its Agent row (t-tmux, t-iterm2).
@@ -3828,6 +4123,7 @@ pub(super) fn run_with_questions<E: Effects>(
                     || !matches!(call.input.get("run_in_background"), Some(value) if value == false)
             }));
     announce(&mut child, !background);
+    child.choices.foreground = !background;
     let (id, inbox) = (child.turn.id.clone(), child.inbox.clone());
     // Before it runs, since it may send a message or be sent one at once.
     let known = actions.agents.known.clone();
@@ -3867,11 +4163,8 @@ pub(super) fn run_with_questions<E: Effects>(
             observe,
         );
         return match answered {
-            Ok(Some(result)) => Ok((result, ran)),
-            Ok(None) => Ok((
-                ToolResult::not_run(&call.id, super::REJECTED),
-                Report::Rejected,
-            )),
+            Ok(awaited::Answered::Result(result)) => Ok((result, ran)),
+            Ok(awaited::Answered::Stopped(left)) => Ok(rejected(&call.id, &left)),
             Err(TurnError::Invalid(text)) => {
                 known.remove(&id);
                 refused(text)
@@ -3879,10 +4172,15 @@ pub(super) fn run_with_questions<E: Effects>(
             Err(interrupted) => Err(interrupted),
         };
     }
-    let apart = resume::apart(child.isolated, &child.context, &child.judgement);
+    // The conversation that called goes on where it works once the child has ended.
     let outer = actions.agents.worktree_root.clone();
-    let made = match isolate(actions, &mut child, cancel) {
+    let Ready { apart, made } = ready(actions, &mut child, cancel);
+    let made = match made {
         Ok(made) => made,
+        Err(_) if cancel.is_cancelled() => {
+            known.remove(&id);
+            return Ok(rejected(&call.id, ""));
+        }
         Err(reason) => {
             known.remove(&id);
             actions.agents.stats.failed += 1;
@@ -3897,23 +4195,27 @@ pub(super) fn run_with_questions<E: Effects>(
     let tap = child.tap.take();
     let file = delegated.as_ref().map(|task| task.task.file.clone());
     let mut run = None;
+    let description = call.text("description").unwrap_or_default();
+    let task = child.task(&call.id, description, PathBuf::new(), None);
+    let mut held = Held::open(actions.agents.keep.as_ref(), &task);
+    let unopened = held.unopened.take();
     let mut ended = drive(
         actions,
         &child,
         &call.id,
         false,
-        send,
+        &mut recorded(&unopened, send),
         cancel,
         denials,
         before,
         ask,
-        &mut |_, _| Ok(()),
+        &mut |message, detail| held.record(message, detail),
         observe,
         tap,
         &mut run,
     );
-    let kept = settle(actions, &child.turn.id, made, &mut ended);
-    // The conversation that waited goes on where it works.
+    let kept = settle_own(actions, &child, made, &mut ended);
+    held.ended(&ended);
     actions.agents.worktree_root = outer;
     let status = match &ended {
         Ok(Ended::Completed(..)) => Status::Completed,
@@ -3951,10 +4253,7 @@ pub(super) fn run_with_questions<E: Effects>(
         observe(Step::Delegated(&task), Meta::Ordinary);
     }
     let Some(result) = answer(&call.id, &child, &ended, kept.as_ref()) else {
-        return Ok((
-            ToolResult::not_run(&call.id, super::REJECTED),
-            Report::Rejected,
-        ));
+        return Ok(rejected(&call.id, &worktree_lines(kept.as_ref())));
     };
     // Kept for a message to resume it, hidden from the listings until then
     // (agent-resume-print.json, p-fg).
@@ -3973,24 +4272,33 @@ pub(super) fn run_with_questions<E: Effects>(
     Ok((result, ran))
 }
 
+/// The result of the Agent call `call` whose sub-agent was stopped, with the lines `left` that name
+/// the worktree it left ([`worktree_lines`]).
+fn rejected(call: &str, left: &str) -> (ToolResult, Report) {
+    let text = format!("{}{left}", super::REJECTED);
+    (ToolResult::not_run(call, text), Report::Rejected)
+}
+
 /// What answers the Agent call `call` that waited for `child`, which `ended` and left the
-/// worktree `kept`: nothing when it was stopped.
+/// worktree `kept`: nothing when it was stopped. One that did not complete left its work there
+/// too (ADR 0096).
 fn answer(
     call: &str,
     child: &Child,
     ended: &Ended,
     kept: Option<&(PathBuf, String)>,
 ) -> Option<ToolResult> {
+    let left = worktree_lines(kept);
     let (text, error) = match ended {
         Ended::Stopped => return None,
         Ended::Completed(text, tokens, calls) => {
             (hand_back(text, child, *tokens, *calls, kept), None)
         }
         Ended::Failed(reason) => (
-            format!("The sub-agent ended without a final message: {reason}"),
+            format!("The sub-agent ended without a final message: {reason}{left}"),
             Some(true),
         ),
-        Ended::Terminated(reason, advice) => (format!("{reason}{advice}"), Some(true)),
+        Ended::Terminated(reason, advice) => (format!("{reason}{advice}{left}"), Some(true)),
     };
     Some(ToolResult::ran(call, text, error))
 }
@@ -4039,11 +4347,9 @@ fn run_launched<E: Effects>(
     record: &mut super::RecordMessage<'_>,
 ) {
     while let Some(mut queued) = actions.agents.queued.pop_front() {
-        let apart = resume::apart(
-            queued.child.isolated,
-            &queued.child.context,
-            &queued.child.judgement,
-        );
+        let isolated = actions.agents.ready.take();
+        let Ready { apart, made } =
+            isolated.unwrap_or_else(|| ready(actions, &mut queued.child, cancel));
         // A resumed sub-agent whose worktree was kept goes on in it.
         let resumed = queued.child.resumed.as_ref();
         let worktree = resumed.and_then(|resumed| resumed.worktree.clone());
@@ -4052,7 +4358,7 @@ fn run_launched<E: Effects>(
         }
         let continued = resumed.is_some_and(|resumed| resumed.continued);
         let mut run = None;
-        let (ended, kept) = match isolate(actions, &mut queued.child, cancel) {
+        let (ended, kept) = match made {
             Ok(made) => {
                 let tap = queued.child.tap.take();
                 let mut ended = drive(
@@ -4070,7 +4376,7 @@ fn run_launched<E: Effects>(
                     tap,
                     &mut run,
                 );
-                let kept = settle(actions, &queued.child.turn.id, made, &mut ended);
+                let kept = settle_own(actions, &queued.child, made, &mut ended);
                 (ended, kept.or(worktree))
             }
             Err(_) if cancel.is_cancelled() => (Ok(Ended::Stopped), None),
@@ -4481,6 +4787,27 @@ mod tests {
         );
     }
 
+    /// The work a failed sub-agent left is found by its notification, last as in a completed one's.
+    #[test]
+    fn a_notice_names_the_worktree_kept_for_a_failed_sub_agent() {
+        let end = Err("Error: Reached max turns (2)".to_owned());
+        let kept = (
+            PathBuf::from(r"D:\w\.ryuzi\worktrees\agent-a1"),
+            "worktree-agent-a1".to_owned(),
+        );
+        let file = Path::new(r"D:\t\a1.output");
+        let end = (&end, " Try again.");
+        let (told, _) = notice("a1", "toolu_1", file, "Say it", end, Some(&kept), true);
+        assert!(
+            told.ends_with(
+                "<note>Try again.</note>\n<worktree><worktreePath>D:\\w\\.ryuzi\\worktrees\\\
+                 agent-a1</worktreePath><worktreeBranch>worktree-agent-a1</worktreeBranch>\
+                 </worktree>\n</task-notification>"
+            ),
+            "{told}"
+        );
+    }
+
     #[test]
     fn a_declared_list_gives_its_known_tools_once_in_declared_order() {
         let tools = |tools: &[&str]| -> Result<_, String> {
@@ -4705,6 +5032,7 @@ mod tests {
             (true, Entrypoint::Shell, false, "remote", Ok(true)),
             (true, Entrypoint::Shell, true, "worktree", Ok(true)),
             (false, Entrypoint::Shell, true, "worktree", Err(())),
+            (false, Entrypoint::Shell, false, "worktree", Err(())),
             (false, Entrypoint::Shell, false, "remote", Ok(false)),
             (false, Entrypoint::Print, false, "worktree", Err(())),
             (false, Entrypoint::Print, false, "remote", Ok(false)),
@@ -4805,6 +5133,70 @@ mod tests {
                 workflow: None,
             }
         );
+    }
+
+    /// The shell's Agent tool offers the members print mode's does but run_in_background, says
+    /// of none that it does not work, and loses the model member with FORCE.
+    #[test]
+    fn the_shell_offers_print_modes_members() {
+        let members = |spec: &ToolSpec| -> Vec<String> {
+            let schema: Value = serde_json::from_str(spec.schema).unwrap();
+            let members = schema["properties"].as_object().unwrap();
+            members.keys().cloned().collect()
+        };
+        let mut print = members(&SPEC);
+        print.retain(|member| member != "run_in_background");
+        let offered = |judgement: &super::super::Judgement| -> ToolSpec {
+            let tools = judgement.offered(false);
+            *tools.iter().find(|tool| tool.name == "Agent").unwrap()
+        };
+        let mut port = Worktrees::default();
+        let places = super::super::tests::places();
+        let mut actions = Actions::new(Default::default(), places, &mut port);
+        actions.judged().entrypoint = Entrypoint::Shell;
+        actions.enable_agents(&Context::default(), Vec::new(), None);
+        assert_eq!(members(&offered(&actions.judged())), print);
+        let description = offered(&actions.judged()).description;
+        assert!(!description.contains("unsupported"));
+        actions.set_subagent_defaults(Defaults {
+            force: true,
+            ..Defaults::default()
+        });
+        print.retain(|member| member != "model");
+        assert_eq!(members(&offered(&actions.judged())), print);
+    }
+
+    /// The agent files read again are listed at once and started by the next call, and a call of
+    /// a type whose file is gone is refused with the types there are now.
+    #[test]
+    fn refreshed_agent_files_are_listed_and_started() {
+        let mut port = Worktrees::default();
+        let places = super::super::tests::places();
+        let mut actions = Actions::new(Default::default(), places, &mut port);
+        let old = vec![agent("old", "Described"), agent("same", "Described")];
+        actions.enable_agents(&Context::default(), old.clone(), None);
+        assert!(!actions.judged().refresh_agents(&old));
+        let mut new = agent("new", "Described");
+        new.definition.effort = Some("low".into());
+        let now = [new, agent("same", "Changed")];
+        assert!(actions.judged().refresh_agents(&now));
+        let listed = actions.judged().agent_list.clone();
+        assert!(listed.contains("\n- new: Described") && listed.contains("\n- same: Changed"));
+        assert!(!listed.contains("- old:"), "{listed}");
+        let mut start = |kind: &str| {
+            let input =
+                format!(r#"{{"description":"Try","prompt":"Try it","subagent_type":"{kind}"}}"#);
+            prepare(&mut actions, &agent_call(&input), &[], "m", false)
+        };
+        let Ok(started) = start("new") else {
+            panic!("the new type did not start");
+        };
+        assert!(started.choices.any);
+        let Err(gone) = start("old") else {
+            panic!("a type without a file started");
+        };
+        assert!(gone.starts_with("Agent type 'old' not found."), "{gone}");
+        assert!(gone.contains("new, Plan, same"), "{gone}");
     }
 
     /// FORCE is on for 1, true, yes and on alone, as the reference reads it (source only,

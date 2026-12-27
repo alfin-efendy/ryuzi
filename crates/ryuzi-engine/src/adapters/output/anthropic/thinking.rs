@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 /// The thinking mode the request body names. Most models take the comparator's `disabled`;
 /// newer ones reject it and name the replacement in their error instead (sonnet-5-5:
-/// `between_tools`; opus and fable 5: `adaptive`, controlled with `output_config.effort`).
+/// `between_tools`; opus and fable 5 and sonnet-5-6: `adaptive`, controlled with
+/// `output_config.effort`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Thinking {
     Disabled,

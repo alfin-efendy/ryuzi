@@ -14,7 +14,8 @@ use super::super::{
     Actions, Background, Cancel, Effects, Meta, Notification, Report, Step, ToolResult,
 };
 use super::progress::Steady;
-use super::{launch, Child, Pace, Progress};
+use super::resume::WINDING_DOWN;
+use super::{launch, worktree_lines, Child, Pace, Progress};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::journal::INTERRUPTED;
 use crate::domain::session::Entrypoint;
@@ -72,6 +73,8 @@ enum State {
     Waiting,
     /// Its call, which this answers: nothing when the sub-agent was stopped.
     Ended(Option<ToolResult>),
+    /// Its call, which it answered.
+    Answered,
     /// Its call, which the person's stop of the sub-agent alone answers.
     Stopped,
     /// The main conversation: it goes on in the background.
@@ -109,7 +112,16 @@ impl Awaited {
 
     /// Whether the sub-agent ended within its call, which tells its end.
     pub fn ended_within(&self) -> bool {
-        matches!(*self.state(), State::Ended(_) | State::Stopped)
+        matches!(
+            *self.state(),
+            State::Ended(_) | State::Answered | State::Stopped
+        )
+    }
+
+    /// Whether the sub-agent was stopped while its call waited for it, by the person alone or
+    /// with the Turn.
+    pub fn stopped(&self) -> bool {
+        matches!(*self.state(), State::Ended(None) | State::Stopped)
     }
 
     /// The person stops the sub-agent, and not the Turn whose call waits for it. Whether that
@@ -234,13 +246,21 @@ impl Within {
     }
 }
 
+/// What a call that waited for its sub-agent came to.
+pub(super) enum Answered {
+    Result(ToolResult),
+    /// The Turn was stopped: the lines that name the worktree the sub-agent left.
+    Stopped(String),
+}
+
 /// Runs `child`, which the Agent call `call` started in the foreground, on a thread of its own,
 /// and waits for its end, or, when it moves, until the delay has passed by `pace`, after which it
-/// goes on in the background, where the listings show it. What answers the call, nothing when the
-/// Turn was stopped, or why it could not be launched. In print mode a stop while a
-/// request of the sub-agent is out interrupts the Turn, as it does one that asks within the Turn.
+/// goes on in the background, where the listings show it. What answers the call, or why it could
+/// not be launched. In print mode a stop while a request of the sub-agent is out interrupts the
+/// Turn, as it does one that asks within the Turn.
 /// The person's stop of the sub-agent alone answers the call, and the Turn goes on
-/// (fixtures/background/agent-switch-rows-120x40.json, row-x and view-esc).
+/// (fixtures/background/agent-switch-rows-120x40.json, row-x and view-esc). A stop of either kind
+/// names the worktree that the sub-agent left, whose end is waited for (ADR 0096).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run<E: Effects>(
     actions: &mut Actions<E>,
@@ -250,11 +270,11 @@ pub(super) fn run<E: Effects>(
     cancel: &Cancel,
     denials: &mut Vec<ToolUse>,
     observe: &mut dyn FnMut(Step<'_>, Meta),
-) -> Result<Option<ToolResult>, TurnError> {
+) -> Result<Answered, TurnError> {
     let (tell, told) = mpsc::channel();
     let awaited = Awaited(Arc::new(Mutex::new(State::Waiting)), tell);
     child.awaited = Some(awaited.clone());
-    let inbox = child.inbox.clone();
+    let (inbox, worktree) = (child.inbox.clone(), child.choices.worktree.clone());
     let started = child.subagent();
     let id = started.id.clone();
     let since = pace.map(|pace| (pace, pace.now()));
@@ -279,12 +299,19 @@ pub(super) fn run<E: Effects>(
     let Some(within) = waited else {
         actions.agents.stats.launched += 1;
         inbox.show();
-        return Ok(Some(ToolResult::ran(&call.id, launched, None)));
+        return Ok(Answered::Result(ToolResult::ran(&call.id, launched, None)));
     };
     observe(Step::AgentSpent(&within.used), Meta::Ordinary);
-    let (result, alone) = match &mut *awaited.state() {
-        State::Ended(result) => (result.take(), false),
-        state => (None, matches!(state, State::Stopped)),
+    let (result, alone) = {
+        let mut state = awaited.state();
+        let result = match &mut *state {
+            State::Ended(result) => result.take(),
+            _ => None,
+        };
+        if result.is_some() {
+            *state = State::Answered;
+        }
+        (result, matches!(*state, State::Stopped))
     };
     let ended = within.end.map(|end| end.ended);
     let (Some(ended), Some(result)) = (ended, result) else {
@@ -293,7 +320,17 @@ pub(super) fn run<E: Effects>(
         if print && within.asking && cancel.is_cancelled() {
             return Err(TurnError::Interrupted);
         }
-        return Ok(alone.then(|| ToolResult::ran(&call.id, INTERRUPTED, Some(true))));
+        // A Turn the person left records no result anymore, and frees the Actions at once.
+        let told = alone || cancel.begin_result().is_ok();
+        let left = told.then(|| worktree.left(WINDING_DOWN)).flatten();
+        let left = worktree_lines(left.as_ref());
+        return Ok(match alone {
+            true => {
+                let text = format!("{INTERRUPTED}{left}");
+                Answered::Result(ToolResult::ran(&call.id, text, Some(true)))
+            }
+            false => Answered::Stopped(left),
+        });
     };
     if let Some(Ok(end)) = ended.launched.as_ref().and_then(|agent| agent.end.as_ref()) {
         actions.agents.totals = Some(end.totals());
@@ -315,7 +352,7 @@ pub(super) fn run<E: Effects>(
     if !inbox.keeps() {
         actions.agents.known.remove(&id);
     }
-    Ok(Some(result))
+    Ok(Answered::Result(result))
 }
 
 /// Waits for the end that `told` brings, telling `observe` what the sub-agent does until then,

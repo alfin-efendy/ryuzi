@@ -1,6 +1,7 @@
 //! Session judgement, tool inventory, and the state retained from file reads.
 
 use super::*;
+use crate::domain::agent::Agent;
 use crate::domain::isolation;
 use crate::domain::orchestration::Switches;
 use crate::domain::proactivity;
@@ -51,6 +52,9 @@ pub struct Judgement {
     pub active_agent: Option<String>,
     /// The list of agent types a request carries while it offers the Agent tool.
     pub(super) agent_list: String,
+    /// The agents of the agent files and the built-in types the list is made of.
+    pub(super) agent_files: Arc<Vec<Agent>>,
+    pub(super) built_ins: Vec<agent::BuiltIn>,
     /// The Agent tool offered in the place of [`agent::SPEC`], as the switches of the agent types
     /// give it.
     pub(super) agent_spec: Option<ToolSpec>,
@@ -777,6 +781,8 @@ impl<E: Effects> Actions<E> {
                 agents: agent::Scope::Disabled,
                 active_agent: None,
                 agent_list: String::new(),
+                agent_files: Arc::default(),
+                built_ins: Vec::new(),
                 agent_spec: None,
                 workflow_spec: None,
                 no_background: false,
@@ -854,6 +860,7 @@ impl<E: Effects> Actions<E> {
             agreed: None,
             moved: None,
             pictured: None,
+            plugins: Vec::new(),
             workflows: Default::default(),
             mcp_tasks: Default::default(),
             result_limits: Default::default(),
@@ -1305,6 +1312,12 @@ impl<E: Effects> Actions<E> {
     /// Whether the effects have a shell to run Bash in.
     pub fn has_shell(&self) -> bool {
         self.effects.has_shell()
+    }
+
+    /// Takes up the plugins the launch loaded, each by its name and its folder: a Workflow call
+    /// can name their workflows (F12 R66). A plugin the settings turn off is not among them.
+    pub fn set_plugins(&mut self, plugins: Vec<(String, PathBuf)>) {
+        self.plugins = plugins;
     }
 
     /// Takes up the workflow switches, once the Workflow tool's guidance is chosen: whether it

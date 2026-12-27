@@ -520,6 +520,17 @@ pub(super) fn session<P: Profile>(
     Conversation::resolve_saved_alias(&chat, &mut models);
     let (sources, web_search) = assembly_files::Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
+    let launch_agents = launch.agents;
+    // The same files as the assembly reads, from the folders of the Workspace trusted above alone.
+    let agent_files: conversation::AgentFiles = {
+        let (workspace, plugins) = (workspace.clone(), loaded.agents());
+        let definitions = launch_agents.definitions.clone();
+        let files = assembly_files::TrustedAgents::of(&workspace);
+        Box::new(move || {
+            let (plugins, definitions) = (plugins.clone(), definitions.clone());
+            assembly::agents(&files, &workspace, plugins, definitions)
+        })
+    };
     let inputs = assembly::Inputs {
         turns: conversation::TURNS,
         entrypoint: Entrypoint::Shell,
@@ -537,7 +548,7 @@ pub(super) fn session<P: Profile>(
         system: launch.system,
         plugins: &loaded,
         agent_turns: None,
-        agents: launch.agents,
+        agents: launch_agents,
         discard_outputs: false,
         skills: skills.as_ref().map(|skills| assembly::Skills {
             catalog: skills.catalog.clone(),
@@ -574,7 +585,7 @@ pub(super) fn session<P: Profile>(
         _ => None,
     }));
     let mut chat = assembled.chat;
-    // The @ list and the Agent tool use the same files, read once at launch.
+    // The @ list and the Agent tool use the same files, read at launch and again for each prompt.
     let agents = assembled
         .actions
         .lock()
@@ -639,6 +650,7 @@ pub(super) fn session<P: Profile>(
     .with_tmux(|name| std::env::var(name).ok())
     .with_actions(assembled.actions, rule_saver(judgement.clone()))
     .with_attach(Box::new(files::attachments))
+    .with_agent_files(agent_files)
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.hosted = hosted.is_some();
     if conversation.hosted {

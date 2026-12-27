@@ -60,14 +60,13 @@ impl OpenCodeGo {
         let mut model = model.ok_or_else(|| {
             TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into())
         })?;
-        // A bounded helper request asks for a level and an output limit of its own.
-        let bounds = interrupt.bounds();
-        if let Some(bounds) = bounds {
+        // A bounded helper request has an output limit of its own.
+        if let Some(bounds) = interrupt.bounds() {
             model.limits.max_output_tokens = Some(bounds.max_output);
         }
         let effort = self
             .effort
-            .level_asked(Self::ID, &model.id, bounds.map(|bounds| bounds.effort))
+            .level_asked(Self::ID, &model.id, interrupt.effort())
             .map_err(TurnError::Invalid)?;
         let effort = effort.as_deref();
         let limited;
@@ -88,11 +87,8 @@ impl OpenCodeGo {
         };
         let reply = self.attempts(&call, None, delta, event, interrupt)?;
         // ADR 0039: a reply with no visible output is followed up once, as on every other route.
-        if reply
-            .content
-            .iter()
-            .any(|block| matches!(block, Content::ToolUse(_)))
-        {
+        let cut = reply.cut_call && interrupt.of_child();
+        if !cut && (reply.content.iter()).any(|block| matches!(block, Content::ToolUse(_))) {
             return Ok(reply);
         }
         let Some(follow_up) = interrupt.follow_up_of(&reply) else {
@@ -100,7 +96,7 @@ impl OpenCodeGo {
         };
         event(Event::FollowUp(follow_up));
         let next = self.attempts(&call, Some(follow_up), delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     fn attempts(

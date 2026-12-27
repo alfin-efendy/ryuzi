@@ -420,7 +420,8 @@ impl Catalog {
         catalog
     }
 
-    /// The catalog with the commands and skills of the launch's plugins added after the others.
+    /// The catalog with the commands, skills and workflows of the launch's plugins added after
+    /// the others.
     pub fn with_plugins(mut self, commands: Vec<Command>) -> Catalog {
         let mut names: HashSet<_> = self
             .all
@@ -447,6 +448,16 @@ impl Catalog {
                 Some(command)
             })
             .collect();
+        let runs = |command: &&Command| {
+            let file = command.file.as_ref();
+            file.is_some_and(|file| file.workflow.is_some() && file.user_invocable)
+        };
+        (self.workflows).extend(
+            added
+                .iter()
+                .filter(runs)
+                .map(|command| command.name.clone()),
+        );
         self.all.extend(added.iter().cloned());
         self.commands.extend(added);
         self
@@ -1315,6 +1326,21 @@ mod tests {
         );
         let first = catalog.get(catalog.search("status")[0].index);
         assert!(is_workflow(first), "{}", first.description);
+    }
+
+    /// A plugin's workflow comes after the custom ones, among the plugin's commands, and leaves
+    /// the name of a custom one to it (decision D17; ADR 0097).
+    #[test]
+    fn a_plugins_workflow_is_listed_after_the_custom_ones() {
+        let build =
+            |name: &str| crate::domain::plugin::command("p", flow(name, Origin::Plugin, None));
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false)
+            .with_workflows(vec![flow("p:taken", Origin::Project, None)])
+            .with_plugins(vec![build("build"), build("taken")]);
+        assert_eq!(catalog.workflows(), ["p:taken", "p:build"]);
+        assert_eq!(group(&catalog, Origin::Project), ["p:taken*"]);
+        assert_eq!(group(&catalog, Origin::Plugin), ["p:build*"]);
+        assert_eq!(catalog.find("p:taken").unwrap().origin, Origin::Project);
     }
 
     /// A built-in command's name is one in another letter case or with characters that do not

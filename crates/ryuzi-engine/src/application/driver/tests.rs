@@ -538,10 +538,12 @@ fn an_agent_call_with_an_unknown_alias_returns_the_resolvers_refusal_without_sen
         .lock()
         .unwrap()
         .resolve_subagent_models(Arc::new(move |selected| {
-            resolve(selected).map(|model| model.id).map_err(|why| {
-                assert_eq!(why, expected);
-                "alias refused by resolver".into()
-            })
+            resolve(selected)
+                .map(|model| model.id.into())
+                .map_err(|why| {
+                    assert_eq!(why, expected);
+                    "alias refused by resolver".into()
+                })
         }));
     let mut handle = Handle::new(environment());
     let (_, result, _, _) = limited(&mut handle, &mut chat, "check", actions, Options::default());
