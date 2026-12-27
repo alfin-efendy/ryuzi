@@ -106,14 +106,16 @@ pub fn parts(script: &str) -> Option<(Meta, &str)> {
 }
 
 /// `script` as a person saves it under `name` (chunk-s7w16ns0.js; workflow-panel-actions-120x40.json,
-/// wa-save-names): its meta takes the name's slug, or the name itself where no letter or digit of
-/// it is ASCII, and a script saved under its own name stays as it is.
+/// wa-save-names and wa-save-odd): its meta takes the name's slug, or the name itself where no
+/// letter or digit of it is ASCII and nothing in it, white space or an `@`, keeps it from being a
+/// command's. A script saved under its own name stays as it is.
 pub fn renamed(script: &str, name: &str) -> String {
     let read = match meta::read(script) {
         Ok(read) if read.meta.name != name => read,
         _ => return script.to_owned(),
     };
-    let name = match name.contains(|c: char| c.is_ascii_alphanumeric()) {
+    let slugged = |c: char| c.is_ascii_alphanumeric() || c.is_whitespace() || c == '@';
+    let name = match name.contains(slugged) {
         true => slug(name),
         false => name.to_owned(),
     };
