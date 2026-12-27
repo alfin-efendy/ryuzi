@@ -2454,12 +2454,12 @@ impl Template {
         effects: Arc<dyn Fn() -> E + Send + Sync>,
     ) -> Isolate {
         let (places, live) = (self.places.clone(), self.live.clone());
-        Arc::new(move |name: &str| {
+        Arc::new(move |name: &str, cancel: &Cancel| {
             let origin = judged(&live).places.root().map(Path::to_path_buf);
             let origin = origin.unwrap_or_default();
             let mut actions = Actions::new(Default::default(), places.clone(), effects());
             let checkout = (actions.effects)
-                .make_agent_worktree(&origin, name)
+                .make_agent_worktree(&origin, name, cancel)
                 .map_err(|unmade| match unmade {
                     worktree::Unmade::NotARepository => NO_WORKFLOW_REPOSITORY.to_owned(),
                     worktree::Unmade::Failed(detail) => detail,
@@ -2722,11 +2722,11 @@ struct Ready {
     made: Result<Option<Checkout>, String>,
 }
 
-/// Moves `child` to the worktree made for it, when it runs isolated.
-fn ready<E: Effects>(actions: &mut Actions<E>, child: &mut Child) -> Ready {
+/// Moves `child`, which `cancel` stops, to the worktree made for it, when it runs isolated.
+fn ready<E: Effects>(actions: &mut Actions<E>, child: &mut Child, cancel: &Cancel) -> Ready {
     Ready {
         apart: resume::apart(child.isolated, &child.context, &child.judgement),
-        made: isolate(actions, child),
+        made: isolate(actions, child, cancel),
     }
 }
 
@@ -2791,10 +2791,11 @@ impl<E: Effects> Actions<E> {
 
     /// Moves the sub-agent these worker Actions hold ([`Actions::next_agent`]) to the worktree
     /// made for it, when it runs isolated, before what is kept of its run opens there. Without
-    /// this step [`Actions::run_agent`] does it, which also tells why none could be made.
-    pub fn isolate_agent(&mut self) {
+    /// this step [`Actions::run_agent`] does it, which also tells why none could be made. No
+    /// worktree is made for one `cancel` stops before.
+    pub fn isolate_agent(&mut self, cancel: &Cancel) {
         if let Some(mut queued) = self.agents.queued.pop_front() {
-            self.agents.ready = Some(ready(self, &mut queued.child));
+            self.agents.ready = Some(ready(self, &mut queued.child, cancel));
             self.agents.queued.push_front(queued);
         }
     }
@@ -2805,10 +2806,12 @@ impl<E: Effects> Actions<E> {
 /// working directory of its judgement and of its context, with the worktree's guidance and git
 /// status (subagent-worktree-print.json, fg-noop, the sub-agent's first request). The worktree is
 /// the child's own, apart from the Session's ([`Actions::worktree`]): made for this call, with its
-/// own lock and starting commit, which [`settle`] checks. Why none could be made otherwise.
+/// own lock and starting commit, which [`settle`] checks. Why none could be made otherwise, also
+/// when `cancel` stopped the child before.
 fn isolate<E: Effects>(
     actions: &mut Actions<E>,
     child: &mut Child,
+    cancel: &Cancel,
 ) -> Result<Option<Checkout>, String> {
     if !child.isolated {
         return Ok(None);
@@ -2816,7 +2819,7 @@ fn isolate<E: Effects>(
     let from = actions.cwd();
     let name = worktree::agent_name(&child.turn.id);
     let checkout = (actions.effects)
-        .make_agent_worktree(&from, &name)
+        .make_agent_worktree(&from, &name, cancel)
         .map_err(|unmade| match unmade {
             worktree::Unmade::NotARepository => NO_REPOSITORY.to_owned(),
             worktree::Unmade::Failed(detail) => detail,
@@ -3556,9 +3559,14 @@ pub(super) fn run_with_questions<E: Effects>(
     }
     // The conversation that called goes on where it works once the child has ended.
     let root = actions.agents.worktree_root.clone();
-    let Ready { apart, made } = ready(actions, &mut child);
+    let Ready { apart, made } = ready(actions, &mut child, cancel);
     let made = match made {
         Ok(made) => made,
+        Err(_) if cancel.is_cancelled() => {
+            names.remove(&listed.id);
+            let rejected = ToolResult::not_run(&call.id, super::REJECTED);
+            return Ok((rejected, Report::Rejected));
+        }
         Err(reason) => {
             names.remove(&listed.id);
             actions.agents.stats.failed += 1;
@@ -3697,7 +3705,8 @@ fn run_launched<E: Effects>(
 ) {
     while let Some(mut queued) = actions.agents.queued.pop_front() {
         let isolated = actions.agents.ready.take();
-        let Ready { apart, made } = isolated.unwrap_or_else(|| ready(actions, &mut queued.child));
+        let Ready { apart, made } =
+            isolated.unwrap_or_else(|| ready(actions, &mut queued.child, cancel));
         // A resumed sub-agent whose worktree was kept goes on in it.
         let resumed = queued.child.resumed.as_ref();
         let worktree = resumed.and_then(|resumed| resumed.worktree.clone());
@@ -3727,6 +3736,7 @@ fn run_launched<E: Effects>(
                 let kept = settle_own(actions, &queued.child, made, &mut ended);
                 (ended, kept.or(worktree))
             }
+            Err(_) if cancel.is_cancelled() => (Ok(Ended::Stopped), None),
             Err(reason) => {
                 actions.agents.stats.failed += 1;
                 let reason = format!("The sub-agent was not started: {reason}");

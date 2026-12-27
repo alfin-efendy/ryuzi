@@ -202,7 +202,7 @@ fn as_recorded(journal: &[Value]) -> (Spawner, Arc<Mutex<Vec<String>>>) {
 
 fn spawner(start: Start) -> Spawner {
     Arc::new(move |_: Template| {
-        let isolate: Isolate = Arc::new(|_| Err("no worktrees here".into()));
+        let isolate: Isolate = Arc::new(|_, _| Err("no worktrees here".into()));
         (start.clone(), isolate)
     })
 }

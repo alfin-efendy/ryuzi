@@ -95,6 +95,7 @@ impl Effects for Offline {
         &mut self,
         working: &Path,
         name: &str,
+        _: &tools::Cancel,
     ) -> Result<tools::agent::Checkout, worktree::Unmade> {
         let making = self.making.as_ref();
         making.ok_or(worktree::Unmade::NotARepository)?();

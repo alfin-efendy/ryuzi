@@ -57,7 +57,7 @@ fn held_workers() -> (Spawner, Receiver<Held>) {
         })
     });
     let spawner = move |_: Template| {
-        let isolate: Isolate = Arc::new(|_| Err("no worktrees here".into()));
+        let isolate: Isolate = Arc::new(|_, _| Err("no worktrees here".into()));
         (start.clone(), isolate)
     };
     (Arc::new(spawner), attempts)

@@ -376,7 +376,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         let worker = thread::spawn(move || {
             let id = child;
             // What is kept of its run opens where it works.
-            worker.isolate_agent();
+            worker.isolate_agent(&cancel);
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
             let summarizing =

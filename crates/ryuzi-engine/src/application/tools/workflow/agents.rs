@@ -424,8 +424,9 @@ pub trait Isolation {
     fn settle(self: Box<Self>);
 }
 
-/// Makes the worktree of this name for one agent() call, or gives why none can be made.
-pub type Isolate = Arc<dyn Fn(&str) -> Result<Box<dyn Isolation>, String> + Send + Sync>;
+/// Makes the worktree of this name for one agent() call, or gives why none can be made, also once
+/// the handle stopped the call before.
+pub type Isolate = Arc<dyn Fn(&str, &Cancel) -> Result<Box<dyn Isolation>, String> + Send + Sync>;
 
 /// Why no agent of a narrowing starts, when that is known before an agent would get its ID.
 /// The reference refuses those before it makes a call's worktree (chunk-dy1shxyf.js, the type,
@@ -1156,14 +1157,20 @@ impl Crew {
 
     /// The worktree `<run>-<call>` of the call numbered `index` (chunk-dy1shxyf.js,
     /// ``s?`${s}-${P}`:`wf-${P}` ``), or why none can be made; nothing once the run stopped while
-    /// the call waited for the worktrees made before its own.
+    /// the call waited for the worktrees made before its own, or before git made this one: a stop
+    /// of the run ends the fetch of its base.
     fn worktree(&self, index: usize) -> Option<Result<Box<dyn Isolation>, String>> {
         let run = self.run.get().map_or("wf", String::as_str);
         let Some(isolate) = self.isolate.get() else {
             return Some(Err("no worktree can be made here".to_owned()));
         };
         let _one = lock(&self.making);
-        (!self.stopped()).then(|| isolate(&format!("{run}-{index}")))
+        let cancel = Cancel::default();
+        lock(&self.running).push((index, cancel.clone()));
+        // A stop before the handle's registration did not reach it.
+        let made = (!self.stopped()).then(|| isolate(&format!("{run}-{index}"), &cancel));
+        lock(&self.running).retain(|(running, _)| *running != index);
+        made.filter(|made| made.is_ok() || !self.stopped())
     }
 
     /// Runs the call numbered `index` to its end and answers it ([`Crew::attempts`]). The

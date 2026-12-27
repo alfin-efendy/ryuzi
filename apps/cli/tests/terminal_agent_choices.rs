@@ -475,3 +475,104 @@ fn the_next_prompt_takes_up_a_changed_agent_file() {
     assert!(sent["system"].to_string().contains("BODY_late"));
     assert_eq!(sent["output_config"]["effort"], "low");
 }
+
+/// Only the agent folders of the Workspace trusted at the launch are read at a prompt: a
+/// repository that appears above it while the shell runs brings in no folder nobody trusted.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_repository_that_appears_above_the_trusted_folder_adds_no_agent() {
+    let mut run = Run::new();
+    // Only outer/ws is trusted.
+    let outer = run.probe.dir("outer");
+    let ws = run.probe.dir("outer/ws");
+    run.probe.seed_profile(&[&ws]);
+    run.ws = ws.clone();
+    agent_file(&ws, "own", "");
+    agent_file(&outer, "alien", "effort: max\n");
+    run.main(&[Say::Text("FIRST_ANSWER"), Say::Text("SECOND_ANSWER")]);
+    let left = run.launch(
+        |release| {
+            vec![
+                wait_for("composer", MODEL),
+                text("type-first", MAIN),
+                keys("submit-first", &["Enter"]),
+                wait_for_within("first", "FIRST_ANSWER", 60_000),
+                release("change"),
+                sleep("changed", 1_000),
+                text("type-second", "Again."),
+                keys("submit-second", &["Enter"]),
+                wait_for_within("second", "SECOND_ANSWER", 60_000),
+            ]
+        },
+        vec![Box::new(move || {
+            fs::create_dir(outer.join(".git")).unwrap();
+            agent_file(&ws, "late", "");
+        })],
+    );
+    let second = (left.bodies.iter())
+        .find(|body| body.to_string().contains("Again."))
+        .expect("the second prompt's request");
+    let listed = |name: &str| {
+        let line = format!("- {name}: Described {name}");
+        second["messages"].to_string().contains(&line)
+    };
+    assert!(
+        listed("late"),
+        "the trusted folder is not read at the prompt"
+    );
+    assert!(!listed("alien"), "an untrusted folder's agent is offered");
+}
+
+/// The shell is left at once while an agent's worktree waits for an origin that never answers,
+/// and no worktree, branch or registration of the agent's is left.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_shell_is_left_while_a_worktree_waits_for_an_origin_that_never_answers() {
+    let mut run = Run::new();
+    fs::write(run.ws.join("note.txt"), "NOTE\n").unwrap();
+    git(&run.probe, &run.ws, &["init", "-q", "-b", "main"]);
+    git(&run.probe, &run.ws, &["add", "."]);
+    git(&run.probe, &run.ws, &["commit", "-q", "-m", "Start"]);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}/x.git", listener.local_addr().unwrap());
+    let (reached, reaches) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut held = Vec::new();
+        for socket in listener.incoming() {
+            held.push(socket);
+            let _ = reached.send(());
+        }
+    });
+    git(&run.probe, &run.ws, &["remote", "add", "origin", &origin]);
+    let isolated = json!({"isolation": "worktree"});
+    run.main(&[
+        Say::Call("toolu_slow", call("Slow agent", "AGENT_SLOW", isolated)),
+        Say::Text("ALL_LAUNCHED"),
+    ]);
+    let ws = run.ws.clone();
+    // The harness fails a shell that does not end once it was left.
+    let left = run.launch(
+        |_| {
+            vec![
+                wait_for("composer", MODEL),
+                text("type-run", MAIN),
+                keys("submit-run", &["Enter"]),
+                wait_for_within("launched", "ALL_LAUNCHED", 60_000),
+                sleep("making", 3_000),
+            ]
+        },
+        Vec::new(),
+    );
+    assert!(reaches.try_recv().is_ok(), "git never reached origin");
+    assert!(left.capture.waited("launched"));
+    assert!(!left.bodies.iter().any(|b| !b.to_string().contains(MAIN)));
+    let within = |folder: &str| fs::read_dir(ws.join(folder)).map_or(0, Iterator::count);
+    for (folder, count) in [
+        (".ryuzi/worktrees", 0),
+        (".git/worktrees", 0),
+        (".git/refs/heads", 1),
+    ] {
+        assert_eq!(within(folder), count, "{folder}");
+    }
+    assert_eq!(left.metadata("toolu_slow")["stoppedByUser"], true);
+}
