@@ -40,14 +40,14 @@
   "size": {"columns": 120, "rows": 40},
   "normalizations": [
     "steps: `input` is what the driver typed since the step before, `rows` the screen's rows that are not blank, by index from 0. {verb}, {seconds}, {clock} and {time} stand for values that differ by run, {spinner} for the running Turn's row.",
-    "requests: the last message's text blocks that are no reminder. `sameAs` names the print case whose prompt the block equals byte for byte. A title request keeps the session it names. The title's request and the Turn's race: titles stand last."
+    "requests: the last message's text blocks that are no reminder. `sameAs` names the print case whose prompt the block equals byte for byte, with `instruction` in place of its own where given. A title request keeps the session it names. The title's request and the Turn's race: titles stand last."
   ],
   "identity": {
     "undecided": {
       "prompt": "The usage text, the refusal and the expansion are the comparator's bundled prompt; Ryuzi sends its own words with the same facts (ADR 0025, ADR 0079)."
     }
   },
-  "summary": "/batch is listed in the menu and in /help, with the hint <instruction>. Submitted, it is echoed as typed and sent as a Turn whose message is that of print mode: the command tags, then the expansion in a repository, the usage text without an instruction and the refusal outside a repository. The screen shows no notice in either of the last two; the Model answers. While a Turn runs it waits in the queue. Coordinator mode changes nothing in a local terminal.",
+  "summary": "/batch is listed in the menu and in /help, with the hint <instruction>. Submitted, it is echoed as typed and sent as a Turn whose message is that of print mode: the command tags, then the expansion in a repository, the usage text without an instruction and the refusal outside a repository. The screen shows no notice in either of the last two; the Model answers. While a Turn runs it waits in the queue: Up takes it back into the draft, and Escape and Ctrl+X Ctrl+S end the Turn and send it. Pasted text goes with it in full. Coordinator mode changes nothing in a local terminal.",
   "coverage": "The last two runs of every case agreed after the substitutions. Not covered: the classic renderer, the plan, the agents and their pull requests, a WorktreeCreate hook outside git (F10).",
   "cases": {
     "menu": {
@@ -610,6 +610,390 @@
         {
           "conversation": "main",
           "promptBlocks": [
+            "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>migrate from react to vue</command-args>\n",
+            {"sameAs": "batch-command-print.json, batch-git"}
+          ]
+        },
+        {
+          "conversation": "title",
+          "session": "<session>\n/batch migrate from react to vue\nPlan a large change; background agents each open a PR\n</session>"
+        }
+      ]
+    },
+    "paste": {
+      "note": "A list pasted into the instruction, which the draft shows as a placeholder: the line, the arguments and the prompt hold the text itself, without a break before or after it; the history keeps the placeholder.",
+      "repository": true,
+      "replies": ["BATCH-DONE"],
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default"],
+          "steps": [
+            {
+              "label": "start",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "pasted",
+              "input": [
+                {"text": "/batch rename these modules: "},
+                {
+                  "paste": "module-01\nmodule-02\nmodule-03\nmodule-04\nmodule-05\nmodule-06\nmodule-07\nmodule-08\nmodule-09\nmodule-10\nmodule-11\nmodule-12"
+                },
+                {"text": " with care"}
+              ],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ /batch rename these modules: [Pasted text #1 +11 lines] with care",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  paste again to expand"
+              }
+            },
+            {
+              "label": "batch",
+              "input": [{"keys": ["Enter"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ /batch rename these modules: module-01",
+                "7": "module-02",
+                "8": "module-03",
+                "9": "module-04",
+                "10": "module-05",
+                "11": "module-06",
+                "12": "module-07",
+                "13": "module-08",
+                "14": "module-09",
+                "15": "module-10",
+                "16": "module-11",
+                "17": "module-12 with care",
+                "19": "● BATCH-DONE",
+                "21": "✻ {verb} for {seconds} · done {clock}",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "recalled",
+              "input": [{"keys": ["Up"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ /batch rename these modules: module-01",
+                "7": "module-02",
+                "8": "module-03",
+                "9": "module-04",
+                "10": "module-05",
+                "11": "module-06",
+                "12": "module-07",
+                "13": "module-08",
+                "14": "module-09",
+                "15": "module-10",
+                "16": "module-11",
+                "17": "module-12 with care",
+                "19": "● BATCH-DONE",
+                "21": "✻ {verb} for {seconds} · done {clock}",
+                "36": "─── History 1/1 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ /batch rename these modules: [Pasted text #2 +11 lines] with care",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on"
+              }
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [
+        {
+          "conversation": "main",
+          "promptBlocks": [
+            "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>rename these modules: module-01\nmodule-02\nmodule-03\nmodule-04\nmodule-05\nmodule-06\nmodule-07\nmodule-08\nmodule-09\nmodule-10\nmodule-11\nmodule-12 with care</command-args>\n",
+            {
+              "sameAs": "batch-command-print.json, batch-git",
+              "instruction": "rename these modules: module-01\nmodule-02\nmodule-03\nmodule-04\nmodule-05\nmodule-06\nmodule-07\nmodule-08\nmodule-09\nmodule-10\nmodule-11\nmodule-12 with care"
+            }
+          ]
+        },
+        {
+          "conversation": "title",
+          "session": "<session>\n/batch rename these modules: module-01\nmodule-02\nmodule-03\nmodule-04\nmodule-05\nmodule-06\nmodule-07\nmodule-08\nmodule-09\nmodule-10\nmodule-11\nmodule-12 with care\nPlan a large change; background agents each open a PR\n</session>"
+        }
+      ]
+    },
+    "busy-up": {
+      "note": "Up while the same line waits: it goes back into the draft and is not sent.",
+      "repository": true,
+      "replies": ["FIRST-DONE", "BATCH-DONE"],
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default"],
+          "steps": [
+            {
+              "label": "start",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "up",
+              "input": [
+                {"text": "First."},
+                {"keys": ["Enter"]},
+                {"text": "/batch migrate from react to vue"},
+                {"keys": ["Enter"]},
+                {"keys": ["Up"]}
+              ],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ First.",
+                "34": "{spinner}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ /batch migrate from react to vue",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on"
+              }
+            },
+            {
+              "label": "ended",
+              "input": [{"keys": ["Ctrl+U"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ First.",
+                "8": "● FIRST-DONE",
+                "10": "✻ {verb} for {seconds} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [{"conversation": "main", "promptBlocks": ["First."]}]
+    },
+    "busy-up-both": {
+      "note": "Up while the line and a prompt after it wait: both go back into the draft as one, and neither is sent.",
+      "repository": true,
+      "replies": ["FIRST-DONE", "BATCH-DONE"],
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default"],
+          "steps": [
+            {
+              "label": "start",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "up",
+              "input": [
+                {"text": "First."},
+                {"keys": ["Enter"]},
+                {"text": "/batch migrate from react to vue"},
+                {"keys": ["Enter"]},
+                {"text": "Second."},
+                {"keys": ["Enter"]},
+                {"keys": ["Up"]}
+              ],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ First.",
+                "33": "{spinner}",
+                "34": "                                                                                             ctrl+g to edit in Notepad",
+                "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "36": "❯ /batch migrate from react to vue",
+                "37": "  Second.",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on"
+              }
+            },
+            {
+              "label": "ended",
+              "input": [{"keys": ["Ctrl+U"]}],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ First.",
+                "8": "● FIRST-DONE",
+                "10": "✻ {verb} for {seconds} · done {clock}",
+                "35": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "36": "❯ /batch migrate from react to vue",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on"
+              }
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [{"conversation": "main", "promptBlocks": ["First."]}]
+    },
+    "busy-esc": {
+      "note": "Escape while the line waits: the Turn is interrupted, and the line is sent at once.",
+      "repository": true,
+      "replies": ["FIRST-DONE", "BATCH-DONE"],
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default"],
+          "steps": [
+            {
+              "label": "start",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "batch",
+              "input": [
+                {"text": "First."},
+                {"keys": ["Enter"]},
+                {"text": "/batch migrate from react to vue"},
+                {"keys": ["Enter"]},
+                {"keys": ["Escape"]}
+              ],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ First.",
+                "8": "∷ Interrupted · What should Claude do instead?",
+                "10": "❯ /batch migrate from react to vue",
+                "12": "● BATCH-DONE",
+                "14": "✻ {verb} for {seconds} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [
+        {"conversation": "main", "promptBlocks": ["First."]},
+        {
+          "conversation": "main",
+          "promptBlocks": [
+            "First.\n",
+            "[Request interrupted by user]\n",
+            "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>migrate from react to vue</command-args>\n",
+            {"sameAs": "batch-command-print.json, batch-git"}
+          ]
+        },
+        {
+          "conversation": "title",
+          "session": "<session>\n/batch migrate from react to vue\nPlan a large change; background agents each open a PR\n</session>"
+        }
+      ]
+    },
+    "busy-send": {
+      "note": "Ctrl+X Ctrl+S while the line waits: the Turn ends without a word, and the line is sent at once.",
+      "repository": true,
+      "replies": ["FIRST-DONE", "BATCH-DONE"],
+      "launches": [
+        {
+          "argv": ["--permission-mode", "default"],
+          "steps": [
+            {
+              "label": "start",
+              "input": [],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "35": "                                                                                                    ◐ medium · /effort",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+              }
+            },
+            {
+              "label": "batch",
+              "input": [
+                {"text": "First."},
+                {"keys": ["Enter"]},
+                {"text": "/batch migrate from react to vue"},
+                {"keys": ["Enter"]},
+                {"keys": ["Ctrl+X", "Ctrl+S"]}
+              ],
+              "rows": {
+                "1": " ▐▛███▛█   Claude Code v2.1.337",
+                "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+                "3": " ▝▝   ▝▝   ~\\ws",
+                "6": "❯ First.",
+                "8": "❯ /batch migrate from react to vue",
+                "10": "● BATCH-DONE",
+                "12": "✻ {verb} for {seconds} · done {clock}",
+                "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "37": "❯ ",
+                "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                "39": "  ⏸ manual mode on · ? for shortcuts"
+              }
+            }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": [
+        {"conversation": "main", "promptBlocks": ["First."]},
+        {
+          "conversation": "main",
+          "promptBlocks": [
+            "First.\n",
             "<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>migrate from react to vue</command-args>\n",
             {"sameAs": "batch-command-print.json, batch-git"}
           ]
