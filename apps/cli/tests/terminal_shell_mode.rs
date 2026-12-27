@@ -17,8 +17,8 @@ use std::path::PathBuf;
 use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, exit_by_ctrl_c_twice, keys, keys_apart, post, quick, row, text, wait_for,
-    wait_for_any, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    assert_drawn_cursor, cell_styles, exit_by_ctrl_c_twice, keys, keys_apart, post, quick, row,
+    text, wait_for, wait_for_any, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 
@@ -1202,6 +1202,67 @@ fn respond_to_bash_commands_false_keeps_the_output_for_the_next_prompt() {
     );
     assert!(texts(&requests[0]["messages"][1])[0].starts_with("# Environment"));
     assert_eq!(run.history(), ["!echo bang-one", "What did I run?"]);
+}
+
+/// own-colours-120x40.json: a red word a command prints is red in either renderer, one that is
+/// never reset to the end of its row, and no other cell of the screen.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_red_word_of_a_command_is_drawn_red() {
+    for renderer in ["fullscreen", "default"] {
+        let probe = Probe::with_short_home();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(&format!(r#"{{"theme":"dark","tui":"{renderer}"}}"#));
+        let words = "one \x1b[31mred\x1b[0m word\nnever \x1b[31mreset\n";
+        fs::write(ws.join("red.txt"), words).unwrap();
+        let root = probe.dir("mock");
+        let reply = root.join("reply.sse");
+        fs::write(&reply, text_script("msg_red", "RED_REPLY")).unwrap();
+        let mock = MockProvider::start_with(
+            &root,
+            &[
+                "--target-model",
+                MODEL,
+                "--reply",
+                "ok",
+                "--queue-events",
+                &reply.display().to_string(),
+            ],
+        );
+        let mut steps = vec![
+            composer(),
+            text("bang-mode", "!"),
+            text("type-cmd", "cat red.txt"),
+            keys("submit-cmd", &["Enter"]),
+            wait_for("replied", "● RED_REPLY"),
+            wait_gone("ended", "esc to interrupt"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let set = [
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ];
+        let capture = probe.launch_coloured(&[], &ws, (120, 40), &steps, &set);
+        mock.finish();
+        assert_eq!(capture.exit_code(), 0, "{renderer}");
+        let screen = capture.screen("ended");
+        let mut red = Vec::new();
+        for (index, row) in screen["rows"].strings().iter().enumerate() {
+            let cells = cell_styles(screen, index);
+            let drawn = row
+                .chars()
+                .zip(&cells)
+                .filter(|(_, style)| *style == "fg=1");
+            let drawn: String = drawn.map(|(c, _)| c).collect();
+            if !drawn.is_empty() {
+                red.push((row.trim_end().replace('\u{a0}', " "), drawn));
+            }
+        }
+        let expected = [("  ⎿  one red word", "red"), ("     never reset", "reset")];
+        let expected = expected.map(|(row, word)| (row.to_owned(), word.to_owned()));
+        assert_eq!(red, expected, "{renderer}: {:#?}", screen["rows"].strings());
+    }
 }
 
 /// thinking-with-calls-120x40.json, shellMode: a reopened Session draws each command typed in shell

@@ -25,7 +25,7 @@ use crate::application::chat::{AgentTurn, Request};
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
-use crate::domain::permission::{parsed_entry, Mode, Policy};
+use crate::domain::permission::{parsed_entry, DeclaredMode, Mode, Policy};
 use crate::domain::session::Entrypoint;
 use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Unfinished, Usage};
@@ -33,6 +33,7 @@ use crate::domain::worktree;
 
 mod awaited;
 pub use awaited::Awaited;
+mod defined;
 mod denied;
 mod narrowed;
 mod nesting;
@@ -414,6 +415,20 @@ enum BuiltIn {
 impl BuiltIn {
     const ALL: [BuiltIn; 4] = [Self::Explore, Self::General, Self::Plan, Self::StatusLine];
 
+    /// The types that `switches` leave a conversation, of the shell or not.
+    fn offered(switches: Switches, shell: bool) -> Vec<BuiltIn> {
+        let offered = match switches.coordinator {
+            true => vec![BuiltIn::Worker],
+            false => BuiltIn::ALL.to_vec(),
+        };
+        (offered.into_iter())
+            .filter(|_| shell || !switches.no_built_in)
+            .filter(|kind| {
+                !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
+            })
+            .collect()
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Explore => "Explore",
@@ -626,6 +641,9 @@ pub struct Runner {
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
+    /// The Session's judgement while a sub-agent runs on these Actions, which print mode judges
+    /// apart from it ([`Actions::session_judgement`]).
+    session: Option<SharedJudgement>,
     /// Whether the task list is that of `live`: a sub-agent of the shell whose call waits for it.
     pub(super) shares_tasks: bool,
     /// The ID of the sub-agent whose Turn these Actions run and the inbox it takes messages from.
@@ -958,6 +976,12 @@ impl<E: Effects> Actions<E> {
         (arrived.then)();
     }
 
+    /// What the Session's calls are judged against, also while a sub-agent runs on these Actions.
+    fn session_judgement(&self) -> SharedJudgement {
+        let session = self.agents.live.as_ref().or(self.agents.session.as_ref());
+        session.cloned().unwrap_or_else(|| self.judgement())
+    }
+
     /// Actions of their own for the sub-agent of `child`, on `effects`, which `cancel` stops.
     fn worker(&mut self, effects: E, child: &Child, cancel: &Cancel) -> Self {
         let mut worker = Self::new(Default::default(), self.places(), effects);
@@ -972,12 +996,14 @@ impl<E: Effects> Actions<E> {
         }
         let inbox = child.inbox.clone();
         worker.agents.mail = Some((child.turn.id.clone(), inbox));
-        // A resumed one works where its first run did, not where the sender does.
-        if child.resumed.is_some() {
-            worker.agents.worktree_root = child.folder.clone().map(Arc::new);
-        }
         // A nested sub-agent's calls are judged against the Session's live policy too.
         worker.agents.live = Some(self.agents.live.clone().unwrap_or_else(|| self.judgement()));
+        // A resumed one works where its first run did, not where the sender does, and takes over
+        // no more of the sender's judgement than [`Actions::resumption`] gave it.
+        if child.resumed.is_some() {
+            worker.agents.worktree_root = child.folder.clone().map(Arc::new);
+            worker.agents.live = Some(self.session_judgement());
+        }
         worker.session.clone_from(&self.session);
         worker.timeouts = self.timeouts;
         worker.expand_skill = self.expand_skill;
@@ -1232,13 +1258,17 @@ struct Child {
     resumable: bool,
     /// Whether what the Model is told of it names SendMessage ([`continuable`]).
     continuable: bool,
+    /// The permission mode its type's `--agents` definition names.
+    mode: Option<DeclaredMode>,
     /// What this run goes on from, when a message resumed it.
     resumed: Option<Box<resume::Resumed>>,
     /// The checkout of the sub-agent that launched it, when it works in that one.
     folder: Option<PathBuf>,
     /// The wait of its call, when that waits for it on a thread of its own.
     awaited: Option<Awaited>,
-    /// An observer's conversation so far with what it is sent now, in the place of the prompt.
+    /// What its conversation starts with in the place of the prompt: the prompt with the skills
+    /// of its definition ([`defined::opening`]), or an observer's conversation so far with what it
+    /// is sent now.
     opening: Vec<Message>,
     /// What watches its conversation.
     tap: Option<observers::Tap>,
@@ -1576,17 +1606,7 @@ impl<E: Effects> Actions<E> {
             INSTRUCTIONS.clone_into(&mut main.text);
         }
         let shell = self.judged().entrypoint == Entrypoint::Shell;
-        let offered = match switches.coordinator {
-            true => vec![BuiltIn::Worker],
-            false => BuiltIn::ALL.to_vec(),
-        };
-        let built_ins: Vec<BuiltIn> = offered
-            .into_iter()
-            .filter(|_| shell || !switches.no_built_in)
-            .filter(|kind| {
-                !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
-            })
-            .collect();
+        let built_ins = BuiltIn::offered(switches, shell);
         let fork = match switches.fork {
             _ if switches.coordinator => Fork::Off,
             Fork::Offered if shell => Fork::Apart,
@@ -1727,6 +1747,15 @@ fn types<'a>(agents: &'a [Agent], built_ins: &[BuiltIn]) -> Vec<(&'a str, Kind<'
         }
     }
     types
+}
+
+/// Whether a shell can run its main conversation as `name` ([`Actions::run_as`]): a type of
+/// `agents`, those of files and plugins, or a built-in one that `switches` leave.
+pub fn is_type(name: &str, agents: &[Agent], switches: Switches) -> bool {
+    let built_ins = BuiltIn::offered(switches, true);
+    types(agents, &built_ins)
+        .iter()
+        .any(|(type_name, _)| *type_name == name)
 }
 
 /// The list of agent types the environment message carries while the Agent tool is offered: a
@@ -2425,9 +2454,15 @@ fn prepare<E: Effects>(
     if forked && call.text("isolation") == Some("remote") {
         return Err(FORK_REMOTE.to_owned());
     }
-    if let Some(file) = &file {
-        unsupported(file, actions.judged().shell_mode())?;
-    }
+    // A teammate takes neither the mode nor the skills of its definition (chunk-8w67w3pp.js and
+    // chunk-azkw7jhh.js, read from source).
+    let own_mode = match &file {
+        Some(file) if teammate => {
+            defined::unsupported(file, actions.judged().shell_mode()).map(|()| None)?
+        }
+        Some(file) => defined::mode(file)?,
+        None => None,
+    };
     // A definition's isolation acts as the call's (agent-options-print.json, m-isolation), but
     // not for a teammate (chunk-g998fret.js, `spawnTeammate` before `Oe??g.isolation`).
     let defined = file.as_ref().map(|file| &file.definition);
@@ -2527,6 +2562,9 @@ fn prepare<E: Effects>(
     // Not inherited from a foreground parent: the call settles it once the child is prepared.
     child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
+    if let Some(mode) = own_mode {
+        child.declare_mode(mode);
+    }
     nesting::limit_depth(&mut child, place.depth, &actions.agents.limits);
     // The shell keeps questions to the main conversation (nested-agents-120x40.json).
     if child.entrypoint == Entrypoint::Shell {
@@ -2587,6 +2625,10 @@ fn prepare<E: Effects>(
     }
     let watched_as = call.text("name").unwrap_or(name);
     let watched = observers::watch_sub_agent(actions, file.as_ref(), name, &turn.id, watched_as);
+    let opening = match &file {
+        Some(file) if !teammate => defined::opening(actions, file, prompt),
+        _ => Vec::new(),
+    };
     Ok(Child {
         turn,
         call: call.id.clone(),
@@ -2616,10 +2658,11 @@ fn prepare<E: Effects>(
         inbox: Default::default(),
         resumable: resumable(actions),
         continuable: continuable(actions),
+        mode: own_mode,
         resumed: None,
         folder: shared_folder(actions, isolated),
         awaited: None,
-        opening: Vec::new(),
+        opening,
         tap: watched,
     })
 }
@@ -2658,23 +2701,6 @@ fn announce(child: &mut Child, foreground: bool) {
     if let Some(environment) = &mut Arc::make_mut(&mut child.context).environment {
         offer.append_listings(environment, offer.announcement().as_deref());
     }
-}
-
-/// Refuses a call of a type whose `--agents` definition sets a member Ryuzi does not apply yet
-/// and that would otherwise run unrestricted: a permission mode other than `mode`, the one its
-/// sub-agent runs in, or a hook (ruling 05 on agent-options-print.json, m2-permissionMode and
-/// m2-hooks).
-fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
-    let defined = &agent.definition;
-    let member = match &defined.permission_mode {
-        Some(named) if Mode::parse(named) != Some(mode) => "permissionMode",
-        _ if defined.hooks => "hooks",
-        _ => return Ok(()),
-    };
-    Err(format!(
-        "Agent type '{}' was not started: its definition sets {member}, which is not supported yet for a sub-agent. Take {member} out of the definition in --agents to run this type.",
-        agent.name
-    ))
 }
 
 /// The instructions of the default workflow agent type, before [`FRAME`]: Ryuzi's own words for
@@ -2833,6 +2859,7 @@ impl Template {
             inbox: Default::default(),
             resumable: false,
             continuable: false,
+            mode: None,
             resumed: None,
             folder: None,
             awaited: None,
@@ -2905,6 +2932,7 @@ fn fork_child<E: Effects>(
         inbox: Default::default(),
         resumable: false,
         continuable: false,
+        mode: None,
         resumed: None,
         folder: None,
         awaited: None,
@@ -3235,8 +3263,8 @@ type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 /// Actions with the child's judgement in the place of the main conversation's, and counts how it
 /// ended. `apart` says that it runs on its own worker. Within a call of the shell's main
 /// conversation it runs on the Session's own judgement, which the person edits meanwhile, with the
-/// child's tools; one with a checkout of its own keeps its own places and follows that judgement,
-/// as a background one does.
+/// child's tools; one with a checkout or a permission mode of its own keeps its own judgement and
+/// follows that one, as a background one does.
 /// The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
 /// replies ask for is told to `observe` as the reply arrives, before the call runs
 /// (fixtures/background/task-records-print.json, task_progress).
@@ -3275,21 +3303,27 @@ fn drive<E: Effects>(
         (judged.capabilities.permission_question, judged.entrypoint)
     };
     let within = entrypoint == Entrypoint::Shell && actions.agents.live.is_none();
-    let (swap, follows) = (within && !child.isolated, within && child.isolated);
+    let own = child.isolated || defined::has_own_mode(&child.judgement);
+    let (swap, follows) = (within && !own, within && own);
     let print = entrypoint == Entrypoint::Print;
     let observe = RefCell::new(observe);
     let prior = child.resumed.as_ref().map_or(0, |resumed| resumed.calls);
     let mut uses = prior;
     let parent = actions.judgement();
+    let session = actions.session_judgement();
+    let outer = actions.agents.session.replace(session);
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     } else {
         actions.judgement = child.judgement.clone();
     }
+    let mut shown = None;
     if follows {
         let own = judged(&child.judgement).active_agent.clone();
-        judged(&parent).active_agent = own;
+        shown = std::mem::replace(&mut judged(&parent).active_agent, own);
         actions.agents.live = Some(parent.clone());
+        // Its tasks go on the Session's list, as on the Session's own judgement.
+        actions.agents.shares_tasks = true;
     }
     let inventory = actions.judgement();
     if !apart {
@@ -3335,6 +3369,7 @@ fn drive<E: Effects>(
             // keep it says so at the Turn's next message.
             let _ = record(prompt, None);
         }
+        let listed = denials.len();
         let result = run_with_hooks(
             actions,
             &messages,
@@ -3446,6 +3481,11 @@ fn drive<E: Effects>(
             before,
             &mut refused,
         );
+        // The Turn lists those of the sub-agents within its calls too, in their order.
+        if let Ok(turn) = &result {
+            denials.truncate(listed);
+            denials.extend(turn.denials.iter().cloned());
+        }
         // Replies that stopped before they were finished end the sub-agent as a failed request
         // does, not as one with nothing to say.
         let result = result.and_then(|turn| {
@@ -3563,8 +3603,10 @@ fn drive<E: Effects>(
     }
     if follows {
         actions.agents.live = None;
-        judged(&parent).active_agent = None;
+        actions.agents.shares_tasks = false;
+        judged(&parent).active_agent = shown;
     }
+    actions.agents.session = outer;
     actions.judgement = parent;
     let own_reads = std::mem::replace(&mut actions.read, reads);
     actions.plan_profile = profile;

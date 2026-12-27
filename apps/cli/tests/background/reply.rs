@@ -8,7 +8,8 @@ use super::slash::scripted;
 use super::*;
 use common::json::Json;
 use common::shell::{
-    self, checkpoint, keys, row, text, wait_exit, wait_for as wait, wait_gone, Capture,
+    self, checkpoint, keys, row, text, wait_exit, wait_for as wait, wait_for_rows, wait_gone,
+    Capture,
 };
 
 const LEAVING: &str =
@@ -40,6 +41,13 @@ fn assert_box(capture: &Capture, label: &str, launch: &str) {
     let screen = capture.screen(label);
     let shown: Vec<String> = BOX.map(|index| row(screen, index)).collect();
     assert_eq!(shown, recorded_box(launch, label), "{label}");
+}
+
+/// Waits until the box is whole as `launch` records it at the step `label`: its footer changes with
+/// the first letter typed, before the text is all there.
+fn boxed(label: &str, launch: &str) -> shell::Step {
+    let rows: Vec<(usize, String)> = BOX.zip(recorded_box(launch, label)).collect();
+    checkpoint(wait_for_rows(label, &rows, 40))
 }
 
 /// The bench's variables and a helper Model, as the recording's, whose answers leave a job the last
@@ -105,15 +113,15 @@ fn a_reply_from_the_view_is_the_idle_sessions_next_prompt() {
         vec![
             wait("start", "IDLE_REPLY"),
             text("open", " "),
-            checkpoint(wait("idle-peek", "space to close")),
+            boxed("idle-peek", "reply"),
             text("type", "IDLE_ANSWER"),
-            checkpoint(wait("idle-typed", "enter to send")),
+            boxed("idle-typed", "reply"),
             keys("esc", &["Esc"]),
             wait_gone("idle-esc", "esc to close"),
             text("open-2", " "),
-            checkpoint(wait("idle-kept", "enter to send")),
+            boxed("idle-kept", "reply"),
             keys("send", &["Enter"]),
-            checkpoint(wait("idle-answered", "IDLE_AGAIN")),
+            boxed("idle-answered", "reply"),
             text("close", " "),
             wait_gone("idle-closed", "space to close"),
         ],
@@ -144,11 +152,11 @@ fn a_reply_to_a_busy_session_is_its_next_turn() {
         vec![
             wait("start", "space to reply"),
             text("open", " "),
-            checkpoint(wait("busy-peek", "space to close")),
+            boxed("busy-peek", "reply"),
             text("type", "BUSY_ANSWER"),
-            checkpoint(wait("busy-typed", "enter to send")),
+            boxed("busy-typed", "reply"),
             keys("send", &["Enter"]),
-            checkpoint(wait("busy-sent", "❯ reply")),
+            boxed("busy-sent", "reply"),
             wait("answered", "MORE_1"),
         ],
         |record| {
@@ -182,12 +190,12 @@ fn a_reply_wakes_a_stopped_session() {
         vec![
             wait("start", "enter to resume"),
             text("open", " "),
-            checkpoint(wait("done-peek", "space to close")),
+            boxed("done-peek", "reply-stopped"),
             text("type", "DONE_ANSWER"),
-            checkpoint(wait("done-typed", "enter to send")),
+            boxed("done-typed", "reply-stopped"),
             keys("send", &["Enter"]),
-            checkpoint(wait("sending-1", "❯ reply")),
-            checkpoint(wait("done-answered", "DONE_AGAIN")),
+            boxed("sending-1", "reply-stopped"),
+            boxed("done-answered", "reply-stopped"),
         ],
         |record| {
             if record["label"].str() == "sending-1" {
@@ -220,15 +228,15 @@ fn a_command_from_the_view_runs_in_its_session() {
         vec![
             wait("start", "IDLE_REPLY"),
             text("open", " "),
-            checkpoint(wait("peek", "space to close")),
+            boxed("peek", "commands-idle"),
             text("rename-type", "/rename NEW_NAME"),
-            checkpoint(wait("rename-typed", "enter to send")),
+            boxed("rename-typed", "commands-idle"),
             keys("rename-send", &["Enter"]),
-            checkpoint(wait("rename", "❯ reply")),
+            boxed("rename", "commands-idle"),
             text("bang-type", "!echo BANG_RAN"),
-            checkpoint(wait("bang-typed", "! for shell mode")),
+            boxed("bang-typed", "commands-idle"),
             keys("bang-send", &["Enter"]),
-            checkpoint(wait("bang", "REPLY_1")),
+            boxed("bang", "commands-idle"),
             text("stop-type", "/stop"),
             checkpoint(wait("stop-typed", "enter to send")),
             keys("stop-send", &["Enter"]),

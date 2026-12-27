@@ -111,7 +111,7 @@ fn toml_uses_the_shorter_ini_key() {
 }
 
 fn tree(name: &str, input: &str) -> usize {
-    let result = bounded(name, input);
+    let (result, _) = runtime::tests::in_time(|| bounded(name, input));
     let Tokens::Tree(_) = result.tokens else {
         panic!("expected a tree for {name}")
     };

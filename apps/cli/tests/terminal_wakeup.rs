@@ -22,8 +22,8 @@ use std::fs;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_after_first_ctrl_c, exit_by_ctrl_c_twice, keys, row, sleep, terminate, text, wait_for,
-    wait_for_within, Probe, Step, PRODUCT, VERSION,
+    acting, exit_after_first_ctrl_c, exit_by_ctrl_c_twice, keys, quick, row, sleep, terminate,
+    text, wait_for, wait_for_within, wait_gone, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 use ryuzi_engine::domain::cron;
@@ -147,15 +147,26 @@ impl Shell {
     }
 }
 
+/// The waits for `reply` and, under the step `label`, for the end of its Turn: the reply is drawn
+/// before that, over a spinner.
+fn answered(label: &str, reply: &str, within: u64) -> [Step; 2] {
+    let drawn = format!("{label} reply");
+    [
+        quick(wait_for_within(&drawn, reply, within)),
+        wait_gone(label, "esc to interrupt"),
+    ]
+}
+
 /// The steps that start `/loop check the build` and wait for the scheduling reply.
 fn start_loop() -> Vec<Step> {
-    vec![
+    let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         sleep("start-idle", 1000),
         text("type-loop", "/loop check the build"),
         keys("submit-loop", &["Enter"]),
-        wait_for("schedule", "SCHEDULED-LOOP"),
-    ]
+    ];
+    steps.extend(answered("schedule", "SCHEDULED-LOOP", 20_000));
+    steps
 }
 
 /// The background Session of the launches that take one over, and its job's environment.
@@ -284,10 +295,14 @@ fn a_wake_up_runs_its_prompt_and_unchanged_ticks_fold() {
         ("tick3", "TICK-THREE-WORK"),
         ("tick4", "LOOP-STOPPED"),
     ] {
-        steps.push(wait_for_within(label, reply, TICK));
+        steps.extend(answered(label, reply, TICK));
     }
-    steps.push(keys("detailed", &["Ctrl+O"]));
-    steps.push(keys("back", &["Ctrl+O"]));
+    const DETAILED: &str = "Showing detailed transcript";
+    steps.push(acting(keys("detailed", &["Ctrl+O"])));
+    steps.push(wait_for("detailed", DETAILED));
+    steps.push(acting(keys("back", &["Ctrl+O"])));
+    steps.push(quick(wait_gone("back again", DETAILED)));
+    steps.push(wait_for("back", "manual mode on"));
     steps.extend(exit_by_ctrl_c_twice());
     let capture = shell.run(&steps);
 

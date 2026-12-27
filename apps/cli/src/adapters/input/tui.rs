@@ -42,6 +42,7 @@ mod model_picker;
 mod onboarding;
 mod option_clicks;
 mod option_hover;
+mod own_colours;
 mod peer_review;
 mod permissions;
 mod plan;

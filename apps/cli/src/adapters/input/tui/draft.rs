@@ -335,6 +335,20 @@ impl Draft {
         self.expanded(true)
     }
 
+    /// The text with each pasted text in its placeholder's place and no break added around it,
+    /// as a command takes its line (fixtures/background/batch-command-120x40.json, paste).
+    pub fn unfolded(&self) -> String {
+        let mut result = String::new();
+        let mut at = 0;
+        for paste in &self.pastes {
+            result.extend(&self.text[at..paste.start]);
+            result.push_str(&paste.text);
+            at = paste.end;
+        }
+        result.extend(&self.text[at..]);
+        result
+    }
+
     fn expanded(&self, wrapped: bool) -> String {
         let mut result = String::new();
         let mut at = 0;

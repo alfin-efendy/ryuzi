@@ -3632,7 +3632,7 @@ mod tests {
         pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
-        files: HashMap<PathBuf, Vec<u8>>,
+        pub(super) files: HashMap<PathBuf, Vec<u8>>,
         pub(super) folders: Vec<PathBuf>,
         pub(super) commands: Vec<String>,
         pub(super) links: Vec<(PathBuf, PathBuf)>,

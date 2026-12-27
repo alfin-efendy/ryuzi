@@ -7,67 +7,111 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::common;
 use crate::common::json::Json;
 use crate::common::shell::{keys, raw, Capture, Step};
+use crate::common::waits::{background, cell_waits, push_waited, Wait};
 
-type Cells = BTreeSet<(usize, usize)>;
+/// What marks an option: the cells on a mark's background, with its colour, and those in inverse
+/// video.
+#[derive(Clone, Default)]
+struct Marks {
+    marked: BTreeMap<(usize, usize), String>,
+    inverse: BTreeSet<(usize, usize)>,
+}
 
-/// The steps of case `name`, each with a label of its own.
-fn recorded(name: &str) -> Vec<(String, Json)> {
+impl Marks {
+    /// The marks of `runs`, each a row, a first column, the column after the last and a style.
+    fn of<'a>(runs: impl Iterator<Item = (usize, i64, i64, &'a str)>) -> Marks {
+        let mut marks = Marks::default();
+        for (row, from, to, style) in runs {
+            let run = (from as usize..to as usize).map(|column| (row, column));
+            // The userMessageBackground of the dark and of the light theme.
+            for colour in ["#373737", "#f0f0f0"] {
+                if style.contains(&format!("bg={colour}")) {
+                    marks
+                        .marked
+                        .extend(run.clone().map(|cell| (cell, colour.to_owned())));
+                }
+            }
+            if style.contains("inverse") {
+                marks.inverse.extend(run);
+            }
+        }
+        marks
+    }
+}
+
+/// The steps of case `name`, each with a label of its own and the marks after it.
+fn recorded(name: &str) -> Vec<(String, Json, Marks)> {
     let fixture = common::fixture("terminal/option-hover-120x40.json");
     let case = (fixture["cases"].array().iter())
         .find(|case| case["name"].str() == name)
         .unwrap_or_else(|| panic!("no case {name}"));
+    // A step records the styles of the rows it changed.
+    let mut styles: BTreeMap<usize, Json> = BTreeMap::new();
     (case["steps"].array().iter().enumerate())
         .map(|(i, step)| {
+            if let Some(Json::Object(rows)) = step.get("styles") {
+                for (row, runs) in rows {
+                    styles.insert(row.parse().unwrap(), runs.clone());
+                }
+            }
+            let marks = Marks::of(styles.iter().flat_map(|(&row, runs)| {
+                (runs.array().iter())
+                    .map(move |run| (row, run[0].integer(), run[1].integer(), run[2].str()))
+            }));
             let label = format!("{name} {i} {}", step["label"].str());
-            (label, step.clone())
+            (label, step.clone(), marks)
         })
         .collect()
 }
 
-/// The gestures of case `name`.
+/// The waits for the far cell of the marks that a gesture of case `name` draws and of those it
+/// takes away; the inverse cells too when the case has no colours. None when no mark changes.
+fn changes(name: &str, before: &Marks, after: &Marks) -> Vec<Wait> {
+    let drawn =
+        (after.marked.iter()).rfind(|(cell, colour)| before.marked.get(cell) != Some(colour));
+    let gone = (before.marked.keys()).rfind(|cell| !after.marked.contains_key(cell));
+    let mut waits = Vec::new();
+    waits.extend(drawn.map(|(&cell, colour)| background(cell, colour)));
+    waits.extend(gone.map(|&cell| background(cell, "")));
+    if name.ends_with("-mono") {
+        let runs = |marks: &Marks| -> Vec<(usize, usize, usize)> {
+            (marks.inverse.iter())
+                .map(|&(row, column)| (row, column, column + 1))
+                .collect()
+        };
+        waits.extend(cell_waits(&runs(before), &runs(after)));
+    }
+    waits
+}
+
+/// The gestures of case `name`, the snapshot of each taken once the marks it changes are drawn.
 pub fn gestures(name: &str) -> Vec<Step> {
-    (recorded(name).iter())
-        .filter_map(|(label, step)| match (step.get("raw"), step.get("keys")) {
-            (Some(bytes), _) => Some(raw(label, bytes.str())),
+    let mut steps = Vec::new();
+    let mut before = Marks::default();
+    for (label, step, after) in recorded(name) {
+        let action = match (step.get("raw"), step.get("keys")) {
+            (Some(bytes), _) => Some(raw(&label, bytes.str())),
             (_, Some(names)) => {
                 let names = names.strings();
                 let names: Vec<_> = names.iter().map(String::as_str).collect();
-                Some(keys(label, &names))
+                Some(keys(&label, &names))
             }
             _ => None,
-        })
-        .collect()
-}
-
-/// The cells of `runs`, each a row, a first column, the column after the last and a kind, that
-/// are drawn on a mark's background, and those in inverse video.
-fn cells<'a>(runs: impl Iterator<Item = (usize, i64, i64, &'a str)>) -> (Cells, Cells) {
-    let (mut marked, mut inverse) = (Cells::new(), Cells::new());
-    for (row, from, to, kind) in runs {
-        let run = (from as usize..to as usize).map(|column| (row, column));
-        // The userMessageBackground of the dark and of the light theme.
-        if kind.contains("bg=#373737") || kind.contains("bg=#f0f0f0") {
-            marked.extend(run.clone());
+        };
+        if let Some(action) = action {
+            push_waited(&mut steps, &label, action, changes(name, &before, &after));
         }
-        if kind.contains("inverse") {
-            inverse.extend(run);
-        }
+        before = after;
     }
-    (marked, inverse)
+    steps
 }
 
 /// Compares the marks after each gesture of case `name`, and the inverse cells too when the case
 /// has no colours.
 pub fn check(name: &str, capture: &Capture) {
-    let mut styles: BTreeMap<usize, Json> = BTreeMap::new();
     let mut top = 0;
     let mut compared = 0;
-    for (label, step) in recorded(name) {
-        if let Some(Json::Object(rows)) = step.get("styles") {
-            for (row, runs) in rows {
-                styles.insert(row.parse().unwrap(), runs.clone());
-            }
-        }
+    for (label, step, want) in recorded(name) {
         if step["label"].str() == "before" {
             let Json::Object(rows) = &step["rows"] else {
                 panic!("{label}: rows")
@@ -79,12 +123,8 @@ pub fn check(name: &str, capture: &Capture) {
         if step.get("raw").is_none() && step.get("keys").is_none() {
             continue;
         }
-        let want = cells(styles.iter().flat_map(|(&row, runs)| {
-            (runs.array().iter())
-                .map(move |run| (row, run[0].integer(), run[1].integer(), run[2].str()))
-        }));
         let screen = capture.screen(&label);
-        let got = cells(
+        let got = Marks::of(
             (screen["styles"].array().iter())
                 .map(|run| {
                     let row = run[0].integer() as usize;
@@ -92,9 +132,9 @@ pub fn check(name: &str, capture: &Capture) {
                 })
                 .filter(|&(row, ..)| row >= top),
         );
-        assert_eq!(got.0, want.0, "{label}: the marked cells");
+        assert_eq!(got.marked, want.marked, "{label}: the marked cells");
         if name.ends_with("-mono") {
-            assert_eq!(got.1, want.1, "{label}: the inverse cells");
+            assert_eq!(got.inverse, want.inverse, "{label}: the inverse cells");
         }
         compared += 1;
     }

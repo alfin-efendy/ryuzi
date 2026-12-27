@@ -449,7 +449,8 @@ impl<E: Effects> Actions<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::tools::tests::{places, Memory};
+    use crate::application::tools::tests::{call, places, reply, Memory};
+    use crate::application::tools::{run_turn, Answer};
 
     /// Both workers saw the last place free. The second reservation must still fail.
     #[test]
@@ -495,6 +496,48 @@ mod tests {
             assert_eq!(actions.agents.running.count(), held);
             assert_eq!(actions.agents.stats.refused_concurrency, 0);
         }
+    }
+
+    /// The calls denied to a sub-agent are listed with those of the one whose call it runs
+    /// within, in the order they were made (fixtures/background/agent-modes-print.json, resumers,
+    /// no background).
+    #[test]
+    fn a_turn_lists_the_calls_denied_to_a_nested_sub_agent() {
+        let uses = |id: &str, name: &str, input: &str| {
+            reply(vec![Content::ToolUse(call(id, name, input))], "tool_use")
+        };
+        let write = |id: &str| uses(id, "Write", r#"{"file_path":"a.txt","content":"x"}"#);
+        let agent = |id: &str| {
+            let input = r#"{"description":"Work","prompt":"Look.","run_in_background":false}"#;
+            uses(id, "Agent", input)
+        };
+        let done = || reply(vec![Content::Text("Done.".into())], "end_turn");
+        let replies = [
+            agent("outer"),
+            write("first"),
+            agent("inner"),
+            write("second"),
+            done(),
+            write("third"),
+            done(),
+            done(),
+        ];
+        let mut replies = replies.into_iter();
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Default::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        let turn = run_turn(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        let denied: Vec<&str> = turn.denials.iter().map(|call| call.id.as_str()).collect();
+        assert_eq!(denied, ["first", "second", "third"]);
     }
 
     #[test]

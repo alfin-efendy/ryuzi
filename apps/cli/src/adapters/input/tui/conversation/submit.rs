@@ -977,6 +977,9 @@ impl Conversation {
         true
     }
 
+    /// Ends the running Turn for what waits first: a batch of prompts, sent here, or a command,
+    /// which the shell runs next as it does after any Turn
+    /// (fixtures/background/batch-command-120x40.json, busy-send and busy-esc).
     pub fn send_now(
         &mut self,
         queue: &mut super::super::shell::Queue,
@@ -994,10 +997,11 @@ impl Conversation {
                 self.usage.add(reply);
             }
         }
-        if !self.finish_interruption(running, saved, false, transcript) {
-            return;
+        let command = matches!(queue.front(), Some(super::super::Effect::SubmitCommand(_)));
+        if self.finish_interruption(running, saved, command && interrupted, transcript) && !command
+        {
+            self.submit_batch(queue, interrupted, now, transcript);
         }
-        self.submit_batch(queue, interrupted, now, transcript);
     }
 
     /// Consecutive queued prompts form one request, also when the previous Turn

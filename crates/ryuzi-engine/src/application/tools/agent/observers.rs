@@ -674,6 +674,7 @@ impl Pairing {
             inbox: Default::default(),
             resumable: false,
             continuable: false,
+            mode: None,
             resumed: None,
             folder: None,
             awaited: None,

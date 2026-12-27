@@ -1475,11 +1475,15 @@ impl<E: Effects> Actions<E> {
         let sender = self.agent_owner.as_ref().map(|own| own.id.clone());
         // A workflow's agent has no inbox, and nobody starts what it queues.
         let starts = sender.is_none() || self.inbox().is_some() || self.agents.foreground;
+        let started = agent.parent == sender;
         let queued = match self.agents.is_stopped() {
             // What it starts would go on without it.
             true => Err("you were stopped"),
             false if !starts => Err("a workflow's agent resumes none"),
-            false => self.resumption(id, &agent.inbox, message, Some(call)),
+            false => {
+                let modes = self.modes_handed_on(started);
+                self.resumption(id, &agent.inbox, message, Some(call), modes)
+            }
         };
         match queued {
             Ok(queued) if self.agents.foreground => {
@@ -1489,7 +1493,7 @@ impl<E: Effects> Actions<E> {
             Ok(queued) => {
                 self.agents.resumed.push_back(queued);
                 self.start_agents();
-                resumed(to, id, agent.parent == sender)
+                resumed(to, id, started)
             }
             Err(why) => {
                 agent.inbox.stays(was);

@@ -50,6 +50,37 @@ impl Mode {
     }
 }
 
+/// The permission mode a `--agents` definition names for the sub-agents of its type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclaredMode {
+    Mode(Mode),
+    /// `auto`, which Ryuzi does not have (ADR 0025).
+    Auto,
+}
+
+impl DeclaredMode {
+    pub fn parse(value: &str) -> Option<DeclaredMode> {
+        match value {
+            "auto" => Some(DeclaredMode::Auto),
+            value => Mode::parse(value).map(DeclaredMode::Mode),
+        }
+    }
+
+    /// The mode the sub-agent runs in when the conversation that starts it is in `session`: the
+    /// one named, while that conversation is in default or dontAsk. In any other mode it keeps
+    /// that one, as it does when the definition names bypassPermissions, which only a Session in
+    /// that mode gives, or a mode Ryuzi does not have (fixtures/background/agent-modes-print.json,
+    /// foreground; chunk-4zpg8dzx.js, `es` and `zl`; chunk-4z78tg5j.js, `$Gn`; chunk-apeq4vjx.js,
+    /// `cei`).
+    pub fn within(self, session: Mode) -> Mode {
+        match (session, self) {
+            (_, DeclaredMode::Auto | DeclaredMode::Mode(Mode::BypassPermissions)) => session,
+            (Mode::Default | Mode::DontAsk, DeclaredMode::Mode(named)) => named,
+            (Mode::Plan | Mode::AcceptEdits | Mode::BypassPermissions, _) => session,
+        }
+    }
+}
+
 /// Where a rule comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -484,6 +515,50 @@ impl Rule {
 mod tests {
     use super::super::tests::rule;
     use super::*;
+
+    /// The mode a sub-agent runs in, for each mode of the conversation that starts it and each
+    /// mode its definition names (fixtures/background/agent-modes-print.json, foreground, where
+    /// auto is not available).
+    #[test]
+    fn a_definitions_mode_counts_in_a_session_in_default_or_dont_ask_alone() {
+        use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
+        // In the order of the definition's mode: default, acceptEdits, plan, dontAsk,
+        // bypassPermissions, auto.
+        for (session, modes) in [
+            (
+                Default,
+                [Default, AcceptEdits, Plan, DontAsk, Default, Default],
+            ),
+            // A definition can name a mode that asks again.
+            (
+                DontAsk,
+                [Default, AcceptEdits, Plan, DontAsk, DontAsk, DontAsk],
+            ),
+            (Plan, [Plan; 6]),
+            (AcceptEdits, [AcceptEdits; 6]),
+            (BypassPermissions, [BypassPermissions; 6]),
+        ] {
+            let named = [
+                "default",
+                "acceptEdits",
+                "plan",
+                "dontAsk",
+                "bypassPermissions",
+                "auto",
+            ];
+            for (named, mode) in named.into_iter().zip(modes) {
+                let declared = DeclaredMode::parse(named).unwrap();
+                assert_eq!(declared.within(session), mode, "{named} in {session:?}");
+            }
+        }
+        assert_eq!(
+            DeclaredMode::parse("manual"),
+            Some(DeclaredMode::Mode(Default))
+        );
+        for unknown in ["", "Default", "bubble", "null"] {
+            assert_eq!(DeclaredMode::parse(unknown), None, "{unknown}");
+        }
+    }
 
     #[test]
     fn rules_parse_a_tool_and_its_content() {
