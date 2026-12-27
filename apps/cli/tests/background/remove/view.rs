@@ -149,7 +149,8 @@ fn ctrl_x_keeps_and_names_unpushed_commits_until_it_is_pressed_again() {
             keys_apart("first-2", &["Ctrl+X", "Ctrl+X"], 300),
             checkpoint(shell::wait_for("kept", "not removed ·")),
             keys_apart("third-2", &["Ctrl+X", "Ctrl+X"], 300),
-            shell::wait_for("removed", "nothing running"),
+            // The list can lose the row before the removal is answered.
+            shell::wait_for("removed", "Session removed"),
         ],
         |record| {
             if record["label"].str() == "kept" {

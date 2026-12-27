@@ -272,7 +272,10 @@ fn a_crashed_session_is_given_up_when_its_conversation_is_not_its_own_word() {
         bench.job(&short)["detail"],
         "the job and its conversation name different Sessions"
     );
-    assert!(bench.session(&short).is_none());
+    // Its registration goes after the job is written.
+    wait_for(SLACK, "its registration gone", || {
+        bench.session(&short).is_none().then_some(())
+    });
     bench.owned.end();
 }
 

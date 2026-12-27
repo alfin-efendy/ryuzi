@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use super::running::Calls;
 use super::*;
+use crate::application::tools::workflow::is_resume_prompt;
 use crate::domain::context::nested_path;
 use crate::domain::journal::{Kept, KeptResults};
 
@@ -432,8 +433,9 @@ impl<'a> Replay<'a> {
             self.entries.extend(teammates::received(prompt));
             return;
         }
-        // The note on missed jobs, which no row showed.
-        if crate::domain::cron::is_missed_note(prompt) {
+        // The note on missed jobs, and the prompt that resumes a workflow run, whose command has
+        // its own rows: no row showed them.
+        if crate::domain::cron::is_missed_note(prompt) || is_resume_prompt(prompt) {
             return;
         }
         // What a team sent the lead shows as its rows did when it came.

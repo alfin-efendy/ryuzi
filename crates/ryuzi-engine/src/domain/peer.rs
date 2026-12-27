@@ -5,6 +5,9 @@
 
 use serde_json::{json, Value};
 
+pub mod guard;
+pub mod receipt;
+
 /// The peer protocol a registration advertises (chunk-48dbct1s.js `AB`).
 pub const PROTOCOL: u64 = 1;
 /// The peer features a registration advertises (chunk-48dbct1s.js `TB`): the idle notice. The
@@ -328,8 +331,12 @@ pub fn is_message_id(value: &str) -> bool {
     lengths == [8, 4, 4, 4, 12] && value.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
 }
 
+/// The address of a sender that names none.
+const UNKNOWN: &str = "unknown";
+
 /// A message a peer sent to this Session, admitted by its inbox: its text, the address it says it
-/// is from, its id when well-formed, the identity its connection proved and its priority.
+/// is from, its id when well-formed, the identity its connection proved, its priority, the
+/// process that sent it and when it came.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
     pub content: String,
@@ -337,6 +344,19 @@ pub struct Delivery {
     pub msg_id: Option<String>,
     pub identity: Identity,
     pub priority: String,
+    pub pid: Option<u32>,
+    pub at: u64,
+}
+
+impl Delivery {
+    /// Whom the message is counted for: the address it says it is from, or else the process that
+    /// sent it (chunk-apeq4vjx.js `od`).
+    pub fn sender(&self) -> Option<String> {
+        match self.from.as_str() {
+            UNKNOWN => self.pid.map(|pid| format!("pid:{pid}")),
+            from => Some(format!("from:{from}")),
+        }
+    }
 }
 
 /// Why a frame is passed over.
@@ -362,9 +382,15 @@ fn for_session(frame: &Value, session: &str) -> Result<(), Dropped> {
     }
 }
 
-/// The user message `frame`, for the Session `session`, from a connection that proved
-/// `identity` (chunk-nve6b5rm.js `Re`).
-pub fn delivery(frame: &Value, session: &str, identity: Identity) -> Result<Delivery, Dropped> {
+/// The user message `frame`, for the Session `session`, which came at `now` from a connection of
+/// the process `pid` that proved `identity` (chunk-nve6b5rm.js `Re`).
+pub fn delivery(
+    frame: &Value,
+    session: &str,
+    identity: Identity,
+    pid: Option<u32>,
+    now: u64,
+) -> Result<Delivery, Dropped> {
     let content = frame["message"]["content"]
         .as_str()
         .filter(|text| !text.is_empty())
@@ -376,13 +402,15 @@ pub fn delivery(frame: &Value, session: &str, identity: Identity) -> Result<Deli
         .unwrap_or("next");
     Ok(Delivery {
         content: content.to_owned(),
-        from: frame["from"].as_str().unwrap_or("unknown").to_owned(),
+        from: frame["from"].as_str().unwrap_or(UNKNOWN).to_owned(),
         msg_id: frame["msg_id"]
             .as_str()
             .filter(|id| is_message_id(id))
             .map(str::to_owned),
         identity,
         priority: priority.to_owned(),
+        pid,
+        at: now,
     })
 }
 
@@ -941,18 +969,20 @@ mod tests {
         let frame = json!({"type": "user", "message": {"role": "user", "content": "hi"},
             "from": "uds:x", "msg_id": ID, "session_id": "s", "priority": "later"});
         assert_eq!(
-            delivery(&frame, "s", Identity::Peer),
+            delivery(&frame, "s", Identity::Peer, Some(7), 9),
             Ok(Delivery {
                 content: "hi".into(),
                 from: "uds:x".into(),
                 msg_id: Some(ID.into()),
                 identity: Identity::Peer,
                 priority: "later".into(),
+                pid: Some(7),
+                at: 9,
             })
         );
         let bare = json!({"type": "user", "message": {"content": "hi"}, "msg_id": "x",
             "priority": "soon"});
-        let admitted = delivery(&bare, "s", Identity::Child).unwrap();
+        let admitted = delivery(&bare, "s", Identity::Child, None, 0).unwrap();
         assert_eq!(
             (
                 admitted.from.as_str(),
@@ -961,15 +991,31 @@ mod tests {
             ),
             ("unknown", None, "next")
         );
+        let of = |from: &str, pid| {
+            let frame = json!({"message": {"content": "hi"}, "from": from});
+            let admitted = delivery(&frame, "s", Identity::Peer, pid, 0);
+            admitted.unwrap().sender()
+        };
+        assert_eq!(of("uds:x", Some(7)).as_deref(), Some("from:uds:x"));
+        assert_eq!(of("unknown", Some(7)).as_deref(), Some("pid:7"));
+        assert_eq!(of("unknown", None), None);
         assert_eq!(
-            delivery(&json!({"message": {"content": ""}}), "s", Identity::Peer),
+            delivery(
+                &json!({"message": {"content": ""}}),
+                "s",
+                Identity::Peer,
+                None,
+                0
+            ),
             Err(Dropped::NoContent)
         );
         assert_eq!(
             delivery(
                 &json!({"message": {"content": "x"}, "session_id": "t"}),
                 "s",
-                Identity::Peer
+                Identity::Peer,
+                None,
+                0
             ),
             Err(Dropped::OtherSession)
         );

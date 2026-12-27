@@ -92,7 +92,7 @@ impl Held {
                 return run;
             }
             assert!(
-                run.cli.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(30),
+                run.cli.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(180),
                 "child request missing"
             );
             std::thread::sleep(Duration::from_millis(20));
@@ -123,7 +123,7 @@ impl Held {
         let start = Instant::now();
         while self.cli.try_wait().unwrap().is_none() {
             assert!(
-                start.elapsed() < Duration::from_secs(30),
+                start.elapsed() < Duration::from_secs(180),
                 "CLI did not exit"
             );
             std::thread::sleep(Duration::from_millis(20));

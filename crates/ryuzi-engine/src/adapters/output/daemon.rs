@@ -424,6 +424,16 @@ impl Peers for LocalPeers {
         self.own.as_ref()?.1.inbound()
     }
 
+    fn expect_receipt(&self, msg_id: &str, label: &str, path: &str) -> bool {
+        (self.own.as_ref()).is_some_and(|(_, inbox)| inbox.expect_receipt(msg_id, label, path))
+    }
+
+    fn forget_receipt(&self, msg_id: &str) {
+        if let Some((_, inbox)) = &self.own {
+            inbox.forget_receipt(msg_id);
+        }
+    }
+
     fn send(&self, path: &str, frame: &Value) -> Result<(), Unsent> {
         let profile =
             Profile::current().ok_or_else(|| Unsent::Other("no profile directory".into()))?;
@@ -1249,6 +1259,28 @@ mod elsewhere {
             Err("inbox")
         }
         pub fn forget_idle(&self, _: &str) {}
+        pub fn expect_receipt(&self, _: &str, _: &str, _: &str) -> bool {
+            false
+        }
+        pub fn forget_receipt(&self, _: &str) {}
+        pub fn take_receipts(&self) -> Vec<crate::domain::peer::receipt::Told> {
+            Vec::new()
+        }
+        pub fn tell(
+            &self,
+            _: &crate::domain::peer::Delivery,
+            _: crate::domain::peer::receipt::Status,
+        ) {
+        }
+        pub fn dropped(
+            &self,
+            _: &crate::domain::peer::Delivery,
+            _: crate::domain::peer::guard::DropReason,
+        ) {
+        }
+        pub fn hop(&self) -> String {
+            String::new()
+        }
         pub fn set_waiting(&self, _: bool) {}
         pub fn set_class(&self, _: crate::domain::cross_session::Class) {}
         pub fn on_arrival(&self, _: impl Fn() + Send + 'static) {}

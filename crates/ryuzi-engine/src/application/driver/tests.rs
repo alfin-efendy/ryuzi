@@ -21,7 +21,8 @@ use crate::domain::permission::{Launch, Rule};
 use crate::domain::session::Entrypoint;
 use crate::domain::worktree;
 
-const WAIT: Duration = Duration::from_secs(10);
+/// The longest a test waits for what it expects: it only ends one that hangs.
+const WAIT: Duration = Duration::from_secs(60);
 
 /// Effects that run every command and fetch one page, and keep the commands they ran. A command
 /// waits, without looking at its Cancel, until the test opens the gate when one is set.

@@ -238,9 +238,34 @@ fn is_iso_time(value: &Value) -> bool {
     text.len() == 24 && text.ends_with('Z') && text.as_bytes()[10] == b'T'
 }
 
+/// The recorded seconds of a stalled attempt in `written`, a stall's log line, in place of its
+/// own, which a loaded machine makes longer: they are the attempt's, so no less than its call's
+/// `stall` and no more than the run took, both in milliseconds.
+fn with_recorded_seconds(written: &str, recorded: &str, stall: u64, run: u64) -> String {
+    let apart = |line: &str| {
+        let (stalled, rest) = line.split_once(" after ").expect("a stall");
+        let (seconds, retrying) = rest.split_once("s ").expect("its seconds");
+        let seconds: u64 = seconds.parse().expect("whole seconds");
+        (stalled.to_owned(), seconds, retrying.to_owned())
+    };
+    let (stalled, seconds, retrying) = apart(written);
+    // The seconds are rounded.
+    let took = seconds * 1000;
+    assert!(
+        took + 500 >= stall && took <= run + 500,
+        "{written}: the call may stall for {stall} ms, the run took {run} ms"
+    );
+    format!("{stalled} after {}s {retrying}", apart(recorded).1)
+}
+
 /// The run's snapshot holds the recorded members, in their order, with the recorded values.
 fn assert_snapshot(left: &Left, case: &Value) {
-    let written: Value = serde_json::from_str(&left.named(&left.snapshot().to_string())).unwrap();
+    assert_written(left, left.snapshot(), case);
+}
+
+/// As [`assert_snapshot`], for the run's snapshot as `written`.
+fn assert_written(left: &Left, written: Value, case: &Value) {
+    let written: Value = serde_json::from_str(&left.named(&written.to_string())).unwrap();
     assert_eq!(
         comparable(&written).to_string(),
         comparable(&case["expect"]["snapshot"]).to_string()
@@ -634,7 +659,13 @@ fn a_stalled_attempt_and_its_retry_start_under_one_key() {
     let run = Running::start(&case, agents, &[]).finish();
     let left = Left::of(&run);
     assert_journal(&left, &case);
-    assert_snapshot(&left, &case);
+    let mut written = left.snapshot();
+    let took = written["durationMs"].as_u64().unwrap();
+    let line = written["logs"][0].as_str().unwrap();
+    let recorded = case["expect"]["snapshot"]["logs"][0].as_str().unwrap();
+    // The script's stallMs.
+    written["logs"][0] = with_recorded_seconds(line, recorded, 2_000, took).into();
+    assert_written(&left, written, &case);
     for agent in left.agents() {
         assert!(left.transcript(&agent).contains("MARKER-ECHO"));
     }

@@ -15,6 +15,8 @@ struct Fake {
     inbound: Option<Inbound>,
     sent: Mutex<Vec<(String, Value)>>,
     expected: Mutex<Vec<String>>,
+    /// The messages whose receipts are waited for, each with whom it was sent to.
+    followed: Mutex<Vec<[String; 3]>>,
     ids: AtomicUsize,
 }
 
@@ -69,6 +71,18 @@ impl Peers for Fake {
 
     fn forget_idle(&self, msg_id: &str) {
         self.expected.lock().unwrap().retain(|id| id != msg_id);
+    }
+
+    fn expect_receipt(&self, msg_id: &str, label: &str, path: &str) -> bool {
+        if self.inbox {
+            let message = [msg_id, label, path].map(str::to_owned);
+            self.followed.lock().unwrap().push(message);
+        }
+        self.inbox
+    }
+
+    fn forget_receipt(&self, msg_id: &str) {
+        (self.followed.lock().unwrap()).retain(|message| message[0] != msg_id);
     }
 
     fn message_id(&self) -> String {
@@ -241,6 +255,7 @@ fn a_send_that_fails_says_why_and_a_failed_subscription_is_withdrawn() {
         assert!(message.contains("Nothing was subscribed"), "{message}");
         assert_eq!(rows, message.lines().next().unwrap());
         assert!(port.sent().is_empty() && port.expected.lock().unwrap().is_empty());
+        assert!(port.followed.lock().unwrap().is_empty());
         let (answer, _) = outcome(&port, &beta(), &request("Hello", false));
         let message = answer["message"].as_str().unwrap();
         assert!(!message.contains("subscribed"), "{message}");
@@ -258,6 +273,50 @@ fn a_send_that_fails_says_why_and_a_failed_subscription_is_withdrawn() {
         rows,
         "No session is listening at beta's address any more; no idle subscription."
     );
+}
+
+/// chunk-mpdhw2cq.js `dQi`: a Session with an inbox is told what becomes of its message, in its
+/// main conversation; one without is told nothing. The facts: how the notice begins and when one
+/// comes, or that nothing reports back; and that silence is no agreement.
+#[test]
+fn a_sent_message_says_whether_its_end_is_told_here() {
+    let message = |port: &Fake, child: bool| {
+        let asked = Request {
+            child,
+            ..request("Hello", false)
+        };
+        let (answer, rows) = outcome(port, &beta(), &asked);
+        assert_eq!(answer["success"], true);
+        assert_eq!(
+            rows,
+            "“ping” → sent to beta — another Ryuzi session on this machine"
+        );
+        answer["message"].as_str().unwrap().to_owned()
+    };
+    let port = Fake::with_inbox();
+    let told = message(&port, false);
+    let facts = [
+        "[Cross-session delivery notice]",
+        "holds",
+        "refuses",
+        "drops",
+        "not yet read",
+        "silence as agreement",
+    ];
+    for fact in facts {
+        assert!(told.contains(fact), "{fact}: {told}");
+    }
+    assert!(!told.contains("nothing reports back"), "{told}");
+    let followed = [["id-0", "beta", BETA].map(str::to_owned)];
+    assert_eq!(*port.followed.lock().unwrap(), followed);
+    assert!(message(&port, true).contains("a reply or such a notice comes to this session's main"));
+
+    let port = Fake::default();
+    let untold = message(&port, false);
+    assert!(untold.contains("nothing reports back"), "{untold}");
+    assert!(untold.contains("silence as agreement"), "{untold}");
+    assert!(!untold.contains("delivery notice"), "{untold}");
+    assert!(message(&port, true).contains("a reply comes to this session's main conversation"));
 }
 
 /// chunk-p71w9t4m.js `_`: who is told of the notice follows this Session's `crossSessionInbound`.

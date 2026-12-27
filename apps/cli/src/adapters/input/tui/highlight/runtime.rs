@@ -75,6 +75,17 @@ pub(crate) const BOUNDS: Bounds = Bounds {
     memory: 64 << 20,
 };
 
+/// The bounds of the shell's own engines.
+#[cfg(not(test))]
+const OWN: Bounds = BOUNDS;
+/// In the unit tests, which run beside other work, a call's time only ends one that hangs: what a
+/// call may take is compared with the processor time its thread spent (`tests::processor_time`).
+#[cfg(test)]
+const OWN: Bounds = Bounds {
+    time: Duration::from_secs(60),
+    ..BOUNDS
+};
+
 /// The stack the engine's scripts may use below the point where the engine started. The shell
 /// draws on the main thread, whose stack is 1 MiB: past this, a script's recursion throws a
 /// `RangeError` instead of overflowing the shell's stack.
@@ -171,14 +182,14 @@ pub(crate) enum Bound {
 #[cfg(test)]
 thread_local! {
     // Each shell draws on its own thread; its engine starts on the first call made there.
-    static SHELL: RefCell<Tokenizer> = RefCell::new(Tokenizer::new(BOUNDS, grammars::script));
+    static SHELL: RefCell<Tokenizer> = RefCell::new(Tokenizer::new(OWN, grammars::script));
 }
 
 thread_local! {
     // Keep compiled modes separate from the upstream span checks.
     static BOUNDED: RefCell<Tokenizer> = RefCell::new(Tokenizer {
         reference: true,
-        ..Tokenizer::new(BOUNDS, grammars::script)
+        ..Tokenizer::new(OWN, grammars::script)
     });
 }
 
@@ -620,4 +631,4 @@ pub(super) fn module_default<'js>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

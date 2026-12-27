@@ -147,19 +147,25 @@ impl Connection {
     /// Open the launching Client before sending the acknowledgement, while the connection
     /// still identifies that process. A closed pipe alone does not imply the Client has exited.
     pub(super) fn client(&self) -> io::Result<OwnedHandle> {
-        use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
         use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
-        let mut pid = 0;
-        // SAFETY: the server end is connected and pid is writable.
-        if unsafe { GetNamedPipeClientProcessId(self.0.as_raw_handle(), &mut pid) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let pid = self.client_id()?;
         // SAFETY: request only permission to wait. The new handle is owned once on success.
         let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
         if handle.is_null() {
             return Err(io::Error::last_os_error());
         }
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+    }
+
+    /// The id of the process at the client's end of this connection.
+    pub(super) fn client_id(&self) -> io::Result<u32> {
+        use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+        let mut pid = 0;
+        // SAFETY: the server end is connected and pid is writable.
+        if unsafe { GetNamedPipeClientProcessId(self.0.as_raw_handle(), &mut pid) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(pid)
     }
 
     /// The id of the process that serves this connection.
@@ -349,6 +355,18 @@ mod tests {
         let first = listener.accept_written().unwrap();
         super::super::private::check_private(&first.0);
         super::super::private::check_private(&listener.waiting);
+    }
+
+    /// A sender writes and closes at once, on a busy computer before its connection is reached;
+    /// its process is known all the same.
+    #[test]
+    fn a_client_that_has_left_is_still_known() {
+        let name = name();
+        let mut listener = Listener::bind(&name).unwrap();
+        let client = Connection::connect(&name, Instant::now() + Duration::from_secs(5)).unwrap();
+        client.into_file().write_all(b"x\n").unwrap();
+        let left = listener.accept_written().unwrap();
+        assert_eq!(left.client_id().unwrap(), std::process::id());
     }
 
     #[test]

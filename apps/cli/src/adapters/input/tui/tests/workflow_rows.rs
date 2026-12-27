@@ -208,3 +208,95 @@ fn only_a_runs_selected_row_takes_the_composers_cursor() {
     shell.key(Key::Esc);
     assert_eq!(cursors(&shell), [1, 1]);
 }
+
+/// A shell with one run, whose Turn on the prompt `HELD` waits for the reply sent to it.
+fn with_held_turn(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Sender<Vec<Content>>) {
+    let mut provider = anthropic().turns(vec![text("Resumed.")]);
+    let reply = provider.hold_prompt("HELD");
+    let (mut shell, record) = tool_shell_with(
+        boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    list(&mut shell, &["first-run"]);
+    (shell, record, reply)
+}
+
+/// Sends the prompt `HELD`, whose Turn then runs.
+fn hold(shell: &mut Shell<'_>, record: &ToolRecord) {
+    shell.enter("HELD");
+    shell.wait(|_| record.provider.requests().len() == 1);
+}
+
+/// fixtures/background/workflow-panel-actions-120x40.json: how the panel was opened decides what a
+/// resume says. /workflows typed with no Turn running leaves its rows (wa-pause-resume); typed
+/// during a Turn, also once that Turn ended (wa-late-resume), or opened by Enter on the run's row
+/// (wa-row-resume), it leaves a notice alone. The Model is asked at once each time.
+#[test]
+fn a_resume_says_what_it_does_where_the_panel_was_opened() {
+    for (opened, rows) in [("typed", true), ("during a Turn", false), ("row", false)] {
+        let mut boot = Boot::default();
+        let (mut shell, record, reply) = with_held_turn(&mut boot);
+        let requests = || record.provider.requests().len();
+        match opened {
+            "row" => {
+                shell.key(Key::Down);
+                shell.key(Key::Enter);
+            }
+            "typed" => {
+                shell.enter("/workflows");
+            }
+            _ => {
+                hold(&mut shell, &record);
+                shell.enter("/workflows");
+                reply.send(text("Done.")).unwrap();
+                shell.wait(|shell| !shell.conversation.busy());
+            }
+        }
+        assert!(shell.conversation.modal(), "{opened}");
+        let before = requests();
+        shell.key(Key::Char('p'));
+        shell.key(Key::Char('p'));
+        assert!(!shell.conversation.modal(), "{opened}");
+        let screen = shell.screen();
+        for (said, shown) in [
+            ("Workflow resume queued", !rows),
+            ("❯ /workflows", rows),
+            ("Resume the paused workflow", rows),
+        ] {
+            let told = screen.iter().any(|row| row.contains(said));
+            assert_eq!(told, shown, "{opened}, {said}: {screen:#?}");
+        }
+        shell.wait(|shell| requests() == before + 1 && !shell.conversation.busy());
+        let asked = format!("{:?}", record.provider.requests()[before].messages);
+        assert!(asked.contains("resumeFromRunId: 'first-run'"), "{asked}");
+    }
+}
+
+/// The same recording, wa-row-turn: Escape out of the view that Enter on a run's row opened during
+/// a Turn says nothing, while /workflows typed then leaves its notice.
+#[test]
+fn only_a_typed_panel_tells_its_dismissal_during_a_turn() {
+    for typed in [true, false] {
+        let mut boot = Boot::default();
+        let (mut shell, record, _reply) = with_held_turn(&mut boot);
+        hold(&mut shell, &record);
+        if typed {
+            shell.enter("/workflows");
+        } else {
+            shell.key(Key::Down);
+            shell.key(Key::Enter);
+        }
+        assert!(shell.conversation.modal(), "typed: {typed}");
+        shell.key(Key::Esc);
+        assert!(!shell.conversation.modal(), "typed: {typed}");
+        let screen = shell.screen();
+        let said = "Dynamic workflows dialog dismissed";
+        let told = screen.iter().any(|row| row.contains(said));
+        assert_eq!(told, typed, "{screen:#?}");
+    }
+}
