@@ -1196,8 +1196,7 @@ impl Outgoing {
             provider,
             model: &model,
             interrupt,
-            // A bounded one is a progress line's.
-            waits: interrupt.bounds().is_none(),
+            waits: interrupt.is_needed(),
         };
         self.accounts.send(&ask, key, &mut |key, again, content| {
             if !again {

@@ -111,6 +111,8 @@ pub struct Interrupt(
     Option<Arc<RequestTurn>>,
     Option<Open>,
     Option<Alive>,
+    /// Nothing needs the reply ([`Interrupt::unneeded`]).
+    bool,
 );
 
 /// Whether what a request goes out on is still open, and if not why.
@@ -255,18 +257,33 @@ struct State {
 
 impl Interrupt {
     pub fn for_turn(&self, turn: Option<Arc<RequestTurn>>) -> Self {
-        Self(self.0.clone(), turn, self.2.clone(), self.3.clone())
+        Self {
+            1: turn,
+            ..self.clone()
+        }
+    }
+
+    /// This interrupt for a request whose reply nothing needs, as a progress line's: it does not
+    /// wait while all accounts are used up (ADR 0101).
+    pub(crate) fn unneeded(&self) -> Self {
+        Self {
+            4: true,
+            ..self.clone()
+        }
+    }
+
+    /// Whether something needs the reply, so that the request may wait for an account.
+    pub(crate) fn is_needed(&self) -> bool {
+        !self.4 && self.bounds().is_none()
     }
 
     /// This interrupt for a request that somebody gives up once it is silent for long: `alive` is
     /// called while it waits for an account.
     pub(crate) fn watched_by(&self, alive: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(
-            self.0.clone(),
-            self.1.clone(),
-            self.2.clone(),
-            Some(Arc::new(alive)),
-        )
+        Self {
+            3: Some(Arc::new(alive)),
+            ..self.clone()
+        }
     }
 
     /// The request waits for an account, which is no silence of its reply.
@@ -288,12 +305,10 @@ impl Interrupt {
         &self,
         open: impl Fn() -> Result<(), TurnError> + Send + Sync + 'static,
     ) -> Self {
-        Self(
-            self.0.clone(),
-            self.1.clone(),
-            Some(Arc::new(open)),
-            self.3.clone(),
-        )
+        Self {
+            2: Some(Arc::new(open)),
+            ..self.clone()
+        }
     }
 
     /// Whether another attempt may go, or why not.

@@ -602,6 +602,24 @@ impl<E: Effects + Send + 'static> Launcher<E> {
 /// Nothing to tell when a nested sub-agent's end arrives: the sub-agent that waits for it looks.
 fn quiet() {}
 
+/// Sends a progress line's request about `agent`, whichever form it has. Nothing needs its reply, so
+/// it goes on with another account at a limit and never waits for one.
+fn describe(
+    outgoing: &Outgoing,
+    asked: LabelRequest,
+    agent: &crate::application::chat::AgentTurn,
+    event: &mut dyn FnMut(Streamed),
+    stop: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let stop = &stop.unneeded();
+    match asked {
+        LabelRequest::Fork(request) => outgoing.isolated(request, Some(agent), event, stop),
+        LabelRequest::Short(request, model) => limited(TIMEOUT, stop, || {
+            outgoing.brief(request, model.as_deref(), agent, BOUNDS, event, stop)
+        }),
+    }
+}
+
 /// The progress summaries of a background sub-agent about to start (spec
 /// f12-background-and-delegated-work R22): what they are, and the task they are of.
 struct Summarizing {
@@ -704,15 +722,7 @@ impl Summarizing {
                             }
                         }
                     };
-                    let reply = match asked {
-                        LabelRequest::Fork(request) => {
-                            outgoing.isolated(request, Some(agent), &mut event, &attempt)
-                        }
-                        LabelRequest::Short(request, model) => limited(TIMEOUT, &attempt, || {
-                            let model = model.as_deref();
-                            outgoing.brief(request, model, agent, BOUNDS, &mut event, &attempt)
-                        }),
-                    };
+                    let reply = describe(&outgoing, asked, agent, &mut event, &attempt);
                     interrupt.clear_close();
                     let completed = reply.as_ref().ok().map(|r| (&r.model, &r.usage));
                     if let Some((model, usage)) =
@@ -1307,6 +1317,57 @@ pub(super) fn shutdown(session: &SessionState) -> thread::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A progress line goes on with the next account at a limit, as a fork and as a short request,
+    /// and ends when all are used up: nothing needs it (ADR 0101).
+    #[test]
+    fn a_progress_line_moves_and_never_waits() {
+        use crate::adapters::output::credentials::Memory;
+        use crate::adapters::output::recording::{Recording, Wallet};
+        use crate::application::chat::{AgentTurn, Chat};
+        use crate::domain::account_limit::Reached;
+        use crate::domain::turn::Answer;
+        let limit = || {
+            TurnError::Answered(Box::new(Answer {
+                status: 429,
+                reached: Some(Reached::default()),
+                ..Answer::default()
+            }))
+        };
+        let request = || crate::application::chat::Request {
+            model: String::new(),
+            messages: vec![crate::domain::session::Message::User("LOOK".into())],
+            tools: Vec::new(),
+            context: Arc::default(),
+        };
+        for asked in [LabelRequest::Fork as fn(_) -> _, |request| {
+            LabelRequest::Short(request, None)
+        }] {
+            let home = Recording::new("home", "Home", &["main"], Some("main")).shared();
+            let store = (Memory::default().with("home", Wallet::account("work")))
+                .beside(Some(Wallet::new("home", &["work", "spare"])));
+            let mut chat = Chat::new(vec![home.clone()], Box::new(store));
+            chat.login("home").unwrap();
+            chat.accounts().wait_at_limits();
+            let outgoing = Arc::new(chat.submit("One").unwrap());
+            let sends = || {
+                let (send, reply) = mpsc::channel();
+                let (outgoing, asked) = (outgoing.clone(), asked(request()));
+                thread::spawn(move || {
+                    let agent = AgentTurn::new("a1".into());
+                    let stop = Interrupt::default();
+                    send.send(describe(&outgoing, asked, &agent, &mut |_| {}, &stop))
+                });
+                reply.recv_timeout(Duration::from_secs(10)).unwrap()
+            };
+            home.refuse("work", Some(limit()));
+            assert!(sends().is_ok());
+            assert_eq!(home.keys(), ["secret-work", "secret-spare"]);
+            home.refuse("spare", Some(limit()));
+            assert_eq!(sends().unwrap_err(), limit());
+            assert_eq!(chat.accounts().pause(None), None);
+        }
+    }
 
     /// A background sub-agent that waits for an account to be usable again is not given up as
     /// silent, however long it waits. One whose request is silent is (ADR 0101).
