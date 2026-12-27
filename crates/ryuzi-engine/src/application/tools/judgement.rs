@@ -362,10 +362,13 @@ impl Judgement {
             || (name == wakeup::NAME && matches!(self.agents, agent::Scope::Child(_)))
             // A sub-agent in the background is offered no Cron tool, one in the foreground is
             // (coordinator-print.json: no background worker has them, the foreground sub-agent
-            // of coord-no-background does; subagent-worktree-print.json, child-enter).
+            // of coord-no-background does; subagent-worktree-print.json, child-enter), and so is
+            // a teammate (team-in-process-120x40.json, t-fail2).
             || (cron::is_tool(name)
                 && (self.no_cron
-                    || (matches!(self.agents, agent::Scope::Child(_)) && !self.foreground_child)))
+                    || (matches!(self.agents, agent::Scope::Child(_))
+                        && !self.foreground_child
+                        && self.teammate.is_none())))
             // Workflow is the main conversation's, where the build runs scripts: a sub-agent is
             // offered none (fixtures/background/subagent-run-print.json, the sub-agent's
             // toolsOffered).

@@ -441,6 +441,64 @@ fn what_a_teammates_sub_agent_starts_goes_its_way() {
     }
 }
 
+/// A message that starts a teammate again whose yes ended meanwhile asks for another before its
+/// conversation goes back to that Provider. After a no it stays as it was left, for a later yes.
+#[test]
+fn a_teammate_goes_on_elsewhere_with_another_yes() {
+    let mate = json!({"id": "toolu_mate", "name": "Agent", "input": {
+        "description": "Mate", "prompt": "READY", "subagent_type": "reviewer", "name": "mate"}});
+    let stop = json!({"id": "toolu_stop", "name": "TaskStop", "input": {"task_id": "mate"}});
+    let find = json!({"id": "toolu_find", "name": "ToolSearch", "input": {
+        "query": "select:SendMessage"}});
+    let send = |id: &str| {
+        let message = json!({"id": id, "name": "SendMessage", "input": {
+            "to": "mate", "summary": "more", "message": "MORE"}});
+        [queued(&find), queued(&message)].concat()
+    };
+    let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+    for (prompt, reply) in [
+        ("Go.", queued(&mate)),
+        ("Stop it.", queued(&stop)),
+        ("Send one.", send("toolu_one")),
+        ("Send two.", send("toolu_two")),
+    ] {
+        first.hold_prompt(prompt).send(reply).unwrap();
+    }
+    let first = first.turns(vec![text("DONE"); 20]);
+    let second = Recording::new("openai", "OpenAI", &["far"], None);
+    let second = second.turns(vec![text("DONE"); 4]);
+    let mut boot = Boot::default();
+    let types = [("reviewer", "openai::far")];
+    let (mut shell, record, second) = types_of(&mut boot, &types, true, first, second);
+    let yes = |shell: &mut Shell<'_>| {
+        asked(shell);
+        shell.key(Key::Up);
+        shell.key(Key::Enter);
+    };
+    shell.enter("Go.");
+    yes(&mut shell);
+    shell.wait(|s| second.requests().len() == 1 && s.conversation.can_resume());
+    shell.enter("Stop it.");
+    shell.wait(|s| !s.conversation.busy() && !s.conversation.agents_running());
+    // Which ends the yes.
+    shell.conversation.set_session_id("another-session");
+    shell.enter("Send one.");
+    asked(&mut shell);
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    let told = format!("{:?}", record.provider.requests().last().unwrap().messages);
+    assert!(
+        told.contains("the user did not let it go on there"),
+        "{told}"
+    );
+    assert_eq!(second.requests().len(), 1);
+    shell.enter("Send two.");
+    yes(&mut shell);
+    shell.wait(|_| second.requests().len() == 2);
+    let sent = format!("{:?}", second.requests()[1].messages);
+    assert!(sent.contains("READY") && sent.contains("MORE"), "{sent}");
+}
+
 /// One Ctrl+C on the question is a no. The Turn goes on, and what it calls next under that no is
 /// refused at once, in the same words, until the person's next prompt.
 #[test]

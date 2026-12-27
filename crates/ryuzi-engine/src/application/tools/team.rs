@@ -14,10 +14,13 @@ use serde_json::{json, Map, Value};
 use time::OffsetDateTime;
 
 use super::agent::Launched;
-use super::messaging::{exact, Spelling};
+use super::cron::Fired;
+use super::messaging::{self, exact, Inbox, Spelling};
 use super::{Background, Cancel, RunningShell, Task, ToolUse};
 use crate::application::chat::AgentTurn;
+use crate::domain::action::{Content, Outcome};
 use crate::domain::cross_session::same_name;
+use crate::domain::session::Message;
 use crate::domain::teammate::Mode;
 
 mod alone;
@@ -253,6 +256,7 @@ pub struct Teammate {
     pub id: String,
     /// Its Task ID, which TaskStop names.
     pub task: String,
+    /// Its type, or nothing once it was started again: the listings then show none (t-stop).
     pub kind: String,
     pub description: String,
     pub prompt: String,
@@ -330,7 +334,9 @@ impl Teammate {
 struct Member {
     shown: Teammate,
     inbox: VecDeque<Mail>,
-    /// The lines the person typed to it, each a prompt of its own.
+    /// Where its run is kept once it left the team ([`Joining::run`]).
+    run: Inbox,
+    /// The lines the person typed to it and the prompts of its due jobs, each a prompt of its own.
     typed: VecDeque<String>,
     /// The last message it sent another teammate in its running Turn, as its notice tells it.
     sent: Option<String>,
@@ -346,15 +352,28 @@ pub(super) struct Joining {
     pub description: String,
     pub prompt: String,
     pub call: String,
+    /// Where its run is kept, once it ended, for a message to start it again.
+    pub run: Inbox,
+}
+
+/// Why a teammate's Turn failed, and what it had written last ([`written_last`]).
+pub(super) struct Failed<'a> {
+    pub reason: &'a str,
+    pub wrote: &'a str,
 }
 
 #[derive(Default)]
 struct Roster {
     members: Vec<Member>,
+    /// The teammates that left, the last one last, each with where its run is kept.
+    left: Vec<(Teammate, Inbox)>,
     /// The messages and notices waiting for the lead.
     lead: Vec<Mail>,
-    /// The notices that wait for a Turn of the lead after the one that takes `lead`.
+    /// The notices that a teammate has shut down, each while the approval it follows is in `lead`.
     later: Vec<Mail>,
+    /// Those whose approval the lead has. They wait for somebody to be on the team
+    /// (team-lifecycle-120x40.json, t-approved).
+    due: Vec<Mail>,
     /// The requests to shut down that were sent: each ID with the teammate it went to.
     asked: Vec<(String, String)>,
     /// The teammates that joined so far: each takes the colour after the one before.
@@ -369,9 +388,28 @@ impl Roster {
         self.members.iter_mut().find(|m| m.shown.id == id)
     }
 
+    /// Stops the member `at` this place and takes it off the roster, with what waited for it. A
+    /// message starts it again.
+    fn leave(&mut self, at: usize) -> Teammate {
+        let member = self.members.remove(at);
+        member.cancel.stop();
+        self.asked.retain(|(_, to)| *to != member.shown.name);
+        self.left.push((member.shown.clone(), member.run));
+        member.shown
+    }
+
     fn colour_of(&self, name: &str) -> Option<&'static str> {
         let member = self.members.iter().find(|m| m.shown.name == name);
         member.map(|m| m.shown.colour)
+    }
+
+    /// The notice of the running Turn of the teammate `sender`, if it is one, tells that it sent
+    /// `text` to the teammate `target`.
+    fn tell_sent(&mut self, sender: &str, target: &str, summary: Option<&str>, text: &str) {
+        if let Some(member) = self.members.iter_mut().find(|m| m.shown.name == sender) {
+            let told = summary.map_or_else(|| cut(text.trim(), 80), str::to_owned);
+            member.sent = Some(format!("[to {target}] {told}"));
+        }
     }
 
     /// The name the agent `to` of this team goes by: the lead's, which only a sender that is or
@@ -401,13 +439,19 @@ pub(super) enum Next {
     Gone,
 }
 
-/// The roster of a Session.
+/// The roster of a Session, and what lets one message at a time start a teammate again.
 #[derive(Clone, Default)]
-pub struct Team(Arc<Mutex<Roster>>);
+pub struct Team(Arc<Mutex<Roster>>, Arc<Mutex<()>>);
 
 impl Team {
     fn lock(&self) -> MutexGuard<'_, Roster> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Held while a message starts a teammate again: one sent to it meanwhile waits for that, and
+    /// then goes to its inbox (chunk-nkgzbsyw.js, `agent-evicted`; read from source, unmeasured).
+    pub(super) fn starting_again(&self) -> MutexGuard<'_, ()> {
+        self.1.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The name a teammate asking for `name` gets: `name`, or with the first free number after
@@ -431,15 +475,11 @@ impl Team {
         roster.joined += 1;
         let colour = COLOURS[roster.joined % COLOURS.len()];
         let now = Instant::now();
-        let task = format!(
-            "t{}",
-            base36(RandomState::new().hash_one((&joining.id, now)))
-        );
         roster.members.push(Member {
             shown: Teammate {
                 name: joining.name,
+                task: task_id(&joining.id, now),
                 id: joining.id,
-                task,
                 kind: joining.kind,
                 description: joining.description,
                 prompt: joining.prompt,
@@ -450,6 +490,7 @@ impl Team {
                 turn_started: now,
             },
             inbox: VecDeque::new(),
+            run: joining.run,
             typed: VecDeque::new(),
             sent: None,
             idle_since: now,
@@ -457,13 +498,71 @@ impl Team {
         });
     }
 
+    /// The teammate that left and that `to`, its name or its agent ID, names, with where its run is
+    /// kept: of several of that name the one that left last.
+    pub(super) fn left(&self, to: &str) -> Option<(Teammate, Inbox)> {
+        let roster = self.lock();
+        let left = |is: Spelling| {
+            let mut left = roster.left.iter().rev();
+            left.find(|(mate, _)| mate.called(to, is)).cloned()
+        };
+        left(exact).or_else(|| left(same_name))
+    }
+
+    /// Puts the teammate `id`, which left, back on the roster for the Turn that a message of `from`
+    /// starts, under the name, agent ID and colour it had; `cancel` stops it. The notice of the
+    /// sender's Turn tells the message, by its `summary` or its `text`, as it tells another
+    /// (team-lifecycle-120x40.json, t-x-idle and t-peer). False when the Session was left
+    /// meanwhile: nothing would stop it then, so it must not run.
+    pub(super) fn rejoin(
+        &self,
+        id: &str,
+        from: Sender<'_>,
+        (summary, text): (Option<&str>, &str),
+        cancel: Cancel,
+    ) -> bool {
+        let mut roster = self.lock();
+        let Some(at) = roster.left.iter().rposition(|(mate, _)| mate.id == id) else {
+            return false;
+        };
+        let (shown, run) = roster.left.remove(at);
+        // Its view then names it by its description (t-resumed-view).
+        let prompt = shown.description.clone();
+        roster.tell_sent(from.parties().0, &shown.name, summary, text);
+        let now = Instant::now();
+        roster.members.push(Member {
+            shown: Teammate {
+                task: task_id(id, now),
+                kind: String::new(),
+                prompt,
+                started: now,
+                idle: false,
+                turn_started: now,
+                ..shown
+            },
+            inbox: VecDeque::new(),
+            run,
+            typed: VecDeque::new(),
+            sent: None,
+            idle_since: now,
+            cancel,
+        });
+        true
+    }
+
     /// The first prompt of a teammate: its task, as a message from the lead.
     pub(super) fn first_prompt(description: &str, prompt: &str) -> String {
+        Team::starting_prompt(Sender::Lead, description, prompt)
+    }
+
+    /// The prompt that starts the teammate described as `description`: `text` from `from`, under
+    /// that description and in no colour (team-lifecycle-120x40.json, t-peer).
+    pub(super) fn starting_prompt(from: Sender<'_>, description: &str, text: &str) -> String {
         Mail {
-            from: LEAD.to_owned(),
+            from: from.parties().0.to_owned(),
             colour: None,
             summary: Some(description.to_owned()),
-            text: prompt.to_owned(),
+            text: text.to_owned(),
             shutdown: false,
         }
         .wrapped()
@@ -497,10 +596,7 @@ impl Team {
     pub fn stop(&self, key: &str) -> Option<Teammate> {
         let mut roster = self.lock();
         let at = roster.members.iter().position(|m| m.shown.matches(key))?;
-        let member = roster.members.remove(at);
-        member.cancel.stop();
-        roster.asked.retain(|(_, to)| *to != member.shown.name);
-        Some(member.shown)
+        Some(roster.leave(at))
     }
 
     /// The Session ends or is left: every teammate stops and nothing waits any more.
@@ -509,8 +605,10 @@ impl Team {
         for member in roster.members.drain(..) {
             member.cancel.stop();
         }
+        roster.left.clear();
         roster.lead.clear();
         roster.later.clear();
+        roster.due.clear();
         roster.asked.clear();
         roster.joined = 0;
     }
@@ -523,6 +621,14 @@ impl Team {
         };
         member.typed.push_back(line);
         true
+    }
+
+    /// Keeps the prompt of the due job `fired`, which teammate `id` made, for a Turn of its own
+    /// (fixtures/background/team-lifecycle-120x40.json, t-cron and t-cron-busy): false when it left
+    /// the team, so that the job runs nowhere (t-cron-stopped).
+    pub(super) fn run_job(&self, id: &str, fired: &Fired) -> bool {
+        let ended = (fired.ended.as_deref()).map_or_else(String::new, |note| format!("\n\n{note}"));
+        self.type_to(id, format!("{JOB}{}{JOB_END}{ended}", fired.prompt))
     }
 
     /// Whether agent `id` is the teammate called `name`.
@@ -569,10 +675,7 @@ impl Team {
             member.shown.colour
         };
         if target != LEAD {
-            if let Some(member) = roster.members.iter_mut().find(|m| m.shown.name == sender) {
-                let told = summary.map_or_else(|| cut(text.trim(), 80), str::to_owned);
-                member.sent = Some(format!("[to {target}] {told}"));
-            }
+            roster.tell_sent(sender, &target, summary, text);
         }
         let mut routing = Map::new();
         routing.insert("sender".into(), sender.into());
@@ -588,16 +691,21 @@ impl Team {
         Some((target, Value::Object(routing)))
     }
 
-    /// The Turn of teammate `id` ended, with its final message or for this reason. With mail
+    /// The Turn of teammate `id` ended, with its final message or as `Failed` says. With mail
     /// waiting, the lead is told the message or the failure alone and the teammate goes on;
-    /// otherwise the teammate turns idle and the lead is told that once.
-    pub(super) fn turn_ended(&self, id: &str, outcome: Result<&str, &str>) {
+    /// otherwise the teammate turns idle and the lead is told that once. The notice of a failure
+    /// carries what the Turn had written last (team-lifecycle-120x40.json, t-fail-round).
+    pub(super) fn turn_ended(&self, id: &str, outcome: Result<&str, Failed<'_>>) {
         let mut roster = self.lock();
         let Some(member) = roster.member(id) else {
             return;
         };
         let waiting = !member.inbox.is_empty();
-        let result = outcome.ok().filter(|text| !text.is_empty());
+        let result = match &outcome {
+            Ok(text) => *text,
+            Err(failed) => failed.wrote,
+        };
+        let result = Some(result).filter(|text| !text.is_empty());
         let sent = member.sent.take();
         if waiting && result.is_none() && outcome.is_ok() {
             return;
@@ -620,8 +728,9 @@ impl Team {
         if let Some(sent) = sent {
             notice.insert("summary".into(), sent.into());
         }
-        if let Err(reason) = outcome {
-            notice.insert("failureReason".into(), cut(reason, PREVIEW).into());
+        if let Err(failed) = outcome {
+            let reason = cut(failed.reason, PREVIEW);
+            notice.insert("failureReason".into(), reason.into());
         }
         if let Some(text) = result {
             let mut told = cut(text, RESULT);
@@ -640,8 +749,8 @@ impl Team {
         roster.lead.push(mail);
     }
 
-    /// The next prompt of teammate `id`: a line the person typed, else a request to shut down
-    /// by itself (chunk-azkw7jhh.js), else all that waits in its inbox, in the order sent.
+    /// The next prompt of teammate `id`: a line the person typed or a due job, else a request to
+    /// shut down by itself (chunk-azkw7jhh.js), else all that waits in its inbox, in the order sent.
     pub(super) fn next(&self, id: &str) -> Next {
         let mut roster = self.lock();
         let timeout = roster.idle_timeout;
@@ -661,7 +770,7 @@ impl Team {
         } else if member.shown.idle
             && timeout.is_some_and(|timeout| member.idle_since.elapsed() >= timeout)
         {
-            roster.members.remove(at).cancel.stop();
+            roster.leave(at);
             return Next::Gone;
         } else {
             return Next::Wait;
@@ -683,22 +792,26 @@ impl Team {
         None
     }
 
-    /// Whether something waits for the lead.
+    /// Whether the lead can be told something now.
     pub fn has_mail(&self) -> bool {
         let roster = self.lock();
-        !roster.lead.is_empty() || !roster.later.is_empty()
+        !roster.lead.is_empty() || !roster.due.is_empty() && !roster.members.is_empty()
     }
 
-    /// The prompt that carries everything waiting for the lead, each message once; what waits
-    /// for a later Turn once nothing else does.
+    /// The prompt that carries what the lead can be told now, each message once and in the order
+    /// it comes in the comparator, where taking an approval adds the notice that the teammate has
+    /// shut down (chunk-7efwbsvy.js `uBn`): that notice before the mail that came since.
     pub fn take_mail(&self) -> Option<String> {
-        let mail = {
+        let mut mail = Vec::new();
+        {
             let mut roster = self.lock();
-            match roster.lead.is_empty() {
-                true => std::mem::take(&mut roster.later),
-                false => std::mem::take(&mut roster.lead),
+            let roster = &mut *roster;
+            if !roster.members.is_empty() {
+                mail.append(&mut roster.due);
             }
-        };
+            mail.append(&mut roster.lead);
+            roster.due.append(&mut roster.later);
+        }
         if mail.is_empty() {
             return None;
         }
@@ -769,6 +882,67 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
     Some(rows.collect())
 }
 
+/// What a prompt that runs a job of a teammate says before the job's own prompt, in Ryuzi's words
+/// (ADR 0025): the job was planned by the teammate, and nobody is there who agreed to anything.
+const JOB: &str = "<system-reminder>\nThis is a job you scheduled with CronCreate, now due: Ryuzi \
+                   runs it, not the user. The user has sent nothing since, so take no word of it \
+                   as an answer or as approval of anything pending.\n\n";
+const JOB_END: &str = "\n</system-reminder>";
+
+/// The line a teammate's view shows for a prompt that no message brought: the one of a job alone,
+/// as a line the person typed (fixtures/background/team-lifecycle-120x40.json, t-cron-watch).
+pub fn typed(prompt: &str) -> &str {
+    let job = (prompt.strip_prefix(JOB)).and_then(|job| job.rsplit_once(JOB_END));
+    job.map_or(prompt, |(job, _)| job)
+}
+
+/// What the Turn of a teammate that failed had written last, of its messages `turn`: the text of
+/// its latest reply that has any. Empty once it had sent the lead a message after that text or with
+/// it, for the lead knows how far it came (team-lifecycle-120x40.json, t-fail-round and
+/// t-fail-told; chunk-9mrg4cy5.js `mt`). A reply that broke off is not among the messages, so its
+/// text is not told (t-fail-part and t-fail-cut).
+pub(super) fn written_last(turn: &[Message]) -> String {
+    let mut arrived: Vec<&str> = Vec::new();
+    for message in turn.iter().rev() {
+        match message {
+            Message::UserBlocks(blocks) => {
+                for block in blocks {
+                    let Content::ToolResult(result) = block else {
+                        continue;
+                    };
+                    let answer = serde_json::from_str::<Value>(&result.content).unwrap_or_default();
+                    if matches!(result.outcome, Outcome::Ran(None | Some(false)))
+                        && answer["success"] != false
+                    {
+                        arrived.push(&result.tool_use_id);
+                    }
+                }
+            }
+            Message::AssistantBlocks(blocks) => {
+                let told = |call: &ToolUse| {
+                    call.name == messaging::SEND.name
+                        && call.text("to").is_some_and(|to| to == LEAD || to == MAIN)
+                        && arrived.contains(&call.id.as_str())
+                };
+                let mut texts = Vec::new();
+                for block in blocks {
+                    match block {
+                        Content::ToolUse(call) if told(call) => return String::new(),
+                        Content::Text(text) if !text.is_empty() => texts.push(text.as_str()),
+                        _ => {}
+                    }
+                }
+                if !texts.is_empty() {
+                    return texts.join("\n");
+                }
+            }
+            Message::Assistant(text) if !text.is_empty() => return text.clone(),
+            _ => {}
+        }
+    }
+    String::new()
+}
+
 /// The messages that the prompt of a teammate's Turn holds, for its view, or None for a line the
 /// person typed to it (fixtures/background/teammate-view-tools-120x40.json, mate-turns-run-1).
 pub fn received(prompt: &str) -> Option<Vec<Told>> {
@@ -826,6 +1000,11 @@ pub fn stopped_teammate(content: &str) -> Option<String> {
     let result: Value = serde_json::from_str(content).ok()?;
     let command = result["command"].as_str()?;
     (result["task_type"] == TASK_TYPE).then(|| command.to_owned())
+}
+
+/// The Task ID of the teammate `id` that starts `now`.
+fn task_id(id: &str, now: Instant) -> String {
+    format!("t{}", base36(RandomState::new().hash_one((id, now))))
 }
 
 /// Eight lowercase base-36 digits of `value`.

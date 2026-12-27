@@ -17,6 +17,7 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 use std::sync::{mpsc, Arc, Mutex};
 
+mod lifecycle;
 mod shutdown;
 
 /// A team with one teammate `alpha`, in its first Turn, and the handle that stops it.
@@ -30,6 +31,7 @@ fn team() -> (Team, Cancel) {
         description: "Worker Alpha".into(),
         prompt: "report ready.".into(),
         call: "toolu_a".into(),
+        run: Default::default(),
     };
     team.join(joining, cancel.clone());
     (team, cancel)
@@ -149,7 +151,11 @@ fn an_idle_teammate_leaves_when_its_idle_time_is_over() {
 #[test]
 fn a_failed_turn_is_told_as_failed_and_the_teammate_stays() {
     let (team, _) = team();
-    team.turn_ended(ID, Err("the request was refused"));
+    let failed = Failed {
+        reason: "the request was refused",
+        wrote: "",
+    };
+    team.turn_ended(ID, Err(failed));
     assert!(team.members()[0].idle);
     let mail = team.take_mail().unwrap();
     let told = notices(&mail);
@@ -446,9 +452,10 @@ fn offered(request: &Request) -> Vec<&'static str> {
 
 /// team-in-process-120x40.json, t-stop: the lead loaded SendMessage and TaskStop before it
 /// started its teammate, whose first request (5) offers SendMessage alone of the two. What that
-/// request announces as deferred is TaskStop alone. The facts of its Agent tool: a teammate's
-/// sub-agent runs within the call, and neither `name` nor run_in_background can be used
-/// (chunk-apeq4vjx.js, the note "only synchronous subagents").
+/// request announces as deferred is TaskStop, and the Cron tools, which a background sub-agent
+/// does not have (t-fail2, request 5): ScheduleWakeup is not among them. The facts of its Agent
+/// tool: a teammate's sub-agent runs within the call, and neither `name` nor run_in_background can
+/// be used (chunk-apeq4vjx.js, the note "only synchronous subagents").
 #[test]
 fn a_teammate_is_told_what_its_own_tools_do() {
     let request = first_request(Vec::new(), SPAWN);
@@ -459,9 +466,11 @@ fn a_teammate_is_told_what_its_own_tools_do() {
     let announced: Vec<&str> = environment.lines().collect();
     assert!(announced.contains(&"TaskStop"), "{environment}");
     assert!(!announced.contains(&"SendMessage"), "{environment}");
-    // A teammate is offered no Cron tool, as a background sub-agent is (ledger R62).
-    assert!(!announced.contains(&"CronCreate"), "{environment}");
-    assert!(!tools.contains(&"CronCreate"), "{tools:?}");
+    for name in ["CronCreate", "CronDelete", "CronList"] {
+        assert!(announced.contains(&name), "{name}: {environment}");
+        assert!(!tools.contains(&name), "{name}: {tools:?}");
+    }
+    assert!(!announced.contains(&"ScheduleWakeup"), "{environment}");
     let agent = request.tools.iter().find(|tool| tool.name == "Agent");
     let description = agent.unwrap().description;
     for fact in ["waits for its sub-agent", "name", "run_in_background"] {
@@ -558,7 +567,11 @@ fn a_failed_turn_keeps_its_rounds_and_is_told_as_failed() {
 fn a_failure_is_told_as_one_while_mail_waits() {
     let (team, _) = team();
     team.send(Sender::Lead, "alpha", None, "GO_ON");
-    team.turn_ended(ID, Err("the request was refused"));
+    let failed = Failed {
+        reason: "the request was refused",
+        wrote: "",
+    };
+    team.turn_ended(ID, Err(failed));
     assert!(!team.members()[0].idle);
     let mail = team.take_mail().unwrap();
     assert_eq!(notices(&mail)[0]["idleReason"], "failed");
@@ -758,29 +771,6 @@ fn a_send_to_a_teammate_draws_no_row() {
     assert_eq!(messaging::shown(&sent), None);
 }
 
-/// A teammate goes on by its mail: unlike a sub-agent's, its stopped run is not kept for a
-/// message to resume it.
-#[test]
-fn a_stopped_teammate_leaves_no_run_to_resume() {
-    let (mut main, mut own) = (Memory::default(), Memory::default());
-    let mut actions = lead(&mut main, Vec::new(), true);
-    launch(&mut actions, SPAWN, Vec::new());
-    let team = actions.agents.team.clone();
-    let (mut worker, task, cancel) = actions.next_teammate(|| &mut own).expect("a teammate");
-    worker.run_agent(
-        &cancel,
-        &mut |_, _, _| {
-            team.stop("alpha");
-            Ok(says("ALPHA-ONE"))
-        },
-        &mut |_, _| Ok(()),
-        &mut |_, _| Answer::Unanswerable,
-        &mut |_, _, _| None,
-    );
-    let inbox = task.launched.expect("an agent").inbox;
-    assert!(inbox.take_kept(Duration::ZERO).is_none());
-}
-
 /// Neither a teammate nor what it launches gets the progress summaries the lead's sub-agents have
 /// (chunk-g998fret.js, `je`).
 #[test]
@@ -941,29 +931,30 @@ fn an_exact_name_goes_before_one_in_another_spelling() {
     assert_eq!(machine.sent(), Vec::<String>::new());
 }
 
-/// A teammate that left is still this conversation's own: no send by its name, its ID, a ref or
-/// the start of its name goes to a Session.
+/// A teammate that left is still this conversation's own: a send by its name, in another letter
+/// case too, or by its ID resumes it (team-lifecycle-120x40.json, t-x-idle), and none by those, a
+/// ref or the start of its name goes to a Session.
 #[test]
 fn a_send_to_a_teammate_that_left_reaches_no_session() {
-    let mut memory = Memory::default();
-    let (mut actions, machine) = lead_beside(&mut memory, &["alpha"]);
+    let (mut main, mut runs): (Memory, [Memory; 4]) = Default::default();
+    let (mut actions, machine) = lead_beside(&mut main, &["alpha"]);
     launch(&mut actions, SPAWN, Vec::new());
     let team = actions.agents.team.clone();
     let id = team.members()[0].id.clone();
-    team.stop("alpha");
+    let mut runs = runs.iter_mut();
+    let mut stopped = |actions: &mut Actions<_>| {
+        work(actions, runs.next().unwrap(), |_| {
+            team.stop("alpha");
+            Err(TurnError::Interrupted)
+        });
+    };
+    stopped(&mut actions);
     for to in ["alpha", "Alpha", id.as_str()] {
         let answer = send_to(&mut actions, to, false);
         assert_eq!(machine.sent(), Vec::<String>::new(), "{to}: {answer}");
-        assert_eq!(answer["success"], false, "{to}: {answer}");
-        let message = answer["message"].as_str().unwrap();
-        let first = format!("No agent named '{to}' is reachable.\n");
-        assert!(message.starts_with(&first), "{to}: {message}");
-        assert!(
-            message.contains("a teammate of this session"),
-            "{to}: {message}"
-        );
-        let row = messaging::shown(&answer.to_string()).unwrap();
-        assert!(row.starts_with("Not sent \u{2014} "), "{row}");
+        assert_eq!(answer["success"], true, "{to}: {answer}");
+        assert_eq!(answer["pin"]["id"], id.as_str(), "{to}: {answer}");
+        stopped(&mut actions);
     }
     let asking = send_to(&mut actions, "alpha", true);
     let message = asking["message"].as_str().unwrap();

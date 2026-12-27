@@ -1699,11 +1699,27 @@ impl Conversation {
         let preferences = self.preferences.clone();
         let root = self.places.as_ref().and_then(Places::root);
         let root = root.map(Path::to_owned);
-        // No journal holds a teammate's conversation, so nothing else is kept of it.
+        // No journal holds a teammate's conversation, so nothing else is kept of it. One that a
+        // message starts again goes on in the view it had (fixtures/background/
+        // team-lifecycle-120x40.json, t-resumed-view).
+        let kept: Mutex<HashMap<String, Arc<Mutex<Said>>>> = Mutex::default();
         let keep = move |task: &tools::Background, outgoing: &Outgoing| {
+            let mut kept = kept.lock().unwrap_or_else(|p| p.into_inner());
             let since = task.shell.started;
-            let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
-            let said = Arc::new(Mutex::new(said.of_a_teammate()));
+            let new = || {
+                let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
+                Arc::new(Mutex::new(said.of_a_teammate()))
+            };
+            let said = match kept.get(&task.task.id) {
+                Some(said) => {
+                    let mut earlier = said.lock().unwrap_or_else(|p| p.into_inner());
+                    let counted = earlier.counted();
+                    earlier.go_on_from(counted);
+                    earlier.goes_on(&[]);
+                    said.clone()
+                }
+                None => kept.entry(task.task.id.clone()).or_insert_with(new).clone(),
+            };
             let _ = send.send((task.task.id.clone(), said.clone()));
             let follows = subagent_view::follows(&said);
             let watched: Box<dyn Transcript> = Box::new(Watched { said, kept: None });

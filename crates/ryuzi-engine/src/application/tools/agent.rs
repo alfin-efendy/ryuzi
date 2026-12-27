@@ -657,7 +657,7 @@ pub struct Runner {
     pub(super) alone: Option<team::Alone>,
     /// The teammates the running Turn started that have no thread yet
     /// ([`Actions::next_teammate`]).
-    mates: VecDeque<Queued>,
+    pub(super) mates: VecDeque<Queued>,
     /// The agent ID each recipient of a message named when it was first sent to.
     pub(super) reached: HashMap<String, String>,
     pub(super) live: Option<SharedJudgement>,
@@ -840,6 +840,11 @@ impl Runner {
         self.lent.iter().any(Inbox::leaves_ends)
     }
 
+    /// The background agent these Actions were made for, or the outermost one above it.
+    pub(super) fn first_ancestor(&self) -> Option<&str> {
+        self.ancestors.first().map(|(id, _)| id.as_str())
+    }
+
     /// Whether the background sub-agent whose Turn these Actions run was stopped, itself or one
     /// above it.
     pub(super) fn is_stopped(&self) -> bool {
@@ -875,7 +880,7 @@ impl<E: Effects> Actions<E> {
         start: super::StartAgents<E>,
         with: Box<dyn Any + Send>,
     ) {
-        self.mate_starter = Some((start, with));
+        self.mate_starter = Some((start, Arc::new(Mutex::new(with))));
     }
 
     /// Whether teammates start at their calls ([`Actions::start_teammates_with`]): with agent
@@ -884,10 +889,10 @@ impl<E: Effects> Actions<E> {
         self.agents.teaming && self.mate_starter.is_some()
     }
 
-    fn start_teammates(&mut self) {
-        if let Some((start, mut with)) = self.mate_starter.take() {
-            start(self, &mut *with);
-            self.mate_starter = Some((start, with));
+    pub(super) fn start_teammates(&mut self) {
+        if let Some((start, with)) = self.mate_starter.clone() {
+            let mut with = with.lock().unwrap_or_else(PoisonError::into_inner);
+            start(self, &mut **with);
         }
     }
 
@@ -1039,6 +1044,8 @@ impl<E: Effects> Actions<E> {
             worker.agents.worktree_root = child.folder.clone().map(Arc::new);
             worker.agents.live = Some(self.session_judgement());
         }
+        // Its message starts a teammate again too (team-lifecycle-120x40.json, t-peer).
+        worker.mate_starter.clone_from(&self.mate_starter);
         worker.session.clone_from(&self.session);
         worker.timeouts = self.timeouts;
         worker.expand_skill = self.expand_skill;
@@ -2841,7 +2848,11 @@ fn prepare<E: Effects>(
     }
     // A teammate's list is written now; a sub-agent's once its call settled where it runs
     // ([`announce`]).
-    let announcement = teammate.then(|| teammate_tools(&mut child));
+    let announcement = teammate.then(|| {
+        // [`spawn`] gives it the name it goes by.
+        child.teammate = call.text("name").map(str::to_owned);
+        teammate_tools(&mut child)
+    });
     if !child.offered(shell).iter().any(|tool| tool.name == "Bash") {
         let attribution = attribution_reminder();
         context
@@ -3702,7 +3713,7 @@ fn drive<E: Effects>(
     };
     let team = actions.agents.team.clone();
     // The conversation as last sent: what a run without a last reply is kept as, and the history
-    // a teammate's failed Turn leaves.
+    // a teammate's failed Turn leaves. A teammate starts each Turn with none.
     let mut sent = Vec::new();
     let watching = actions.agents.watching.is_some();
     // A workflow agent whose call gave a schema ends once a call of StructuredOutput is accepted
@@ -3865,16 +3876,24 @@ fn drive<E: Effects>(
         // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
         // Turn alone, whose calls and results stay (chunk-azkw7jhh.js, `dt`).
         if child.mate.is_some() {
+            let wrote = match &result {
+                Err(_) => team::written_last(sent.get(messages.len()..).unwrap_or_default()),
+                Ok(_) => String::new(),
+            };
             let outcome = match &result {
                 Ok(turn) if !cancel.is_cancelled() => Ok(turn.reply.text.as_str()),
-                Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => Err(reason.as_str()),
+                Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
+                    let wrote = &wrote;
+                    Err(team::Failed { reason, wrote })
+                }
                 _ => break result,
             };
             team.turn_ended(&child.turn.id, outcome);
+            let sent = std::mem::take(&mut sent);
             match result {
                 Ok(turn) => messages.extend(turn.messages),
                 Err(_) if sent.is_empty() => {}
-                Err(_) => messages = std::mem::take(&mut sent),
+                Err(_) => messages = sent,
             }
             let Some(prompt) = team.wait(&child.turn.id, cancel) else {
                 break Err(TurnError::Interrupted);
@@ -3975,7 +3994,8 @@ fn drive<E: Effects>(
     actions.judgement = parent;
     let own_reads = std::mem::replace(&mut actions.read, reads);
     actions.plan_profile = profile;
-    if child.resumable {
+    // A teammate that left the team goes on from it too (team-in-process-120x40.json, t-stop).
+    if child.resumable || child.mate.is_some() {
         let history = match &result {
             Ok(turn) => [&messages[..], &turn.messages[..]].concat(),
             Err(_) if sent.is_empty() => messages,
@@ -4030,7 +4050,7 @@ fn spawn<E: Effects>(
     judged(&child.judgement).teammate = Some(name.clone());
     let cancel = Cancel::default();
     child.mate = Some(cancel.clone());
-    // It goes on by its mail, so no run of its is kept for a message to resume.
+    // It goes on by its mail and, once it left the team, by [`Actions::rejoining`].
     child.resumable = false;
     let description = call.text("description").unwrap_or_default().to_owned();
     let joining = team::Joining {
@@ -4040,6 +4060,7 @@ fn spawn<E: Effects>(
         description: description.clone(),
         prompt: child.prompt.clone(),
         call: call.id.clone(),
+        run: child.inbox.clone(),
     };
     // Before it runs, since it may send a message at once.
     actions.agents.known.add(Listed::joined(&id, &name));
