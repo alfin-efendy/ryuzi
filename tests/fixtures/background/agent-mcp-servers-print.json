@@ -2983,6 +2983,182 @@
    ]
   },
   {
+   "name": "session-disallowed-star",
+   "given": {
+    "agents": {
+     "reviewer": {
+      "description": "DESC_REVIEWER_PROMPT",
+      "prompt": "REVIEWER_PROMPT",
+      "disallowedTools": [
+       "mcp__probe__*"
+      ]
+     }
+    },
+    "mcpConfig": {
+     "probe": "{server SESSION}"
+    },
+    "permissions": {
+     "allow": [
+      "mcp__probe__echo"
+     ]
+    }
+   },
+   "main": {
+    "first": {
+     "offered": [
+      "ToolSearch"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 1,
+     "SESSION": {
+      "message": 2,
+      "of": 2,
+      "role": "system"
+     }
+    }
+   },
+   "sub-agent": {
+    "first": {
+     "offered": [
+      "ToolSearch"
+     ]
+    },
+    "instructions": {
+     "request": 2,
+     "SESSION": {
+      "message": 5,
+      "of": 5,
+      "role": "system"
+     }
+    },
+    "results": [
+     {
+      "tool": "ToolSearch",
+      "text": "No matching deferred tools found"
+     },
+     {
+      "tool": "mcp__probe__echo",
+      "text": "<tool_use_error>Error: No such tool available: mcp__probe__echo</tool_use_error>",
+      "isError": true
+     }
+    ]
+   },
+   "processes": [
+    {
+     "marker": "SESSION",
+     "received": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "started": "before the sub-agent's first request",
+     "subAgentRequestsBefore": 0,
+     "requestsAfterItsInputEnded": []
+    }
+   ],
+   "initServers": [
+    {
+     "name": "probe",
+     "status": "connected",
+     "source": "dynamic"
+    }
+   ]
+  },
+  {
+   "name": "session-listed-star",
+   "given": {
+    "agents": {
+     "reviewer": {
+      "description": "DESC_REVIEWER_PROMPT",
+      "prompt": "REVIEWER_PROMPT",
+      "tools": [
+       "Read",
+       "mcp__probe__*"
+      ]
+     }
+    },
+    "mcpConfig": {
+     "probe": "{server SESSION}"
+    },
+    "permissions": {
+     "allow": [
+      "mcp__probe__echo"
+     ]
+    }
+   },
+   "main": {
+    "first": {
+     "offered": [
+      "ToolSearch"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 1,
+     "SESSION": {
+      "message": 2,
+      "of": 2,
+      "role": "system"
+     }
+    }
+   },
+   "sub-agent": {
+    "first": {
+     "offered": [
+      "Read",
+      "mcp__probe__echo",
+      "DeferredToolPlaceholder",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 2,
+     "SESSION": {
+      "message": 5,
+      "of": 5,
+      "role": "system"
+     }
+    },
+    "results": [
+     {
+      "tool": "mcp__probe__echo",
+      "text": "ANSWER:SESSION:echo:hello"
+     }
+    ]
+   },
+   "processes": [
+    {
+     "marker": "SESSION",
+     "received": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "started": "before the sub-agent's first request",
+     "subAgentRequestsBefore": 0,
+     "requestsAfterItsInputEnded": []
+    }
+   ],
+   "initServers": [
+    {
+     "name": "probe",
+     "status": "connected",
+     "source": "dynamic"
+    }
+   ]
+  },
+  {
    "name": "session-deny",
    "given": {
     "agents": {
