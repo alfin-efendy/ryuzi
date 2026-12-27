@@ -294,10 +294,14 @@ fn f_shows_the_running_agents() {
     assert_eq!(replay.key(R), again);
 }
 
-/// wp-filter: the second f shows the agents that wait for a place.
+/// wp-filter: the second f shows the agents that wait for a slot. Their footer offers neither r
+/// nor x, which do nothing on them (chunk-s7w16ns0.js `tNs`; not recorded).
 #[test]
 fn f_shows_the_queued_agents() {
-    filtered(2).shows("f-2");
+    let mut replay = filtered(2);
+    replay.shows("f-2");
+    replay.stays(R, "f-2");
+    replay.stays(X, "f-2");
 }
 
 /// wp-filter: the third f shows the agents that failed.
