@@ -700,6 +700,37 @@ fn a_background_sub_agent_refused_twice_is_told_as_failed() {
     assert_eq!(run.requests.len(), 5);
 }
 
+/// A background sub-agent whose reply after a tool round stops at the output limit with thinking
+/// alone is told so once, and when its next one stops there too it is told as failed at the limit,
+/// not as finished with nothing to say (dogfood finding 2026-12-27).
+#[test]
+fn a_background_sub_agent_cut_at_the_output_limit_is_told_as_failed() {
+    let fixture = common::fixture("print/unfinished-reply.json");
+    let cut = ["msg_cut1: thinking, refusal", "msg_cut2: thinking, refusal"].map(|script| {
+        let script = fixture["scripts"][script].str();
+        script.replace("\"refusal\"", "\"max_tokens\"")
+    });
+    let read = r#"{"file_path":"none.txt"}"#;
+    let read = common::mock::tool_use_script("msg_read", "toolu_read", "Read", read);
+    let child = [read, cut[0].clone(), cut[1].clone()];
+    let run = launched(ARGS, &Setup::default(), unset(), &child);
+    let last = run.requests.len() - 1;
+    let told: Vec<usize> = (0..=last)
+        .filter(|n| {
+            body(&run, *n)
+                .to_string()
+                .contains("Output token limit hit.")
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "requests that follow the cut reply up");
+    let prompt = last_prompt(&run, last);
+    assert!(prompt.contains("<status>failed</status>"), "{prompt}");
+    let reason = failure_reason(&run, last);
+    assert!(reason.contains("stopped at the output limit"), "{reason}");
+    assert!(reason.contains(" output tokens"), "{reason}");
+    assert_eq!(run.requests.len(), 6);
+}
+
 /// A mock started with `options` whose queue is a launch's: the Agent call without the
 /// run_in_background member, the main conversation's MAIN_DONE, the sub-agent's SUB_ALPHA done
 /// and, for the notification, NOTIFIED.

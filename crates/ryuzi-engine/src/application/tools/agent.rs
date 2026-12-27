@@ -3213,7 +3213,17 @@ fn drive<E: Effects>(
         // does, not as one with nothing to say.
         let result = result.and_then(|turn| {
             let Some(why) = turn.unfinished else {
-                return Ok(turn);
+                // Nor does one cut at the output limit with nothing to show, after its follow-up
+                // too (ADR 0039). One that owes a structured output is reminded of it below.
+                let stopped = turn.stopped || cancel.is_cancelled();
+                if stopped || structured.is_some() || !turn.reply.cut_blank() {
+                    return Ok(turn);
+                }
+                terminated = Some("");
+                let told = (!turn.reply.usage.missing_output)
+                    .then(|| turn.reply.usage.context().output_tokens);
+                let reason = failure::cut_blank(told);
+                return Err(TurnError::Failed(format!("{TERMINATED}{reason}")));
             };
             terminated = Some(match why {
                 Unfinished::Refused => LEFT_TO_USER,

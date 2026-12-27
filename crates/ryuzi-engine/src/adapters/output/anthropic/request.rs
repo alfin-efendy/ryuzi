@@ -195,7 +195,10 @@ pub(super) fn wire_messages(
     context: &Context,
     follow_up: Option<&str>,
 ) -> Vec<Value> {
-    let last = messages.len().saturating_sub(1);
+    // What a follow-up's text joins: the last message, before any system message after it.
+    let last = messages
+        .iter()
+        .rposition(|message| !matches!(message, Message::System(_)));
     let typed =
         |message: &Message| matches!(message, Message::User(_) | Message::ExpandedPrompt { .. });
     // The reminders open the first prompt's message, or a command the user ran in shell mode
@@ -224,7 +227,7 @@ pub(super) fn wire_messages(
             Message::Summary(text) => vec![("user", Wire::Text(text.clone()))],
             Message::User(prompt) => {
                 let mut blocks = reminders();
-                let content = match follow_up.filter(|_| at == last) {
+                let content = match follow_up.filter(|_| Some(at) == last) {
                     Some(follow_up) => {
                         blocks.push(text(&format!("{prompt}\n")));
                         blocks.push(text(&reminder(follow_up)));
@@ -244,7 +247,7 @@ pub(super) fn wire_messages(
                 if !body.is_empty() {
                     blocks.push(text(body));
                 }
-                if let Some(follow_up) = follow_up.filter(|_| at == last) {
+                if let Some(follow_up) = follow_up.filter(|_| Some(at) == last) {
                     blocks.push(text(&reminder(follow_up)));
                 }
                 vec![("user", Wire::Blocks(blocks))]
@@ -262,6 +265,9 @@ pub(super) fn wire_messages(
                     false => Vec::new(),
                 };
                 blocks.extend(content.iter().map(block));
+                if let Some(follow_up) = follow_up.filter(|_| Some(at) == last) {
+                    blocks.push(text(&reminder(follow_up)));
+                }
                 vec![("user", Wire::Blocks(blocks))]
             }
             // A system message keeps its place in the history, as the comparator sends the
@@ -882,6 +888,32 @@ mod tests {
                 }
             ])
         );
+    }
+
+    /// A follow-up after a tool round says why it was sent too: its text joins the message of the
+    /// results, before a system message that follows them. Without it the same request went out
+    /// again, and the Model thought up to the output limit once more. The recordings have no
+    /// follow-up after tool use.
+    #[test]
+    fn a_follow_up_after_tool_results_joins_their_message() {
+        use crate::domain::action::ToolResult;
+        let results = Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+            "t1", "Done.", None,
+        ))]);
+        let update = Message::System("Now.".into());
+        for messages in [vec![results.clone()], vec![results, update]] {
+            let messages = [vec![Message::User("One.".into())], messages].concat();
+            let body = request_body(&outbound("m", &messages), Some("Nudge."), Streaming::On);
+            let body: Value = serde_json::from_str(&body).unwrap();
+            let mut sent = body["messages"].as_array().unwrap().iter();
+            let blocks = sent.find_map(|message| {
+                let blocks = message["content"].as_array()?;
+                (blocks.iter().any(|block| block["type"] == "tool_result")).then_some(blocks)
+            });
+            let told = blocks.unwrap().last().unwrap();
+            let text = "<system-reminder>\nNudge.\n</system-reminder>";
+            assert_eq!(told["text"], text);
+        }
     }
 
     /// The context goes where the comparator puts it (fixtures/context/*-print.json, ADR 0044):

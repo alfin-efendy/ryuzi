@@ -551,6 +551,46 @@ fn a_type_that_names_a_model_and_an_effort_runs_on_them() {
     run.assert_records("typed-model");
 }
 
+/// An agent on a family's newest Model asks for that Model's whole output limit. One whose reply
+/// after a tool round stops at the limit with nothing to show is told so once; when the next one
+/// does too, the call gives null and counts as an error, as one whose request failed, and not as
+/// an agent done with an empty result (dogfood finding 2026-12-27).
+#[test]
+fn an_agent_cut_at_the_output_limit_failed() {
+    let cut = || ends("cut", Some("toolu_cut"), "CUT").replace("end_turn", "max_tokens");
+    let agents = vec![
+        calls(
+            "cut",
+            None,
+            "toolu_cut",
+            "Read",
+            &json!({"file_path": "none.txt"}),
+        ),
+        cut().replace("CUT", " "),
+        cut().replace("CUT", " "),
+        says("after", "ok"),
+    ];
+    let named = [("cut", "{ model: 'sonnet' }"), ("after", "{}")];
+    let run = Scenario::unmeasured(&named, &[], agents).run();
+    let requests: Vec<&Value> = (run.agents().into_iter())
+        .filter(|body| body["messages"][0].to_string().contains("Task cut:"))
+        .collect();
+    assert_eq!(requests.len(), 3);
+    for (at, body) in requests.iter().enumerate() {
+        assert_eq!(body["model"], "claude-sonnet-5-6");
+        assert_eq!(body["max_tokens"], 128_000);
+        let told = body.to_string().contains("Output token limit hit.");
+        assert_eq!(told, at == 2, "request {at}");
+    }
+    assert_eq!(run.returned(), json!({"cut": null, "after": "ok"}));
+    let usage = run.usage();
+    assert!(
+        usage.contains("<agents_done>1</agents_done><agents_error>1<"),
+        "{usage}"
+    );
+    assert!(usage.contains("<agents_empty_result>0<"), "{usage}");
+}
+
 /// A name no active type has exactly is refused with the types there are, and starts no agent:
 /// an unknown name, a wrongly cased one, the default type's own, `fork`, an empty one, a number
 /// and a padded one. Each refusal counts as an agent that failed.

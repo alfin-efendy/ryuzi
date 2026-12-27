@@ -119,6 +119,16 @@ pub fn unfinished(why: Unfinished, model: &str) -> String {
     }
 }
 
+/// Why a sub-agent whose last reply stopped at the output limit, after `tokens` output tokens where
+/// the Provider told them, left nothing: Ryuzi's own words, as the comparator's name a variable that
+/// Ryuzi does not read (f05-turns-and-streaming/R8).
+pub fn cut_blank(tokens: Option<u64>) -> String {
+    let after = tokens.map_or_else(String::new, |tokens| {
+        format!(", after {tokens} output tokens,")
+    });
+    format!("The last reply stopped at the output limit{after} before it had any text.")
+}
+
 /// What the user is told as a Turn of `model` goes on from an unfinished reply: the comparator's
 /// notice for a refused one, and Ryuzi's own words for one without its call, which the
 /// comparator tells only the Model.

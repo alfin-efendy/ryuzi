@@ -220,6 +220,13 @@ impl Reply {
         }
     }
 
+    /// Whether it stopped at the output limit with nothing to show for it.
+    pub fn cut_blank(&self) -> bool {
+        self.stop_reason.as_deref() == Some("max_tokens")
+            && is_blank(&self.text)
+            && !self.complete_write_at_limit()
+    }
+
     /// Why the Turn cannot end with this reply, if it stopped before it was finished.
     pub fn unfinished(&self) -> Option<Unfinished> {
         let whole_call = |block: &Content| matches!(block, Content::ToolUse(_));
