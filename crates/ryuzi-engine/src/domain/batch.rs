@@ -1,7 +1,8 @@
 //! `/batch <instruction>`, a bundled prompt command only the user starts
-//! (fixtures/background/batch-command-print.json, batch-command-120x40.json; chunk-q28p4etq.js, `name:"batch"`, with
-//! `userInvocable` true and `disableModelInvocation` true). Its name, its argument and the facts
-//! of what it asks for are the comparator's; every sentence is Ryuzi's own (ADR 0025, ADR 0079).
+//! (fixtures/background/batch-command-print.json, batch-command-120x40.json; chunk-q28p4etq.js,
+//! `name:"batch"`, with `userInvocable` true and `disableModelInvocation` true). Its name, its
+//! argument and the facts of what it asks for are the comparator's; every sentence is Ryuzi's own
+//! (ADR 0025, ADR 0079).
 
 /// The command's name.
 pub const NAME: &str = "batch";
