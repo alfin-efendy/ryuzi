@@ -83,8 +83,27 @@ impl Conversation {
             kind: Kind::Agent,
             id: agent.task.id.clone(),
             about: agent.shell.description.clone(),
+            worktree: None,
         }));
         work
+    }
+
+    /// Ends the sub-agents among `work`, which end with the shell, and names the worktree that each
+    /// leaves: which are kept is known once their runs have ended (ADR 0096).
+    pub(super) fn end_agents(&mut self, work: &mut [Work]) {
+        for cancel in self.agents.cancels.values() {
+            cancel.stop();
+        }
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let agents: Vec<_> = (self.agents.active.iter())
+            .chain(&self.agents.untold)
+            .collect();
+        for work in work.iter_mut().filter(|work| work.kind == Kind::Agent) {
+            let ends = agents.iter().find(|agent| agent.task.id == work.id);
+            let own = ends.and_then(|agent| Some(&agent.launched.as_ref()?.choices.worktree));
+            let wait = deadline.saturating_duration_since(Instant::now());
+            work.worktree = own.and_then(|own| own.left(wait));
+        }
     }
 
     /// The work that runs in the background, with the workflow `runs`.
@@ -93,6 +112,7 @@ impl Conversation {
             kind,
             id: id.to_owned(),
             about: about.to_owned(),
+            worktree: None,
         };
         let posted = self.board.tasks();
         let posted = posted.iter().map(|task| {
@@ -931,6 +951,18 @@ impl Agents {
         }
     }
 
+    /// Whether the run of the agent `task`, which `x` stopped, has yet to leave its worktree at
+    /// `now`: for 10 seconds, as whatever else tells of a stop waits for that (ADR 0096).
+    pub(super) fn winds_down(&self, task: &tools::Background, now: Instant) -> bool {
+        let agent = task.launched.as_ref();
+        let ran = self.stopped_at(&task.task.id);
+        agent.is_some_and(|agent| agent.choices.worktree.in_use())
+            && ran.is_some_and(|ran| {
+                let stopped = task.shell.started + ran;
+                now.saturating_duration_since(stopped) < Duration::from_secs(10)
+            })
+    }
+
     /// Whether the run of an agent that was stopped has yet to end.
     pub(super) fn leaving(&self) -> bool {
         self.left.iter().any(|left| !left.worktree.settled())
@@ -975,6 +1007,7 @@ impl Agents {
         }
         // Its run had ended before the person's stop reached it.
         self.stopped.retain(|(row, _)| row.task.id != task.task.id);
+        self.left.retain(|left| left.task.task.id != task.task.id);
         if task
             .launched
             .as_ref()

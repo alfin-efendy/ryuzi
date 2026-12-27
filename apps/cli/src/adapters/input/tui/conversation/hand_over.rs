@@ -456,9 +456,10 @@ impl Conversation {
             }
         };
         // Nothing that runs here goes with the Session. The end of the Turn already stops some.
-        let (ended, untold) = (self.ending_work(), self.untold_work());
+        let (ended, mut untold) = (self.ending_work(), self.untold_work());
         self.turns.handed_over();
         let words = self.leave_work();
+        self.end_agents(&mut untold);
         self.leave_runs(&untold, &handoff.session);
         held(&self.carried(&handoff.asker, words, &untold));
         let ended: Vec<_> = ended.iter().map(background_exit::Work::of).collect();

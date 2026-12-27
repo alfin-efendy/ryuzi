@@ -112,6 +112,7 @@ impl Watch {
             },
             id: self.task.clone(),
             about: about.clone(),
+            worktree: None,
         }
     }
 

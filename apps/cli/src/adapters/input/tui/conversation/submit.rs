@@ -312,7 +312,12 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        for stopped in self.agents.untold.drain(..) {
+        // Whether one left its worktree is known once its run has ended.
+        let untold = std::mem::take(&mut self.agents.untold);
+        let ends = |task: &tools::Background| self.agents.winds_down(task, now);
+        let (ends, ended): (Vec<_>, Vec<_>) = untold.into_iter().partition(ends);
+        self.agents.untold = ends;
+        for stopped in ended {
             actions.tell_stop(stopped);
         }
         let batch = actions.notification_batch();

@@ -1120,9 +1120,10 @@ impl<E: Effects> Actions<E> {
 
     /// The person stopped the sub-agent `task`, which its client showed at once and tells of here
     /// once no Turn runs: the notification of the stop waits to be taken
-    /// (fixtures/background/subagent-row-ends-120x40.json, stopped-run-2 and stopped-busy-run-2).
-    /// A run that ended before the stop reached it is told of by its own end alone, which a Turn
-    /// may have carried already.
+    /// (fixtures/background/subagent-row-ends-120x40.json, stopped-run-2 and stopped-busy-run-2),
+    /// and names the worktree the sub-agent left, once its run has ended
+    /// ([`OwnWorktree::in_use`]; ADR 0096). A run that ended before the stop reached it is told of
+    /// by its own end alone, which a Turn may have carried already.
     pub fn tell_stop(&mut self, task: Background) {
         self.take_arrivals();
         let status = (task.launched.as_ref()).and_then(|launched| launched.inbox.status());
@@ -1131,6 +1132,10 @@ impl<E: Effects> Actions<E> {
         }
         self.agents.stop_by_person(&task.task.id);
         let summary = format!("Agent \"{}\" was stopped by user", task.shell.description);
+        let own = task.launched.as_ref().map(|agent| &agent.choices.worktree);
+        let left = own.and_then(|own| own.left(Duration::ZERO));
+        let after = std::iter::once(format!("<note>{NOTE_ENDED}</note>"));
+        let after: Vec<String> = after.chain(left.as_ref().map(worktree_element)).collect();
         let notice = bash::notice(
             NOTICE,
             &task.task.id,
@@ -1138,7 +1143,7 @@ impl<E: Effects> Actions<E> {
             &task.task.file,
             "killed",
             &monitor::escape(&summary),
-            &[format!("<note>{NOTE_ENDED}</note>")],
+            &after,
         );
         self.taken.push_back(Notification {
             told: Told::Ended,
@@ -1340,9 +1345,15 @@ impl OwnWorktree {
         self.held().settled
     }
 
+    /// Whether the run of a sub-agent that works there has yet to end.
+    pub fn in_use(&self) -> bool {
+        let made = self.held();
+        made.place.is_some() && !made.settled
+    }
+
     /// Its folder and its branch once the run of a sub-agent that was stopped has ended, which is
     /// waited for, at most `wait`.
-    pub(super) fn left(&self, wait: Duration) -> Option<(PathBuf, String)> {
+    pub fn left(&self, wait: Duration) -> Option<(PathBuf, String)> {
         let running = |made: &mut Made| made.place.is_some() && !made.settled;
         let made = self.0 .1.wait_timeout_while(self.held(), wait, running);
         let made = made.unwrap_or_else(PoisonError::into_inner).0;
@@ -2449,13 +2460,7 @@ fn notice(
 ) -> (String, String) {
     let note = if resumable { NOTE } else { NOTE_ENDED };
     let note = format!("<note>{note}</note>");
-    let worktree = kept.map(|(path, branch)| {
-        format!(
-            "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
-            monitor::escape(&path.display().to_string()),
-            monitor::escape(branch)
-        )
-    });
+    let worktree = kept.map(worktree_element);
     let (status, summary, after) = match end {
         Ok(report) => {
             let result = (!report.text.is_empty())
@@ -2485,6 +2490,16 @@ fn notice(
     let shown = monitor::escape(&summary);
     let notice = bash::notice(NOTICE, id, call, file, status, &shown, &after);
     (notice, summary)
+}
+
+/// The element that names the worktree kept for a sub-agent, its folder and its branch, in what
+/// tells of its end.
+pub(super) fn worktree_element((path, branch): &(PathBuf, String)) -> String {
+    format!(
+        "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
+        monitor::escape(&path.display().to_string()),
+        monitor::escape(branch)
+    )
 }
 
 /// The `notice` of a sub-agent's end ([`notice`]) once the sub-agent goes on at once with a

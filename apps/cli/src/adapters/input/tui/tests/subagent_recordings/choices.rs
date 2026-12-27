@@ -1,9 +1,11 @@
 //! What the shell's background agents run on (F12 R12) and the agent files a prompt takes up (F12
 //! R13), with the Anthropic adapter against a loopback server where the request itself is told.
 
+use super::super::super::conversation::Held;
 use super::*;
 use crate::adapters::output::anthropic::Anthropic;
 use crate::domain::agent::{Agent, Definition, Source, Tools};
+use crate::domain::background::{Carried, Launch};
 use crate::domain::context::Context;
 use serde_json::json;
 use std::cell::RefCell;
@@ -487,4 +489,91 @@ fn a_resumed_agents_metadata_names_what_it_went_on_with() {
     assert_eq!(row, ["first::small-haiku", "high"]);
     let told = [&meta["model"], &meta["effort"]];
     assert_eq!(told, ["first::small-haiku", "high"], "{meta}");
+}
+
+/// What tells the Model that an agent did not finish names the worktree the agent left: the Turn
+/// that tells of the person's `x`, and what a background Session that takes the conversation over
+/// is told of an agent that ended with the shell (ADR 0096). `/tasks` lists the stopped one with
+/// what it ran on, also once its row went.
+#[test]
+fn what_tells_of_a_stop_names_the_worktree_the_agent_left() {
+    static LEFT: Mutex<Option<Carried>> = Mutex::new(None);
+    fn takes(_: &Path, _: &Launch) -> Result<Held, String> {
+        Ok(Box::new(|carried: &Carried| {
+            *LEFT.lock().unwrap() = Some(carried.clone());
+        }))
+    }
+    for handed_over in [false, true] {
+        let call = json!({"description": "Apart", "prompt": "Work apart.",
+            "isolation": "worktree"});
+        let launch = queued(&json!({"id": "toolu_apart", "name": "Agent", "input": call}));
+        let turns = vec![launch, Vec::new(), text("LAUNCHED"), text("HEARD")];
+        let mut provider = anthropic().turns(turns);
+        let _agent = provider.hold_prompt("Work apart.");
+        let provider = provider.shared();
+        let files = Files::default();
+        put_file(&files, Path::new(r"D:\p\ws\.git"), b"");
+        let held = files.clone();
+        let effects = move || -> Box<dyn Effects + Send> {
+            Box::new(Offline {
+                ran: Arc::default(),
+                files: held.clone(),
+                gate: None,
+                making: Some(Box::new(|| {})),
+            })
+        };
+        let mut actions = Actions::new(Policy::default(), read_places(), effects())
+            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        let conversation = (talk(chat(std::slice::from_ref(&provider))).0)
+            .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, conversation);
+        shell.login_recording("anthropic");
+        shell.conversation.background_agents(effects);
+        shell.conversation.service = takes;
+        shell.enter(MAIN);
+        shell.wait(|s| !s.conversation.busy() && provider.requests().len() == 3);
+        let id = shell.conversation.agent_tasks()[0].id.clone();
+        let folder = format!(r"D:\p\ws\.ryuzi\worktrees\agent-{id}");
+        // The agent wrote there, so it stays.
+        put_file(&files, Path::new(&folder), b"");
+        let told = match handed_over {
+            false => {
+                for key in [Key::Down, Key::Down, Key::Char('x')] {
+                    shell.key(key);
+                }
+                shell.wait(|s| !s.conversation.busy() && provider.requests().len() == 4);
+                for key in [Key::Down, Key::Down, Key::Char('x')] {
+                    shell.key(key);
+                }
+                assert!(shell.conversation.agent_tasks().is_empty());
+                shell.conversation.show_tasks(Instant::now());
+                let rows = shell.screen();
+                let row = rows.iter().find(|row| row.contains("Apart   stopped · "));
+                assert!(
+                    row.is_some_and(|row| row.ends_with("anthropic-default")),
+                    "{rows:#?}"
+                );
+                format!("{:?}", provider.requests()[3].messages.last())
+            }
+            true => {
+                let start = Instant::now();
+                shell.leave_for_agents(start);
+                shell.leave_for_agents(start + Duration::from_secs(1));
+                let until = Instant::now() + Duration::from_secs(10);
+                while shell.departed(Instant::now()).is_none() {
+                    assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
+                    thread::sleep(Duration::from_millis(2));
+                }
+                format!("{:?}", LEFT.lock().unwrap().take().unwrap().ended)
+            }
+        };
+        // Debug writes each backslash twice.
+        let left = format!(
+            "<worktreePath>{}</worktreePath>",
+            folder.replace('\\', r"\\")
+        );
+        assert!(told.contains(&left), "{handed_over}: {told}");
+    }
 }
