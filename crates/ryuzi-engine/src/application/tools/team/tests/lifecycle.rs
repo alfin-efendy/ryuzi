@@ -305,6 +305,57 @@ fn a_message_reaches_the_teammate_that_has_the_name_now() {
     assert_eq!(team.members().len(), 1);
 }
 
+/// A message to its agent ID, or to its name in another letter case or spacing, starts a stopped
+/// teammate again too (chunk-xs97k5af.js `me`; read from source, unmeasured).
+#[test]
+fn a_stopped_teammate_is_found_by_its_agent_id_and_in_any_spelling() {
+    for spelling in [None, Some("Alpha"), Some(" ALPHA ")] {
+        let (mut main, mut own) = Default::default();
+        let mut actions = lead(&mut main, Vec::new(), true);
+        launch(&mut actions, SPAWN, Vec::new());
+        let team = actions.agents.team.clone();
+        let id = team.members().remove(0).id;
+        work_and_stop(&mut actions, &mut own, vec![says("ALPHA-ONE")]);
+        let to = spelling.unwrap_or(&id);
+        let answer = send_to(&mut actions, to, false);
+        assert_eq!(answer["message"], resumed(2), "{to}: {answer}");
+        assert_eq!(team.members().remove(0).id, id, "{to}");
+    }
+}
+
+/// The Session is left while a message waits for the run of the stopped teammate to end: nobody
+/// could stop what the message started then, so it starts nothing, and its sender is told.
+#[test]
+fn a_teammate_is_not_resumed_into_a_session_that_is_left_meanwhile() {
+    let (mut main, mut own) = Default::default();
+    let mut actions = lead(&mut main, Vec::new(), true);
+    launch(&mut actions, SPAWN, Vec::new());
+    work_and_stop(&mut actions, &mut own, vec![says("ALPHA-ONE")]);
+    let team = actions.agents.team.clone();
+    // It was stopped, and a tool still holds the end of its run.
+    let run = team.left("alpha").expect("alpha left").1;
+    let kept = run.take_kept(Duration::ZERO).expect("its run");
+    run.reopen(Instant::now());
+    let answer = thread::scope(|scope| {
+        scope.spawn(|| {
+            let since = Instant::now();
+            // A send holds this from before it looks for alpha until its answer is ready.
+            while team.1.try_lock().is_ok() && since.elapsed() < LIMIT {
+                thread::yield_now();
+            }
+            // Time to find alpha and wait for it. A slower send finds nobody, which ends the same.
+            thread::sleep(STEP);
+            team.stop_all();
+            run.keep(kept);
+            run.close();
+        });
+        send_to(&mut actions, "alpha", false)
+    });
+    assert_eq!(answer["success"], false, "{answer}");
+    assert!(actions.agents.mates.is_empty(), "nothing is to start");
+    assert!(team.is_empty());
+}
+
 /// A team of another Session resumes nobody of this one: /clear ends the roster with those that
 /// left it.
 #[test]

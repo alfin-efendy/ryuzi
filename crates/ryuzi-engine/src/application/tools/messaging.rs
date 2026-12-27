@@ -1244,20 +1244,23 @@ impl<E: Effects> Actions<E> {
         let teammate = self.judged().teammate.clone();
         let from = self.team_sender(teammate.as_deref());
         let prompt = team::Team::starting_prompt(from, &mate.description, text);
+        let refused = |why: &str| {
+            let refused = format!("Failed to resume teammate \"{name}\": {why}.");
+            Some(local::failed(&refused))
+        };
         let ready = match self.starts_nobody() {
             Some(why) => Err(why),
             None => self.rejoining(&mate.id, &run, prompt, &call.id),
         };
         let (queued, cancel, prior) = match ready {
             Ok(ready) => ready,
-            Err(why) => {
-                let refused = format!("Failed to resume teammate \"{name}\": {why}.");
-                return Some(local::failed(&refused));
-            }
+            Err(why) => return refused(why),
         };
         // Back on the roster before it runs, since it may send a message at once.
         let from = self.team_sender(teammate.as_deref());
-        team.rejoin(&mate.id, from, (call.text("summary"), text), cancel);
+        if !team.rejoin(&mate.id, from, (call.text("summary"), text), cancel) {
+            return refused("its session was left meanwhile");
+        }
         self.agents.mates.push_back(queued);
         self.start_teammates();
         let history = match prior {

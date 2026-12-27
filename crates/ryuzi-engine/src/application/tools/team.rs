@@ -506,17 +506,18 @@ impl Team {
     /// Puts the teammate `id`, which left, back on the roster for the Turn that a message of `from`
     /// starts, under the name, agent ID and colour it had; `cancel` stops it. The notice of the
     /// sender's Turn tells the message, by its `summary` or its `text`, as it tells another
-    /// (team-lifecycle-120x40.json, t-x-idle and t-peer).
+    /// (team-lifecycle-120x40.json, t-x-idle and t-peer). False when the Session was left
+    /// meanwhile: nothing would stop it then, so it must not run.
     pub(super) fn rejoin(
         &self,
         id: &str,
         from: Sender<'_>,
         (summary, text): (Option<&str>, &str),
         cancel: Cancel,
-    ) {
+    ) -> bool {
         let mut roster = self.lock();
         let Some(at) = roster.left.iter().rposition(|(mate, _)| mate.id == id) else {
-            return;
+            return false;
         };
         let (shown, run) = roster.left.remove(at);
         // Its view then names it by its description (t-resumed-view).
@@ -540,6 +541,7 @@ impl Team {
             idle_since: now,
             cancel,
         });
+        true
     }
 
     /// The first prompt of a teammate: its task, as a message from the lead.
