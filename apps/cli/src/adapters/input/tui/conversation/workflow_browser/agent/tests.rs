@@ -36,12 +36,16 @@ fn text(text: &str) -> Content {
     Content::Text(text.into())
 }
 
-fn call(id: &str, command: &str) -> Content {
+fn used(id: &str, tool: &str, input: serde_json::Value) -> Content {
     Content::ToolUse(ToolUse {
         id: id.into(),
-        name: "Bash".into(),
-        input: json!({ "command": command }).as_object().unwrap().clone(),
+        name: tool.into(),
+        input: input.as_object().unwrap().clone(),
     })
+}
+
+fn call(id: &str, command: &str) -> Content {
+    used(id, "Bash", json!({ "command": command }))
 }
 
 fn result(id: &str, output: &str) -> Message {
@@ -132,6 +136,12 @@ impl Opening {
 
     fn at(&self, width: usize, height: usize) -> Vec<String> {
         self.conversation.panel_at(width, height).unwrap()
+    }
+
+    /// Every row of the conversation as the open view has laid it out for 120 columns.
+    fn laid(&mut self) -> Vec<String> {
+        let opened = self.panel().opened.as_ref().unwrap();
+        opened.laid(120, false).clone()
     }
 
     /// The rows between the details and the hint, without the blank ones at their end.
@@ -323,6 +333,116 @@ fn ctrl_o_expands_the_calls_of_the_conversation() {
     );
     view.key(Key::CtrlO);
     assert_eq!(view.shown(), folded);
+}
+
+/// A Write or an Edit that ran tells its file and what it changed, as a directly started
+/// sub-agent's does: what its own input says, since the run keeps no copy of the file. So the lines
+/// of an Edit have no numbers.
+#[test]
+fn a_write_and_an_edit_tell_their_file_and_what_they_changed() {
+    let mut view = Opening::of("run-agent-changes", agent(Standing::Done));
+    view.asked("Write.");
+    let content: String = (1..=12).map(|n| format!("L{n}\n")).collect();
+    let edit = |old: &str, new: &str| json!({"file_path": "note.txt", "old_string": old, "new_string": new});
+    let mut everywhere = edit("L2", "TWO");
+    everywhere["replace_all"] = true.into();
+    for (id, tool, input) in [
+        (
+            "w",
+            "Write",
+            json!({"file_path": "note.txt", "content": content}),
+        ),
+        ("e", "Edit", edit("L1\nL2", "L1\nTWO\nTHREE")),
+        ("a", "Edit", everywhere),
+        ("n", "Edit", edit("", "NEW\n")),
+    ] {
+        view.replied(vec![used(id, tool, input)]);
+        view.said(result(id, "It worked."));
+    }
+    let edited = [
+        "",
+        "● Update(note.txt)",
+        "  ⎿ \u{a0}Added 2 lines, removed 1 line",
+        "      L1",
+        "     -L2",
+        "     +TWO",
+        "     +THREE",
+        "",
+        "● Update(note.txt)",
+        "  ⎿ \u{a0}Added 1 line, removed 1 line at every match",
+        "     -L2",
+        "     +TWO",
+        "",
+        "● Update(note.txt)",
+        "  ⎿ \u{a0}Wrote 1 line to note.txt",
+        "      1 NEW",
+    ];
+    let folded = view.laid();
+    assert_eq!(folded[2], "● Write(note.txt)");
+    assert_eq!(folded[3], "  ⎿ \u{a0}Wrote 12 lines to note.txt");
+    assert_eq!(folded[13], "      10 L10");
+    assert_eq!(folded[14], "     … +2 lines");
+    assert_eq!(folded[15..], edited);
+    view.key(Key::CtrlO);
+    let expanded = view.laid();
+    assert_eq!(expanded[2..4], folded[2..4]);
+    assert_eq!(expanded[15], "      12 L12");
+    assert_eq!(expanded[16..], edited);
+}
+
+/// A change that failed as it ran shows its file and the error, and one of a notebook its cell and
+/// what its result says of it.
+#[test]
+fn a_change_its_input_does_not_tell_shows_its_result() {
+    let mut view = Opening::of("run-agent-results", agent(Standing::Done));
+    view.asked("Write.");
+    let write = json!({"file_path": "note.txt", "content": "ONE"});
+    view.replied(vec![used("w", "Write", write)]);
+    let failed = ToolResult::ran("w", "The disk is full.", Some(true));
+    view.said(Message::UserBlocks(vec![Content::ToolResult(failed)]));
+    let cell = json!({"notebook_path": "nb.ipynb", "cell_id": "c1", "new_source": "print(1)"});
+    view.replied(vec![used("n", "NotebookEdit", cell)]);
+    view.said(result("n", "Updated cell c1 with print(1)"));
+    assert_eq!(
+        view.shown()[2..],
+        [
+            "● Write(note.txt)",
+            "  ⎿ \u{a0}Error: The disk is full.",
+            "",
+            "● Edit Notebook(nb.ipynb@c1)",
+            "  ⎿ \u{a0}Updated cell c1 with print(1)",
+        ]
+    );
+}
+
+/// The answer of an agent whose call named a schema shows as its last reply; one the schema did
+/// not take is none.
+#[test]
+fn a_structured_answer_shows_as_the_last_reply() {
+    let mut view = Opening::of("run-agent-structured", agent(Standing::Done));
+    view.asked("Judge.");
+    let answer = |verdict: &str| json!({"verdict": verdict, "notes": ["*one*", "two"]});
+    view.replied(vec![used("s1", "StructuredOutput", answer("WRONG"))]);
+    let refused = ToolResult::not_run("s1", "Output does not match required schema: /verdict");
+    view.said(Message::UserBlocks(vec![Content::ToolResult(refused)]));
+    view.replied(vec![used("s2", "StructuredOutput", answer("FINE"))]);
+    view.said(result("s2", "Structured output provided successfully"));
+    for _ in 0..2 {
+        let rows = view.shown();
+        let reply = [
+            "",
+            "● {",
+            "    \"verdict\": \"FINE\",",
+            "    \"notes\": [",
+            "      \"*one*\",",
+            "      \"two\"",
+            "    ]",
+            "  }",
+        ];
+        assert_eq!(rows[rows.len() - 8..], reply, "{rows:#?}");
+        assert!(!rows.iter().any(|row| row.contains("WRONG")), "{rows:#?}");
+        view.key(Key::CtrlO);
+    }
 }
 
 /// On every size of the screen the view keeps to its rows and columns, shows the label, a part of

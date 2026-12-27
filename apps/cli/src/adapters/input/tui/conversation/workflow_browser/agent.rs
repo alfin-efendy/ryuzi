@@ -266,6 +266,8 @@ impl Conversation {
             entries.extend(first.as_deref().map(task));
             let run = Run {
                 changes: &HashMap::new(),
+                by_input: true,
+                after: None,
                 pending: (agent.standing == Standing::Running).then_some(&mut running),
             };
             entries.append(&mut self.agent_conversation(records, run, &[]));

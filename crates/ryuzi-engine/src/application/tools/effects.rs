@@ -725,6 +725,28 @@ impl Change {
             cell: None,
         })
     }
+
+    /// A successful Write or Edit as its input alone tells it, where nothing was kept of the file:
+    /// the whole text a Write wrote, or the text an Edit took out as `before` and the one it put
+    /// in, which do not tell where in the file they stand.
+    pub fn told(call: &ToolUse, path: PathBuf) -> Option<Self> {
+        let old = call.text("old_string").unwrap_or_default();
+        if call.name != "Edit" || old.is_empty() {
+            return Self::recorded(call, path, None);
+        }
+        let new = call.text("new_string")?;
+        // Two texts that both stop within a line are compared as if that line ended there.
+        let end = match old.ends_with('\n') || new.ends_with('\n') {
+            true => "",
+            false => "\n",
+        };
+        Some(Self {
+            path,
+            before: Some(format!("{old}{end}").into_bytes()),
+            after: format!("{new}{end}").into_bytes(),
+            cell: None,
+        })
+    }
 }
 
 /// What a prompt's second choice does besides running the call
