@@ -26,7 +26,7 @@ A Combo passes over an account at its limit ([ADR 0062](0062-pass-over-a-refused
 
 Only `true` turns it on, and Off takes the Provider out again. It is a standing consent: the conversation, and the sub-agents' own, may go to the other saved accounts of this Provider. So it is read from the user's file alone, never from a project's, a local or a flag's settings, and it is read again when it matters, so that turning it off holds at once for every request that has not gone out. Settings that cannot be read or parsed are no answer: what this process last read holds, before any it is Off, and a file that is gone says Off. A person in the middle of an edit takes back no consent, and an edit of Ryuzi's own replaces the file whole.
 
-It goes from subscription to subscription only. An API key is billed by use, so a saved one is passed over without a line, and the help of the row says so. A Session that the person put on a key stays there, and the key's errors keep their way. A personal key of OpenCode Go belongs to a subscription and takes part.
+It goes from subscription to subscription only. An API key is billed by use, so a saved one is passed over without a line, and the help of the row says so. A Session that the person put on a key stays there, also while its sub-agents move between the subscriptions, and the key's errors keep their way. A key that the person chooses in `/connect` during a pause is for the conversation: the Turn or the summary that waits goes on with it, and the sub-agents wait on for a subscription. A personal key of OpenCode Go belongs to a subscription and takes part.
 
 **What counts as the account's limit.** The proofs a Combo already takes, now carried by the answer itself (`Answer::reached`), and nothing else:
 

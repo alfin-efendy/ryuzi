@@ -211,6 +211,11 @@ impl RequestTurn {
         }
     }
 
+    /// Whether it is a sub-agent's, a helper of one included ([`RequestTurn::child`]).
+    pub(crate) fn is_agents(&self) -> bool {
+        self.session_id.contains(":agent:")
+    }
+
     /// A change of account or Model starts a fresh turn at the new destination.
     pub fn for_account(
         &self,

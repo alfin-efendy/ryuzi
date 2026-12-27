@@ -134,6 +134,9 @@ struct State {
     good: Vec<(Place, String, u64)>,
     /// The accounts the person chose, tried whatever is known about them.
     chosen: Vec<Place>,
+    /// The API keys the person put the Session on while something of theirs waited, each with the
+    /// interrupt and the Provider of what goes on with it.
+    put: Vec<(Interrupt, String, Credential)>,
     /// The moves the chat did not take up yet.
     moves: Vec<(String, Credential)>,
     /// Each move's Provider and line.
@@ -225,6 +228,13 @@ impl State {
         self.spent.iter().find(|spent| {
             spent.place == *at && spent.revision == key.revision && spent.model.as_deref() == model
         })
+    }
+
+    /// The API key that the person put on what `interrupt` stops.
+    fn put_on(&self, provider: &str, interrupt: &Interrupt) -> Option<Credential> {
+        let mut put = self.put.iter();
+        let put = put.find(|(stop, id, _)| id == provider && stop.is_same(interrupt));
+        put.map(|(_, _, key)| key.clone())
     }
 
     /// Whether nothing the account answered since takes `known` back.
@@ -409,10 +419,11 @@ impl Accounts {
         let Some(saved) = self.lets(id, key) else {
             return attempt(key, false, &content);
         };
-        let mut key = self.current(id, key);
+        let put = self.state().put_on(id, interrupt);
+        let mut key = put.unwrap_or_else(|| self.current(id, key));
         // What ends the request when no account is left: its account's limit, not the refusal of
         // one that was to take over.
-        let mut limit = self.joins(id, model);
+        let mut limit = self.joins(id, model).filter(|_| !key.billed_by_use(id));
         if let Some(error) = &limit {
             key = self.settle(saved, ask, &key, error)?;
         } else if let Some(free) = self.leaves_extra(saved, ask, &key) {
@@ -437,7 +448,9 @@ impl Accounts {
                 }
                 Err(error) => error,
             };
-            let why = match content.get() || interrupt.is_set() {
+            // A key's errors stay as they are.
+            let ends = content.get() || interrupt.is_set() || key.billed_by_use(id);
+            let why = match ends {
                 true => None,
                 false => self.why(saved, ask, &key, &error, trial, limit.is_some()),
             };
@@ -685,6 +698,9 @@ impl Accounts {
         let mut fresh = true;
         loop {
             interrupt.goes()?;
+            if let Some(key) = self.state().put_on(provider.id(), interrupt) {
+                return Ok(key);
+            }
             let look = self.look(saved, provider.id(), model, fresh);
             if !look.on {
                 return Err(error.clone());
@@ -817,9 +833,27 @@ impl Accounts {
     }
 
     /// The person chose the account of `key` for `provider`, or its environment key: it is tried
-    /// whatever is known about it.
+    /// whatever is known about it. An API key is for the conversation alone: what of it waits goes on
+    /// with the key, while the sub-agents stay with the subscriptions, for each request on a key
+    /// costs money.
     pub(super) fn chose(&self, provider: &str, key: Option<&Credential>) {
         let mut state = self.state();
+        state.put.retain(|(_, id, _)| id != provider);
+        if let Some(key) = key.filter(|key| key.billed_by_use(provider)) {
+            let own = |waiting: &&Waiting| {
+                let agent = waiting.interrupt.turn().is_some_and(RequestTurn::is_agents);
+                waiting.provider == provider && !agent
+            };
+            let put = (state.waiting.iter().filter(own))
+                .map(|waiting| {
+                    let stop = waiting.interrupt.clone();
+                    (stop, provider.to_owned(), key.clone())
+                })
+                .collect();
+            state.put = [std::mem::take(&mut state.put), put].concat();
+            state.moves.retain(|(id, _)| id != provider);
+            return;
+        }
         state.uses(provider, key);
         state.moves.retain(|(id, _)| id != provider);
         if let Some(at) = key.and_then(|key| place(provider, key)) {
@@ -852,10 +886,15 @@ impl Chat {
     }
 
     /// Takes up the accounts that a limit moved the Session to, as if the person had chosen each
-    /// for this Session, and returns the lines that tell of the moves, each with its Provider.
+    /// for this Session, and returns the lines that tell of the moves, each with its Provider. A
+    /// Session that the person put on an API key stays there while its sub-agents move.
     pub fn follow_moves(&mut self) -> Vec<(String, String)> {
         let (moves, lines) = self.accounts.taken();
         for (provider, key) in moves {
+            let used = self.credential(&provider).ok().flatten();
+            if used.is_some_and(|(used, _)| used.billed_by_use(&provider)) {
+                continue;
+            }
             self.subscriptions.retain(|(id, _)| *id != provider);
             if key.authorization.is_some() {
                 let billing = key.plan_billing(&provider);

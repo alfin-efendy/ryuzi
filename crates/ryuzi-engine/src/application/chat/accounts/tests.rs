@@ -378,6 +378,47 @@ fn an_api_key_is_never_moved_to_nor_from() {
     }
 }
 
+/// An API key that the person chooses in /connect is for the conversation: its paused Turn goes on
+/// with it, its later requests too, and the Session stays there, while the agents wait on for a
+/// subscription, which costs nothing more.
+#[test]
+fn a_key_chosen_during_a_pause_takes_up_the_conversation_alone() {
+    let mut it = session(&["work", "spare", "key"]);
+    it.wallet.accounts.lock().unwrap()[2] = Wallet::key("key");
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    it.home.refuse("spare", Some(weekly(2)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let stop = Interrupt::default();
+    let main = it.sends(&outgoing, None, &stop);
+    it.paused();
+    let agent = AgentTurn::new("a".into());
+    let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
+    while it.chat.accounts().state().waiting.len() < 2 {
+        thread::yield_now();
+    }
+    let key = Wallet::key("key");
+    it.chat.select_account("home", "key", key).unwrap();
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    // A tool's follow-up in the same Turn.
+    let again = it.sends(&outgoing, None, &stop);
+    assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went(), ["work", "spare", "key", "key"]);
+    assert!(agent.recv_timeout(Duration::from_millis(50)).is_err());
+    it.home.refuse("work", None);
+    it.home.refuse("spare", None);
+    it.wallet.pass(3 * HOUR);
+    assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_ne!(it.went().last().unwrap(), "key");
+    it.lines();
+    assert_eq!(it.chat.selected_label("home"), Some("key"));
+    // The key's own error ends the Turn that went on with it.
+    it.home.refuse("key", Some(answered(401)));
+    let ended = it.sends(&outgoing, None, &stop);
+    let ended = ended.recv_timeout(PROMPT).unwrap();
+    assert_eq!(ended.unwrap_err(), answered(401));
+}
+
 /// A personal key of OpenCode Go belongs to a subscription, so it takes part.
 #[test]
 fn only_what_is_billed_by_use_is_left_out() {
