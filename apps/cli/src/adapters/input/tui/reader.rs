@@ -31,6 +31,8 @@ const MAX_HOLD_MS: u64 = 10_000;
 const KEPT_ANNOUNCEMENT_LINES: usize = 3;
 /// The answer line of a numbered prompt; the typed digits follow it.
 const SELECT: &str = "Then Enter to submit or Escape to cancel:";
+/// What stands before the title of a prompt that asks for a permission.
+pub(super) const PERMISSION: &str = "Permission Required: ";
 /// The prefix of the draft's line: a dollar sign, a no-break space and a space.
 const DRAFT: &str = "$\u{a0} ";
 /// What ends a row that left something out.
@@ -134,9 +136,9 @@ pub(super) struct Extra<'a> {
     /// The plan its open dialog asks about, which is read whole in the place of the rows the
     /// panel shows of it.
     pub(super) plan: Option<String>,
-    /// An open question's own flat lines and the caret's column on the last, which stand for
-    /// the panel's rows.
-    pub(super) question: Option<(Vec<String>, usize)>,
+    /// An open question's own flat lines and the caret's line and column among them, which stand
+    /// for the panel's rows.
+    pub(super) question: Option<(Vec<String>, (usize, usize))>,
 }
 
 /// What a running Turn does, as the mode reads it.
@@ -233,8 +235,8 @@ pub(super) fn lines(
         }
     }
     let mut caret = None;
-    if let Some((rows, column)) = &extra.question {
-        caret = Some((lines.len() + rows.len().saturating_sub(1), *column));
+    if let Some((rows, (row, column))) = &extra.question {
+        caret = Some((lines.len() + row, *column));
         lines.extend(rows.iter().cloned());
     } else if let Some(panel) = &frame.panel {
         let plan = extra.plan.as_deref();
@@ -911,7 +913,7 @@ fn panel_lines(
     let before = asked.as_deref().unwrap_or(before);
     for (index, row) in before.iter().enumerate() {
         lines.push(match (index, extra.permission) {
-            (0, _) => format!("Permission Required: {row}"),
+            (0, _) => format!("{PERMISSION}{row}"),
             (_, true) => format!("> {row}"),
             _ => row.clone(),
         });
@@ -980,11 +982,7 @@ fn flat(row: &str) -> Option<String> {
         '●', '❯', '⎿', '✻', '✽', '✢', '✳', '✶', '*', '·', '⏸', '⏵', '▎', 'ℹ', '◐', '◑', '◒', '◓',
         '○', '◯', '›', '⚠', '✔', '✘', '│', '▶',
     ];
-    const RULES: &[char] = &['─', '╌', '▔', '━', '═', '▁'];
-    let mut text = row.trim_matches(|c: char| c.is_whitespace());
-    if text.is_empty() || text.chars().all(|c| RULES.contains(&c)) {
-        return None;
-    }
+    let mut text = bare(row)?;
     loop {
         let mut chars = text.chars();
         match chars.next() {
@@ -1002,6 +1000,22 @@ fn flat(row: &str) -> Option<String> {
         }
     }
     (!text.is_empty()).then(|| text.trim_end().to_owned())
+}
+
+/// A decorated row without the spaces around it, or none for a blank row or a rule.
+pub(super) fn bare(row: &str) -> Option<&str> {
+    const RULES: &[char] = &['─', '╌', '▔', '━', '═', '▁'];
+    let text = row.trim();
+    (!text.chars().all(|c| RULES.contains(&c))).then_some(text)
+}
+
+/// The words of a dialog's choice, without its pointer and its number.
+pub(super) fn choice(row: &str) -> String {
+    let text = flat(row).unwrap_or_default();
+    match text.split_once(". ").filter(|_| is_choice(&text)) {
+        Some((_, words)) => words.to_owned(),
+        None => text,
+    }
 }
 
 /// What a render does: write `text` now, and wait until `until` before the next render.

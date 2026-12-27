@@ -7,7 +7,7 @@ impl Conversation {
     pub fn key(
         &mut self,
         key: Key,
-        _read: Instant,
+        read: Instant,
         size: (usize, usize),
         transcript: &mut Vec<Entry>,
         queue: &mut super::super::shell::Queue,
@@ -437,7 +437,11 @@ impl Conversation {
                 None => {}
             },
             Some(Panel::Collect(dialog)) => {
-                if dialog.key(key, size, transcript) {
+                let press = Press {
+                    read,
+                    more: composer.typing(),
+                };
+                if dialog.press(key, press, size, transcript) {
                     composer.pasted_up_to(dialog.numbered());
                     self.panel = None;
                 }
