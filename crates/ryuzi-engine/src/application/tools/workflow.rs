@@ -70,6 +70,7 @@ pub mod stagger;
 pub mod unfinished;
 mod watch;
 
+pub(in crate::application) use watch::tells_of_stop;
 pub use watch::{Seen, SeenAgent, SeenPhase, Standing, Watch};
 
 /// The watches of the runs launched that the Session's Client has not taken up yet, in launch

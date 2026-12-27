@@ -743,6 +743,9 @@ pub struct Outgoing {
     anthropic_fetch_model: Option<String>,
     /// The Session's [`RemovedImages`], shared by every request about it.
     removed_images: RemovedImages,
+    /// What the request tells after its prompt of the workflow runs the person stopped: the
+    /// journal keeps it there, so that a reopened Session is not told of them again.
+    pub(super) stopped_runs: Vec<Message>,
     pub request: Request,
 }
 
@@ -1071,6 +1074,7 @@ impl Outgoing {
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            stopped_runs: Vec::new(),
             request: Request {
                 model,
                 messages: Vec::new(),
@@ -2573,6 +2577,9 @@ impl Chat {
         }
         crate::domain::session::push_prompt(&mut messages, prompt);
         messages.extend(self.session.carried().iter().cloned());
+        let carried = self.session.carried().iter();
+        let stopped_runs = carried.filter(|note| tools::workflow::tells_of_stop(note));
+        let stopped_runs = stopped_runs.cloned().collect();
         let mut context = self.conversation_context(&model, &mut messages);
         if !mentioned.notices.is_empty() {
             context = Arc::new(context.as_ref().clone().with_notices(&mentioned.notices));
@@ -2587,6 +2594,7 @@ impl Chat {
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            stopped_runs,
             request: Request {
                 model,
                 messages,
@@ -2611,6 +2619,7 @@ impl Chat {
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            stopped_runs: Vec::new(),
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
