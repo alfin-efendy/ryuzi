@@ -105,6 +105,21 @@ fn a_chosen_key_takes_up_all_that_the_turn_waits_for() {
     it.lines();
 }
 
+/// The tokens of a tool server's result are counted on the account that the Turn moved to.
+#[test]
+fn a_results_tokens_are_counted_on_the_account_in_use() {
+    let mut it = session(&["work", "spare"]);
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let counter = outgoing.result_counter().unwrap();
+    let result = [ResultBlock::Text("Long.".into())];
+    counter.count(&result, &Interrupt::default());
+    it.home.refuse("work", Some(weekly(70)));
+    let sent = it.sends(&outgoing, None, &Interrupt::default());
+    assert!(sent.recv_timeout(PROMPT).unwrap().is_ok());
+    counter.count(&result, &Interrupt::default());
+    assert_eq!(it.home.count_keys(), ["secret-work", "secret-spare"]);
+}
+
 /// What starts after the choice runs on what the Session uses then: on the key, and after a
 /// subscription was chosen again on that. Without the switch it runs on what answered the Turn it
 /// starts from, as it always did.

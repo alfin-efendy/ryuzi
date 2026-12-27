@@ -1151,6 +1151,7 @@ pub struct ResultCounter {
     provider: Arc<dyn Provider>,
     credential: Credential,
     model: String,
+    accounts: Accounts,
 }
 
 impl ResultCounter {
@@ -1162,11 +1163,13 @@ impl ResultCounter {
             ResultBlock::Image(image) => Content::Image(image),
         });
         let messages = [Message::UserBlocks(blocks.collect())];
+        // A limit may have moved the Session since the Turn began.
+        let key = (self.accounts).current(self.provider.id(), &self.credential);
         let counted = self.provider.count_tokens(
             &self.model,
             &messages,
             &[],
-            &self.credential,
+            &key,
             stop,
             Some(RESULT_COUNT_LIMIT),
         );
@@ -1219,6 +1222,7 @@ impl Outgoing {
                 provider,
                 credential,
                 model,
+                accounts: self.accounts.clone(),
             })
     }
 

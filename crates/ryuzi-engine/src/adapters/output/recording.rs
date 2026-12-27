@@ -204,6 +204,8 @@ pub struct Recording {
     counted: Mutex<Vec<String>>,
     /// The Model each token count named, and the limit it was given.
     counts: Mutex<Vec<(String, Option<Duration>)>>,
+    /// The secret each token count was asked with.
+    count_keys: Mutex<Vec<String>>,
 }
 
 impl Recording {
@@ -245,6 +247,7 @@ impl Recording {
             keys: Mutex::new(Vec::new()),
             counted: Mutex::new(Vec::new()),
             counts: Mutex::default(),
+            count_keys: Mutex::default(),
         }
     }
 
@@ -356,6 +359,11 @@ impl Recording {
         self.counts.lock().unwrap().clone()
     }
 
+    /// The secret each token count was asked with, in order.
+    pub fn count_keys(&self) -> Vec<String> {
+        self.count_keys.lock().unwrap().clone()
+    }
+
     fn wait(&self) {
         if let Some(gate) = self.gate.lock().unwrap().as_ref() {
             let _ = gate.recv();
@@ -385,11 +393,13 @@ impl Provider for Recording {
         model: &str,
         messages: &[crate::domain::session::Message],
         _tools: &[crate::application::tools::ToolSpec],
-        _key: &Credential,
+        key: &Credential,
         _stop: &Interrupt,
         limit: Option<Duration>,
     ) -> Result<Option<u64>, TurnError> {
         self.counts.lock().unwrap().push((model.to_owned(), limit));
+        let key = key.secret().to_owned();
+        self.count_keys.lock().unwrap().push(key);
         let mut counted = self.counted.lock().unwrap();
         for message in messages {
             if let crate::domain::session::Message::UserBlocks(blocks) = message {
