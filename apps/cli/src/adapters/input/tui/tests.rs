@@ -8870,17 +8870,13 @@ pub(super) fn workflow_review(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
     (shell, record)
 }
 
-/// The permission prompt of a background sub-agent, which no Turn holds. Its reply follows the
-/// answer while the sender is kept.
-pub(super) fn agent_permission(
-    boot: &mut Boot,
-) -> (Shell<'_>, ToolRecord, std::sync::mpsc::Sender<Vec<Content>>) {
+/// The permission prompt of a background sub-agent, which no Turn holds.
+pub(super) fn agent_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
     let (mut shell, record, agent) = subagent_recordings::held_kill_agent(boot);
     let call = bash_call("c1", "mkdir marker", "Create a marker directory");
     agent.send(vec![call]).unwrap();
-    agent.send(text("Agent done.")).unwrap();
     shell.take_until(|s| s.conversation.undrawn_prompt());
-    (shell, record, agent)
+    (shell, record)
 }
 
 pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {

@@ -79,13 +79,11 @@ impl Backend for Pressed {
     fn flush(&mut self) -> io::Result<()> {
         let cells = self.shown.buffer().content();
         let screen: String = cells.iter().map(|cell| cell.symbol()).collect();
-        self.keys.borrow_mut().retain(|(text, key, at)| {
-            let shown = screen.contains(text);
-            if shown {
-                self.keyboard.read(key, *at);
-            }
-            !shown
-        });
+        let mut keys = self.keys.borrow_mut();
+        if keys.front().is_some_and(|(text, ..)| screen.contains(text)) {
+            let (_, key, at) = keys.pop_front().unwrap();
+            self.keyboard.read(key, at);
+        }
         self.shown.flush()
     }
 }
@@ -132,7 +130,8 @@ impl<'a> Scene<'a> {
         self.start + Duration::from_millis(ms)
     }
 
-    /// The next frame is on the screen, and `key` is pressed, before the shell published it.
+    /// The next frame is on the screen, and `key` is pressed, before the shell published it. A
+    /// second key waits for the frame after that one.
     fn press_during_draw(&mut self, ms: u64, key: &'static str) {
         self.press_as_shown("", ms, key);
     }
@@ -163,7 +162,6 @@ impl<'a> Scene<'a> {
             console.wake.send(Received::Wake).unwrap();
             step(&mut self.shell, &mut self.console, &mut self.screen);
         }
-        assert!(self.pressed.borrow().is_empty(), "no frame was drawn");
     }
 
     /// `key` is read `ms` after the start and taken.
@@ -207,33 +205,30 @@ const PROMPTS: [Prompt; 5] = [
 struct Asked<'a> {
     prompt: Prompt,
     record: Option<ToolRecord>,
-    /// Keeps the agent's Provider answering.
-    _agent: Option<Sender<Vec<crate::domain::action::Content>>>,
     scene: Scene<'a>,
 }
 
 fn ask(prompt: Prompt, boot: &mut Boot) -> Asked<'_> {
-    let (shell, record, agent) = match prompt {
+    let (shell, record) = match prompt {
         Prompt::Permission => {
             let (shell, record) = tests::recorded_permission(boot);
-            (shell, Some(record), None)
+            (shell, Some(record))
         }
         Prompt::WorkflowReview => {
             let (shell, record) = tests::workflow_review(boot);
-            (shell, Some(record), None)
+            (shell, Some(record))
         }
         Prompt::AgentPermission => {
-            let (shell, record, agent) = tests::agent_permission(boot);
-            (shell, Some(record), Some(agent))
+            let (shell, record) = tests::agent_permission(boot);
+            (shell, Some(record))
         }
-        Prompt::Plan => (tests::plan_dialog_shell(boot), None, None),
-        Prompt::Question => (tests::question_shell(boot), None, None),
+        Prompt::Plan => (tests::plan_dialog_shell(boot), None),
+        Prompt::Question => (tests::question_shell(boot), None),
     };
     assert!(shell.conversation.undrawn_prompt(), "{prompt:?}");
     Asked {
         prompt,
         record,
-        _agent: agent,
         scene: Scene::new(shell),
     }
 }
@@ -247,10 +242,15 @@ enum End {
     Refused,
     /// Something was allowed or answered.
     Approved,
+    /// A key waits for a frame that was not drawn.
+    Undrawn,
 }
 
 impl Asked<'_> {
     fn end(&mut self) -> End {
+        if !self.scene.pressed.borrow().is_empty() {
+            return End::Undrawn;
+        }
         let shell = &mut self.scene.shell;
         shell.wait(|s| {
             s.conversation.modal() || !s.conversation.busy() && s.conversation.agent_count() == 0
@@ -293,8 +293,20 @@ fn all_end(end: End, keys: impl Fn(&mut Scene<'_>)) {
     assert!(others.is_empty(), "not {end:?}: {others:?}");
 }
 
-/// The finding: the prompt was on the screen, but its frame not published, when the first Down
-/// was read. However slowly the person goes on, Enter takes No and not the choice before it.
+/// The first run of the finding: each Down was read with the prompt on the screen and its frame
+/// not published, the second one as the prompt was drawn anew for the first. Enter took Yes.
+#[test]
+fn two_downs_pressed_as_the_prompt_is_drawn_still_lead_to_no() {
+    all_end(End::Refused, |scene| {
+        scene.press_during_draw(0, DOWN);
+        scene.press_during_draw(600, DOWN);
+        scene.settle();
+        scene.press(1200, "\r");
+    });
+}
+
+/// The second run of the finding: only the first Down was read so. However slowly the person
+/// goes on, Enter takes No and not the choice before it.
 #[test]
 fn a_down_pressed_as_the_prompt_appears_still_leads_to_no() {
     for gap in [600, 3400] {
@@ -307,8 +319,7 @@ fn a_down_pressed_as_the_prompt_appears_still_leads_to_no() {
     }
 }
 
-/// The second run of the finding: the redraw for the first Down stood on the screen when the
-/// second was read. A later frame of an open prompt makes no key early.
+/// A later frame of an open prompt makes no key early, here the redraw for the Down before it.
 #[test]
 fn a_down_pressed_during_a_later_frame_still_leads_to_no() {
     all_end(End::Refused, |scene| {
