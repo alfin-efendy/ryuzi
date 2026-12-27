@@ -582,7 +582,9 @@ impl Attempts {
                         .as_ref()
                         .filter(|limit| limit.claim == "model")
                         .map(|_| d.model.as_str());
-                    cache.remember(d.provider.id(), &d.key, model, reset);
+                    // The Combo passes the account over whatever the family is.
+                    let family = a.reached.as_ref().and_then(|reached| reached.family());
+                    cache.remember_of(d.provider.id(), &d.key, model, family, reset);
                 }
                 let moves_on = !a.is_service_restriction()
                     && (a.account_refused || matches!(a.status, 429 | 500..=599))

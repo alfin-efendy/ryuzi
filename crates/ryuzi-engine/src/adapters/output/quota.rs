@@ -2,7 +2,7 @@
 //! An API rate window is distinct from a subscription balance or reset credit.
 use super::{http::Response, profile};
 use crate::application::{
-    chat::{ComboLimits, Credential},
+    chat::{accounts::Known, ComboLimits, Credential},
     combo::{QuotaSnapshot, QuotaWindow},
 };
 use crate::domain::account_limit::{self, Reached};
@@ -86,25 +86,50 @@ impl ComboLimits for Deadlines {
         })
     }
 
-    fn until(&self, provider: &str, key: &Credential, model: &str) -> Option<u64> {
+    fn known(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known> {
+        let Some(account) = deadline_key(provider, key, None) else {
+            return Vec::new();
+        };
+        let one = deadline_key(provider, key, Some(model));
+        let of_account = account.trim_end_matches("null]");
         let at = now();
         let path = self.path.as_ref();
         let saved = path.and_then(|path| profile::read_cache(path, MAX_BYTES).ok().flatten());
         let entries = self.entries.lock().unwrap();
-        // The last one seen, in this run or in another.
-        let last = |name: &String| {
-            let saved = saved.as_ref().and_then(|saved| saved.get(name));
-            let seen = |value: &&Value| value["at"].as_u64();
-            entries.get(name).into_iter().chain(saved).max_by_key(seen)
-        };
-        [None, Some(model)]
-            .into_iter()
-            .filter_map(|scope| deadline_key(provider, key, scope))
-            .filter_map(|name| last(&name).filter(|value| active(value, at))?["reset"].as_u64())
-            .max()
+        // The last one seen of each, in this run or in another.
+        let mut last = std::collections::BTreeMap::<&String, &Value>::new();
+        for (name, value) in entries.iter().chain(saved.iter().flatten()) {
+            let seen = |value: &Value| value["at"].as_u64();
+            let newest = last.entry(name).or_insert(value);
+            if seen(value) > seen(newest) {
+                *newest = value;
+            }
+        }
+        (last.into_iter())
+            .filter(|(name, value)| name.starts_with(of_account) && active(value, at))
+            .filter(|(name, value)| match value["family"].as_str() {
+                Some(family) => account_limit::is_of(model, family),
+                None => **name == account || Some(*name) == one.as_ref(),
+            })
+            .filter_map(|(name, value)| {
+                Some(Known {
+                    until: value["reset"].as_u64()?,
+                    seen: value["at"].as_u64()?,
+                    levels: false,
+                    of_model: *name != account || value["family"].is_string(),
+                })
+            })
+            .collect()
     }
 
-    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64) {
+    fn remember_of(
+        &self,
+        provider: &str,
+        key: &Credential,
+        model: Option<&str>,
+        family: Option<&str>,
+        reset: u64,
+    ) {
         let Some(name) = deadline_key(provider, key, model) else {
             return;
         };
@@ -113,7 +138,11 @@ impl ComboLimits for Deadlines {
             entries.retain(|_, value| active(value, at));
             if reset > at {
                 let reset = reset.min(at + MAX_WAIT);
-                entries.insert(name.clone(), json!({"at":at,"reset":reset}));
+                let mut entry = json!({"at":at,"reset":reset});
+                if let Some(family) = family {
+                    entry["family"] = family.into();
+                }
+                entries.insert(name.clone(), entry);
             }
             if entries.len() > MAX_ENTRIES {
                 let mut order: Vec<(u64, String)> = entries
@@ -391,6 +420,47 @@ mod tests {
         let sooner = now() + 60;
         cache.remember("openai", &key, None, sooner);
         assert_eq!(read()["reset"], sooner);
+    }
+
+    /// A weekly limit of one Model family keeps the account from that family alone, whoever wrote
+    /// it. A Combo goes on passing the account over for all its Models (ADR 0101).
+    #[test]
+    fn combo_limits_of_a_family_tell_the_switch_which_one_it_is() {
+        let dir = profile::tests::Scratch::new("combo-family");
+        let mut key = Credential::api_key("unused");
+        key.account_id = Some("work".into());
+        key.revision = Some("first".into());
+        let cache = combo_limits(dir.0.clone()).unwrap();
+        let reset = now() + 600;
+        let until = |cache: &dyn ComboLimits, model: &str| {
+            let known = cache.known("anthropic", &key, model).into_iter();
+            known.map(|known| (known.until, known.of_model)).max()
+        };
+        cache.remember_of("anthropic", &key, None, Some("opus"), reset);
+        let other = combo_limits(dir.0.clone()).unwrap();
+        for cache in [&cache, &other] {
+            assert_eq!(until(&**cache, "claude-opus-5-5"), Some((reset, true)));
+            assert_eq!(until(&**cache, "claude-sonnet-5"), None);
+            assert!(cache.blocked("anthropic", &key, "claude-sonnet-5"));
+        }
+        // One that the switch wrote for the Model it asked keeps off the family's other ones.
+        key.account_id = Some("spare".into());
+        let asked = Some("claude-opus-5-5");
+        cache.remember_of("anthropic", &key, asked, Some("opus"), reset);
+        let known = |key: &Credential, model: &str| cache.known("anthropic", key, model).len();
+        assert_eq!(
+            (
+                known(&key, "claude-opus-4-8"),
+                known(&key, "claude-sonnet-5")
+            ),
+            (1, 0)
+        );
+        assert!(!cache.blocked("anthropic", &key, "claude-opus-4-8"));
+        // Any other limit is the account's.
+        cache.remember("anthropic", &key, None, reset);
+        assert_eq!(known(&key, "claude-sonnet-5"), 1);
+        key.account_id = Some("spar".into());
+        assert!(cache.known("anthropic", &key, "claude-opus-5-5").is_empty());
     }
 
     #[test]

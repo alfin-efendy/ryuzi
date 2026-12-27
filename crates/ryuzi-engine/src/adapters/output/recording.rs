@@ -6,10 +6,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::application::chat::accounts::SavedAccounts;
+use crate::application::chat::accounts::{Known, SavedAccounts};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::Interrupt;
-use crate::domain::account_limit;
+use crate::domain::account_limit::{self, Reached};
 use crate::domain::action::Content;
 use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 
@@ -20,8 +20,8 @@ pub struct Wallet {
     pub accounts: Mutex<Vec<Credential>>,
     pub on: AtomicBool,
     pub clock: AtomicU64,
-    /// The account, the one Model it is about, and until when.
-    pub limits: Mutex<Vec<(String, Option<String>, u64)>>,
+    /// What was kept of limits: the account's identifier, the one Model it is about, and the limit.
+    pub limits: Mutex<Vec<(String, Option<String>, Known)>>,
 }
 
 impl Wallet {
@@ -59,6 +59,19 @@ impl Wallet {
         })
     }
 
+    /// The account saved as `label` is known to be at a limit until `until`, of `model` alone when
+    /// given: seen now, by its levels or as a refusal that was remembered.
+    pub fn knows(&self, label: &str, model: Option<&str>, until: u64, levels: bool) {
+        let known = Known {
+            until,
+            seen: self.now(),
+            levels,
+            of_model: levels || model.is_some(),
+        };
+        let one = (format!("id-{label}"), model.map(str::to_owned), known);
+        self.limits.lock().unwrap().push(one);
+    }
+
     /// The clock goes on by `seconds`, as it does while a machine sleeps.
     pub fn pass(&self, seconds: u64) {
         self.clock.fetch_add(seconds, Ordering::SeqCst);
@@ -77,7 +90,7 @@ impl SavedAccounts for Wallet {
         }
     }
 
-    fn limited(&self, provider: &str, key: &Credential, model: &str) -> Option<u64> {
+    fn limits(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known> {
         let limits = self.limits.lock().unwrap();
         (limits.iter())
             .filter(|(id, one, _)| {
@@ -85,14 +98,16 @@ impl SavedAccounts for Wallet {
                     && key.account_id.as_ref() == Some(id)
                     && one.as_deref().is_none_or(|one| one == model)
             })
-            .map(|(_, _, until)| *until)
-            .filter(|until| *until > self.now())
-            .max()
+            .map(|(_, _, known)| known.clone())
+            .filter(|known| known.until > self.now())
+            .collect()
     }
 
-    fn remember(&self, _: &str, key: &Credential, model: Option<&str>, reset: u64) {
-        let id = key.account_id.clone().unwrap();
-        (self.limits.lock().unwrap()).push((id, model.map(str::to_owned), reset));
+    fn remember(&self, _: &str, key: &Credential, model: &str, reached: &Reached) {
+        let one = reached.family().map(|_| model);
+        if let (Some(label), Some(reset)) = (&key.account_label, reached.reset) {
+            self.knows(label, one, reset, false);
+        }
     }
 
     fn now(&self) -> u64 {

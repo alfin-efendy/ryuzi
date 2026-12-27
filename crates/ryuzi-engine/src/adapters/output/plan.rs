@@ -189,6 +189,11 @@ pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
     read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
 }
 
+/// When the levels last read for the account were read, in seconds since the Unix epoch.
+pub(super) fn read_at(provider: &str, key: &Credential) -> Option<u64> {
+    usage::load(&profile::data_dir()?.join(scope(provider, key)?))?["at"].as_u64()
+}
+
 pub fn cached(account: AccountUsage, key: &Credential) -> Option<AccountUsage> {
     let path = profile::data_dir()?.join(scope(&account.provider, key)?);
     Some(account.with_row(&usage::load(&path)?))

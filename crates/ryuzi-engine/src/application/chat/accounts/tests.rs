@@ -176,21 +176,15 @@ fn a_limit_moves_the_session_to_the_next_account_with_one_line() {
 #[test]
 fn an_account_with_a_known_limit_is_passed_over() {
     let mut it = session(&["work", "spare", "third"]);
-    it.wallet.limits.lock().unwrap().extend([
-        ("id-spare".to_owned(), None, Wallet::START + HOUR),
-        (
-            "id-third".to_owned(),
-            Some("small".into()),
-            Wallet::START + HOUR,
-        ),
-    ]);
+    it.wallet.knows("spare", None, Wallet::START + HOUR, false);
+    (it.wallet).knows("third", Some("small"), Wallet::START + HOUR, false);
     it.home.refuse("work", Some(weekly(70)));
     assert!(it.turn("One").is_ok());
     assert_eq!(it.went(), ["work", "third"]);
     // The refused one is remembered for every run and every Combo, as the store keeps it.
     let work = Wallet::account("work");
-    let until = it.wallet.limited("home", &work, "small");
-    assert_eq!(until, Some(Wallet::START + 70 * HOUR));
+    let known = it.wallet.limits("home", &work, "small");
+    assert_eq!(known[0].until, Wallet::START + 70 * HOUR);
 }
 
 /// The weekly limit of one Model family says nothing about the account's other Models.
@@ -201,8 +195,8 @@ fn a_limit_of_one_model_is_remembered_for_it_alone() {
     it.home.refuse("work", Some(opus));
     assert!(it.turn("One").is_ok());
     let work = Wallet::account("work");
-    assert!(it.wallet.limited("home", &work, "main").is_some());
-    assert_eq!(it.wallet.limited("home", &work, "small"), None);
+    assert!(!it.wallet.limits("home", &work, "main").is_empty());
+    assert!(it.wallet.limits("home", &work, "small").is_empty());
 }
 
 /// With the switch off the request ends with its error after one try, and so does one of a key
@@ -260,14 +254,73 @@ fn the_known_levels_prove_the_limit_of_a_subscriptions_429() {
     for full in [false, true] {
         let mut it = session(&["work", "spare"]);
         if full {
-            let level = ("id-work".to_owned(), None, Wallet::START + HOUR);
-            it.wallet.limits.lock().unwrap().push(level);
+            it.wallet.knows("work", None, Wallet::START + HOUR, true);
         }
         it.home.refuse("work", Some(answered(429)));
         assert_eq!(it.turn("One").is_ok(), full);
         let lines = it.lines();
         let line = "work reached its limit, which resets at 12:20. Going on with spare.";
         assert_eq!(lines, if full { vec![line] } else { Vec::new() });
+    }
+}
+
+/// A limit that was only remembered proves nothing: it may have been lifted early, as by a reset
+/// credit. A burst on an account that the person took up again ends as any other, and so does one
+/// after levels that the account's own reply took back.
+#[test]
+fn a_burst_on_an_account_that_answers_again_is_no_limit() {
+    let mut it = session(&["work", "spare"]);
+    it.home.refuse("work", Some(weekly(70)));
+    assert!(it.turn("One").is_ok());
+    it.lines();
+    it.home.refuse("work", None);
+    let work = Wallet::account("work");
+    it.chat
+        .select_account("home", "work", work.clone())
+        .unwrap();
+    for levels in [false, true] {
+        if levels {
+            it.wallet
+                .knows("work", None, Wallet::START + 70 * HOUR, true);
+            it.wallet.pass(1);
+        }
+        it.home.refuse("work", None);
+        assert!(it.turn("Two").is_ok());
+        it.home.refuse("work", Some(answered(429)));
+        assert_eq!(it.turn("Three").unwrap_err(), answered(429));
+        assert!(it.lines().is_empty());
+    }
+    // Levels read since then are a proof again.
+    it.wallet.pass(1);
+    it.wallet
+        .knows("work", None, Wallet::START + 70 * HOUR, true);
+    assert!(it.turn("Four").is_ok());
+    assert_eq!(it.lines().len(), 1);
+}
+
+/// A reply takes back what was remembered as the account's limit: it is no longer passed over. That
+/// of another Model says nothing about a limit of one Model alone.
+#[test]
+fn a_reply_takes_back_a_remembered_limit() {
+    for (of_main, back) in [(false, true), (true, false)] {
+        let mut it = session(&["work", "spare", "third"]);
+        let until = Wallet::START + 70 * HOUR;
+        (it.wallet).knows("work", of_main.then_some("main"), until, false);
+        it.wallet.pass(1);
+        let outgoing = it.chat.submit("One").unwrap();
+        let small = AgentTurn::chosen("small".into(), Some("small".into()), None);
+        let reply = outgoing.isolated(task(), Some(&small), &mut |_| {}, &Interrupt::default());
+        assert!(reply.is_ok());
+        it.chat.fail();
+        let spare = Wallet::account("spare");
+        it.chat.select_account("home", "spare", spare).unwrap();
+        it.home.refuse("spare", Some(weekly(60)));
+        it.home.refuse("third", Some(weekly(60)));
+        assert_eq!(it.turn("Two").is_ok(), back);
+        assert_eq!(
+            it.went().last().unwrap(),
+            if back { "work" } else { "third" }
+        );
     }
 }
 
@@ -778,6 +831,41 @@ fn a_combo_keeps_its_own_rules() {
     assert!(it.lines().is_empty());
 }
 
+/// A Combo that meets the weekly limit of one Model family passes the account over for all Models,
+/// as it always did, and leaves what the switch needs to tell which family it was.
+#[test]
+fn a_combo_tells_the_switch_which_family_a_limit_is_of() {
+    let home = Recording::new("home", "Home", &["main"], Some("main")).shared();
+    let store = Memory::default().with("home", Wallet::account("work"));
+    let limits = store.combo_limits().unwrap();
+    let mut chat = Chat::new(vec![home.clone()], Box::new(store));
+    let settings = serde_json::json!({"combos": {"team": {"strategy": "priority", "targets": [
+        {"provider": "home", "account": "id-third", "model": "main"},
+        {"provider": "home", "account": "id-work", "model": "main"},
+    ]}}});
+    let combo = crate::application::combo::parse_combos(&settings).unwrap();
+    let keys = ["third", "work"].map(Wallet::account).to_vec();
+    chat.select_combo(combo["team"].clone(), keys).unwrap();
+    let reset = crate::adapters::output::process::unix_now() + HOUR;
+    let TurnError::Answered(mut answer) = limited(Some("weekly Opus"), Some(reset), "limited")
+    else {
+        unreachable!()
+    };
+    answer.limit = Some(crate::domain::turn::Limit {
+        claim: "seven_day_opus".into(),
+        reset: Some(reset),
+    });
+    home.refuse("third", Some(TurnError::Answered(answer)));
+    let outgoing = chat.submit("One").unwrap();
+    let reply = outgoing.run(&mut |_| {}, &Interrupt::default());
+    assert!(reply.is_ok());
+    assert_eq!(home.keys(), ["secret-third", "secret-work"]);
+    let third = Wallet::account("third");
+    assert!(limits.blocked("home", &third, "claude-sonnet-5"));
+    assert!(limits.known("home", &third, "claude-sonnet-5").is_empty());
+    assert_eq!(limits.known("home", &third, "claude-opus-4-8").len(), 1);
+}
+
 /// A sub-agent that a yes let go to another Provider (ADR 0100) moves among that Provider's
 /// accounts by its switch, and sends nothing more once the yes has ended, a pause included. The
 /// conversation's own Provider gets none of it.
@@ -941,10 +1029,10 @@ fn a_reply_that_began_before_a_refusal_lifts_no_limit() {
     let why = Why::Limit(Reached::default());
     thread::sleep(Duration::from_millis(5));
     accounts.note(&*it.wallet, "home", &work, "main", &why, Instant::now());
-    accounts.answered("home", &work, "main", began);
+    accounts.answered("home", &work, "main", began, Wallet::START);
     assert!(refuses().is_some());
     thread::sleep(Duration::from_millis(5));
-    accounts.answered("home", &work, "main", Instant::now());
+    accounts.answered("home", &work, "main", Instant::now(), Wallet::START);
     assert_eq!(refuses(), None);
 }
 

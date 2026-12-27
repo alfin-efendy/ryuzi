@@ -25,15 +25,28 @@ pub trait SavedAccounts: Send + Sync {
     fn switches(&self, provider: &str) -> bool;
     /// The accounts of `provider` in the list's order, those whose credential can be read.
     fn accounts(&self, provider: &str) -> Vec<Credential>;
-    /// Until when the account of `key` is known to be at a limit for `model`, in seconds since the
-    /// Unix epoch: by the levels last read for it or by a remembered limit.
-    fn limited(&self, provider: &str, key: &Credential, model: &str) -> Option<u64>;
-    /// Remembers a limit that resets at `reset`, of `model` alone when given, where a Combo does.
-    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64);
+    /// The limits that keep `model` off the account of `key` as far as anything was kept of them:
+    /// the levels last read for it, and what it is remembered to have refused for.
+    fn limits(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known>;
+    /// Remembers that a request to `model` reached a limit, where a Combo does.
+    fn remember(&self, provider: &str, key: &Credential, model: &str, reached: &Reached);
     /// Seconds since the Unix epoch.
     fn now(&self) -> u64;
     /// The moment `at` as a person reads it ([`crate::domain::account_limit::when`]).
     fn when(&self, at: u64) -> String;
+}
+
+/// A limit of an account that was kept somewhere. Both moments are in seconds since the Unix epoch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    pub until: u64,
+    /// When it was seen: a reply that the account gives later takes it back.
+    pub seen: u64,
+    /// Whether the account's own levels say so, which proves a limit. A remembered refusal does
+    /// not: the limit may be lifted early.
+    pub levels: bool,
+    /// Whether it may be about the Model alone, so that a reply of another one says nothing.
+    pub of_model: bool,
 }
 
 /// All accounts of a Provider are used up, and something waits for the first to be usable.
@@ -87,6 +100,9 @@ struct State {
     /// The accounts moved to, each with the Models it answered since: its refusal of another one
     /// may still pass it over.
     trials: Vec<(Place, Vec<String>)>,
+    /// When the last request that each account answered went out, for each Model, in seconds since
+    /// the Unix epoch.
+    good: Vec<(Place, String, u64)>,
     /// The accounts the person chose, tried whatever is known about them.
     chosen: Vec<Place>,
     /// The moves the chat did not take up yet.
@@ -178,6 +194,12 @@ impl State {
         self.spent.iter().find(|spent| {
             spent.place == *at && spent.revision == key.revision && spent.model.as_deref() == model
         })
+    }
+
+    /// Whether nothing the account answered since takes `known` back.
+    fn holds(&self, place: &Place, model: &str, known: &Known) -> bool {
+        let mut good = self.good.iter().filter(|(at, _, _)| at == place);
+        !good.any(|(_, one, sent)| (one == model || !known.of_model) && *sent > known.seen)
     }
 
     /// Until when the account serves no request to `model`, as far as its own refusals say:
@@ -310,7 +332,7 @@ impl Accounts {
             key = self.settle(saved, ask, &key, error)?;
         }
         loop {
-            let sent = Instant::now();
+            let (sent, sent_at) = (Instant::now(), saved.now());
             let ready = match self.on_trial(id, &key, model) {
                 true => {
                     (provider.takes_over(&key, interrupt)).map_err(|why| match interrupt.is_set() {
@@ -322,7 +344,7 @@ impl Accounts {
             };
             let error = match ready.and_then(|()| attempt(&key, true, &content)) {
                 Ok(reply) => {
-                    self.answered(id, &key, model, sent);
+                    self.answered(id, &key, model, sent, sent_at);
                     return Ok(reply);
                 }
                 Err(error) => error,
@@ -385,8 +407,16 @@ impl Accounts {
             TurnError::Answered(answer) if answer.reached.is_some() => {
                 answer.reached.clone().map(Why::Limit)
             }
+            // Neither a remembered limit nor levels from before its last reply prove anything.
             TurnError::Answered(answer) if answer.status == 429 && key.is_plan() => {
-                let reset = saved.limited(provider, key, model)?;
+                let (at, now) = (place(provider, key)?, saved.now());
+                let known = saved.limits(provider, key, model).into_iter();
+                let state = self.state();
+                let proof = known
+                    .filter(|known| known.levels && known.until > now)
+                    .filter(|known| state.holds(&at, model, known));
+                let reset = proof.map(|known| known.until).max()?;
+                drop(state);
                 Some(Why::Limit(Reached {
                     window: None,
                     reset: Some(reset),
@@ -425,7 +455,7 @@ impl Accounts {
             return;
         };
         let one = match why {
-            Why::Limit(reached) => reached.of_one_model(),
+            Why::Limit(reached) => reached.family().is_some(),
             Why::Lacks => true,
             Why::SignedOut | Why::Unready => false,
         };
@@ -457,17 +487,14 @@ impl Accounts {
             due,
         });
         drop(state);
-        if let Why::Limit(Reached {
-            reset: Some(reset), ..
-        }) = why
-        {
-            saved.remember(provider, key, one, *reset);
+        if let Why::Limit(reached) = why {
+            saved.remember(provider, key, model, reached);
         }
     }
 
-    /// The account of `key` replied to a request that went out at `sent`: what its refusals before
-    /// that said is over.
-    fn answered(&self, provider: &str, key: &Credential, model: &str, sent: Instant) {
+    /// The account of `key` replied to a request that went out at `sent`, by the clock `sent_at`:
+    /// what its refusals before that said is over, and what was kept of a limit.
+    fn answered(&self, provider: &str, key: &Credential, model: &str, sent: Instant, sent_at: u64) {
         let Some(at) = place(provider, key) else {
             return;
         };
@@ -478,6 +505,10 @@ impl Accounts {
             }
         }
         state.chosen.retain(|chosen| *chosen != at);
+        match (state.good.iter_mut()).find(|(place, one, _)| *place == at && one == model) {
+            Some((_, _, last)) => *last = sent_at.max(*last),
+            None => state.good.push((at.clone(), model.to_owned(), sent_at)),
+        }
         state.spent.retain(|spent| {
             let other = spent.model.as_deref().is_some_and(|one| one != model);
             spent.place != at || other || spent.noted >= sent
@@ -571,7 +602,11 @@ impl Accounts {
                 continue;
             };
             let chosen = state.chosen.contains(&at);
-            let known = saved.limited(provider, one, model);
+            let known = saved.limits(provider, one, model).into_iter();
+            let known = known
+                .filter(|known| known.until > now && state.holds(&at, model, known))
+                .map(|known| known.until)
+                .max();
             let until = (state.refuses(&at, one, model, now))
                 .max(known.map(|until| until.saturating_add(MARGIN)))
                 .filter(|_| !chosen);

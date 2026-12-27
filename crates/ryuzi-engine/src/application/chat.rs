@@ -4,7 +4,7 @@
 //! store differ.
 
 pub mod accounts;
-use accounts::{Accounts, Ask, SavedAccounts};
+use accounts::{Accounts, Ask, Known, SavedAccounts};
 pub mod elsewhere;
 use elsewhere::{Elsewhere, Offers, Route};
 mod inspection;
@@ -548,9 +548,21 @@ impl fmt::Debug for Credential {
 /// A snapshot for planning and a locked writer for subsequent observations.
 pub trait ComboLimits: Send + Sync {
     fn blocked(&self, provider: &str, key: &Credential, model: &str) -> bool;
-    /// When the remembered limit that blocks this account resets, as every run knows it now.
-    fn until(&self, provider: &str, key: &Credential, model: &str) -> Option<u64>;
-    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64);
+    /// The remembered limits that keep `model` off this account, as every run knows them now.
+    /// Unlike [`ComboLimits::blocked`], one of a Model family keeps off that family alone.
+    fn known(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known>;
+    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64) {
+        self.remember_of(provider, key, model, None, reset);
+    }
+    /// [`ComboLimits::remember`] of a limit that is `family`'s alone, when given.
+    fn remember_of(
+        &self,
+        provider: &str,
+        key: &Credential,
+        model: Option<&str>,
+        family: Option<&str>,
+        reset: u64,
+    );
 }
 
 /// Where saved credentials are kept, one per Provider (ADR 0002). A credential that cannot be

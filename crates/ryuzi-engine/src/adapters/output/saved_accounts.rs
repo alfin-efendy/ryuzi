@@ -8,10 +8,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use super::credentials::{Protect, Protected};
-use super::{process, quota, settings};
-use crate::application::chat::accounts::SavedAccounts;
+use super::{plan, process, quota, settings};
+use crate::application::chat::accounts::{Known, SavedAccounts};
 use crate::application::chat::{ComboLimits, Credential, CredentialStore};
-use crate::domain::account_limit;
+use crate::domain::account_limit::{self, Reached};
 
 pub(super) struct Saved<P: Protect> {
     store: Protected<P>,
@@ -67,20 +67,26 @@ impl<P: Protect> SavedAccounts for Saved<P> {
             .collect()
     }
 
-    fn limited(&self, provider: &str, key: &Credential, model: &str) -> Option<u64> {
-        let now = self.now();
-        let seconds =
-            |at: std::time::SystemTime| Some(at.duration_since(UNIX_EPOCH).ok()?.as_secs());
+    fn limits(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known> {
+        let mut known = self.limits.known(provider, key, model);
         let levels = self.store.quota(provider, key, model);
-        let level = levels
-            .and_then(|levels| levels.used_up_until())
-            .and_then(seconds);
-        let remembered = self.limits.until(provider, key, model);
-        level.filter(|until| *until > now).max(remembered)
+        let until = levels.and_then(|levels| levels.used_up_until());
+        let until = until.and_then(|until| until.duration_since(UNIX_EPOCH).ok());
+        known.extend(until.map(|until| Known {
+            until: until.as_secs(),
+            seen: plan::read_at(provider, key).unwrap_or_default(),
+            levels: true,
+            of_model: true,
+        }));
+        known
     }
 
-    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64) {
-        self.limits.remember(provider, key, model, reset);
+    fn remember(&self, provider: &str, key: &Credential, model: &str, reached: &Reached) {
+        if let Some(reset) = reached.reset {
+            let family = reached.family();
+            let one = family.map(|_| model);
+            (self.limits).remember_of(provider, key, one, family, reset);
+        }
     }
 
     fn now(&self) -> u64 {
@@ -222,14 +228,29 @@ mod tests {
         let [work, spare, third]: [Credential; 3] =
             (saved.accounts("anthropic").try_into()).ok().unwrap();
         let reset = saved.now() + 600;
-        saved.remember("anthropic", &work, None, reset);
+        let weekly = |window, reset| Reached {
+            window: Some(window),
+            reset,
+            at: None,
+        };
+        saved.remember("anthropic", &work, "any", &weekly("weekly", Some(reset)));
+        saved.remember("anthropic", &third, "any", &weekly("weekly", None));
         let combo = quota::combo_limits(scratch.0.clone()).unwrap();
         assert!(combo.blocked("anthropic", &work, "any"));
         combo.remember("anthropic", &spare, Some("opus"), reset + 60);
-        assert_eq!(saved.limited("anthropic", &work, "any"), Some(reset));
-        assert_eq!(saved.limited("anthropic", &spare, "opus"), Some(reset + 60));
-        assert_eq!(saved.limited("anthropic", &spare, "sonnet"), None);
-        assert_eq!(saved.limited("anthropic", &third, "any"), None);
+        let until = |key: &Credential, model: &str| {
+            let known = saved.limits("anthropic", key, model).into_iter();
+            known.map(|known| known.until).max()
+        };
+        assert_eq!(until(&work, "any"), Some(reset));
+        assert_eq!(until(&spare, "opus"), Some(reset + 60));
+        assert_eq!(until(&spare, "sonnet"), None);
+        assert_eq!(until(&third, "any"), None);
+        // One of a Model family is that family's in a Combo's file too.
+        let opus = weekly("weekly Opus", Some(reset));
+        saved.remember("anthropic", &third, "claude-opus-5-5", &opus);
+        assert_eq!(until(&third, "claude-opus-4-8"), Some(reset));
+        assert_eq!(until(&third, "claude-sonnet-5"), None);
         let names = std::fs::read_dir(&scratch.0).unwrap();
         let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
         let mut limits: Vec<String> = names.filter(|name| name.contains("limit")).collect();

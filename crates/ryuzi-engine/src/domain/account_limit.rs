@@ -14,9 +14,13 @@ pub struct Reached {
 }
 
 impl Reached {
-    /// Whether it is the limit of one Model family, so that the account still serves the others.
-    pub fn of_one_model(&self) -> bool {
-        matches!(self.window, Some("weekly Opus" | "weekly Sonnet"))
+    /// The one Model family it is the limit of, so that the account still serves the others.
+    pub fn family(&self) -> Option<&'static str> {
+        match self.window? {
+            "weekly Opus" => Some("opus"),
+            "weekly Sonnet" => Some("sonnet"),
+            _ => None,
+        }
     }
 
     /// What an error says after the Provider's own `message`: the limit and its reset, as far as
@@ -34,6 +38,13 @@ impl Reached {
         let ended = message.is_empty() || message.ends_with(['.', '!', '?', '…']);
         format!("{}{said}", if ended { " " } else { ". " })
     }
+}
+
+/// Whether `model` is of the family that [`Reached::family`] names.
+pub fn is_of(model: &str, family: &str) -> bool {
+    model
+        .split('-')
+        .any(|word| word.eq_ignore_ascii_case(family))
 }
 
 /// The line of a move from the account labelled `from`, which reached a limit, to `to`: with what
@@ -184,8 +195,9 @@ mod tests {
         ] {
             assert_eq!(window(claim), name, "{claim}");
         }
-        assert!(reached("seven_day_opus", None).of_one_model());
-        assert!(!reached("seven_day", None).of_one_model());
+        assert_eq!(reached("seven_day_opus", None).family(), Some("opus"));
+        assert_eq!(reached("seven_day", None).family(), None);
+        assert!(is_of("claude-opus-5-5", "opus") && !is_of("claude-sonnet-5", "opus"));
     }
 
     /// Local time, and the date only when it is not today: seven hours ahead of UTC it is 11:20.
