@@ -570,6 +570,7 @@ impl Conversation {
             index: self.prompts,
         });
         self.prompts += 1;
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,

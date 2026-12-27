@@ -553,6 +553,7 @@ impl Conversation {
             journal.protect(self.credential_mask());
             journal.bind_recipient(self.recipient(true).as_deref());
         }
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let hooks = self.actions.as_ref().and_then(|_| self.turn_hooks());
         let mut running = super::submit::start(

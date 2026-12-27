@@ -495,3 +495,98 @@ fn a_hosted_shell_asks_nobody() {
     );
     assert!(second.requests().is_empty());
 }
+
+/// A message of one sub-agent that resumes another sends each conversation back to the Provider it
+/// ran on, whichever the sender is on (ADR 0100): one on the conversation's Provider goes on there
+/// when the sender runs on the other, and one on the other goes on there.
+#[test]
+fn a_sub_agents_message_resumes_another_on_the_provider_it_ran_on() {
+    for (away, home) in [("sender", "worker"), ("worker", "sender")] {
+        let start = |name: &str, prompt: &str| {
+            let kind = if name == away {
+                "reviewer"
+            } else {
+                "general-purpose"
+            };
+            queued(
+                &json!({"id": format!("toolu_{name}"), "name": "Agent", "input": {
+                "description": name, "prompt": prompt, "name": name, "subagent_type": kind}}),
+            )
+        };
+        let find = json!({"id": "toolu_find", "name": "ToolSearch", "input": {
+            "query": "select:SendMessage"}});
+        let more = json!({"id": "toolu_send", "name": "SendMessage", "input": {
+            "to": "worker", "message": "GO_ON"}});
+        // The worker's two runs and the sender's rounds, by who runs where.
+        let sender = [queued(&find), queued(&more), text("Sent."), text("Heard.")];
+        let worker = [text("Worked."), text("Worked more.")];
+        let main = [
+            start("worker", "WORK"),
+            text("Started."),
+            text("Told."),
+            start("sender", "SEND"),
+            text("Started too."),
+        ];
+        let after = std::iter::repeat_with(|| text("Told again.")).take(4);
+        let (first, second): (Vec<_>, Vec<_>) = match home {
+            // The first Provider answers in the order it is asked.
+            "worker" => (
+                [&main[..1], &worker[..1], &main[1..], &worker[1..]].concat(),
+                sender.to_vec(),
+            ),
+            _ => ([&main[..], &sender[..]].concat(), worker.to_vec()),
+        };
+        let second = Recording::new("openai", "OpenAI", &["far"], None).turns(second);
+        let mut boot = Boot::default();
+        let turns = first.into_iter().chain(after).collect();
+        let (mut shell, record, second) = providers_of(&mut boot, turns, second);
+        let runs = |provider: &Recording, prompt: &str| {
+            let requests = provider.requests();
+            let of = |request: &&Request| {
+                let first = format!("{:?}", request.messages.first());
+                first.contains(&format!("\"{prompt}"))
+            };
+            requests.iter().filter(of).count()
+        };
+        shell.enter("Start the worker.");
+        if away == "worker" {
+            asked(&mut shell);
+            shell.key(Key::Up);
+            shell.key(Key::Enter);
+        }
+        shell.wait(|s| !s.conversation.busy() && !s.conversation.agents_running());
+        shell.enter("Start the sender.");
+        if away == "sender" {
+            asked(&mut shell);
+            shell.key(Key::Up);
+            shell.key(Key::Enter);
+        }
+        shell.wait(|s| {
+            let ran = runs(&record.provider, "WORK") + runs(&second, "WORK");
+            ran == 2 && !s.conversation.busy() && !s.conversation.agents_running()
+        });
+        let (on_first, on_second) = match away {
+            "worker" => (0, 2),
+            _ => (2, 0),
+        };
+        assert_eq!(runs(&record.provider, "WORK"), on_first, "{away} is away");
+        assert_eq!(runs(&second, "WORK"), on_second, "{away} is away");
+    }
+}
+
+/// The first Turn of a background Session can be one it took over unanswered: its sub-agents'
+/// Models are resolved as in any other Turn, and one of another Provider is refused.
+#[test]
+fn a_turn_taken_over_unanswered_refuses_another_provider() {
+    let mut boot = Boot::default();
+    let (mut shell, record, second) = two_providers(&mut boot);
+    shell.conversation.hosted = true;
+    let pending = (Message::User("Start it.".into()), Vec::new());
+    let now = Instant::now();
+    (shell.conversation).answer_unanswered(pending, now, &mut shell.transcript);
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let told = result(follow_up(&requests, "toolu_away"), "toolu_away");
+    assert!(told.contains("which a sub-agent cannot ask for"), "{told}");
+    assert!(second.requests().is_empty());
+}

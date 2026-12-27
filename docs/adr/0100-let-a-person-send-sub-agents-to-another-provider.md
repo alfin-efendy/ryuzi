@@ -37,7 +37,7 @@ A sub-agent's requests went out on what answered the Turn that launched it, so a
 - The conversation itself needs the consent of `/model`, which is asked and kept apart.
 - A fork carries the conversation so far. It names no Model and goes where the conversation goes.
 - An observer is sent what the watched conversation does. A type of another Provider leaves it on the conversation's Model, as one that cannot be resolved did.
-- A sub-agent's own conversation goes back to the Provider it ran on, and to no other. ADR 0075 asks for consent when history reaches a different Provider, and this way it never does. When the Provider it ran on is not the conversation's own, resuming it needs the yes for that Provider, and the question says that it goes on with its conversation there. This replaces ADR 0096's sentence that such a sub-agent takes the Model of the Turn that resumes it. A Combo is exempt: its targets are the user's own choice for all of the conversation (ADR 0062).
+- A sub-agent's own conversation goes back to the Provider it ran on, and to no other. ADR 0075 asks for consent when history reaches a different Provider, and this way it never does. When the Provider it ran on is not the conversation's own, resuming it needs the yes for that Provider, and the question says that it goes on with its conversation there. That holds whoever's message resumes it, the conversation's or another sub-agent's on any Provider. This replaces ADR 0096's sentence that such a sub-agent takes the Model of the Turn that resumes it. A Combo is exempt: its targets are the user's own choice for all of the conversation (ADR 0062).
 
 An agent file's Model and a workflow call's Model work alike. The Agent tool's own `model` member keeps its four families.
 
@@ -62,6 +62,7 @@ An agent file's Model and a workflow call's Model work alike. The Agent tool's o
 - Against two mock Providers on a pseudo console: `apps/cli/tests/terminal_agent_providers.rs`.
 - The yes, its end, how long a no holds, the shared question, what is sent and what a resumed sub-agent does: `crates/ryuzi-engine/src/application/chat/elsewhere/tests.rs`.
 - The question's keys and how it waits for a draft: `apps/cli/src/adapters/input/tui/tests/subagent_recordings/elsewhere.rs`.
+- A message of another sub-agent, and the first Turn of a Session that was handed over: `a_sub_agents_message_resumes_another_on_the_provider_it_ran_on` and `a_turn_taken_over_unanswered_refuses_another_provider` in the same file.
 - Who may be asked: `only_a_persons_yes_lets_a_sub_agent_go_to_another_provider` in `crates/ryuzi-engine/src/domain/release.rs`.
 - The refusals that stay: `a_qualified_model_of_another_provider_still_needs_consent` in `apps/cli/tests/tool_loop/agent_model.rs`.
 - No recording: the reference has no second Provider.
