@@ -666,6 +666,51 @@ fn a_logout_ends_the_yes() {
     assert!(left.first_got().contains("Run /login openai"));
 }
 
+/// What a run left whose reviewer waited to be sent again after a 429 while `end` was typed, which
+/// answers with `over`: OpenAI got the one request before it and none in the time after, in which
+/// the wait would have been over.
+fn sent_once_before(end: &str, over: &str) -> Left {
+    let mut run = Run::new();
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.says("FIRST_LAUNCHED");
+    let left = run.launch(&["status:429;retry-after=8"; 14], &[], |tick| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("yes", &["Up", "Enter"]),
+            wait_for_within("launched", "FIRST_LAUNCHED", 60_000),
+            sleep("sent", 1_500),
+            text("type-end", end),
+            sleep("typed-end", 300),
+            keys("end", &["Enter"]),
+            wait_for_within("over", over, 20_000),
+            post("after", tick),
+            sleep("later", 15_000),
+        ])
+    });
+    assert_eq!(left.before_the_first_tick(), 1);
+    assert_eq!(left.sent_elsewhere().len(), 1);
+    left
+}
+
+/// A logout also ends a request that waits to be sent again: it never goes, and the sub-agent ends
+/// at once, told why.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_request_that_waits_is_not_sent_after_the_logout() {
+    let left = sent_once_before("/logout openai", "logged out from your OpenAI account");
+    let got = left.first_got();
+    let reason = "consent to send sub-agents to OpenAI has ended";
+    assert!(got.contains(reason), "{got}");
+}
+
+/// Nor does it go after /clear.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_request_that_waits_is_not_sent_after_clear() {
+    sent_once_before("/clear", MODEL);
+}
+
 /// A shell that never asks refuses as before, and asks nothing.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]

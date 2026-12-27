@@ -150,6 +150,7 @@ impl OpenAi {
                     && answer.status == 404
                     && answer.kind.as_deref() == Some(MODEL_NOT_FOUND) =>
             {
+                interrupt.goes()?;
                 let (delta, event) = sinks.into_inner();
                 delta(Delta::Resent);
                 self.exchange(exchange, Streaming::Off, delta, event, interrupt)

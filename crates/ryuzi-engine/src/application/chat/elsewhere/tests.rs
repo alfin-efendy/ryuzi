@@ -1,12 +1,17 @@
 //! The yes that lets sub-agents go to another Provider, against two recording Providers and an
 //! in-memory credential store (ADR 0100).
 
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Instant;
 
+use serde_json::json;
+
 use super::*;
 use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::openai::OpenAi;
 use crate::adapters::output::recording::Recording;
 
 const HOME_KEY: &str = "test-home-key";
@@ -453,6 +458,112 @@ fn what_a_sub_agent_there_started_sends_nothing_after_the_yes_ended() {
     }
 }
 
+/// The end of a yes also ends a request there that is under way: whatever its reply asks for, a
+/// wait before it goes again, a follow-up or the same without a picture, no other one goes, and
+/// the sub-agent ends at once in the same words. Asked of a real adapter, as each sends its own.
+#[test]
+fn a_request_there_is_not_sent_again_after_the_yes_ended() {
+    const LIMITED: &str = "429 Too Many Requests\r\nRetry-After: 8";
+    let empty =
+        json!({"choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "stop"}]});
+    let picture = json!({"error": {"type": "invalid_request_error", "message":
+        "messages.0.content.1.image.source.base64.data: At least one of the image dimensions \
+         exceed max allowed size for many-image requests: 2000 pixels"}});
+    let replies = [
+        ("waiting", LIMITED, "{}".to_owned()),
+        ("limited", LIMITED, "{}".to_owned()),
+        (
+            "empty",
+            "200 OK",
+            format!("data: {empty}\n\ndata: [DONE]\n\n"),
+        ),
+        ("picture", "400 Bad Request", picture.to_string()),
+    ];
+    for (what, status, body) in replies {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let (got, arrived) = mpsc::channel();
+        let (answer, answers) = mpsc::channel::<()>();
+        thread::spawn(move || {
+            for socket in listener.incoming() {
+                let mut reader = BufReader::new(socket.unwrap());
+                let mut length = 0;
+                let mut line = String::new();
+                while line != "\r\n" {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(count) = line.strip_prefix("Content-Length: ") {
+                        length = count.trim().parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                let _ = got.send(());
+                let _ = answers.recv();
+                let length = body.len();
+                let reply = format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\n\r\n{body}");
+                let _ = reader.get_mut().write_all(reply.as_bytes());
+            }
+        });
+        let home = Recording::new("home", "Home", &["main"], Some("main")).shared();
+        let away = OpenAi::new(|name| (name == "OPENAI_BASE_URL").then(|| base.clone()));
+        let store = (Memory::default().with("home", Credential::api_key(HOME_KEY)))
+            .with("openai", Credential::api_key(AWAY_KEY));
+        let mut chat = Chat::new(vec![home.clone(), Arc::new(away)], Box::new(store));
+        chat.set_session_id("first");
+        chat.login("home").unwrap();
+        chat.login("openai").unwrap();
+        let outgoing = Arc::new(chat.submit("MAIN PROMPT").unwrap());
+        let models = chat.agent_models(&outgoing, wording, true);
+        let mut two = Two {
+            chat,
+            away: home.clone(),
+            home,
+            outgoing,
+            models,
+        };
+        let agent = two.agent("a1", "openai::far");
+        let waiting = two.wait(agent.to().unwrap(), "first");
+        two.chat.answer_elsewhere(&two.asked(), true);
+        agent.go(waiting.recv().unwrap().ok().unwrap());
+
+        let picture = Content::Image(crate::domain::action::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        });
+        let (outgoing, sent) = (two.outgoing.clone(), agent.clone());
+        let (told, retries) = mpsc::channel();
+        let (over, refused) = mpsc::channel();
+        thread::spawn(move || {
+            let request = Request {
+                model: String::new(),
+                messages: vec![Message::UserBlocks(vec![picture])],
+                tools: Vec::new(),
+                context: Arc::default(),
+            };
+            let mut event = |event| {
+                if let Event::Retry(_) = event {
+                    let _ = told.send(());
+                }
+            };
+            let interrupt = Interrupt::default();
+            let _ = over.send(outgoing.isolated(request, Some(&sent), &mut event, &interrupt));
+        });
+        arrived.recv_timeout(Duration::from_secs(10)).unwrap();
+        if what == "waiting" {
+            answer.send(()).unwrap();
+            retries.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        two.chat.logout("openai").unwrap();
+        let _ = answer.send(());
+        let refused = refused.recv_timeout(Duration::from_secs(4));
+        let refused = refused.expect(what).unwrap_err();
+        let after = send(&two.outgoing, &agent, task("AFTER")).unwrap_err();
+        assert_eq!(refused, after, "{what}");
+        assert!(format!("{refused:?}").contains("not sent"), "{refused:?}");
+        assert!(arrived.try_recv().is_err(), "{what}");
+    }
+}
+
 /// What goes on into the next Session, as a workflow does through /clear, asks there again.
 #[test]
 fn a_workflow_that_outlives_its_session_asks_again() {
@@ -502,7 +613,7 @@ fn a_sub_agents_own_sub_agents_are_judged_on_its_provider() {
 /// those for the conversation.
 #[test]
 fn a_combos_sub_agent_is_told_with_a_provider_that_is_no_target() {
-    let settings = serde_json::json!({"combos": {"team": {"strategy": "priority", "targets": [
+    let settings = json!({"combos": {"team": {"strategy": "priority", "targets": [
         {"provider": "home", "model": "main"}, {"provider": "other", "model": "third"}]}}});
     let combo = (crate::application::combo::parse_combos(&settings).unwrap()).remove("team");
     let two = two_with(true, |chat| {

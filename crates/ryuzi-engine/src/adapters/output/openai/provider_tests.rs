@@ -218,6 +218,26 @@ fn follows_up_an_empty_reply_once_and_combines_usage() {
         .contains(follow_up));
 }
 
+/// What the request goes out on ended as its empty reply came: nothing follows it up.
+#[test]
+fn an_empty_reply_is_not_followed_up_on_what_has_ended() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (adapter, server) = mock(vec![("200 OK", "", EMPTY), ("200 OK", "", RESPONSE)]);
+    let ended = std::sync::Arc::new(AtomicBool::new(false));
+    let asks = ended.clone();
+    let interrupt = Interrupt::default().while_open(move || match asks.load(Ordering::SeqCst) {
+        false => Ok(()),
+        true => Err(failed("ENDED".into())),
+    });
+    let key = Credential::api_key(KEY);
+    let ends = &mut |event| {
+        ended.fetch_or(matches!(event, Event::FollowUp(_)), Ordering::SeqCst);
+    };
+    let result = adapter.stream(&request(), &key, &mut |_| {}, ends, &interrupt);
+    assert_eq!(result.err(), Some(failed("ENDED".into())));
+    assert_eq!(server.join().unwrap().len(), 1);
+}
+
 /// The interrupt of a short helper request sent at most twice, for low effort and 2,108 tokens.
 fn bounded() -> Interrupt {
     use crate::application::retry::{Bounds, RequestTurn};

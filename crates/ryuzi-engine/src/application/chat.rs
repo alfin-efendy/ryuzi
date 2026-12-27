@@ -1288,6 +1288,7 @@ impl Outgoing {
 
     /// What serves a request of `agent` now, or one that is no sub-agent's own: asked before each
     /// one goes, which it does not once the yes that opened its route has ended (ADR 0075).
+    /// [`Route::guards`] asks again before each further attempt at it.
     fn dispatched(&self, agent: Option<&AgentTurn>) -> Result<(Route, String), TurnError> {
         let serving = match agent {
             Some(agent) => self.serving(agent),
@@ -1364,7 +1365,7 @@ impl Outgoing {
             &self.removed_images,
             delta,
             event,
-            &interrupt.for_turn(turn),
+            &via.guards(interrupt).for_turn(turn),
         );
         if let Err(TurnError::Answered(answer)) = &mut reply {
             let own = self.own.iter().any(|own| own == via.provider.id());
@@ -1410,7 +1411,7 @@ impl Outgoing {
             &self.removed_images,
             &mut |_| {},
             event,
-            &interrupt.for_turn(Some(Arc::new(turn))),
+            &via.guards(interrupt).for_turn(Some(Arc::new(turn))),
         )
     }
 

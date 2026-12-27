@@ -405,9 +405,7 @@ impl Anthropic {
             (Streaming::On, limit - 1)
         };
         for _ in 0..remaining {
-            if interrupt.is_set() {
-                return Err(TurnError::Interrupted);
-            }
+            interrupt.goes()?;
             if !request.bad_request_before_content.get()
                 && !matches!(&result, Err(TurnError::Answered(answer)) if answer.status == 400 && !answer.account_refused && !answer.is_service_restriction() && answer.should_retry.as_deref() != Some("false"))
             {

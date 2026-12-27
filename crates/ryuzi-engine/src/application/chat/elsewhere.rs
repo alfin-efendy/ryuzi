@@ -46,6 +46,13 @@ impl Route {
         }
     }
 
+    /// `interrupt` for a request on this route: no attempt at it goes once the yes ended, neither
+    /// one after a wait, which ends then, nor a follow-up or one without a refused picture.
+    pub(super) fn guards(&self, interrupt: &Interrupt) -> Interrupt {
+        let route = self.clone();
+        interrupt.while_open(move || route.open())
+    }
+
     fn end(&self) {
         self.ended.store(true, Ordering::SeqCst);
     }
