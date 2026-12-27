@@ -7,7 +7,7 @@
 - Deviates from reference: yes: no automatic re-send once any response content has streamed
 - Spec: f05/R10
 - Amends: none
-- Amended by: 0062
+- Amended by: 0062; 0101
 - Superseded by: none
 
 ## Context
@@ -22,6 +22,8 @@ The comparator retries a 529 or 500 that arrives before streaming, to the same d
 Rationale: F05 forbids a duplicate chargeable retry, and a re-send after content has streamed repeats a request the Provider has already served.
 
 **Amended 2026-12-16 (see 0062).** A subscription account's 401 gets exactly one refresh and one resend before any output, in a Combo and outside one; a 401 right after a refresh made for the same request is final (one refresh, one request), a refusal of the account that is not retried; the ChatGPT subscription follows this since the batch's last commit, as the Claude and Antigravity paths already did. In a Combo, a refusal proven to be of the account itself, on the Turn's first request and before any content, moves the Turn to the Combo's next target instead of being retried; an API key's 401 moves the Combo on at once only when its error names `authentication_error`, `invalid_api_key`, `invalid_token` or `token_expired`, and otherwise gets the normal retries above. After content, the rules above stand.
+
+**Amended 2026-12-27 (see 0101).** Where the user turned it on in `/connect`, a request refused at its account's own limit before any content goes out again on another saved account of the same Provider. That is no retry and takes none of the count above.
 
 ## Options not chosen
 

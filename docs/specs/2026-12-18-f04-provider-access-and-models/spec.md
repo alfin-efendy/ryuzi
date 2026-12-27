@@ -107,6 +107,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R65** | OpenCode Go renews an expiring account grant under lock and persists the rotated pair before use. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
 | **R66** | Signing out of an OpenCode account removes only the selected Go grant locally and ends its access. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
 | **R67** | A revoked or expired OpenCode session stops dispatch and asks the user to reconnect through `/connect`. | none in the reference: Ryuzi's own (ADR 0084) | own: ADR 0084 |
+| **R68** | The accounts of a Provider in `/connect` have the switch "When an account reaches its limit", off at first and saved for the user alone. With it on, a request of the conversation or of a sub-agent that is refused at its account's own limit goes out again on the next saved account of the same Provider, one line tells the move, and when all of them are used up the shell waits for the earliest reset and goes on by itself. Without a person nothing waits. With the switch and without, an error at an account's limit names the limit and its reset. | none in the reference: Ryuzi's own (ADR 0101) | own: ADR 0101 |
 
 Acceptance examples:
 
@@ -124,6 +125,7 @@ Acceptance examples:
 - R63: Given a Free limit on the second Turn and a lane key, when the test restarts, then the Go journal contains all three original prompts and the third uses a different Go Model.
 - R64 and R65: Given two organizations and a scoped grant, when the user signs in and later refreshes, then the next request uses the rotated token for the selected organization.
 - R66 and R67: Given a rejected refresh, when the user sees the reconnect instruction and logs out offline, then the other Go account remains saved and receives no Turn.
+- R68: Given two saved Claude accounts, the switch on and three background agents, when the first account answers 429 at its weekly limit, then the agents go on with the second one and end with their results, and the transcript has one line, "work reached its weekly limit, which resets 30 Dec 02:00. Going on with home."; when the second one is used up too, then the running Turn says until when it waits, and goes on after the reset without a key.
 
 Notes on the rows:
 
@@ -151,7 +153,7 @@ The survey of 2026-12-17 traced 57 capabilities over F04, F05 and F06 (notes in 
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53 and R58 to R67.
+- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53 and R58 to R68.
 - Live Provider proof starts on OpenCode Free with a Model chosen at run time (ADR 0080). Only the live terminal scenarios can replay on Go under R63 (ADR 0084). Separate subscription sign-in checks stop after login and one reply (ADR 0014, ADR 0017).
 
 ## Approaches considered
@@ -293,6 +295,7 @@ Restart once in a clean profile and Session with the identical prompts, includin
 ## Testing decisions
 
 - The seams are those of the root spec. AS1 for `auth`, `setup-token` and print mode's `--model` and `--effort`. AS2 on conhost for the Login panel, the picker, the Effort panel, `/status` and `/usage` (ADR 0001). AS3 with recording Provider endpoints for the destination, the exact Model ID, consent and non-dispatch (R22, R49, R50). AS6 for the protected store under DPAPI (R15) and for the live Model switch on Free or the authorized Go replay (R47, R63, ADR 0080, ADR 0084).
+- Prove R68 offline with one loopback Provider for each account and a clock the test sets: AS2 for the switch, the line and the pause, AS1 for print mode, and unit tests in the engine for the order, two refusals at once and a reset that proves wrong.
 - Prove R58 to R62 and R64 to R67 offline with isolated profiles and synthetic credentials. Use Windows DPAPI for the store and loopback for discovery, requests, replies and meters. Prove both branches of R63 offline before an owner-authorized live batch. Record which Provider and Models actually ran. A Free success alone leaves live Go unverified.
 - A subscription sign-in is proven live only until login succeeds and one prompt gets a reply (ADR 0014).
 - This spec itself is checked by `spec.mjs check`, `make docs-check` and the verification sample.
@@ -327,6 +330,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D20 | Require org membership and intersect the Console Go grant with the public list. Reconnect on a changed organization. Restrict links and wire headers to the documented contract | bound grant or unrestricted config | bound grant | agent's call |
 | D21 | Split the routing proof by protocol, require a typed refusal and inherit the live key by name only | separate protocol tests or one combined change | separate tests | agent's call |
 | D22 | Use the effective Model ID from Console, drop stale usage on lost entitlement and rank by selected format before size | require exact access and format or accept any public Model | exact access and format preference | agent's call |
+| D23 | One switch for each Provider, a setting of the user alone, lets a limit move the conversation and its sub-agents to the other saved accounts there, and lets the shell wait when all are used up (R68, ADR 0101) | a switch in `/connect`; a Combo behind the scenes; fail and name the reset | a switch in `/connect` | owner, 2026-12-27 (switch, message and pause), agent's call (the rest) |
 
 ## Left to the builder
 
