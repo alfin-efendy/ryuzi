@@ -134,6 +134,26 @@ const COMMANDS: &[Row] = &[
     OWN_USAGE,
 ];
 
+/// The options of `agents` (fixtures/background/bg-launch-options-piped.json, `expected.help`)
+/// that Ryuzi has: neither `--restricted` nor `--setting-sources`, and `--mcp-config` once.
+const AGENTS_OPTIONS: &[Row] = &[
+    ("--add-dir <directory>", "Another directory Ryuzi can access in dispatched sessions (repeatable)"),
+    ("--agent <agent>", "Default agent for sessions dispatched from agent view. Overrides the 'agent' setting."),
+    ("--all", "With --json: also include completed background sessions"),
+    ("--allow-dangerously-skip-permissions", "Make bypass-permissions mode available to dispatched sessions without defaulting to it"),
+    ("--cwd <path>", "Show only background sessions started under <path>"),
+    ("--dangerously-skip-permissions", "Alias for --permission-mode bypassPermissions"),
+    ("--effort <level>", "Default effort level for sessions dispatched from agent view"),
+    ("-h, --help", "Display help for command"),
+    ("--json", "Print active sessions (interactive and background) as a JSON array and exit (for scripts; works without a terminal)"),
+    ("--mcp-config <config>", "MCP server configuration to apply to dispatched sessions"),
+    ("--model <model>", "Default model for sessions dispatched from agent view"),
+    ("--permission-mode <mode>", "Default permission mode for sessions dispatched from agent view"),
+    ("--plugin-dir <path>", "Load plugins from this directory for the agent view and dispatched sessions; a folder of plugins loads each child (repeatable)"),
+    ("--settings <file-or-json>", "Settings file or JSON string to apply to the agent view and dispatched sessions"),
+    ("--strict-mcp-config", "Only use MCP servers from --mcp-config in dispatched sessions"),
+];
+
 /// Renders root help `columns` wide, ending in LF.
 pub(super) fn render(columns: usize) -> String {
     let sections = [
@@ -141,6 +161,22 @@ pub(super) fn render(columns: usize) -> String {
         ("Options:", OPTIONS),
         ("Commands:", COMMANDS),
     ];
+    laid_out(USAGE, DESCRIPTION, &sections, columns)
+}
+
+/// Renders the help of `agents` as [`render`] does the root's.
+pub(super) fn agents(columns: usize) -> String {
+    let sections = [("Options:", AGENTS_OPTIONS)];
+    laid_out(
+        "Usage: ryuzi agents [options]",
+        "Manage background agents",
+        &sections,
+        columns,
+    )
+}
+
+/// A command's help: its usage line, what it is and its `sections` of rows.
+fn laid_out(usage: &str, description: &str, sections: &[(&str, &[Row])], columns: usize) -> String {
     let term_width = sections
         .iter()
         .flat_map(|(_, rows)| rows.iter())
@@ -149,12 +185,12 @@ pub(super) fn render(columns: usize) -> String {
         .unwrap_or(0)
         .min(MAX_TERM_WIDTH);
 
-    let mut lines = vec![USAGE.to_owned(), String::new()];
-    lines.extend(wrap(DESCRIPTION, columns));
+    let mut lines = vec![usage.to_owned(), String::new()];
+    lines.extend(wrap(description, columns));
     for (title, rows) in sections {
         lines.push(String::new());
-        lines.push(title.to_owned());
-        for (term, description) in rows {
+        lines.push((*title).to_owned());
+        for (term, description) in *rows {
             push_row(&mut lines, term, description, term_width, columns);
         }
     }

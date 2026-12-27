@@ -2,6 +2,7 @@
 //! the renderer's boot record.
 
 use std::env;
+use std::fmt;
 use std::io;
 use std::path::Path;
 use std::process::ExitCode;
@@ -36,6 +37,19 @@ pub struct EnvironmentKey {
     pub variable: &'static str,
     pub credential: Credential,
 }
+
+/// Why the engine opened no Session for the shell, reported in its words alone, as print mode
+/// does (fixtures/background/bg-launch-options-piped.json, `refusals`, agent-missing).
+#[derive(Debug)]
+pub(super) struct NotOpened(pub(super) String);
+
+impl fmt::Display for NotOpened {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotOpened {}
 
 /// Runs the shell in the console that stdin and stdout are attached to, as the command line
 /// `launch`es it.
@@ -73,7 +87,10 @@ pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
             ExitCode::from(ending.code)
         }
         Err(error) => {
-            cli::report(format_args!("{}: {error}", view::COMMAND));
+            match error.get_ref().is_some_and(|error| error.is::<NotOpened>()) {
+                true => cli::report(error),
+                false => cli::report(format_args!("{}: {error}", view::COMMAND)),
+            }
             ExitCode::FAILURE
         }
     }
@@ -320,11 +337,13 @@ pub struct Hosted {
     pub prompt: Option<String>,
     /// Whether it answers the Turn the shell that handed it over left unanswered.
     pub reply: bool,
-    /// Whether the agent view dispatched it with options: the person who gave them is not at
-    /// this shell to be asked about them.
+    /// Whether the agent view dispatched it with options.
     pub from_view: bool,
-    /// The effort level the view's `--effort` names, or the person chose in the shell that handed
-    /// the Session over.
+    /// Whether the folders its `--add-dir` names are agreed to: the view's or the `--bg` launch's
+    /// person is not at this shell to be asked about them.
+    pub folders_agreed: bool,
+    /// The effort level the view's or the launch's `--effort` names, or the person chose in the
+    /// shell that handed the Session over.
     pub effort: Option<String>,
 }
 

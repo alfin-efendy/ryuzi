@@ -11,12 +11,12 @@ mod common;
 
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::OnceLock;
 
 use common::help::expected_help;
 use common::json::{quote, Json};
+use common::shell::conpty_capture;
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -520,23 +520,4 @@ fn without_trailing_blanks(lines: &[String]) -> &[String] {
         .rposition(|line| !line.is_empty())
         .map_or(0, |last| last + 1);
     &lines[..end]
-}
-
-/// Builds `tools/conpty-capture` into its own target directory once per test run.
-fn conpty_capture() -> &'static Path {
-    static TOOL: OnceLock<PathBuf> = OnceLock::new();
-    TOOL.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/conpty-capture");
-        let target = package.join("target");
-        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let status = Command::new(cargo)
-            .args(["build", "--release", "--locked", "--manifest-path"])
-            .arg(package.join("Cargo.toml"))
-            .arg("--target-dir")
-            .arg(&target)
-            .status()
-            .expect("run cargo to build conpty-capture");
-        assert!(status.success(), "building conpty-capture failed: {status}");
-        target.join("release/conpty-capture.exe")
-    })
 }

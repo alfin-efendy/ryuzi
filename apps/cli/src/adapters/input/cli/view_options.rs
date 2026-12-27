@@ -1,23 +1,25 @@
-//! The options of `agents` that apply to the view and to each Session it dispatches, and that
-//! Session's own reading of them (chunk-6cmfpxzf.js `ie`, chunk-jf5bp8cv.js `IFs`,
-//! fixtures/background/agent-view-options-120x40.json).
+//! The options of `agents` that apply to the view and to each Session it dispatches, those of a
+//! `--bg` launch, which are the same and two more, and the Session's own reading of them
+//! (chunk-6cmfpxzf.js `ie`, chunk-jf5bp8cv.js `IFs`,
+//! fixtures/background/agent-view-options-120x40.json and bg-launch-options-piped.json).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{Invocation, Reopen};
-use crate::adapters::output::{instructions, mcp, settings};
-use crate::domain::background::DISPATCHED;
-use crate::domain::permission::{Mode, Source, SourceSettings};
+use crate::adapters::output::{instructions, mcp, profile, settings};
+use crate::domain::background::{DISPATCHED, LAUNCHED};
+use crate::domain::permission::{Mode, Places, Source, SourceSettings};
 
-/// The options of `agents` that take no value.
-const FLAGS: [&str; 4] = [
+/// The options of `agents` and `--bg` that take no value.
+const FLAGS: [&str; 5] = [
     "--strict-mcp-config",
     "--restricted",
     "--dangerously-skip-permissions",
+    "--yolo",
     "--allow-dangerously-skip-permissions",
 ];
 
-/// What `agents` gives the view and the Sessions it dispatches.
+/// What `agents` gives the view and the Sessions it dispatches, or `--bg` its Session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ViewOptions {
     /// The words each dispatched Session starts with; none without options.
@@ -87,9 +89,12 @@ impl ViewOptions {
     }
 }
 
-/// The words a Session the view dispatched starts with, as that Session reads them.
+/// The words a Session starts with that the view dispatched or `--bg` launched with options, as
+/// that Session reads them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Taken {
+    /// Whether the view dispatched it.
+    pub dispatched: bool,
     /// The words its shell reads.
     pub shell: Vec<String>,
     pub effort: Option<String>,
@@ -103,6 +108,32 @@ pub fn view(
     given: &[String],
     cwd: &Path,
     agent_setting: Option<String>,
+) -> Result<ViewOptions, String> {
+    carried(given, cwd, agent_setting, DISPATCHED)
+}
+
+/// What `--bg` makes of `given`, its options as [`view`] takes them. Its Session reads the agent
+/// setting itself.
+pub fn launched(given: &[String], cwd: &Path) -> Result<ViewOptions, String> {
+    carried(given, cwd, None, LAUNCHED)
+}
+
+/// The folder a Session in `workspace` takes for `--add-dir <value>`: `~` and what follows `~/`
+/// from the home folder, any other relative path from the Workspace.
+pub fn added_folder(value: &str, workspace: &Path) -> PathBuf {
+    let places = Places {
+        working: vec![workspace.to_path_buf()],
+        home: profile::home_dir(),
+    };
+    places.directory(value)
+}
+
+/// [`view`] and [`launched`], for the Client that writes `mark`.
+fn carried(
+    given: &[String],
+    cwd: &Path,
+    agent_setting: Option<String>,
+    mark: &str,
 ) -> Result<ViewOptions, String> {
     // Each option in the order given, with its value unless it takes none.
     let mut options: Vec<(&str, &str)> = Vec::new();
@@ -128,6 +159,12 @@ pub fn view(
             .to_string_lossy()
             .into_owned(),
     };
+    // `--bg` checks the trust of an added folder, so its job names the one it checked
+    // (bg-launch-values-piped.json, `home`).
+    let place = |name: &str, value: &str| match (name, mark) {
+        ("--add-dir", LAUNCHED) => added_folder(value, cwd).to_string_lossy().into_owned(),
+        _ => absolute(value),
+    };
 
     // The launch's own options, in the reference's order.
     let mut groups: Vec<Vec<String>> = Vec::new();
@@ -142,7 +179,7 @@ pub fn view(
         "--add-dir",
         "--mcp-config",
     ] {
-        groups.extend(values(name).map(|value| vec![name.to_owned(), absolute(value)]));
+        groups.extend(values(name).map(|value| vec![name.to_owned(), place(name, value)]));
     }
     if let Some(value) = last("--setting-sources") {
         groups.push(vec![format!("--setting-sources={value}")]);
@@ -161,7 +198,7 @@ pub fn view(
         .filter(|model| !model.is_empty())
         .map(str::to_owned);
     let effort = last("--effort").and_then(level);
-    let skip = has("--dangerously-skip-permissions");
+    let skip = has("--dangerously-skip-permissions") || has("--yolo");
     let allow_bypass = has("--allow-dangerously-skip-permissions");
     let flagged = match last("--permission-mode") {
         _ if skip => Some(Mode::BypassPermissions),
@@ -197,13 +234,20 @@ pub fn view(
     if allow_bypass {
         groups.push(vec!["--allow-dangerously-skip-permissions".into()]);
     }
+    // `--bg` alone takes these.
+    if let Some(text) = last("--append-system-prompt") {
+        groups.push(vec!["--append-system-prompt".into(), text.into()]);
+    }
+    for name in ["--allowedTools", "--allowed-tools"] {
+        groups.extend(values(name).map(|value| vec!["--allowedTools".into(), value.to_owned()]));
+    }
     let words: Vec<String> = match groups.is_empty() {
         true => Vec::new(),
-        false => std::iter::once(DISPATCHED.to_owned())
+        false => std::iter::once(mark.to_owned())
             .chain(groups.iter().flatten().cloned())
             .collect(),
     };
-    accepted(&groups, &words)?;
+    accepted(&groups, &words, mark)?;
     let disable_bypass = (groups.iter()).any(|group| {
         matches!(group[0].as_str(), "--settings" | "--managed-settings")
             && settings::explicit_bypass_disable(&group[1])
@@ -220,10 +264,15 @@ pub fn view(
     })
 }
 
-/// Refuses the options a dispatched Session's shell would not take, rather than leave one out:
-/// each of `groups`, an option with its value, on its own, so that it is named, and then `words`
-/// whole, as that Session reads them.
-fn accepted(groups: &[Vec<String>], words: &[String]) -> Result<(), String> {
+/// Refuses the options the Session's shell would not take, rather than leave one out: each of
+/// `groups`, an option with its value, on its own, so that it is named, and then `words` whole, as
+/// that Session reads them. A file of servers that cannot be read ends the view; a launch with
+/// one goes on, and its Session ends (bg-launch-options-piped.json, `refusals`).
+fn accepted(groups: &[Vec<String>], words: &[String], mark: &str) -> Result<(), String> {
+    let command = match mark {
+        LAUNCHED => "ryuzi --bg",
+        _ => "ryuzi agents",
+    };
     for group in groups {
         let name = (group[0].split_once('=')).map_or(group[0].as_str(), |(name, _)| name);
         // The Session's process reads these itself.
@@ -234,10 +283,11 @@ fn accepted(groups: &[Vec<String>], words: &[String]) -> Result<(), String> {
         let mut probe = group.clone();
         probe.extend(["--permission-mode".to_owned(), "default".to_owned()]);
         if let Err(said) = shell(&probe) {
-            return Err(said
-                .unwrap_or_else(|| format!("Error: `ryuzi agents` does not support {name} yet.")));
+            return Err(
+                said.unwrap_or_else(|| format!("Error: `{command}` does not support {name} yet."))
+            );
         }
-        if name == "--mcp-config" {
+        if name == "--mcp-config" && mark != LAUNCHED {
             mcp::config::<mcp::ShellConfig>(Some(&group[1]))
                 .map_err(|message| format!("Error: --mcp-config: {message}"))?;
         }
@@ -249,7 +299,9 @@ fn accepted(groups: &[Vec<String>], words: &[String]) -> Result<(), String> {
     match taken(&words).map(|taken| shell(&taken.shell)) {
         Some(Ok(_)) => Ok(()),
         Some(Err(Some(said))) => Err(said),
-        _ => Err("Error: `ryuzi agents` does not support these options together yet.".to_owned()),
+        _ => Err(format!(
+            "Error: `{command}` does not support these options together yet."
+        )),
     }
 }
 
@@ -265,8 +317,8 @@ fn level(value: &str) -> Option<String> {
     }
 }
 
-/// The new shell a dispatched Session's `words` ask for; or why not, with the shell's own message
-/// when it has one. Plugin folders are set apart, for the shell's parser reads them beside some
+/// The new shell the `words` of a Session with a mark ask for; or why not, with the shell's own
+/// message when it has one. Plugin folders are set apart, for the shell's parser reads them beside some
 /// options only.
 pub fn shell(words: &[String]) -> Result<Invocation, Option<String>> {
     let (mut plugins, mut rest) = (Vec::new(), Vec::new());
@@ -296,12 +348,16 @@ pub fn shell(words: &[String]) -> Result<Invocation, Option<String>> {
     }
 }
 
-/// The words of a dispatched Session's process, or `None` when the view does not write them.
+/// The words of a Session's process from their mark on, or `None` when the Client whose mark it
+/// is does not write them.
 pub fn taken(words: &[&str]) -> Option<Taken> {
-    let [DISPATCHED, words @ ..] = words else {
+    let [mark @ (DISPATCHED | LAUNCHED), words @ ..] = words else {
         return None;
     };
-    let mut taken = Taken::default();
+    let mut taken = Taken {
+        dispatched: *mark == DISPATCHED,
+        ..Taken::default()
+    };
     let mut words = words.iter();
     while let Some(&word) = words.next() {
         match word {
@@ -319,6 +375,10 @@ pub fn taken(words: &[&str]) -> Option<Taken> {
             | "--agent"
             | "--model"
             | "--permission-mode" => {
+                let value = *words.next()?;
+                taken.shell.extend([word, value].map(str::to_owned));
+            }
+            "--append-system-prompt" | "--allowedTools" if !taken.dispatched => {
                 let value = *words.next()?;
                 taken.shell.extend([word, value].map(str::to_owned));
             }
@@ -641,6 +701,7 @@ pub(crate) mod tests {
         assert_eq!(
             taken(&words),
             Some(Taken {
+                dispatched: true,
                 shell: ["--add-dir", "--effort", "--strict-mcp-config"]
                     .map(str::to_owned)
                     .into(),

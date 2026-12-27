@@ -668,3 +668,36 @@ fn a_received_message_shows_its_first_line_and_all_of_it_in_detail() {
         "{rows:?}"
     );
 }
+
+/// workflow-panel-actions-120x40.json: a Turn that resumes a paused run does not say again what
+/// the waiting row before it says (wa-pause-resume), but one a prompt started does (wa-row-wait),
+/// and so does one after a completed Turn (wa-resume-turn).
+#[test]
+fn a_wait_is_told_once_until_a_prompt_or_a_completed_turn() {
+    let row = "✻ Waiting for 1 dynamic workflow to finish";
+    let waiting = || Entry::Waiting {
+        row: row.into(),
+        worked: "✻ Worked for 0s".into(),
+        settled: false,
+    };
+    let submitted = |line: &str, result: &[&str]| Entry::Submitted {
+        line: line.into(),
+        result: result.iter().map(|row| (*row).into()).collect(),
+    };
+    for (after, told) in [
+        (Entry::Row("● Workflow(w.js)".into()), true),
+        (
+            submitted("/workflows", &["Resume the paused workflow"]),
+            true,
+        ),
+        (submitted("Go on.", &[]), false),
+        (submitted("Go on.", &["Read a.txt"]), false),
+        (submitted("/quick-one", &[]), false),
+        (Entry::Row("✻ Worked for 2s".into()), false),
+    ] {
+        let transcript = [submitted("Run 1.", &[]), waiting(), after];
+        assert_eq!(still_waits(&transcript, row), told, "{:?}", transcript[2]);
+    }
+    let other = "✻ Waiting for 2 dynamic workflows to finish";
+    assert!(!still_waits(&[waiting()], other));
+}

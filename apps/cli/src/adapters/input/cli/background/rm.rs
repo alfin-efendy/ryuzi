@@ -1,7 +1,7 @@
 //! `rm <id>` (chunk-06334fgv.js `cRc`; fixtures/background/rm-piped.json and
 //! bg-worktree-permission.json): the job whose id starts with `<id>` is removed, its Session
 //! ended first, its worktree and branch with it when nothing keeps them, and its conversation
-//! kept. Help is not built.
+//! kept.
 
 use std::process::ExitCode;
 
@@ -9,6 +9,10 @@ use super::{answer, refuse, report, unsupported};
 use crate::adapters::output::daemon;
 use crate::domain::removal::{self, Consent, Pin};
 
+/// What `rm --help` says under its usage line (bg-launch-options-piped.json, `help`).
+const HELP: &str = "If it's safe, remove a background session from the list and delete its worktree. Its conversation is kept: `ryuzi --resume` lists it. Unlike `stop`, works on already-exited sessions.
+  --discard-unpushed <commit>@<worktree-id>  also discard the worktree's unpushed commits (and any uncommitted changes) while it is still the same worktree at that commit — pass the value a previous 'ryuzi rm <id>' reported
+  --force-remove-worktree <worktree-id>      delete the worktree directory even though the WorktreeRemove hook or git couldn't remove it (its repository must list it as a worktree, or have dropped it in a removal that couldn't delete it; no uncommitted changes to tracked files, submodules included; the branch is kept) — pass the value a previous 'ryuzi rm <id>' reported";
 /// The usage line of `rm` (rm-piped.json `negativePaths[1]`).
 const USAGE: &str = "Usage: ryuzi rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]";
 
@@ -90,7 +94,7 @@ pub fn rm(words: &[String]) -> ExitCode {
     let Words { id, consent, extra } = match parsed(words) {
         Ok(words) => words,
         Err(Some(message)) => return refuse(&message, 1),
-        Err(None) => return unsupported(),
+        Err(None) => return super::explained(USAGE, HELP),
     };
     if !extra.is_empty() {
         report(format!(

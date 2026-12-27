@@ -89,6 +89,7 @@ mod one_transcript;
 mod option_clicks;
 mod option_hover;
 mod orchestration;
+mod own_colours;
 mod own_rows;
 mod panel;
 mod peer_messages;
@@ -569,10 +570,13 @@ fn drawn(frame: &view::Frame<'_>, width: usize, height: usize) -> Vec<String> {
         .collect()
 }
 
+/// The longest a test waits for its shell: it only ends one that hangs.
+const HANGS: Duration = Duration::from_secs(60);
+
 impl Shell<'_> {
     // The main loop polls the mention index in Composer::expire, outside tick.
     fn wait_for_paths(&mut self) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + HANGS;
         loop {
             self.composer.expire(Instant::now());
             if matches!(self.composer.menu(), Some(Menu::Mentions { suggestions, .. })
@@ -616,7 +620,7 @@ impl Shell<'_> {
     /// Polls the running Turn until `done` holds, as the shell's loop does while no key comes: it
     /// takes the Turn's events, then draws the screen, so an open permission prompt has been shown.
     pub(super) fn wait(&mut self, done: impl Fn(&Shell) -> bool) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + HANGS;
         while !done(self) {
             assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
             self.tick(Instant::now());
@@ -630,7 +634,7 @@ impl Shell<'_> {
 
     /// Takes the running Turn's events, with no frame drawn, until `done` holds.
     pub(super) fn take_until(&mut self, done: impl Fn(&Shell) -> bool) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + HANGS;
         while !done(self) {
             assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
             self.tick(Instant::now());

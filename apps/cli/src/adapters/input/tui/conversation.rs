@@ -363,6 +363,8 @@ pub struct Conversation {
     footer_mcp: Vec<tools::mcp_task::McpRow>,
     /// The rows of the calls the person stopped, to show under the next prompt.
     stop_rows: Vec<String>,
+    /// A workflow was saved, whose command the shell does not list yet.
+    pub(super) workflow_saved: bool,
     shell_focus: bool,
     /// The places the Actions judge calls against when the shell opened, which a call's rows
     /// name its file from.
@@ -1769,6 +1771,7 @@ impl Conversation {
             footer_shells: Vec::new(),
             footer_mcp: Vec::new(),
             stop_rows: Vec::new(),
+            workflow_saved: false,
             shell_focus: false,
             places: None,
             journal: None,
@@ -2472,6 +2475,7 @@ impl Conversation {
             Panel::Memory(browser) if browser.on_list() => Some(Close),
             Panel::ModelPicker(picker) if picker.on_list() => Some(Close),
             Panel::Hooks(panel) => Some(if panel.detail { Back } else { Close }),
+            Panel::Workflows(panel) if panel.saves() => Some(Cancel),
             Panel::Workflows(panel) => {
                 let back = panel.goes_back(&self.workflows.seen());
                 Some(if back { Back } else { Close })
@@ -2865,6 +2869,7 @@ impl Conversation {
         }
         // A title request outlives its Turn, and its reply renames the terminal.
         if self.picker.reloading()
+            || !self.workflows.resuming.is_empty()
             || self.titles.is_open()
             || self.job_reports.is_open()
             || self.mcp_startup.is_some()
@@ -2891,7 +2896,7 @@ impl Conversation {
             .chain(self.scheduled_deadline(now))
             .chain(self.agents.deadline())
             .chain(self.workflows.deadline(now))
-            .chain(self.workflows.dismissed_until.filter(|until| *until > now))
+            .chain((self.workflows.notice.iter().map(|(_, until)| *until)).filter(|at| *at > now))
             // The open panel follows the runs that go on.
             .chain(self.workflows_followed().then(|| now + POLL))
             .min()

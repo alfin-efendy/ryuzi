@@ -317,7 +317,7 @@ enum Feed {
     /// Nothing; the pipe is closed at once.
     Eof,
     /// These bytes at this time after the start, then the pipe is closed, unless the process
-    /// has exited.
+    /// has exited. Bytes for after the wait never come before its warning.
     At(Duration, Vec<u8>),
 }
 
@@ -389,6 +389,7 @@ fn run_held(argv: &[String], feed: Feed) -> HeldRun {
         let mut all = Vec::new();
         stdout.read_to_end(&mut all).map(|_| all)
     });
+    let (wrote, warned) = std::sync::mpsc::channel();
     let err = thread::spawn(move || {
         let mut all = Vec::new();
         let mut first = None;
@@ -398,6 +399,7 @@ fn run_held(argv: &[String], feed: Feed) -> HeldRun {
                 0 => return Ok::<_, std::io::Error>((all, first)),
                 read => {
                     first.get_or_insert_with(|| started.elapsed());
+                    let _ = wrote.send(());
                     all.extend_from_slice(&chunk[..read]);
                 }
             }
@@ -413,6 +415,11 @@ fn run_held(argv: &[String], feed: Feed) -> HeldRun {
             let mut pipe = pipe;
             let writer = thread::spawn(move || {
                 thread::sleep(at.saturating_sub(started.elapsed()));
+                if at > WAIT {
+                    // Data that comes after the wait: a loaded computer starts the wait late, so
+                    // also after the warning that ends it, or after the exit.
+                    let _ = warned.recv();
+                }
                 match pipe.write_all(&bytes) {
                     Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
                         panic!("write stdin: {error}")

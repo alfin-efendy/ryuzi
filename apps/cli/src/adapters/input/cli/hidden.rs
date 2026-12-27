@@ -421,7 +421,7 @@ pub(super) fn proactivity<'a>(
 /// Whether the option `word` takes the word after it as its value whatever that reads like, as
 /// the reference's parser does for each option with a required value (chunk-ht86dyvc.js,
 /// `parseOptions`).
-fn needs_value(word: &str) -> bool {
+pub(super) fn needs_value(word: &str) -> bool {
     signature(word)
         .or_else(|| help::term(word))
         .is_some_and(|term| term.contains(" <"))

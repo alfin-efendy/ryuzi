@@ -92,7 +92,7 @@ fn observed_input(call: &ToolUse) -> Value {
 }
 
 /// `text`, or its start and an ellipsis in `cells` when it takes more.
-fn cut(text: &str, cells: usize) -> String {
+pub(in crate::adapters::input) fn cut(text: &str, cells: usize) -> String {
     if text.width() <= cells {
         return text.to_owned();
     }

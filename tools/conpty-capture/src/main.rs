@@ -11,7 +11,8 @@ mod screen;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -91,6 +92,29 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 /// Sends an empty POST to a loopback URL (for example a mock provider's tick
 /// route) and returns the response status. Other hosts are refused.
 fn post_loopback(url: &str) -> Result<u16> {
+    post_loopback_by(url, POST_LIMIT, send_request)
+}
+
+/// How long a post may take to be sent, and then its response to come.
+const POST_LIMIT: Duration = Duration::from_secs(5);
+/// Windows has no socket buffer left (WSAENOBUFS): a loaded computer frees some soon.
+const NO_BUFFERS: i32 = 10055;
+
+/// Connects to `addr` and sends `request` in one write.
+fn send_request(addr: &SocketAddr, request: &str, limit: Duration) -> io::Result<TcpStream> {
+    let mut stream = TcpStream::connect_timeout(addr, limit)?;
+    stream.write_all(request.as_bytes())?;
+    Ok(stream)
+}
+
+/// [`post_loopback`], its request sent by `send` within `limit`. A request that Windows had no
+/// socket buffer for did not leave, so it is sent again. Any other failure ends the post, and so
+/// does one after the request was sent: a second request would release more events.
+fn post_loopback_by(
+    url: &str,
+    limit: Duration,
+    mut send: impl FnMut(&SocketAddr, &str, Duration) -> io::Result<TcpStream>,
+) -> Result<u16> {
     let rest = url
         .strip_prefix("http://")
         .ok_or("post: only http:// URLs")?;
@@ -98,21 +122,29 @@ fn post_loopback(url: &str) -> Result<u16> {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
-    let addr: std::net::SocketAddr = authority
+    let addr: SocketAddr = authority
         .replace("localhost", "127.0.0.1")
         .parse()
         .map_err(|e| format!("post {url}: {e}"))?;
     if !addr.ip().is_loopback() {
         return Err(format!("post {url}: not a loopback address"));
     }
-    let timeout = Duration::from_secs(5);
-    let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout)
-        .map_err(|e| format!("post {url}: {e}"))?;
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let begin = Instant::now();
+    let stream = loop {
+        let left = limit.saturating_sub(begin.elapsed());
+        match send(&addr, &request, left.max(Duration::from_millis(1))) {
+            Err(e) if e.raw_os_error() == Some(NO_BUFFERS) && !left.is_zero() => {
+                thread::sleep(Duration::from_millis(50).min(left));
+            }
+            sent => break sent.map_err(|e| format!("post {url}: {e}"))?,
+        }
+    };
     stream
-        .set_read_timeout(Some(timeout))
+        .set_read_timeout(Some(limit))
         .map_err(|e| e.to_string())?;
-    write!(stream, "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-        .map_err(|e| format!("post {url}: {e}"))?;
     let mut line = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line)
         .map_err(|e| format!("post {url}: {e}"))?;
@@ -160,7 +192,7 @@ struct Runner {
 const AFTER_EXIT_QUIET_MS: u64 = 50;
 
 /// The step actions, as `timing.jsonl` names a step's kind.
-const ACTIONS: [&str; 15] = [
+const ACTIONS: [&str; 17] = [
     "keys",
     "text",
     "paste",
@@ -171,6 +203,8 @@ const ACTIONS: [&str; 15] = [
     "waitFor",
     "waitForInverse",
     "waitForNotInverse",
+    "waitForBackground",
+    "waitForTitleChange",
     "waitForGone",
     "waitExit",
     "terminate",
@@ -507,6 +541,22 @@ impl Runner {
                     .is_some_and(|cell| cell.attrs.inverse)
             })?;
             outcome.insert("matched".into(), json!(found));
+        } else if let Some(cell) = step.get("waitForBackground") {
+            let (row, column, colour): (usize, usize, String) =
+                serde_json::from_value(cell.clone())
+                    .map_err(|_| "waitForBackground needs [row, column, colour]")?;
+            let found = self.wait_until(timeout, |r| {
+                r.screen
+                    .visible()
+                    .get(row)
+                    .and_then(|line| line.cells.get(column))
+                    .is_some_and(|cell| cell.attrs.bg.describe() == colour)
+            })?;
+            outcome.insert("matched".into(), json!(found));
+        } else if step.get("waitForTitleChange").is_some() {
+            let title = self.screen.title.clone();
+            let changed = self.wait_until(timeout, |r| r.screen.title != title)?;
+            outcome.insert("matched".into(), json!(changed));
         } else if let Some(gone) = str_field(step, "waitForGone") {
             let gone = gone.to_string();
             let cleared = self.wait_until(timeout, |r| !r.screen_text().contains(gone.as_str()))?;
@@ -832,8 +882,9 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::post_loopback;
-    use std::io::{Read, Write};
+    use super::{post_loopback, post_loopback_by, send_request, NO_BUFFERS};
+    use std::io::{self, Read, Write};
+    use std::time::Duration;
 
     #[test]
     fn post_reaches_only_loopback() {
@@ -866,6 +917,55 @@ mod tests {
             .join()
             .unwrap()
             .starts_with("POST /__mock/tick?n=2 HTTP/1.1\r\n"));
+    }
+
+    #[test]
+    fn a_post_without_a_socket_buffer_is_sent_again() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/tick", listener.local_addr().unwrap());
+        let mut tries = 0;
+        let status = post_loopback_by(&url, Duration::from_secs(5), |addr, request, limit| {
+            tries += 1;
+            if tries < 3 {
+                return Err(io::Error::from_raw_os_error(NO_BUFFERS));
+            }
+            let sent = send_request(addr, request, limit)?;
+            let (mut stream, _) = listener.accept()?;
+            assert!(stream.read(&mut [0; 512])? > 0);
+            stream.write_all(b"HTTP/1.1 204 No Content\r\n\r\n")?;
+            Ok(sent)
+        });
+        assert_eq!(status, Ok(204));
+        assert_eq!(tries, 3);
+    }
+
+    #[test]
+    fn a_post_without_a_socket_buffer_fails_at_its_limit() {
+        let limit = Duration::from_millis(200);
+        let begin = std::time::Instant::now();
+        let mut tries = 0;
+        let failed = post_loopback_by("http://127.0.0.1:1/tick", limit, |_, _, _| {
+            tries += 1;
+            Err(io::Error::from_raw_os_error(NO_BUFFERS))
+        });
+        assert!(failed.unwrap_err().contains("os error 10055"));
+        assert!(tries > 1, "sent once");
+        assert!(begin.elapsed() >= limit);
+    }
+
+    #[test]
+    fn a_post_that_fails_for_another_reason_is_not_sent_again() {
+        // WSAECONNREFUSED and WSAECONNRESET.
+        for code in [10061, 10054] {
+            let mut tries = 0;
+            let limit = Duration::from_secs(5);
+            let failed = post_loopback_by("http://127.0.0.1:1/tick", limit, |_, _, _| {
+                tries += 1;
+                Err(io::Error::from_raw_os_error(code))
+            });
+            assert!(failed.unwrap_err().contains(&format!("os error {code}")));
+            assert_eq!(tries, 1);
+        }
     }
 
     #[test]
@@ -906,18 +1006,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Runs PowerShell, which draws an `X` in inverse video at the top left, redraws it plain
-    /// 1.5 s later and then waits, with `steps` after its first output, and returns the steps'
-    /// records.
+    /// Runs PowerShell, which draws an `X` in inverse video at the top left and redraws it plain
+    /// 1.5 s later ([`redrawn_cell`]).
     fn inverse_cell_then_plain(name: &str, steps: serde_json::Value) -> Vec<serde_json::Value> {
+        redrawn_cell(name, ["7", "0"], steps)
+    }
+
+    /// Runs PowerShell, which draws an `X` at the top left with the first of the two `styles`,
+    /// redraws it with the second 1.5 s later and then waits, with `steps` after its first output,
+    /// and returns the steps' records.
+    fn redrawn_cell(
+        name: &str,
+        [first, second]: [&str; 2],
+        steps: serde_json::Value,
+    ) -> Vec<serde_json::Value> {
         let dir =
             std::env::temp_dir().join(format!("conpty-capture-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let powershell = format!(r"{system_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
-        let script = "$e=[char]27;[Console]::Write($e+'[7mX');Start-Sleep -Milliseconds 1500;\
-                      [Console]::Write($e+'[1;1H'+$e+'[0mX');Start-Sleep 10";
+        let script = format!(
+            "$e=[char]27;[Console]::Write($e+'[{first}mX');Start-Sleep -Milliseconds 1500;\
+             [Console]::Write($e+'[1;1H'+$e+'[{second}mX');Start-Sleep 10"
+        );
         let scenario = serde_json::json!({
             "executable": powershell,
             "args": ["-NoProfile", "-NoLogo", "-Command", script],
@@ -954,6 +1066,47 @@ mod tests {
             records[1]["screen"]["rows"][0].as_str().unwrap().trim(),
             "X"
         );
+    }
+
+    #[test]
+    fn wait_for_background_waits_until_the_cell_has_the_colour() {
+        let records = redrawn_cell(
+            "background",
+            ["0", "48;2;55;55;55"],
+            serde_json::json!([
+                { "label": "drawn", "waitFor": "X", "timeoutMs": 20000, "required": true, "settle": false },
+                { "label": "default", "waitForBackground": [0, 0, ""], "timeoutMs": 300, "settle": false },
+                { "label": "marked", "waitForBackground": [0, 0, "#373737"], "timeoutMs": 20000, "required": true },
+                { "label": "beside", "waitForBackground": [0, 1, "#373737"], "timeoutMs": 300 }
+            ]),
+        );
+        let matched: Vec<&serde_json::Value> = records
+            .iter()
+            .map(|record| &record["outcome"]["matched"])
+            .collect();
+        assert_eq!(matched[..4], [true, true, true, false]);
+        // The redraw comes 1.5 s after the first draw, so the wait did not match at once.
+        let (drawn, marked) = (&records[0]["atMs"], &records[2]["atMs"]);
+        assert!(marked.as_u64().unwrap() - drawn.as_u64().unwrap() >= 1000);
+    }
+
+    #[test]
+    fn wait_for_title_change_waits_for_a_title_written_after_it_starts() {
+        // The second write sets the title, and then draws a cell that nothing waits for.
+        let records = redrawn_cell(
+            "title",
+            ["0", "1;1H'+$e+']0;later'+[char]7+$e+'[0"],
+            serde_json::json!([
+                { "label": "drawn", "waitFor": "X", "timeoutMs": 20000, "required": true, "settle": false },
+                { "label": "changed", "waitForTitleChange": true, "timeoutMs": 20000, "required": true },
+                { "label": "same", "waitForTitleChange": true, "timeoutMs": 300 }
+            ]),
+        );
+        let matched: Vec<&serde_json::Value> = (records.iter().take(3))
+            .map(|record| &record["outcome"]["matched"])
+            .collect();
+        assert_eq!(matched, [true, true, false], "{records:?}");
+        assert_eq!(records[1]["screen"]["title"], "later");
     }
 
     #[test]

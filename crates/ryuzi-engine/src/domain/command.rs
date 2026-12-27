@@ -238,9 +238,10 @@ const UNLISTED: [&str; 27] = [
 /// The built-in commands that are bundled skills in the comparator, outside its table of built-in
 /// commands, so that a project's workflow can have their names (`loop` in
 /// fixtures/background/workflow-commands-print.json, p-names).
-const BUNDLED_SKILLS: [&str; 10] = [
+const BUNDLED_SKILLS: [&str; 11] = [
     "artifact-capabilities",
     "artifact-diagramming",
+    "batch",
     "claude-in-chrome",
     "debug",
     "design",
@@ -260,11 +261,14 @@ const HOSTED: [&str; 3] = ["feedback", "mobile", "radio"];
 /// lists the model's effort levels; spans that name the vendor's hosted service or accounts are
 /// neutral or Ryuzi's (ADR 0038).
 const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
-    // The comparator's bundled /debug skill, the one bundled skill Ryuzi ships, a prompt command
+    // The comparator's bundled /debug skill, a prompt command
     // (fixtures/terminal/debug-command-120x40.json); its prompt is Ryuzi's own. Bundled skills
     // register before the built-in commands, which their place in a filter's ties shows
     // (fixtures/discovery/menu-keys-80x24.json, '/he').
     ("debug", "Turn on debug logging and investigate problems", &[], "[issue description]", Origin::Prompt),
+    // The bundled /batch, which registers between the two (fixtures/background/
+    // batch-command-print.json, the init record); its prompt is Ryuzi's own.
+    (super::batch::NAME, super::batch::DESCRIPTION, &[], "<instruction>", Origin::Prompt),
     // The bundled /loop (fixtures/background/loop-print.json); its prompt and description are
     // Ryuzi's own. Its place among the bundled skills is not recorded.
     (super::looping::NAME, super::looping::DESCRIPTION, &[], "[interval] [prompt]", Origin::Prompt),
@@ -680,6 +684,26 @@ impl Catalog {
         }
     }
 
+    /// The skill that a definition of the agent type `kind` names `name`, among those the Model
+    /// can load: the one of that name, else that of the type's own plugin, else the first of any
+    /// plugin (chunk-4zpg8dzx.js, `Ji`, read from source).
+    pub fn preloaded(&self, name: &str, kind: &str) -> Option<&Command> {
+        let loads = |command: &&Command| {
+            let file = command.file.as_ref();
+            file.is_some_and(|file| file.model_invocable)
+        };
+        let named = |name: &str| self.all.iter().filter(loads).find(|c| c.name == name);
+        let own = kind
+            .split_once(':')
+            .filter(|(plugin, _)| !plugin.is_empty());
+        named(name)
+            .or_else(|| named(&format!("{}:{name}", own?.0)))
+            .or_else(|| {
+                let end = format!(":{name}");
+                (self.all.iter().filter(loads)).find(|command| command.name.ends_with(&end))
+            })
+    }
+
     pub fn skill_listing(&self) -> String {
         let mut listing = String::new();
         for command in &self.all {
@@ -925,6 +949,7 @@ fn searched(command: &Command) -> &str {
         (Origin::Prompt, "debug") => {
             "Enable debug logging for this session and help diagnose issues"
         }
+        (Origin::Prompt, super::batch::NAME) => super::batch::SEARCHED,
         _ => &command.description,
     }
 }
@@ -1066,6 +1091,51 @@ mod tests {
         assert_eq!(catalog.model_prompt("twin"), Ok(&profile));
         assert_eq!(catalog.model_prompt("help"), Err(SkillError::Unknown));
         assert_eq!(catalog.model_prompt("/twin"), Err(SkillError::Unknown));
+    }
+
+    /// A definition finds a skill by its whole name first, then in the plugin of its own type,
+    /// then in any plugin, and only among those the Model can load.
+    #[test]
+    fn a_definition_finds_a_skill_by_its_name_then_in_a_plugin() {
+        let skill = |name: &str, model_invocable: bool| {
+            let mut skill = user(name, "Described");
+            skill.file = Some(PromptFile {
+                path: format!("{name}/SKILL.md").into(),
+                skill: true,
+                user_invocable: true,
+                model_invocable,
+                workflow: None,
+            });
+            skill
+        };
+        let known = vec![
+            skill("other:check", true),
+            skill("own:check", true),
+            skill("own:plain", true),
+            skill("plain", true),
+            skill("own:manual", true),
+            skill("manual", false),
+            skill("person", false),
+        ];
+        let catalog = Catalog::new(known, Vec::new(), false);
+        let found = |name: &str, kind: &str| {
+            let found = catalog.preloaded(name, kind);
+            found.map(|command| command.name.clone())
+        };
+        for (name, kind, skill) in [
+            ("plain", "own:type", Some("plain")),
+            ("check", "own:type", Some("own:check")),
+            ("check", "type", Some("other:check")),
+            ("check", "third:type", Some("other:check")),
+            ("own:check", "type", Some("own:check")),
+            ("manual", "type", Some("own:manual")),
+            ("person", "type", None),
+            ("eck", "type", None),
+            ("help", "type", None),
+            ("", "type", None),
+        ] {
+            assert_eq!(found(name, kind).as_deref(), skill, "{name} for {kind}");
+        }
     }
 
     #[test]
@@ -1398,13 +1468,14 @@ mod tests {
         };
         let catalog = Catalog::new(vec![user("deploy", "Deploy")], vec![project], false);
         let listed = names(&catalog, &catalog.listed());
-        assert_eq!(listed.len(), 67);
+        assert_eq!(listed.len(), 68);
         assert!(!listed.iter().any(|name| name == "models"));
         assert_eq!(listed[..3], ["add-dir", "auto-mode-setup", "autocompact"]);
         assert_eq!(listed[58..61], ["workflows", "deploy", "build"]);
         assert_eq!(
             listed[61..],
             [
+                "batch",
                 "debug",
                 "init",
                 "insights",
@@ -1414,7 +1485,7 @@ mod tests {
             ]
         );
         let classic = Catalog::new(Vec::new(), Vec::new(), true);
-        assert_eq!(classic.listed().len(), 64);
+        assert_eq!(classic.listed().len(), 65);
         // loop-print.json, loop-cron-off: with the Cron tools off /loop is not offered; a file
         // of that name stays.
         let file = Command {
@@ -1430,7 +1501,7 @@ mod tests {
         let without = Catalog::new(Vec::new(), Vec::new(), false).without("loop");
         assert_eq!(without.find("loop"), None);
         // Every built-in but that one.
-        assert_eq!(without.listed().len(), 64);
+        assert_eq!(without.listed().len(), 65);
         let own = Catalog::new(vec![file.clone()], Vec::new(), false).without("loop");
         assert_eq!(own.find("loop"), Some(&file));
     }
@@ -1466,6 +1537,55 @@ mod tests {
         assert_eq!(search("quit"), ["exit (quit)"]);
         assert!(search("nosuchcommand").is_empty());
         assert!(search("hxe").is_empty());
+    }
+
+    /// filter-tie-order-classic-120x40.json: every filter that lists /batch, whose description
+    /// it finds by words the menu row does not have, and where among the built-in commands.
+    #[test]
+    fn a_filter_finds_batch_by_its_longer_description() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/discovery/filter-tie-order-classic-120x40.json"
+        ))
+        .unwrap();
+        let catalog = Catalog::new(Vec::new(), Vec::new(), true);
+        let mut filters = Vec::new();
+        for step in recorded["launches"][0]["steps"].as_array().unwrap() {
+            let Some(rows) = step["rowsChanged"].as_object() else {
+                continue;
+            };
+            let mut rows: Vec<(usize, &str)> = (rows.iter())
+                .filter_map(|(row, text)| {
+                    let text = text.as_str()?.trim_start_matches([' ', '❯']);
+                    let name = text.split(' ').next()?.strip_prefix('/')?;
+                    Some((row.parse().ok()?, name))
+                })
+                .collect();
+            rows.sort();
+            let Some(at) = rows.iter().position(|(_, name)| *name == "batch") else {
+                continue;
+            };
+            let query = step["draft"].as_str().unwrap().strip_prefix('/').unwrap();
+            let found = names(&catalog, &catalog.search(query));
+            let place = |wanted: &str| {
+                let mut found = found.iter().map(|name| name.split(' ').next().unwrap());
+                found.position(|name| name == wanted)
+            };
+            let batch = place("batch").unwrap_or_else(|| panic!("/{query}: {found:?}"));
+            for (n, (_, name)) in rows.iter().enumerate() {
+                // The other bundled skills and the commands Ryuzi words itself aside.
+                let same = catalog
+                    .find(name)
+                    .is_some_and(|c| c.origin == Origin::Local);
+                if let Some(other) = place(name).filter(|_| same && n != at) {
+                    assert_eq!(other < batch, n < at, "/{query}: /{name}, {found:?}");
+                }
+            }
+            filters.push(query);
+        }
+        assert_eq!(
+            filters,
+            ["pl", "ex", "ch", "ag", "pr", "wo", "ba", "th", "ac", "the", "res"]
+        );
     }
 
     #[test]
@@ -1621,11 +1741,17 @@ mod tests {
         let catalog = Catalog::new(Vec::new(), Vec::new(), true);
         assert_eq!(
             names(&catalog, &catalog.search("pl")),
-            ["plan", "plugin (plugins)", "reload-plugins", "usage"]
+            [
+                "plan",
+                "plugin (plugins)",
+                "reload-plugins",
+                "batch",
+                "usage"
+            ]
         );
         assert_eq!(
-            names(&catalog, &catalog.search("b"))[..4],
-            ["btw", "bug", "branch", "background (bg)"]
+            names(&catalog, &catalog.search("b"))[..5],
+            ["btw", "bug", "batch", "branch", "background (bg)"]
         );
         assert_eq!(names(&catalog, &catalog.search("he"))[0], "help");
     }

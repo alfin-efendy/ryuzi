@@ -26,6 +26,7 @@ use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::json::{quote, Json};
+use super::tools;
 
 /// Ryuzi's eight-cell mark with a space on each side. Including the gap in
 /// fixtures/terminal/first-run-120x40.json, the header text starts in column 12.
@@ -92,6 +93,26 @@ pub fn wait_for_not_inverse(label: &str, row: usize, column: usize) -> Step {
         r#"{{"label": {}, "waitForNotInverse": [{row}, {column}], "quietMs": {QUIET_MS}, "timeoutMs": 20000, "required": true}}"#,
         quote(label)
     ))
+}
+
+/// Waits until a cell's background is `colour` as the styles write it (`#373737`), or the default
+/// one when that is empty, then lets the output settle: a mark that changes no text.
+pub fn wait_for_background(label: &str, row: usize, column: usize, colour: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitForBackground": [{row}, {column}, {}], "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        quote(colour)
+    ))
+}
+
+/// Waits until the terminal's title changes. While a Turn runs the shell writes the next frame of
+/// its title every 960 ms, after it has drawn what is due and counted it as drawn: only then does
+/// a new dialog, or a new page of one, take keys.
+pub fn wait_for_title_change(label: &str) -> Step {
+    quick(Step(format!(
+        r#"{{"label": {}, "waitForTitleChange": true, "timeoutMs": 20000, "required": true}}"#,
+        quote(label)
+    )))
 }
 
 /// Observe the cursor through the multi-click window before sending another
@@ -1420,6 +1441,18 @@ impl Capture {
         self.record(label)["atMs"].integer()
     }
 
+    /// When the output reached the harness that ended the wait of step `label`, a [`quick`] one,
+    /// in milliseconds from start. Unlike [`Capture::snapshot_time`] it does not include the time
+    /// a loaded machine takes until the harness looks at that output.
+    pub fn drawn_time(&self, label: &str) -> i64 {
+        let end = self.record(label)["rawRange"].array()[1].integer();
+        self.chunks
+            .iter()
+            .rfind(|chunk| chunk["offset"].integer() < end)
+            .unwrap_or_else(|| panic!("no output before step {label}"))["atMs"]
+            .integer()
+    }
+
     /// The screen after the step with this label settled.
     pub fn screen(&self, label: &str) -> &Json {
         &self.record(label)["screen"]
@@ -1770,46 +1803,19 @@ pub fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Builds `tools/clipboard-stand-in` into its own target directory once per test run, and
-/// returns the folder of its binary, `powershell.exe`: first on a launch's PATH, it answers the
-/// image paste key's clipboard commands as `CLIPBOARD_STAND_IN` says (its README.md).
+/// The folder of the program of `tools/clipboard-stand-in`, `powershell.exe`, built once per test
+/// process ([`tools::build`]): first on a launch's PATH, it answers the image paste key's clipboard
+/// commands as `CLIPBOARD_STAND_IN` says (its README.md).
 pub fn clipboard_stand_in() -> &'static Path {
     static TOOL: OnceLock<PathBuf> = OnceLock::new();
     TOOL.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/clipboard-stand-in");
-        let target = package.join("target");
-        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let status = Command::new(cargo)
-            .args(["build", "--release", "--locked", "--manifest-path"])
-            .arg(package.join("Cargo.toml"))
-            .arg("--target-dir")
-            .arg(&target)
-            .status()
-            .expect("run cargo to build clipboard-stand-in");
-        assert!(
-            status.success(),
-            "building clipboard-stand-in failed: {status}"
-        );
-        target.join("release")
+        let program = tools::build("clipboard-stand-in", "powershell");
+        program.parent().unwrap().to_owned()
     })
 }
 
-/// Builds `tools/conpty-capture` into its own target directory once per test run.
-fn conpty_capture() -> &'static Path {
+/// `tools/conpty-capture`, built once per test process ([`tools::build`]).
+pub fn conpty_capture() -> &'static Path {
     static TOOL: OnceLock<PathBuf> = OnceLock::new();
-    TOOL.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/conpty-capture");
-        let target = package.join("target");
-        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let status = Command::new(cargo)
-            .env_remove("RYUZI_LIVE_OPENCODE_GO_KEY")
-            .args(["build", "--release", "--locked", "--manifest-path"])
-            .arg(package.join("Cargo.toml"))
-            .arg("--target-dir")
-            .arg(&target)
-            .status()
-            .expect("run cargo to build conpty-capture");
-        assert!(status.success(), "building conpty-capture failed: {status}");
-        target.join("release/conpty-capture.exe")
-    })
+    TOOL.get_or_init(|| tools::build("conpty-capture", "conpty-capture"))
 }

@@ -182,7 +182,7 @@ fn shows(probe: &Probe, short: &str, text: &str) {
 /// Attaches a Client of 120x40 to the Session `short`, waits until its screen, drawn again at
 /// that size, holds `drawn` and is quiet, and returns the connection. A dialog drops a key that
 /// comes with a resize, so nothing is typed before.
-fn attached(probe: &Probe, short: &str, drawn: &str) -> fs::File {
+pub(super) fn attached(probe: &Probe, short: &str, drawn: &str) -> fs::File {
     let before = settled_output(probe, short).len();
     let (answer, pipe) =
         probe.control_open(json!({"op": "attach", "short": short, "cols": 120, "rows": 40}));
@@ -196,7 +196,7 @@ fn attached(probe: &Probe, short: &str, drawn: &str) -> fs::File {
 }
 
 /// Types `keys` into the Session through the attached Client's `pipe`.
-fn type_keys(pipe: &mut fs::File, keys: &[u8]) {
+pub(super) fn type_keys(pipe: &mut fs::File, keys: &[u8]) {
     let mut frame = vec![b'i'];
     frame.extend((keys.len() as u32).to_le_bytes());
     frame.extend(keys);
