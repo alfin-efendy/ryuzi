@@ -1448,21 +1448,21 @@ fn crash_and_restart(bench: &mut Bench, short: &str) {
     bench.owned.record();
 }
 
-/// Attaches to `short`, sends `prompt` and returns the screen it opened with and the request the
-/// Turn made.
-fn asked(bench: &mut Bench, short: &str, prompt: &str) -> (Json, Value) {
+/// Attaches to `short`, which must show plan mode, sends `prompt` and returns the request the Turn
+/// made.
+fn asked(bench: &mut Bench, short: &str, prompt: &str) -> Value {
     let mut steps = vec![wait_for("attached", "plan mode on")];
     steps.extend(slash("again", prompt));
     steps.push(keys("detach", &["Ctrl+Z"]));
     steps.push(wait_exit("gone"));
-    let capture = bench.launch(&["attach", short], &steps);
+    bench.launch(&["attach", short], &steps);
     // The answer reads as the one before it, so the request tells that the prompt went out.
     let request = wait_for_value(Duration::from_secs(60), "the prompt's request", || {
         (main_requests(&bench.mock).into_iter().rev())
             .find(|request| conversation(request).contains(&said("user", prompt)))
     });
     bench.status(short, "idle");
-    (capture.screen("attached").clone(), request)
+    request
 }
 
 /// A crashed worker of a handed-over Session comes back with the options its job keeps, the
@@ -1491,9 +1491,7 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
     let short = short_on(capture.screen("gone"));
     bench.status(&short, "idle");
 
-    let taken = |screen: &Json, request: &Value| {
-        let rows = shown(screen).join("\n");
-        assert!(rows.contains("plan mode on"), "{rows}");
+    let taken = |request: &Value| {
         let system = request["system"].to_string();
         assert!(system.contains("APPENDED-RULE"), "{system}");
         let tools: Vec<&str> = (request["tools"].as_array().unwrap().iter())
@@ -1503,15 +1501,15 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
         assert!(!tools.contains(&"Bash"), "{tools:?}");
     };
     crash_and_restart(&mut bench, &short);
-    let (screen, request) = asked(&mut bench, &short, "After the crash.");
-    taken(&screen, &request);
+    let request = asked(&mut bench, &short, "After the crash.");
+    taken(&request);
 
     assert!(bench.piped(&["stop", &short]).status.success());
     let answer = bench.control(json!({"op": "wake", "short": short, "cols": 120, "rows": 40}));
     assert_eq!(answer["ok"], true, "{answer}");
     crash_and_restart(&mut bench, &short);
-    let (screen, request) = asked(&mut bench, &short, "After the wake.");
-    taken(&screen, &request);
+    let request = asked(&mut bench, &short, "After the wake.");
+    taken(&request);
     bench.owned.end();
 }
 
