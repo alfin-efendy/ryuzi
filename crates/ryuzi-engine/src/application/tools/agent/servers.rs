@@ -490,6 +490,55 @@ mod tests {
         }
     }
 
+    /// A sub-agent within one of its own type has the outer one's server, not a second time: it is
+    /// told once what the server says (inline-nested-same), and a tool that a list change adds is
+    /// announced and offered once.
+    #[test]
+    fn a_sub_agent_within_one_of_its_type_has_their_server_once() {
+        for client in [Entrypoint::Print, Entrypoint::Shell] {
+            let log = Log::default();
+            let mut memory = Memory::default();
+            let mut actions = session(client, &mut memory, keeper(None), &log);
+            let served = log.clone();
+            actions.start_servers_with(Arc::new(move |name, _| {
+                let mut server = fake(name, "own", &served);
+                server.changes = true;
+                Some(Box::new(server))
+            }));
+            let load = |id: &str, tool: &str| {
+                let query = json!({ "query": format!("select:{tool}") });
+                uses(call(id, "ToolSearch", &query.to_string()))
+            };
+            let (requests, _) = turn(
+                &mut actions,
+                vec![
+                    vec![launch()],
+                    vec![launch()],
+                    load("s", "mcp__probe__echo"),
+                    uses(call("e", "mcp__probe__echo", "{}")),
+                    load("t", "mcp__probe__late"),
+                    done(),
+                    done(),
+                    done(),
+                ],
+            );
+            assert_eq!(
+                *log.lock().unwrap(),
+                ["start probe", "call probe echo", "end probe"]
+            );
+            let (tools, messages) = &requests[4];
+            let late = tools.iter().filter(|tool| **tool == "mcp__probe__late");
+            assert_eq!(late.count(), 1, "{tools:?}");
+            for told in ["Use probe.", "mcp__probe__late"] {
+                let times = messages.iter().filter_map(|message| match message {
+                    Message::System(text) => Some(text.matches(told).count()),
+                    _ => None,
+                });
+                assert_eq!(times.sum::<usize>(), 1, "{told}");
+            }
+        }
+    }
+
     /// Two sub-agents that run at the same time share a server; the next one after them starts it
     /// anew. One that does not start gives no client.
     #[test]

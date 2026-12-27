@@ -96,10 +96,16 @@ impl Clients {
         Self(lent.collect())
     }
 
-    /// These clients and those of a definition's servers.
+    /// These clients and those of a definition's servers, each once: a sub-agent within one of its
+    /// own type has the outer one's (inline-nested-same).
     pub(super) fn with(&self, own: &[Arc<Client>]) -> Self {
-        let own = own.iter().map(|client| (Hold::Kept(client.clone()), 0));
-        Self(self.0.iter().cloned().chain(own).collect())
+        let mut all = self.clone();
+        for client in own {
+            if all.get(client.number).is_none() {
+                all.0.push((Hold::Kept(client.clone()), 0));
+            }
+        }
+        all
     }
 
     pub(super) fn get(&self, number: u64) -> Option<Arc<Client>> {
