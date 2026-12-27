@@ -4004,7 +4004,7 @@ fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
     let small = small.fresh();
     assert_eq!(route(&elsewhere, &small), ["first", "small", "low"]);
     elsewhere.credential.combo = true;
-    assert_eq!(route(&elsewhere, &small), ["second", "other", "high"]);
+    assert_eq!(route(&elsewhere, &small.fresh()), ["second", "other", "high"]);
 }
 
 /// A Provider whose Models take the levels none, medium and high, with the one in force `forced`,
