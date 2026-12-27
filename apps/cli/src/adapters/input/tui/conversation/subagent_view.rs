@@ -105,10 +105,12 @@ impl Said {
         self.replies = earlier;
     }
 
-    /// Another run of an observer starts, with the messages `sent` to it.
-    pub(super) fn goes_on(&mut self, sent: &[Message]) {
+    /// The observer `agent` starts another run on `outgoing`, which can be another Model than its
+    /// last one went out on, with the messages sent to it.
+    pub(super) fn goes_on(&mut self, agent: &tools::agent::Launched, outgoing: &Outgoing) {
         self.started = Instant::now();
-        for message in sent {
+        self.model = outgoing.told(&outgoing.agent_route(&agent.turn));
+        for message in agent.resumed.iter().flatten() {
             let Message::UserBlocks(blocks) = message else {
                 continue;
             };

@@ -476,6 +476,33 @@ fn an_observers_view_has_no_row_for_its_report() {
     assert!(!shows(&shell, "ObserverReport("), "{screen:#?}");
 }
 
+/// Over each reply an observer's detailed view names the Model that gave it: one whose type names
+/// none goes on with the conversation's new Model after `/model`.
+#[test]
+fn an_observers_view_names_the_model_of_each_reply() {
+    let run = Watched::new("main-silent");
+    let mut boot = Boot::default();
+    let (mut shell, record, observer) = greeted(&mut boot, &run, 3);
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    answered(&mut shell, &observer, "OBS_ONE");
+    shell.enter("/model anthropic::anthropic-other");
+    shell.prompt("Say two.");
+    sent(&mut shell, &record, 2);
+    answered(&mut shell, &observer, "OBS_TWO");
+    let ran: Vec<String> = observing(&record).into_iter().map(|r| r.model).collect();
+    assert_eq!(ran, ["anthropic-default", "anthropic-other"]);
+
+    for key in [Key::Down, Key::Down, Key::Enter, Key::CtrlO] {
+        shell.key(key);
+    }
+    let screen = shell.screen_at(WIDTH, 200);
+    let named: Vec<String> = (screen.iter())
+        .filter_map(|row| bare(row).strip_prefix("  {clock} ").map(str::to_owned))
+        .collect();
+    assert_eq!(named, ran, "{screen:#?}");
+}
+
 /// Escape stops the Turn and leaves the observer at work, which is told of the interruption
 /// (esc-turn and esc-tool).
 #[test]

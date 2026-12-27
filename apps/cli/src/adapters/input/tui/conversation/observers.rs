@@ -215,9 +215,9 @@ impl Conversation {
             });
             let said = said.clone();
             drop(all);
-            let launched = task.launched.as_ref();
-            let sent = launched.and_then(|agent| agent.resumed.as_deref());
-            (said.lock().unwrap_or_else(|p| p.into_inner())).goes_on(sent.unwrap_or_default());
+            if let Some(agent) = &task.launched {
+                (said.lock().unwrap_or_else(|p| p.into_inner())).goes_on(agent, outgoing);
+            }
             let follows = subagent_view::follows(&said);
             let watched: Box<dyn Transcript> = Box::new(Watched { said, kept: None });
             (watched, follows)
