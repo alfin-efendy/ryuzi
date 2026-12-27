@@ -114,13 +114,51 @@ pub fn title(title: &str) -> String {
     }
 }
 
-/// The title, the progress state and the notifications the shell writes while it runs.
-pub struct Status {
+/// The marked title the shell shows.
+#[derive(Default)]
+struct Title {
     shown: Option<String>,
     /// When the composer's first frame was drawn, until the first marked title follows it.
     first_frame: Option<Instant>,
     /// When the Turn's frames started, or started again after a permission prompt's Yes.
     animated: Option<Instant>,
+}
+
+impl Title {
+    /// The title to write at `now` for the Session's `name`, if it changed; see
+    /// [`Status::update`].
+    fn update(&mut self, name: &str, busy: bool, asking: bool, now: Instant) -> Option<String> {
+        if self.shown.is_none() && now < *self.first_frame.get_or_insert(now) + FIRST_TITLE {
+            return None;
+        }
+        if !busy || asking {
+            self.animated = None;
+        }
+        let mark = if busy && !asking {
+            let since = *self.animated.get_or_insert(now);
+            let frame = now.duration_since(since).as_millis() / TITLE_FRAME.as_millis();
+            TITLE_FRAMES[frame as usize % TITLE_FRAMES.len()]
+        } else {
+            TITLE_GLYPH
+        };
+        let wanted = format!("{mark} {}", name.replace(char::is_control, ""));
+        if self.shown.as_ref() == Some(&wanted) {
+            return None;
+        }
+        self.shown = Some(wanted.clone());
+        Some(wanted)
+    }
+
+    /// When the first marked title is due, until it is written.
+    fn deadline(&self) -> Option<Instant> {
+        let first_frame = self.first_frame.filter(|_| self.shown.is_none());
+        first_frame.map(|drawn| drawn + FIRST_TITLE)
+    }
+}
+
+/// The title, the progress state and the notifications the shell writes while it runs.
+pub struct Status {
+    title: Title,
     progress: Progress,
     notifier: Notifier,
 }
@@ -130,9 +168,7 @@ impl Status {
     /// notifications follow the settings of `workspace`.
     pub fn start(progress_bar: bool, workspace: &std::path::Path) -> io::Result<Status> {
         Ok(Status {
-            shown: None,
-            first_frame: None,
-            animated: None,
+            title: Title::default(),
             progress: Progress::start(progress_bar)?,
             notifier: Notifier::start(workspace),
         })
@@ -151,35 +187,16 @@ impl Status {
             write(&notification)?;
         }
         self.progress.update(busy, now)?;
-        if self.shown.is_none() && now < *self.first_frame.get_or_insert(now) + FIRST_TITLE {
-            return Ok(());
+        match self.title.update(name, busy, asking, now) {
+            Some(wanted) => write(&title(&wanted)),
+            None => Ok(()),
         }
-        if !busy || asking {
-            self.animated = None;
-        }
-        let mark = if busy && !asking {
-            let since = *self.animated.get_or_insert(now);
-            let frame = now.duration_since(since).as_millis() / TITLE_FRAME.as_millis();
-            TITLE_FRAMES[frame as usize % TITLE_FRAMES.len()]
-        } else {
-            TITLE_GLYPH
-        };
-        let wanted = format!("{mark} {}", name.replace(char::is_control, ""));
-        if self.shown.as_ref() != Some(&wanted) {
-            write(&title(&wanted))?;
-            self.shown = Some(wanted);
-        }
-        Ok(())
     }
 
     /// When the first marked title is due, until it is written, or a notification.
     pub fn deadline(&self) -> Option<Instant> {
-        self.first_frame
-            .filter(|_| self.shown.is_none())
-            .map(|drawn| drawn + FIRST_TITLE)
-            .into_iter()
-            .chain(self.notifier.deadline())
-            .min()
+        let title = self.title.deadline().into_iter();
+        title.chain(self.notifier.deadline()).min()
     }
 }
 
@@ -191,4 +208,48 @@ pub fn name_console() {
     #[cfg(windows)]
     crossterm::ansi_support::supports_ansi();
     let _ = write(&title(COMMAND));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// title-and-progress-120x40.json: the first marked title 80 ms after the first frame, the
+    /// Turn's two frames in turn, each for 960 ms, and the idle title at its end. A permission
+    /// prompt shows the idle title, and the frames start again after it. A shell that draws late
+    /// shows the frame of that time.
+    #[test]
+    fn the_title_frames_alternate_every_960_ms() {
+        let mut title = Title::default();
+        let start = Instant::now();
+        let mut at = |ms: u64, busy: bool, asking: bool| {
+            title.update("ryuzi", busy, asking, start + Duration::from_millis(ms))
+        };
+        assert_eq!(at(0, false, false), None);
+        assert_eq!(at(79, false, false), None);
+        assert_eq!(at(80, false, false).as_deref(), Some("▜ ryuzi"));
+        assert_eq!(at(1_000, true, false).as_deref(), Some("◐ ryuzi"));
+        for (changes, frame) in [(1_960, "◑ ryuzi"), (2_920, "◐ ryuzi"), (3_880, "◑ ryuzi")] {
+            assert_eq!(at(changes - 1, true, false), None, "{changes}");
+            assert_eq!(at(changes, true, false).as_deref(), Some(frame));
+        }
+        assert_eq!(at(4_000, true, true).as_deref(), Some("▜ ryuzi"));
+        assert_eq!(at(9_000, true, false).as_deref(), Some("◐ ryuzi"));
+        // Two frames late: the first one again.
+        assert_eq!(at(9_000 + 2 * 960, true, false), None);
+        assert_eq!(at(9_000 + 3 * 960, true, false).as_deref(), Some("◑ ryuzi"));
+        assert_eq!(at(12_000, false, false).as_deref(), Some("▜ ryuzi"));
+        assert_eq!(at(20_000, false, false), None);
+    }
+
+    #[test]
+    fn the_first_title_is_due_until_it_is_written() {
+        let mut title = Title::default();
+        let start = Instant::now();
+        assert_eq!(title.deadline(), None);
+        title.update("ryuzi", false, false, start);
+        assert_eq!(title.deadline(), Some(start + FIRST_TITLE));
+        title.update("ryuzi", false, false, start + FIRST_TITLE);
+        assert_eq!(title.deadline(), None);
+    }
 }

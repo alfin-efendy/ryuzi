@@ -168,7 +168,61 @@ fn on_the_main_threads_stack(test: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// `tokenizer`'s call with `bounds` instead of its own, and how long it took.
+/// The processor time this thread has spent: how long a call of it takes on a machine that does
+/// nothing else, whatever runs beside it.
+#[cfg(windows)]
+pub(in super::super) fn processor_time() -> Duration {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThread() -> *mut c_void;
+        fn GetThreadTimes(
+            thread: *mut c_void,
+            creation: *mut u64,
+            exit: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
+    }
+    let (mut creation, mut exit, mut kernel, mut user) = (0, 0, 0, 0);
+    // SAFETY: the pseudo handle names this thread, and a FILETIME is as large as each number.
+    let read = unsafe {
+        GetThreadTimes(
+            GetCurrentThread(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    assert_ne!(read, 0, "{}", std::io::Error::last_os_error());
+    // In units of 100 ns.
+    Duration::from_nanos((kernel + user) * 100)
+}
+
+/// The processor time this thread has spent.
+#[cfg(unix)]
+pub(in super::super) fn processor_time() -> Duration {
+    let mut spent = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    // SAFETY: `spent` is valid for one structure, which the call fills when it succeeds.
+    let spent = unsafe {
+        let read = libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, spent.as_mut_ptr());
+        assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+        spent.assume_init()
+    };
+    Duration::new(spent.tv_sec as u64, spent.tv_nsec as u32)
+}
+
+/// `call`'s answer, which the shell's time bound lets it give: it spent less of the processor.
+pub(in super::super) fn in_time<T>(call: impl FnOnce() -> T) -> (T, Duration) {
+    let start = processor_time();
+    let answer = call();
+    let took = processor_time() - start;
+    assert!(took < BOUNDS.time, "a call of {took:?}");
+    (answer, took)
+}
+
+/// `tokenizer`'s call with `bounds` instead of its own, and the processor time it spent.
 fn bounded(
     tokenizer: &mut Tokenizer,
     bounds: Bounds,
@@ -177,9 +231,9 @@ fn bounded(
     registrations: &[&str],
 ) -> (Tokens, Duration) {
     let own = std::mem::replace(&mut tokenizer.bounds, bounds);
-    let start = Instant::now();
+    let start = processor_time();
     let tokens = tokenizer.tokenize(text, canonical, registrations);
-    let took = start.elapsed();
+    let took = processor_time() - start;
     tokenizer.bounds = own;
     (tokens, took)
 }
@@ -203,7 +257,7 @@ fn next_rust_call_succeeds(tokenizer: &mut Tokenizer, starts: usize) {
 /// and the Rust grammar; a repeat starts and loads nothing and gives the same tree.
 #[test]
 fn a_first_rust_call_starts_one_engine_and_a_repeat_none() {
-    let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+    let mut tokenizer = Tokenizer::new(OWN, grammars::script);
     assert_eq!(tokenizer.starts, 0);
     assert!(tokenizer.loads.is_empty());
     let rust = block("rust");
@@ -228,7 +282,7 @@ fn a_first_rust_call_starts_one_engine_and_a_repeat_none() {
 /// one node holding its text, a `subst` node and more text, and the leaves give back the text.
 #[test]
 fn the_tree_keeps_its_nodes_and_unmerged_leaves() {
-    let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+    let mut tokenizer = Tokenizer::new(OWN, grammars::script);
     let javascript = block("javascript");
     let tokens = tokenizer.tokenize(&javascript, "javascript", &["javascript"]);
     assert_eq!(leaves(&tokens), expected(&JAVASCRIPT_LEAVES));
@@ -265,7 +319,7 @@ fn the_tree_keeps_its_nodes_and_unmerged_leaves() {
 /// and nothing of it runs, so a value the engine holds stays as it was.
 #[test]
 fn script_like_text_is_matched_and_never_run() {
-    let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+    let mut tokenizer = Tokenizer::new(OWN, grammars::script);
     assert_eq!(
         tokenizer.evaluate("globalThis.sentinel = 'untouched'"),
         "untouched"
@@ -359,7 +413,7 @@ const ENGINE_GLOBALS: [&str; 3] = ["console", "InternalError", "queueMicrotask"]
 /// or one of [`ENGINE_GLOBALS`], and a module cannot import anything.
 #[test]
 fn the_engine_has_no_host_bindings() {
-    let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+    let mut tokenizer = Tokenizer::new(OWN, grammars::script);
     let names = tokenizer.evaluate("Object.getOwnPropertyNames(globalThis).join(' ')");
     let names: Vec<&str> = names.split(' ').collect();
     assert!(names.contains(&"RegExp"), "{names:?}");
@@ -389,7 +443,7 @@ fn the_engine_has_no_host_bindings() {
 /// plain with an error and starts no engine.
 #[test]
 fn a_grammar_ryuzi_does_not_carry_is_an_error_before_any_engine() {
-    let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+    let mut tokenizer = Tokenizer::new(OWN, grammars::script);
     let tokens = tokenizer.tokenize("Сообщить(1);\n", "1c", &["1c"]);
     assert!(
         matches!(&tokens, Tokens::Plain { text, reason: Reason::Error(_) } if text == "Сообщить(1);\n"),
@@ -403,7 +457,7 @@ fn a_grammar_ryuzi_does_not_carry_is_an_error_before_any_engine() {
 /// has Cedar again.
 #[test]
 fn each_engine_starts_with_cedar() {
-    let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+    let mut tokenizer = Tokenizer::new(OWN, grammars::script);
     let first = tokenizer.tokenize("permit", "cedar", &["cedar"]);
     assert_eq!(leaves(&first), [("permit", vec!["keyword"])]);
     assert_eq!(tokenizer.loads, ["core"]);
@@ -422,7 +476,7 @@ fn each_engine_starts_with_cedar() {
 #[test]
 fn a_short_call_cannot_return_a_tree_after_its_deadline() {
     with_harness_timeout(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+        let mut tokenizer = Tokenizer::new(OWN, grammars::script);
         let warm = tokenizer.tokenize("x", "plaintext", &["plaintext"]);
         assert_eq!(leaves(&warm), [("x", vec![])]);
         let expired = Bounds {
@@ -436,12 +490,12 @@ fn a_short_call_cannot_return_a_tree_after_its_deadline() {
 }
 
 /// A pattern that backtracks without end is stopped by the time bound while it matches: the text
-/// comes back plain at once, the same text matches within the same bound in another grammar,
+/// comes back plain at once, the same text takes less than the bound in another grammar,
 /// and the next Rust call starts a new engine and succeeds.
 #[test]
 fn a_runaway_pattern_runs_out_of_time_while_matching() {
     with_harness_timeout(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, scripts);
+        let mut tokenizer = Tokenizer::new(OWN, scripts);
         let warm = tokenizer.tokenize("ab", "runaway", &["runaway", "plaintext"]);
         assert_eq!(leaves(&warm), [("ab", vec!["string"])]);
         let short = Bounds {
@@ -449,8 +503,9 @@ fn a_runaway_pattern_runs_out_of_time_while_matching() {
             ..BOUNDS
         };
         let text = "a".repeat(40);
-        let (control, _) = bounded(&mut tokenizer, short, &text, "plaintext", &[]);
+        let (control, took) = bounded(&mut tokenizer, OWN, &text, "plaintext", &[]);
         assert_eq!(leaves(&control), [(text.as_str(), vec![])]);
+        assert!(took < short.time, "{took:?}");
 
         let (tokens, took) = bounded(&mut tokenizer, short, &text, "runaway", &[]);
         assert_eq!(tokens, exhausted(&text, Bound::Time));
@@ -463,7 +518,7 @@ fn a_runaway_pattern_runs_out_of_time_while_matching() {
 #[test]
 fn a_definition_that_never_returns_runs_out_of_time_while_loading() {
     with_harness_timeout(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, scripts);
+        let mut tokenizer = Tokenizer::new(OWN, scripts);
         next_rust_call_succeeds(&mut tokenizer, 1);
         let short = Bounds {
             time: Duration::from_millis(100),
@@ -482,7 +537,7 @@ fn a_definition_that_never_returns_runs_out_of_time_while_loading() {
 #[test]
 fn a_pattern_that_fills_memory_runs_out_while_matching() {
     with_harness_timeout(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, scripts);
+        let mut tokenizer = Tokenizer::new(OWN, scripts);
         let warm = tokenizer.tokenize("ac", "deep", &["deep", "plaintext"]);
         assert_eq!(leaves(&warm), [("ac", vec!["string"])]);
         let small = Bounds {
@@ -505,7 +560,7 @@ fn a_pattern_that_fills_memory_runs_out_while_matching() {
 #[test]
 fn a_definition_that_fills_memory_runs_out_while_loading() {
     with_harness_timeout(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, scripts);
+        let mut tokenizer = Tokenizer::new(OWN, scripts);
         next_rust_call_succeeds(&mut tokenizer, 1);
         let small = Bounds {
             time: Duration::from_secs(20),
@@ -523,7 +578,7 @@ fn a_definition_that_fills_memory_runs_out_while_loading() {
 #[test]
 fn an_exception_returns_the_text_plain_and_keeps_the_engine() {
     with_harness_timeout(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, scripts);
+        let mut tokenizer = Tokenizer::new(OWN, scripts);
         next_rust_call_succeeds(&mut tokenizer, 1);
         let tokens = tokenizer.tokenize("a x b\n", "throwing", &["throwing"]);
         assert!(
@@ -541,7 +596,7 @@ fn an_exception_returns_the_text_plain_and_keeps_the_engine() {
 #[test]
 fn a_runaway_recursion_throws_before_the_shells_stack_ends() {
     on_the_main_threads_stack(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, scripts);
+        let mut tokenizer = Tokenizer::new(OWN, scripts);
         next_rust_call_succeeds(&mut tokenizer, 1);
         let tokens = tokenizer.tokenize("x\n", "recursing", &["recursing"]);
         assert!(
@@ -561,17 +616,16 @@ const LONGEST: usize = 50_000;
 /// grammar Ryuzi carries, loaded one after another into one engine and given its own name and a
 /// line end (measurements section 3), and every block of case (f), each in a new engine that
 /// starts and loads the block's grammars in the same call, then the block repeated to nearly
-/// [`LONGEST`] units. Only `lsl` fails, with the error QuickJS gives on its first use (ADR 0085).
+/// [`LONGEST`] units. The time is the thread's own ([`processor_time`]). Only `lsl` fails, with the error QuickJS gives on its first use (ADR 0085).
 #[test]
 fn every_grammar_and_every_case_f_block_fits_the_bounds() {
     on_the_main_threads_stack(|| {
-        let mut tokenizer = Tokenizer::new(BOUNDS, grammars::script);
+        let mut tokenizer = Tokenizer::new(OWN, grammars::script);
         let mut slowest = (Duration::ZERO, "");
         for (name, _) in grammars::GRAMMARS {
             let text = format!("{name}\n");
-            let start = Instant::now();
-            let tokens = tokenizer.tokenize(&text, name, &[name]);
-            slowest = slowest.max((start.elapsed(), name));
+            let (tokens, took) = in_time(|| tokenizer.tokenize(&text, name, &[name]));
+            slowest = slowest.max((took, name));
             match tokens {
                 Tokens::Plain {
                     reason: Reason::Error(message),
@@ -620,11 +674,9 @@ fn every_grammar_and_every_case_f_block_fits_the_bounds() {
             ("go", "go", &["go"]),
         ];
         for (language, canonical, registrations) in blocks {
-            let mut fresh = Tokenizer::new(BOUNDS, grammars::script);
+            let mut fresh = Tokenizer::new(OWN, grammars::script);
             let code = block(language);
-            let start = Instant::now();
-            let tokens = fresh.tokenize(&code, canonical, registrations);
-            let took = start.elapsed();
+            let (tokens, took) = in_time(|| fresh.tokenize(&code, canonical, registrations));
             let back: String = leaves(&tokens).into_iter().map(|(text, _)| text).collect();
             assert_eq!(back, code, "{language}");
             eprintln!(
@@ -639,9 +691,7 @@ fn every_grammar_and_every_case_f_block_fits_the_bounds() {
                 long.push('\n');
             }
             let before = fresh.meter.used.get();
-            let start = Instant::now();
-            let tokens = fresh.tokenize(&long, canonical, registrations);
-            let took = start.elapsed();
+            let (tokens, took) = in_time(|| fresh.tokenize(&long, canonical, registrations));
             let back: String = leaves(&tokens).into_iter().map(|(text, _)| text).collect();
             assert_eq!(back, long, "{language}");
             eprintln!(

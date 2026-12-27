@@ -459,6 +459,37 @@ mod tests {
         assert_eq!(composer.notice(), None);
     }
 
+    /// The timed effects of fixtures/terminal/composer-editing-120x40.json: the editor hint for
+    /// 5.0 s, the paste hint for 8.0 s and the Ctrl-C hint for 0.8 s. The shell wakes to end each.
+    #[test]
+    fn the_timed_hints_end_after_their_recorded_periods() {
+        let start = Instant::now();
+        let editor = format!("ctrl+g to edit in {}", editor_name());
+        for (key, hint, period) in [
+            (Input::Key(Key::Newline), &*editor, 5_000),
+            (
+                Input::Paste("1\r2\r3\r4\r5".into()),
+                "  paste again to expand",
+                8_000,
+            ),
+            (Input::Key(Key::CtrlC), "  Press Ctrl-C again to exit", 800),
+        ] {
+            let mut composer = fresh();
+            typed(&mut composer, "a", start);
+            composer.handle(key, start, WIDTH, ROWS);
+            let shown = |composer: &Composer| {
+                let notice = composer.notice();
+                notice.as_deref() == Some(hint) || composer.footer() == Some(hint)
+            };
+            let end = start + Duration::from_millis(period);
+            assert_eq!(composer.deadline(), Some(end), "{hint}");
+            composer.expire(end - Duration::from_millis(1));
+            assert!(shown(&composer), "{hint}");
+            composer.expire(end);
+            assert!(!shown(&composer), "{hint}");
+        }
+    }
+
     #[test]
     fn a_trailing_backslash_and_enter_insert_a_newline() {
         let start = Instant::now();
