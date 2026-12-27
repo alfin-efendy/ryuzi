@@ -79,7 +79,12 @@ fn without_the_switch_the_next_process_starts_on_the_default() {
     assert_eq!(it.chat.accounts_in_use(), id_of("spare"));
     it.wallet.on.store(false, Ordering::SeqCst);
     assert_eq!(it.chat.accounts_in_use(), []);
-    for accounts in [vec![], id_of("gone")] {
+    for (on, accounts) in [
+        (false, id_of("spare")),
+        (true, vec![]),
+        (true, id_of("gone")),
+    ] {
+        it.wallet.on.store(on, Ordering::SeqCst);
         let mut chat = next_process(&it, &accounts);
         assert!(!chat.goes_on_with(&accounts));
         assert!(sends(&mut chat).is_ok());

@@ -1951,11 +1951,6 @@ impl Conversation {
             return Some(provider);
         }
         let active = self.chat.active()?;
-        let changed_provider = reopened
-            .route
-            .as_deref()
-            .and_then(|route| route.split_once("::"))
-            .is_some_and(|(provider, _)| provider != active.provider);
         // Mixed or legacy history has no common binding. A matching Provider name
         // alone is insufficient to identify an account and endpoint.
         let changed_account = !crate::adapters::output::journal::matches_recipient(
@@ -1963,7 +1958,17 @@ impl Conversation {
             self.recipient(false).as_deref(),
             true,
         );
-        (changed_provider || changed_account).then_some(active.provider.as_str())
+        (self.changes_provider(reopened) || changed_account).then_some(active.provider.as_str())
+    }
+
+    /// Whether the journal last went to another Provider than the Active Model's.
+    fn changes_provider(&self, reopened: &Reopened) -> bool {
+        let route = reopened.route.as_deref();
+        let route = route.and_then(|route| route.split_once("::"));
+        let active = self.chat.active();
+        route
+            .zip(active)
+            .is_some_and(|((provider, _), active)| provider != active.provider)
     }
 
     /// Like print mode a launch only runs startup for a new Session. An interactive

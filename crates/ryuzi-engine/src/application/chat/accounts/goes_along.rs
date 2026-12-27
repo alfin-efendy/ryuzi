@@ -37,13 +37,15 @@ impl Chat {
     }
 
     /// Puts the Session on `accounts` ([`Chat::accounts_in_use`]) before it logs in, as the process
-    /// before this one had it. One that is saved no longer leaves the saved default.
+    /// before this one had it. One that is saved no longer leaves the saved default, and so does the
+    /// switch when the user turned it off since.
     pub fn go_on_with(&mut self, accounts: &[(String, String)]) {
         let Some(saved) = self.accounts.0.saved.clone() else {
             return;
         };
         for (provider, id) in accounts {
-            let mut keys = saved.accounts(provider).into_iter();
+            let on = saved.switches(provider);
+            let mut keys = (on.then(|| saved.accounts(provider)).into_iter()).flatten();
             let Some(key) = keys.find(|key| key.account_id.as_ref() == Some(id)) else {
                 continue;
             };

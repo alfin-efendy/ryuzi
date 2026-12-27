@@ -218,3 +218,24 @@ fn a_pause_of_background_agents_is_told_without_a_turn() {
     assert!(agent.join().unwrap());
     assert_eq!(shell.conversation.pause_rows(WIDTH), None);
 }
+
+/// A background Session that starts on the account it was on asks nobody about its conversation,
+/// unless that last went to another Provider, or the account is another one.
+#[test]
+fn a_kept_account_is_asked_about_only_after_another_provider() {
+    let mut boot = Boot::default();
+    let (mut shell, _openai, _wallet) = over(&mut boot);
+    let kept = |label: &str| [("openai".to_owned(), format!("id-{label}"))];
+    let mut reopened = journal::reopen(vec![routed("Earlier.")]);
+    for (route, label, goes_on) in [
+        ("openai::one", "work", true),
+        ("openai::one", "spare", false),
+        ("anthropic::m", "work", false),
+    ] {
+        reopened.route = Some(route.to_owned());
+        let conversation = &mut shell.conversation;
+        assert!(conversation.transfer_target(&reopened).is_some(), "{route}");
+        let on = conversation.goes_on_with(&kept(label), &reopened);
+        assert_eq!(on, goes_on, "{route} on {label}");
+    }
+}

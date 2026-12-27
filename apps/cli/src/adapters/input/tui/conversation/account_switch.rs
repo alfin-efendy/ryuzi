@@ -28,13 +28,17 @@ impl Conversation {
         }
     }
 
-    /// The Session started on `accounts`, those the process before this one was on: whether its
-    /// requests go out on one of them, so that the conversation goes to nobody new.
-    pub(in super::super) fn goes_on_with(&mut self, accounts: &[(String, String)]) -> bool {
+    /// The Session started on `accounts`, those the process before this one was on: whether the
+    /// conversation that `reopened` read goes on on one of them, and so to nobody new.
+    pub(in super::super) fn goes_on_with(
+        &mut self,
+        accounts: &[(String, String)],
+        reopened: &Reopened,
+    ) -> bool {
         for (provider, _) in accounts {
             self.list_models_of(provider);
         }
-        self.chat.goes_on_with(accounts)
+        !self.changes_provider(reopened) && self.chat.goes_on_with(accounts)
     }
 
     /// The row that says that all accounts of a Provider are used up and until when, where a

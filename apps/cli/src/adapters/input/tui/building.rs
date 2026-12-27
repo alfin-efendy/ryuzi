@@ -440,7 +440,8 @@ pub(super) fn session<P: Profile>(
         Ok(blocked) => blocked,
         Err(ending) => return Ok(ending),
     };
-    // Before that, for nobody is at a background Session to be asked about another account.
+    // The account comes before the sign-in: nobody is at a background Session to be asked later
+    // about another one.
     chat.go_on_with(&accounts);
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
@@ -768,7 +769,7 @@ pub(super) fn session<P: Profile>(
         conversation.hooks = Some(hooks.following(judgement.clone()));
     }
     conversation.memory = memory::Memory::new(&workspace, assembled.instructions);
-    let goes_on = conversation.goes_on_with(&accounts);
+    let goes_on = conversation.goes_on_with(&accounts, &opened.reopened);
     let transfer = conversation.transfer_target(&opened.reopened);
     if let Some(provider) = transfer.filter(|_| !goes_on) {
         if let Some(hosted) = &hosted {
