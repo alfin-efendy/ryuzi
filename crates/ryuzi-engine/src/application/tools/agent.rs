@@ -22,7 +22,7 @@ use super::{
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::elsewhere::{Denial, Elsewhere};
-use crate::application::chat::{AgentTurn, Request};
+use crate::application::chat::{AgentTurn, Outgoing, Request};
 use crate::application::driver::launcher::Transcript;
 use crate::application::retry::Interrupt;
 use crate::domain::action::Content;
@@ -679,13 +679,17 @@ pub struct Runner {
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
     models: Option<Models>,
     /// The same as the conversation has it, whatever Provider these Actions' sub-agent is on
-    /// ([`Runner::judge_models_on`]): what an observer runs on, which stays with the conversation.
+    /// ([`Runner::judge_models_on`]): what an observer's Model is resolved with where no Turn says
+    /// where the conversation is now ([`Elsewhere::models_on`]), as in print mode.
     own_models: Option<Models>,
     /// Which other Providers its sub-agents may go to ([`Actions::release_subagents`]).
     elsewhere: Option<Elsewhere>,
     /// The sub-agent that runs within a call of these Actions, whose way what it starts goes
     /// ([`Runner::go_with`]).
     driving: Option<AgentTurn>,
+    /// What answered the conversation as the sub-agent of these Actions started
+    /// ([`Runner::started_on`]), none for the conversation's own.
+    home: Option<Arc<Outgoing>>,
     /// The handle that stops the call these Actions run, for a call that waits for an answer.
     pub(super) calling: Option<Cancel>,
     /// The limits on sub-agents ([`Actions::set_subagent_limits`]) and the Session's sub-agents
@@ -3636,6 +3640,7 @@ fn drive<E: Effects>(
 ) -> Result<Ended, TurnError> {
     let parent_tap = std::mem::replace(&mut actions.tap, tap);
     if let Some(tap) = &mut actions.tap {
+        tap.started_on(actions.agents.home.as_ref());
         tap.begin(Some(child.prompt.clone()));
     }
     let parent_mail = actions.agents.mail.clone();

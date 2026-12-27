@@ -16,7 +16,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::super::{
@@ -27,7 +27,7 @@ use super::{
     attribution_reminder, chosen, restrict, task_id, types, AgentTurn, BuiltIn, Child, Kind,
     Queued, Runner, Scope, FRAME,
 };
-use crate::application::chat::USER_INTERRUPT;
+use crate::application::chat::{Outgoing, USER_INTERRUPT};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::agent::{Agent, Tools};
 use crate::domain::agent_message;
@@ -418,14 +418,13 @@ struct Blueprint {
 }
 
 impl Blueprint {
-    /// The Model ID of a delivery while `home` answers the main conversation, which can have gone
-    /// on to another Provider since the last one: the Model named for the observer, as that
-    /// Provider has it. One that cannot be resolved leaves the observer on the conversation's. So
-    /// does one of another Provider: what an observer is sent tells of the watched conversation,
-    /// which no yes for sub-agents covers (ADR 0100).
-    fn model_on(&self, home: &ModelRef) -> Option<String> {
+    /// The Model ID of a delivery where `on` answers, which can be on another Provider than at the
+    /// last one: the Model named for the observer, as that Provider has it. One that cannot be
+    /// resolved leaves the observer on `on`. So does one of another Provider: what an observer is
+    /// sent tells of the watched conversation, which no yes for sub-agents covers (ADR 0100).
+    fn model_on(&self, on: &ModelRef) -> Option<String> {
         let named = self.model.clone()?;
-        let now = (self.runner.elsewhere.as_ref()).and_then(|elsewhere| elsewhere.models_on(home));
+        let now = (self.runner.elsewhere.as_ref()).and_then(|elsewhere| elsewhere.models_on(on));
         let Some(models) = now.or_else(|| self.runner.own_models.clone()) else {
             return Some(named);
         };
@@ -455,6 +454,8 @@ pub struct Pairing {
     /// For a worker watched with its parent: its name and ID, and the parent's task.
     worker: Option<(String, String)>,
     task: Option<String>,
+    /// What answered the conversation as the observed sub-agent started ([`Pairing::outgoing`]).
+    home: OnceLock<Arc<Outgoing>>,
     started: Instant,
     blueprint: Arc<Mutex<Blueprint>>,
     state: Mutex<State>,
@@ -592,15 +593,26 @@ impl Pairing {
         framing
     }
 
+    /// What a delivery goes out on while `now` answers the main conversation, whose own observer
+    /// goes along with it. A sub-agent's goes to no Provider that the conversation went to since
+    /// ([`Outgoing::watching`]): `/model` asks about the conversation, not about what its
+    /// sub-agents did, and asks nothing once `/clear` emptied it (ADR 0100).
+    pub fn outgoing(&self, now: Arc<Outgoing>) -> Arc<Outgoing> {
+        if self.target.is_none() && self.worker.is_none() {
+            return now;
+        }
+        self.home.get_or_init(|| now.clone()).watching(now)
+    }
+
     /// The next delivery of this observer as a worker on `effects` with the task that names it
     /// and the handle that stops it, ready for the shared child runner: everything that waits, in
-    /// one user message after the observer's conversation. `home` answers the main conversation
-    /// now. None once nothing waits or what waits is held, which ends its delivering.
+    /// one user message after the observer's conversation, where `on` answers. None once nothing
+    /// waits or what waits is held, which ends its delivering.
     pub fn next<E: Effects>(
         self: &Arc<Self>,
         observing: &Observing,
         effects: E,
-        home: &ModelRef,
+        on: &ModelRef,
     ) -> Option<(Actions<E>, Background, Cancel)> {
         let mut state = lock(&self.state);
         let mut hub = observing.hub();
@@ -671,7 +683,7 @@ impl Pairing {
         let child = Child {
             turn: AgentTurn::chosen(
                 self.id.clone(),
-                blueprint.model_on(home),
+                blueprint.model_on(on),
                 blueprint.effort.clone(),
             ),
             call: String::new(),
@@ -853,6 +865,16 @@ impl Tap {
                 muted: false,
             }
         })
+    }
+
+    /// The observed sub-agent runs, which started while `home` answered the conversation.
+    pub(super) fn started_on(&self, home: Option<&Arc<Outgoing>>) {
+        let Some(home) = home else {
+            return;
+        };
+        for observer in &self.observers {
+            let _ = observer.home.set(home.clone());
+        }
     }
 
     /// A turn starts, with the prompt that started it, if a person or a launch gave one.
@@ -1111,6 +1133,7 @@ fn declared<E: Effects>(
                 target_name: observed_name.clone(),
                 worker: None,
                 task: None,
+                home: OnceLock::new(),
                 started,
                 blueprint: Arc::new(Mutex::new(blueprint(actions, kind, found))),
                 state: Default::default(),
@@ -1149,6 +1172,7 @@ fn shared_with(
                 target_name: parent.target_name.clone(),
                 worker: Some((name.clone(), id.to_owned())),
                 task,
+                home: OnceLock::new(),
                 started,
                 blueprint: parent.blueprint.clone(),
                 state: Default::default(),

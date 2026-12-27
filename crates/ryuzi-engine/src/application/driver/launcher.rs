@@ -388,6 +388,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             true => self.outgoing.clone(),
             false => self.outgoing.starting(),
         };
+        worker.agents.started_on(&starting);
         let outgoing =
             launched.map_or_else(|| starting.clone(), |agent| starting.for_agent(&agent.turn));
         if let Some(nesting) = nesting {
@@ -1080,7 +1081,8 @@ pub struct ShowObservers {
 /// What runs the deliveries of a Session's observers (F12 R64): each observer with something
 /// waiting on a thread of its own, one delivery after another, on the shared child runner as a
 /// sub-agent of its own type, on the Effects `effects` gives, on the Provider, account and Model
-/// that answered the Session's last Turn, with that Turn's tool hooks. Without a Client that
+/// that answered the Session's last Turn, a sub-agent's on no Provider that came since
+/// ([`Pairing::outgoing`]), with that Turn's tool hooks. Without a Client that
 /// `shows` them nobody answers their questions, as in print mode. An observer's end goes to
 /// nobody: what it reports it says itself.
 pub(super) fn observer_delivery<E: Effects + Send + 'static>(
@@ -1097,6 +1099,7 @@ pub(super) fn observer_delivery<E: Effects + Send + 'static>(
             observer.abandon(&observing);
             return;
         };
+        let outgoing = observer.outgoing(outgoing);
         let (held, effects, shows) = (session.clone(), effects.clone(), shows.clone());
         let thread = thread::spawn(move || {
             while let Some((worker, task, cancel)) =

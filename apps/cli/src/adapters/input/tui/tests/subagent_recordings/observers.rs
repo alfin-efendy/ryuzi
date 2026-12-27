@@ -542,6 +542,63 @@ fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
     assert_eq!(observing(&record).len(), 1);
 }
 
+/// What the observer of a sub-agent is told is that sub-agent's conversation, which goes to no other
+/// Provider than it ran on. The conversation goes to one by `/model`, with no question once /clear
+/// emptied it: what the observer was told before, and what it is told first after that, goes on
+/// where both were (ADR 0100).
+#[test]
+fn a_sub_agents_observer_follows_the_conversation_to_no_other_provider() {
+    let run = Watched::new("sub-bg");
+    let task = run.launch["queue"][0]["queuedToolUse"]["input"]["prompt"].clone();
+    for (told, cleared) in [(true, true), (false, true), (true, false)] {
+        let scratch = Scratch::new("observer-other-provider");
+        let mut first = anthropic().turns(vec![run.reply(None, 0), run.reply(None, 1)]);
+        let begins = first.hold_prompt(task.as_str().unwrap());
+        let ends = first.hold_prompt("toolu_t98_wr");
+        let observer = first.hold_tool(SPEC.name);
+        let second = openai().shared();
+        let mut worker = agent("worker", "DESC_WORKER");
+        worker.definition.observer = Some("watcher".into());
+        let setup = Setup {
+            switches: on(),
+            agents: vec![worker, agent("watcher", "DESC_WATCHER")],
+            others: vec![second.clone()],
+            ..Setup::default()
+        };
+        let mut boot = Boot::default();
+        let (mut shell, record) = background_shell_from(&mut boot, first, setup);
+        shell.session_data = Some(scratch.0.join("data"));
+        shell.login_recording("openai");
+        shell.enter("Delegate it.");
+        if told {
+            begins.send(run.reply(Some("BODY_WORKER"), 0)).unwrap();
+            shell.wait(|_| observing(&record).len() == 1);
+            answered(&mut shell, &observer, "OBS_ONE");
+        }
+        shell.wait(|s| !s.conversation.busy());
+        if cleared {
+            assert!(shell.clear("/clear".into()));
+        }
+        shell.enter("/model openai::openai-default");
+        if !cleared {
+            shell.key(Key::Enter);
+        }
+        shell.prompt("Say hello.");
+        assert!(!second.requests().is_empty());
+
+        let end = if told { &ends } else { &begins };
+        end.send(text("WORKER_DONE")).unwrap();
+        let watches = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
+        let sent = usize::from(told) + 1;
+        shell.wait(|_| observing(&record).len() == sent || second.requests().iter().any(watches));
+        assert!(!second.requests().iter().any(watches), "{told} {cleared}");
+        let last = observing(&record).pop().unwrap();
+        assert_eq!(last.model, "anthropic-default");
+        assert!(digests(&last)[0].contains("WORKER_DONE"));
+        answered(&mut shell, &observer, "OBS_DONE");
+    }
+}
+
 /// Escape stops the Turn and leaves the observer at work, which is told of the interruption
 /// (esc-turn and esc-tool).
 #[test]

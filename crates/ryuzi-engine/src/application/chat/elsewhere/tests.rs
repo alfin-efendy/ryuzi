@@ -760,6 +760,34 @@ fn a_combos_sub_agent_is_told_with_a_provider_that_is_no_target() {
     assert_eq!(own.told(&own.agent_route(&nested)), "away::far");
 }
 
+/// The observers of a sub-agent go along with the conversation to a Provider that it had as that one
+/// started, a Combo's other target too, and to no other.
+#[test]
+fn a_sub_agents_observers_go_to_no_provider_that_came_since() {
+    let settings = json!({"combos": {"team": {"strategy": "priority", "targets": [
+        {"provider": "home", "model": "main"}, {"provider": "away", "model": "far"}]}}});
+    let mut combos = crate::application::combo::parse_combos(&settings).unwrap();
+    let combo = combos.remove("team").unwrap();
+    let plain = two(true);
+    let team = two_with(true, |chat| {
+        let keys = [HOME_KEY, AWAY_KEY].map(Credential::api_key);
+        chat.select_combo(combo, keys.to_vec()).unwrap();
+    });
+    let third = Recording::new("third", "Third", &["third"], None).shared();
+    for (two, goes) in [(&plain, false), (&team, true)] {
+        let on = |provider: &Arc<Recording>, model: &str| {
+            let key = Credential::api_key(HOME_KEY);
+            Arc::new(two.outgoing.beside((provider.clone(), key, model.into())))
+        };
+        let started = on(&two.home, "main");
+        let watching = |now: Arc<Outgoing>| started.watching(now).model().qualified();
+        assert_eq!(watching(on(&two.home, "small-haiku")), "home::small-haiku");
+        let away = if goes { "away::far" } else { "home::main" };
+        assert_eq!(watching(on(&two.away, "far")), away);
+        assert_eq!(watching(on(&third, "third")), "home::main");
+    }
+}
+
 /// What a sub-agent has said so far goes back to the Provider it ran on and to no other, although
 /// the conversation is on another one by now: that one is then asked about.
 #[test]

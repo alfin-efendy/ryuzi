@@ -464,6 +464,19 @@ fn declined(to: &Destination) -> String {
     )
 }
 
+impl Outgoing {
+    /// What the observers of a sub-agent go out on while `now` answers the conversation, which was
+    /// on this as that one started: `now` on a Provider the conversation had then, a Combo's target
+    /// too, else this. They tell what the sub-agent did, which goes to no Provider the conversation
+    /// goes to later, as the sub-agent's own conversation does not ([`Elsewhere::returning`]).
+    pub(in crate::application) fn watching(self: &Arc<Self>, now: Arc<Outgoing>) -> Arc<Outgoing> {
+        match self.own.iter().any(|own| own == now.answering()) {
+            true => now,
+            false => self.clone(),
+        }
+    }
+}
+
 impl Chat {
     /// The answers about the Providers this Session's sub-agents may go to.
     pub fn elsewhere(&self) -> &Elsewhere {
