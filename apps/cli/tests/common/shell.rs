@@ -83,9 +83,10 @@ pub struct Control<'a> {
     pub proceed: &'a mut dyn FnMut(&Json) -> bool,
 }
 
-/// Waits until `text` is visible, then lets the output settle.
+/// Waits until `text` is visible, then lets the output settle. A launch waits so for the program's
+/// start too, which takes longer than 20 s on a loaded machine: the limit only ends a hang.
 pub fn wait_for(label: &str, text: &str) -> Step {
-    wait_for_within(label, text, 20_000)
+    wait_for_within(label, text, 60_000)
 }
 
 /// Waits for a cell drawn in inverse video, such as the draft cursor when no text changed.
