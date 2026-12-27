@@ -726,7 +726,11 @@ fn the_plan_exit_announcement_is_held() {
             text("prompt", "Plan it."),
             keys("submit", &["Enter"]),
             wait_for("plan-ask", "Exit plan mode?"),
-            keys("plan-1", &["1"]),
+            // The recording's pause: a key read before the program took the prompt as drawn does
+            // not answer it.
+            sleep("plan-ask-idle", 1_500),
+            keys("plan-digit", &["1"]),
+            wait_for("plan-1", "to cancel: 1"),
             keys("plan-answer", &["Enter"]),
             wait_for_within("plan-done", "PLAN_REPLY_DONE", 20_000),
             sleep("plan-done-idle", 6_000),
