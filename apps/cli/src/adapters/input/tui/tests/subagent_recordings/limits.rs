@@ -1,6 +1,7 @@
 //! A limit of all accounts while the shell's Turn waits for a sub-agent on a thread of its own, or
 //! an observer or an agent in the background waits (ADR 0101), on a clock that only the test moves.
 
+use super::super::super::conversation::Held;
 use super::super::account_switch::limited;
 use super::super::leaving::{asked_for, asks_again, refused};
 use super::*;
@@ -8,7 +9,7 @@ use crate::adapters::output::recording::Queued;
 use crate::application::tools::agent::observers::SPEC;
 use crate::domain::account_limit::MARGIN;
 use crate::domain::agent::agent;
-use crate::domain::background::Launch;
+use crate::domain::background::{Carried, Launch};
 
 const HOUR: u64 = 3600;
 
@@ -289,6 +290,55 @@ fn a_paused_turn_is_left_at_once() {
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+/// Once the service holds the Session, its agents that wait end as running ones do, without a wait:
+/// the background Session is told of the one in the background, and the call of the other is none it
+/// knows of.
+#[test]
+fn a_paused_session_that_is_left_ends_its_waiting_agents() {
+    static LEFT: Mutex<Option<Carried>> = Mutex::new(None);
+    fn takes(_: &Path, _: &Launch) -> Result<Held, String> {
+        Ok(Box::new(|carried: &Carried| {
+            *LEFT.lock().unwrap() = Some(carried.clone());
+        }))
+    }
+    let mut boot = Boot::default();
+    let mut provider = anthropic().turns(vec![vec![]]);
+    let calls = provider.hold_prompt("AGENT_PROMPT");
+    let (mut shell, record, _wallet) = over(&mut boot, provider);
+    shell.conversation.service = takes;
+    shell.enter("AGENT_PROMPT");
+    shell.wait(|_| record.provider.requests().len() == 1);
+    use_up(&record);
+    calls
+        .send(vec![
+            agent_call("side", "Look beside.", true),
+            agent_call("one", "Say hello.", false),
+        ])
+        .unwrap();
+    shell.wait(|shell| shell.conversation.paused() && shell.conversation.running_agents() == 1);
+    let pressed = Instant::now();
+    shell.key(Key::Left);
+    while shell.departed(Instant::now()).is_none() {
+        assert!(pressed.elapsed() < Duration::from_secs(5), "not left");
+        thread::sleep(Duration::from_millis(2));
+    }
+    let left = LEFT.lock().unwrap().take().unwrap();
+    let told: Vec<_> = left.ended.iter().flat_map(|ended| &ended.texts).collect();
+    let [told] = &told[..] else {
+        panic!("{told:?}");
+    };
+    assert!(
+        told.contains("side") && told.contains("<tool-use-id>"),
+        "{told}"
+    );
+    assert_eq!(left.accounts, [("anthropic".into(), "id-spare".into())]);
+    drop(shell);
+    assert!(pressed.elapsed() < Duration::from_secs(5), "{pressed:?}");
+    let sent = record.provider.keys().len();
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(record.provider.keys().len(), sent);
 }
 
 /// So are a paused `/compact` and the summary before a prompt, which goes along.
