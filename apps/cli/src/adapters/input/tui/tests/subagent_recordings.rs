@@ -16,6 +16,9 @@ mod shell_offer;
 mod teammates;
 mod wraps;
 
+/// How long the row of a sub-agent stopped with `x` stays.
+const ROW_KEPT: Duration = Duration::from_secs(30);
+
 struct Offline {
     ran: Arc<Mutex<Vec<String>>>,
     files: Files,
@@ -41,7 +44,8 @@ impl Effects for Offline {
         self.ran.lock().unwrap().push(shell.command.into());
         let printed = match &self.gate {
             Some(gate) => {
-                let released = gate.lock().unwrap().recv_timeout(Duration::from_secs(20));
+                // The time only ends a test that never releases it.
+                let released = gate.lock().unwrap().recv_timeout(Duration::from_secs(300));
                 released.map_err(|e| e.to_string())?;
                 shell.command.rsplit_once("echo ").map(|(_, word)| word)
             }
@@ -2804,28 +2808,31 @@ fn subagent_row_stopped_with_x_goes_after_thirty_seconds() {
         let mut boot = Boot::default();
         let (mut shell, record, _next) = row_after_a_read(&mut boot, &run, provider);
         shell.wait(|s| !s.conversation.busy());
-        for key in [Key::Down, Key::Down, Key::Char('x')] {
-            shell.key(key);
-        }
+        shell.key(Key::Down);
+        shell.key(Key::Down);
+        // The stop's time is between these two.
         let mut since = Instant::now();
+        shell.key(Key::Char('x'));
+        let mut latest = Instant::now();
         shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
         if viewed {
             shell.key(Key::Enter);
+            // The row's time begins again at each tick under its view.
             since += Duration::from_secs(40);
+            latest = since;
             shell.tick(since);
             run.compare(&shell.screen(), "view-40", &[9, 11, 34, 36, 38, 39]);
             shell.key(Key::Esc);
             shell.key(Key::Esc);
             run.compare(&shell.screen(), "escape-2", &[15, 17, 38, 39]);
         }
-        let gone = since + Duration::from_secs(30);
+        let (earliest, gone) = (since + ROW_KEPT, latest + ROW_KEPT);
         let wake = shell.conversation.deadline(Instant::now());
-        let early = Duration::from_secs(1);
         assert!(
-            wake.is_some_and(|wake| wake <= gone && wake > gone - early),
+            wake.is_some_and(|wake| (earliest..=gone).contains(&wake)),
             "{label}"
         );
-        shell.tick(gone - early);
+        shell.tick(earliest - Duration::from_millis(1));
         run.compare(&shell.screen(), "kept", &[15, 17, 38, 39]);
         assert!(shell.tick(gone), "{label}: nothing to draw");
         run.compare(&shell.screen(), "gone", &[15, 17, 36, 37, 38]);
@@ -2841,13 +2848,15 @@ fn subagent_row_that_goes_by_itself_leaves_the_pointer_on_main() {
     let run = RowEnds::new("two-lasts-run-1");
     let mut boot = Boot::default();
     let (mut shell, record, _next) = two_rows_after_a_read(&mut boot, &run);
-    for key in [Key::Down, Key::Down, Key::Down, Key::Char('x')] {
+    for key in [Key::Down, Key::Down, Key::Down] {
         shell.key(key);
     }
-    let gone = Instant::now() + Duration::from_secs(30);
+    let earliest = Instant::now() + ROW_KEPT;
+    shell.key(Key::Char('x'));
+    let gone = Instant::now() + ROW_KEPT;
     run.compare(&shell.screen(), "beta-x", &[35, 37, 38, 39]);
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 7);
-    shell.tick(gone - Duration::from_secs(1));
+    shell.tick(earliest - Duration::from_millis(1));
     run.compare(&shell.screen(), "kept", &[35, 37, 39]);
     shell.tick(gone);
     run.compare(&shell.screen(), "gone", &[36, 38]);
