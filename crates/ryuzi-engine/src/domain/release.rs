@@ -85,13 +85,14 @@ pub struct Release {
     pub agent: Leaving,
 }
 
-/// The sub-agent a question names: its type, what its call says it does, whether a workflow
-/// started it, and whether it goes on with a conversation it had there before.
+/// The sub-agent a question names: its type, what its call says it does, the Workflow call that
+/// launched the run it belongs to, if one did, and whether it goes on with a conversation it had
+/// there before.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Leaving {
     pub kind: String,
     pub description: String,
-    pub workflow: bool,
+    pub run: Option<String>,
     pub resumed: bool,
 }
 

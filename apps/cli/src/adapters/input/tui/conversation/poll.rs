@@ -325,6 +325,9 @@ impl Conversation {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
                     }
+                    if !prompts.is_empty() {
+                        self.chat.elsewhere().prompted();
+                    }
                     let blocks = tools::waiting_blocks(
                         &prompts.iter().map(Draft::request).collect::<Vec<_>>(),
                     );

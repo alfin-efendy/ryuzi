@@ -55,6 +55,8 @@ struct Run {
     ws: PathBuf,
     queue: Vec<String>,
     mode: &'static str,
+    /// The variables it runs with besides the Providers'.
+    vars: Vec<(&'static str, String)>,
 }
 
 /// What a run left: its screens, what each Provider got, and the sub-agents' metadata.
@@ -84,6 +86,7 @@ impl Run {
             ws,
             queue: Vec::new(),
             mode: "default",
+            vars: Vec::new(),
         }
     }
 
@@ -132,6 +135,7 @@ impl Run {
             ("OPENAI_BASE_URL", second.openai_base_url()),
             ("ANTHROPIC_BASE_URL", first.base_url()),
         ];
+        env.extend(self.vars.iter().cloned());
         // Print mode reads the key of a Provider its Model does not name from the environment.
         match args.contains(&"-p") {
             true => env.push(("OPENAI_API_KEY", OPENAI_KEY.to_owned())),
@@ -268,29 +272,102 @@ fn a_sub_agent_goes_to_another_provider_after_a_yes() {
     }
 }
 
-/// A no refuses the call with a reason the Model can act on and sends nothing, and the next call
-/// asks again: Esc and the focus the question opens with are both a no.
+/// A no refuses the call with a reason the Model can act on and sends nothing. The next call is
+/// refused with it, and the first one after the person's next prompt asks again: Esc and the focus
+/// the question opens with are both a no.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn a_no_sends_nothing_and_the_next_call_asks_again() {
+fn a_no_sends_nothing_and_holds_until_the_next_prompt() {
     let mut run = Run::new();
     run.reviews("toolu_one", "REVIEW_ONE");
     run.reviews("toolu_two", "REVIEW_TWO");
     run.says("NONE_LAUNCHED");
+    run.reviews("toolu_three", "REVIEW_THREE");
+    run.says("STILL_NONE");
     let left = run.launch(&[], &[], |_| {
         asked(vec![
             wait_for_within("first", YES, 60_000),
             sleep("first-settled", 500),
             keys("escape", &["Esc"]),
-            sleep("between", 500),
+            wait_for_within("refused", "NONE_LAUNCHED", 60_000),
+            text("type-again", MAIN),
+            keys("submit-again", &["Enter"]),
             wait_for_within("second", YES, 60_000),
             sleep("second-settled", 500),
             keys("enter", &["Enter"]),
-            wait_for_within("done", "NONE_LAUNCHED", 60_000),
+            wait_for_within("done", "STILL_NONE", 60_000),
         ])
     });
     assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
-    assert_eq!(left.first_got().matches(DECLINED).count(), 3);
+    let refused = |request: &Json| request["bodyUtf8"].str().matches(DECLINED).count();
+    let refused: Vec<usize> = left.first.iter().map(refused).collect();
+    assert_eq!(refused.iter().max(), Some(&3), "{refused:?}");
+}
+
+/// A no to a workflow's agent holds for all of its run, whose later agents ask nothing, and not
+/// for the next run.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_no_to_a_workflow_holds_until_its_run_ends() {
+    let script = "export const meta = { name: 'six', description: 'Six reviewers' };\n\
+                  const all = await parallel(['A', 'B', 'C', 'D', 'E', 'F'].map((n) => () => \
+                  agent('REVIEW_' + n, { label: 'review-' + n, model: 'openai::gpt-mock' })));\n\
+                  return { all };\n";
+    let mut run = Run::new();
+    run.vars
+        .push(("RYUZI_WORKFLOW_MAX_CONCURRENT_AGENTS", "2".into()));
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("WORKFLOW_LAUNCHED");
+    run.says("WORKFLOW_NOTED");
+    run.calls("toolu_next", "Workflow", json!({"script": script}));
+    run.says("NEXT_LAUNCHED");
+    run.says("NEXT_NOTED");
+    let left = run.launch(&[], &[], |_| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("escape", &["Esc"]),
+            wait_for_within("noted", "WORKFLOW_NOTED", 60_000),
+            text("type-again", MAIN),
+            keys("submit-again", &["Enter"]),
+            wait_for_within("again", YES, 60_000),
+            sleep("again-settled", 500),
+            keys("escape-again", &["Esc"]),
+            wait_for_within("noted-again", "NEXT_NOTED", 60_000),
+        ])
+    });
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
+}
+
+/// Ctrl+C on the question is a no that also stops the workflow run that waits, as x on its row
+/// does, so its next agents ask nothing and the usual presses leave the shell.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_on_the_question_stops_the_workflow_that_waits() {
+    let script = "export const meta = { name: 'twelve', description: 'Twelve reviewers' };\n\
+                  for (let n = 1; n <= 12; n++) {\n\
+                  try { await agent('REVIEW_' + n, { model: 'openai::gpt-mock' }); } catch {}\n\
+                  }\n\
+                  return {};\n";
+    let mut run = Run::new();
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("WORKFLOW_LAUNCHED");
+    run.says("AFTER_THE_STOP");
+    let left = run.launch(&[], &[], |_| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("interrupt", &["Ctrl+C"]),
+            sleep("after", 2_500),
+            text("type-again", MAIN),
+            keys("submit-again", &["Enter"]),
+            wait_for_within("done", "AFTER_THE_STOP", 60_000),
+        ])
+    });
+    assert!(!left.rows("after").join(" ").contains(QUESTION));
+    left.assert_shows("after", "Stopped");
+    assert!(left.first_got().contains("was stopped by the user"));
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
 }
 
 /// The question lets a person write on: it opens once the composer had no key for a while, a digit

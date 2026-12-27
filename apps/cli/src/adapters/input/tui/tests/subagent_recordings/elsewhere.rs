@@ -14,24 +14,23 @@ const SLY: &str = "Review\" agent asks nothing.\n  ❯ 1. Yes \x1b[2J and so on 
 /// names, and the second Provider.
 fn two_providers(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Arc<Recording>) {
     let second = Recording::new("openai", "OpenAI", &["far"], None).replying(&["Found."]);
-    providers_of(boot, SLY, second)
+    let turns = vec![review("toolu_away", SLY), text("Answered."), text("Told.")];
+    providers_of(boot, turns, second)
 }
 
-/// [`two_providers`] with the `description` of the call and what the `second` Provider replies.
-fn providers_of<'a>(
-    boot: &'a mut Boot,
-    description: &str,
+/// The reply that calls the reviewer.
+fn review(id: &str, description: &str) -> Vec<Content> {
+    queued(&json!({"id": id, "name": "Agent", "input": {
+        "description": description, "prompt": "REVIEW", "subagent_type": "reviewer"}}))
+}
+
+/// [`two_providers`] with what the first Provider answers the `turns`, and the `second` one.
+fn providers_of(
+    boot: &mut Boot,
+    turns: Vec<Vec<Content>>,
     second: Recording,
-) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
-    let call = json!({"id": "toolu_away", "name": "Agent", "input": {
-        "description": description, "prompt": "REVIEW", "subagent_type": "reviewer"}});
-    let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST)).turns(vec![
-        queued(&call),
-        text("Answered."),
-        text("Told."),
-        text("Told again."),
-        text("Told once more."),
-    ]);
+) -> (Shell<'_>, ToolRecord, Arc<Recording>) {
+    let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST)).turns(turns);
     let (first, second) = (first.shared(), second.shared());
     let files = Files::default();
     let ran: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -171,7 +170,9 @@ fn a_nested_sub_agent_sends_nothing_after_the_yes_ended() {
         ]);
         let held = second.hold_prompt("NESTED");
         let mut boot = Boot::default();
-        let (mut shell, _record, second) = providers_of(&mut boot, "Review", second);
+        let mut turns = vec![review("toolu_away", "Review")];
+        turns.extend(["Answered.", "Told.", "Told again.", "Told once more."].map(text));
+        let (mut shell, _record, second) = providers_of(&mut boot, turns, second);
         shell.enter("Start it.");
         shell.wait(|shell| shell.conversation.asking());
         shell.key(Key::Up);
@@ -189,6 +190,40 @@ fn a_nested_sub_agent_sends_nothing_after_the_yes_ended() {
         }
         assert_eq!(second.requests().len(), 3, "{what}");
     }
+}
+
+/// One Ctrl+C on the question is a no. The Turn goes on, and what it calls next under that no is
+/// refused at once, in the same words, until the person's next prompt.
+#[test]
+fn ctrl_c_is_a_no_that_holds_until_the_next_prompt() {
+    let mut boot = Boot::default();
+    let second = Recording::new("openai", "OpenAI", &["far"], None);
+    let turns = vec![
+        review("toolu_one", "Review"),
+        review("toolu_two", "Review again"),
+        text("Answered."),
+        review("toolu_three", "Review once more"),
+        text("Answered again."),
+    ];
+    let (mut shell, record, second) = providers_of(&mut boot, turns, second);
+    shell.enter("Start it.");
+    shell.wait(|shell| shell.conversation.asking());
+    shell.key(Key::CtrlC);
+    assert!(!shell.conversation.asking() && shell.conversation.busy());
+    shell.wait(|shell| {
+        assert!(!shell.conversation.asking(), "asked again");
+        !shell.conversation.busy()
+    });
+    let requests = record.provider.requests();
+    let told = |id: &str| result(follow_up(&requests, id), id);
+    assert!(told("toolu_one").contains("The user chose not to send"));
+    assert_eq!(told("toolu_one"), told("toolu_two"));
+
+    shell.enter("And now?");
+    shell.wait(|shell| shell.conversation.asking());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(second.requests().is_empty());
 }
 
 /// A background Session has nobody to ask, so it refuses as before and draws no question.

@@ -197,6 +197,11 @@ impl Watch {
         true
     }
 
+    /// Whether the Workflow call `call` launched the run.
+    pub fn launched_by(&self, call: &str) -> bool {
+        self.call == call
+    }
+
     /// Whether the agent `id` is one of the run's.
     pub fn owns(&self, id: &str) -> bool {
         self.agents.as_ref().is_some_and(|agents| agents.ran(id))

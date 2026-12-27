@@ -185,6 +185,7 @@ impl Conversation {
                 self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
+                self.chat.elsewhere().prompted();
                 self.resolve_agent_models(&outgoing);
                 let mode = self.mode();
                 let mut running = start(

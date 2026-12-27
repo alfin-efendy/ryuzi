@@ -78,8 +78,8 @@ pub(super) fn released_again<E: Effects>(
     let agent = Leaving {
         kind: child.kind.clone(),
         description: child.description.clone(),
-        workflow: false,
         resumed: true,
+        ..Leaving::default()
     };
     let calling = actions.agents.calling.as_ref();
     let stopped = || calling.is_some_and(Cancel::is_cancelled);
@@ -122,7 +122,7 @@ impl Releasing {
         let agent = Leaving {
             kind: launched.kind.clone(),
             description: task.shell.description.clone(),
-            workflow: true,
+            run: Some(task.call.clone()),
             resumed: false,
         };
         let mode = judged(&self.live).shell_mode();

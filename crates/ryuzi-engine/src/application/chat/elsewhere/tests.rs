@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::Instant;
 
 use super::*;
 use crate::adapters::output::credentials::Memory;
@@ -64,9 +65,20 @@ impl Two {
 
     /// Waits, on a thread of its own, for the route to `to`.
     fn wait(&self, to: &Arc<Destination>, who: &str) -> Receiver<Result<Route, Denial>> {
+        self.wait_in(to, who, None)
+    }
+
+    /// As [`Two::wait`], for an agent of the workflow run that the call `run` launched, if any.
+    fn wait_in(
+        &self,
+        to: &Arc<Destination>,
+        who: &str,
+        run: Option<&str>,
+    ) -> Receiver<Result<Route, Denial>> {
         let (elsewhere, to) = (self.chat.elsewhere().clone(), to.clone());
         let agent = Leaving {
             kind: who.into(),
+            run: run.map(str::to_owned),
             ..Leaving::default()
         };
         let (send, answered) = mpsc::channel();
@@ -190,10 +202,10 @@ fn a_yes_for_sub_agents_is_none_for_the_conversation() {
     ));
 }
 
-/// Several sub-agents that wait for one Provider share a question. A no is for them alone, with
-/// a reason that names the Provider, and the next one asks again; a yes holds from then on.
+/// Several sub-agents that wait for one Provider share a question. A no refuses them all, with a
+/// reason that names the Provider; a yes holds from then on.
 #[test]
-fn waiting_sub_agents_share_one_question_and_a_no_is_not_kept() {
+fn waiting_sub_agents_share_one_question() {
     let two = two(true);
     let to = two.to("away::far");
     let waiting: Vec<_> = (["one", "two", "three"].iter())
@@ -215,6 +227,7 @@ fn waiting_sub_agents_share_one_question_and_a_no_is_not_kept() {
     }
     assert_eq!(two.chat.elsewhere().question(), None);
 
+    two.chat.elsewhere().prompted();
     let again = two.wait(&to, "four");
     let second = two.asked();
     assert_ne!(second.id, first.id);
@@ -226,6 +239,79 @@ fn waiting_sub_agents_share_one_question_and_a_no_is_not_kept() {
     let elsewhere = two.chat.elsewhere();
     let other = two.to("away::far-haiku");
     assert!((elsewhere.reach(&other, Leaving::default(), Mode::DontAsk, NEVER)).is_ok());
+}
+
+/// A no holds: for a call until the person's next prompt, for a workflow's agents until their run
+/// ends, whatever comes meanwhile. What comes under it is refused at once, in the same words; the
+/// other one, and another run, are asked about.
+#[test]
+fn a_no_holds_until_the_next_prompt_or_for_its_workflow_run() {
+    let mut two = two(true);
+    let to = two.to("away::far");
+    let at_once = |two: &Two, run: Option<&str>| {
+        let answered = two.wait_in(&to, "later", run);
+        let answered = answered.recv_timeout(Duration::from_secs(5));
+        assert_eq!(two.chat.elsewhere().question(), None, "{run:?}");
+        refusal(answered.unwrap())
+    };
+    let said_no = |two: &Two, run: Option<&str>| {
+        let waiting = two.wait_in(&to, "first", run);
+        two.chat.answer_elsewhere(&two.asked(), false);
+        refusal(waiting.recv().unwrap())
+    };
+    let why = said_no(&two, None);
+    assert_eq!(at_once(&two, None), why);
+    assert_eq!(said_no(&two, Some("toolu_run")), why);
+    assert_eq!(at_once(&two, Some("toolu_run")), why);
+    said_no(&two, Some("toolu_other"));
+
+    two.chat.elsewhere().prompted();
+    said_no(&two, None);
+    assert_eq!(at_once(&two, Some("toolu_run")), why);
+    two.chat.set_session_id("second");
+    assert_eq!(at_once(&two, Some("toolu_run")), why);
+
+    // A yes is for every sub-agent.
+    two.chat.elsewhere().prompted();
+    two.allow();
+    let answered = two.wait_in(&to, "later", Some("toolu_run"));
+    assert!(answered.recv().unwrap().is_ok());
+}
+
+/// A question tells which workflow runs wait for its answer, each once, whoever led to it, and
+/// not one whose agents were stopped.
+#[test]
+fn a_question_tells_the_workflow_runs_that_wait_for_it() {
+    let two = two(true);
+    let to = two.to("away::far");
+    let mut waiting = Vec::new();
+    for run in [
+        None,
+        Some("toolu_run"),
+        Some("toolu_run"),
+        Some("toolu_other"),
+    ] {
+        waiting.push(two.wait_in(&to, "waits", run));
+        two.asked();
+    }
+    let elsewhere = two.chat.elsewhere();
+    let id = two.asked().id;
+    let gone = Leaving {
+        run: Some("toolu_gone".into()),
+        ..Leaving::default()
+    };
+    let stopped = elsewhere.reach(&to, gone, Mode::Default, &|| true);
+    assert_eq!(stopped.err(), Some(Denial::Stopped));
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut runs = elsewhere.waiting_runs(id);
+    while runs.len() < 2 && Instant::now() < until {
+        thread::sleep(Duration::from_millis(5));
+        runs = elsewhere.waiting_runs(id);
+    }
+    runs.sort();
+    assert_eq!(runs, ["toolu_other", "toolu_run"]);
+    two.chat.answer_elsewhere(&two.asked(), false);
+    assert_eq!(elsewhere.waiting_runs(id), Vec::<String>::new());
 }
 
 /// Without a person at the client nobody is asked, and dontAsk asks nobody: both refuse in the

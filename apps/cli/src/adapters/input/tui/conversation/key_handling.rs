@@ -603,11 +603,20 @@ impl Conversation {
                 _ => {}
             },
             // The question of a sub-agent opens by itself, over what the person writes: no
-            // character answers it (ADR 0100).
+            // character answers it. Ctrl+C is a no that also stops the workflow runs that wait,
+            // so that the next presses leave the shell (ADR 0100).
             Some(Panel::Switch(Switch {
-                reason: SwitchReason::SubAgents(_),
+                reason: SwitchReason::SubAgents(release),
                 ..
-            })) if matches!(key, Key::Char(_)) => {}
+            })) if matches!(key, Key::Char(_) | Key::CtrlC) => {
+                if key == Key::CtrlC {
+                    for call in self.chat.elsewhere().waiting_runs(release.id) {
+                        let stopped = self.workflows.stop_launched_by(&call);
+                        self.tell_stopped(stopped);
+                    }
+                    self.refuse(transcript);
+                }
+            }
             Some(Panel::Switch(switch)) => match key.folded_digit() {
                 Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),

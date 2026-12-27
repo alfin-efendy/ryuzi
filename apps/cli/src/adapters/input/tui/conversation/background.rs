@@ -7,7 +7,7 @@ use super::*;
 use crate::adapters::input::agent_records;
 use crate::adapters::output::workflow::records;
 use crate::application::driver::launcher::{Asked, ChildRequest, Handed, Keep, Nesting};
-use crate::application::tools::mcp_task::{is_moved_call, McpRow};
+use crate::application::tools::mcp_task::{is_moved_call, McpRow, StoppedByPerson};
 use std::collections::HashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -205,16 +205,22 @@ impl Conversation {
                 true
             }
             Input::Key(Key::Char('x')) if selected.is_some() => {
-                if let Some(stopped) = self.workflows.close_selected() {
-                    self.chat.note_prompt_context(Message::System(stopped.note));
-                    self.stop_rows.push(stopped.row);
-                }
+                let stopped = self.workflows.close_selected();
+                self.tell_stopped(stopped);
                 true
             }
             _ => {
                 self.workflows.unselect();
                 false
             }
+        }
+    }
+
+    /// The next prompt tells of the run the person `stopped`, under a row of its own.
+    pub(super) fn tell_stopped(&mut self, stopped: Option<StoppedByPerson>) {
+        if let Some(stopped) = stopped {
+            self.chat.note_prompt_context(Message::System(stopped.note));
+            self.stop_rows.push(stopped.row);
         }
     }
 

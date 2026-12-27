@@ -2732,6 +2732,10 @@ impl Conversation {
         use super::cancellation::Dismiss::*;
         match self.panel.as_ref()? {
             Panel::Offer(_) | Panel::Effort(_) | Panel::PeerReview(_) => Some(Cancel),
+            Panel::Switch(super::conversation::Switch {
+                reason: SwitchReason::SubAgents(_),
+                ..
+            }) => Some(Question),
             Panel::Switch(_) => Some(Switch),
             Panel::Theme(picker) if picker.on_list() => Some(Cancel),
             Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),

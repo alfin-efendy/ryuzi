@@ -829,9 +829,9 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
 /// most `room` cells. A call's words are the Model's, so they are cut before the Model's name is.
 fn leaving(release: &Release, room: usize) -> String {
     let agent = &release.agent;
-    let kind = match agent.workflow {
-        true => "workflow".to_owned(),
-        false => background::decoration(&agent.kind, 40),
+    let kind = match agent.run {
+        Some(_) => "workflow".to_owned(),
+        None => background::decoration(&agent.kind, 40),
     };
     let asks = match agent.resumed {
         true => "asks to go on with its conversation on",

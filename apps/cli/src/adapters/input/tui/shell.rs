@@ -1009,7 +1009,7 @@ impl Shell<'_> {
                 _ => None,
             };
             match action {
-                Some(Action::Exit) if dialog != Dismiss::Switch => {}
+                Some(Action::Exit) if !matches!(dialog, Dismiss::Switch | Dismiss::Question) => {}
                 Some(action) => {
                     return self
                         .cancellation

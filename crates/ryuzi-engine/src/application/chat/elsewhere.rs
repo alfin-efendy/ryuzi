@@ -2,7 +2,8 @@
 //! (ADR 0100). A sub-agent that is to go to another one waits here for the answer, on the thread
 //! its call runs on, and its client draws the question and answers it. The answers live in memory
 //! alone. A yes ends with the Session, and with a logout or another account of its Provider; what
-//! still runs on it then sends nothing more.
+//! still runs on it then sends nothing more. A no holds for the workflow run whose agents it
+//! refused, and for the calls outside one until the person's next prompt.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, MutexGuard, PoisonError, Weak};
@@ -169,9 +170,19 @@ struct State {
     turn: Option<Readied>,
     /// The Providers a person allowed.
     allowed: Vec<Route>,
+    /// A person's noes that still hold.
+    noes: Vec<No>,
     /// The questions, each kept by the sub-agents that wait for its answer.
     questions: Vec<Weak<Question>>,
     asked: u64,
+}
+
+/// A person's no for a Provider: for the agents of the workflow run that the call `run` launched,
+/// or for the calls outside one.
+#[derive(PartialEq, Eq)]
+struct No {
+    provider: String,
+    run: Option<String>,
 }
 
 #[derive(Clone)]
@@ -186,6 +197,8 @@ struct Readied {
 
 struct Question {
     release: Release,
+    /// The run of each sub-agent that waits for the answer, none for one outside a workflow.
+    waiting: Mutex<Vec<Option<String>>>,
     /// The route a yes opened, or none.
     answer: OnceLock<Option<Route>>,
 }
@@ -193,6 +206,18 @@ struct Question {
 impl Question {
     fn is_for(&self, provider: &str) -> bool {
         self.answer.get().is_none() && self.release.to.model.provider == provider
+    }
+
+    fn waiting(&self) -> MutexGuard<'_, Vec<Option<String>>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A sub-agent of `run` waits no more.
+    fn leave(&self, run: Option<&String>) {
+        let mut waiting = self.waiting();
+        if let Some(at) = waiting.iter().position(|waits| waits.as_ref() == run) {
+            waiting.remove(at);
+        }
     }
 }
 
@@ -239,7 +264,8 @@ impl Elsewhere {
 
     /// The route to `to` for the sub-agent `agent` in `mode`, once a person allowed that Provider:
     /// asks when nobody did yet and waits for the answer until `stopped`. Sub-agents that wait
-    /// for the same Provider share one question.
+    /// for the same Provider share one question. One under a no that still holds is refused at
+    /// once.
     pub(in crate::application) fn reach(
         &self,
         to: &Arc<Destination>,
@@ -264,6 +290,11 @@ impl Elsewhere {
             (Verdict::Asks, _) => {}
             _ => return Err(Denial::Refused(to.unanswered.clone())),
         }
+        let run = agent.run.clone();
+        let mut noes = state.noes.iter();
+        if noes.any(|no| no.provider == provider && no.run == run) {
+            return Err(Denial::Refused(declined(to)));
+        }
         let open = state.open().find(|question| question.is_for(provider));
         let question = open.unwrap_or_else(|| {
             state.asked += 1;
@@ -273,16 +304,19 @@ impl Elsewhere {
                     to: to.clone(),
                     agent,
                 },
+                waiting: Mutex::default(),
                 answer: OnceLock::new(),
             });
             state.questions.push(Arc::downgrade(&question));
             question
         });
+        question.waiting().push(run.clone());
         loop {
             if let Some(answer) = question.answer.get() {
                 return (answer.clone()).ok_or_else(|| Denial::Refused(declined(to)));
             }
             if stopped() {
+                question.leave(run.as_ref());
                 return Err(Denial::Stopped);
             }
             let waited = self.0.answered.wait_timeout(state, STEP);
@@ -296,15 +330,43 @@ impl Elsewhere {
         question.map(|question| question.release.clone())
     }
 
-    /// Answers the question `id`. A yes, with the `route` it opens, holds for its Provider until
-    /// the Session ends; a no for the sub-agents that wait for this answer.
-    fn answer(&self, id: u64, route: Option<Route>) {
+    /// The workflow runs, by the calls that launched them, whose agents wait for the answer to the
+    /// question `id`.
+    pub fn waiting_runs(&self, id: u64) -> Vec<String> {
+        let asked = (self.state().open()).find(|question| question.release.id == id);
+        let Some(asked) = asked else {
+            return Vec::new();
+        };
+        let mut runs: Vec<String> = asked.waiting().iter().flatten().cloned().collect();
+        runs.sort();
+        runs.dedup();
+        runs
+    }
+
+    /// The person sent a prompt: what they refused outside the workflows is asked about again.
+    pub fn prompted(&self) {
+        self.state().noes.retain(|no| no.run.is_some());
+    }
+
+    /// Answers the question `id`: with a yes, whose `route` holds for its Provider until the
+    /// Session ends, or a no, which holds for the runs that wait and, until the person's next
+    /// prompt, for the calls outside one. A yes without a route allows nothing and keeps nothing.
+    fn answer(&self, id: u64, yes: bool, route: Option<Route>) {
         let mut state = self.state();
         let Some(asked) = state.open().find(|question| question.release.id == id) else {
             return;
         };
         let _ = asked.answer.set(route.clone());
         state.allowed.extend(route);
+        if !yes {
+            for run in asked.waiting().drain(..) {
+                let provider = asked.release.to.model.provider.clone();
+                let no = No { provider, run };
+                if !state.noes.contains(&no) {
+                    state.noes.push(no);
+                }
+            }
+        }
         self.0.answered.notify_all();
     }
 
@@ -371,7 +433,7 @@ impl Chat {
         let provider = &release.to.model.provider;
         let route = (yes.then(|| self.route(provider).ok()).flatten())
             .map(|(provider, credential)| Route::new(provider, credential));
-        self.elsewhere.answer(release.id, route);
+        self.elsewhere.answer(release.id, yes, route);
     }
 
     /// Ends what a person allowed for the sub-agents, on `provider` or on every Provider.

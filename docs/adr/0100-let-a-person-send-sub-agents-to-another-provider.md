@@ -24,7 +24,7 @@ A sub-agent's requests went out on what answered the Turn that launched it, so a
 
 **A yes** holds for every sub-agent on that Provider, directly started, nested, a teammate or a workflow's, on the account in use there when it was given. It is kept in memory only. It ends with the Session (`/clear`, `/resume`, the end of the process), with a logout of that Provider, and when another account of it is chosen, which is another recipient as it is for the conversation. A sub-agent that still runs there then sends nothing more, and neither does anything it started: what they all go out on carries the route, and each request asks again whether it is open. Another Provider asks for itself. Sub-agents that wait for the same Provider share one question, which goes when the last of them is stopped.
 
-**A no** refuses the calls that wait for it, with a reason the Model can act on. It is not kept: the next call asks again.
+**A no** refuses the calls that wait for it, with a reason the Model can act on, and holds for that Provider: for the agents of a workflow until that run ends, and for a call outside a workflow until the person's next prompt. What comes under it is refused at once, with the same reason. Without that a workflow of a thousand agents asks for each next batch, and its person can only say yes. Another run asks for itself, and a yes given meanwhile, which is for every sub-agent, goes before a no. Ctrl+C on the question is a no that also stops the workflow runs that wait for the answer, as `x` on their rows does, so the shell can always be left with the usual presses.
 
 **Only a person's answer gives it.** No permission mode, bypassing permissions included, no allow rule, hook or setting, and no Model. The question is no permission question: nothing that answers those sees it, and the answer is taken from the panel's keys alone. Where nobody can answer, the refusal stays as it was, word for word: print mode and stream-json, a Session that a background worker hosts, and `dontAsk`.
 
@@ -50,14 +50,16 @@ An agent file's Model and a workflow call's Model work alike. The Agent tool's o
 ## Consequences
 
 - A workflow agent that waits for the answer holds its place among the agents its run executes at once.
-- A workflow goes on through `/clear`: its agents on another Provider are refused from then on, and new ones ask in the new Session.
+- A workflow goes on through `/clear`: its agents on another Provider are refused from then on, and new ones ask in the new Session, or stay refused when its person said no.
+- A person who refused a workflow by mistake has it run again: the same run asks no second time.
 - A background Session cannot tell whether someone is attached to it, so it refuses also while someone is.
 - A person who writes on and on is not asked until a pause, and the sub-agent waits as long. A key read before the panel has stood for a moment does not answer it, as in the panel of `/model`, and is lost to the draft.
 
 ## Evidence
 
 - Against two mock Providers on a pseudo console: `apps/cli/tests/terminal_agent_providers.rs`.
-- The yes, its end, the shared question, what is sent and what a resumed sub-agent does: `crates/ryuzi-engine/src/application/chat/elsewhere/tests.rs`.
+- The yes, its end, how long a no holds, the shared question, what is sent and what a resumed sub-agent does: `crates/ryuzi-engine/src/application/chat/elsewhere/tests.rs`.
+- The question's keys and how it waits for a draft: `apps/cli/src/adapters/input/tui/tests/subagent_recordings/elsewhere.rs`.
 - Who may be asked: `only_a_persons_yes_lets_a_sub_agent_go_to_another_provider` in `crates/ryuzi-engine/src/domain/release.rs`.
 - The refusals that stay: `a_qualified_model_of_another_provider_still_needs_consent` in `apps/cli/tests/tool_loop/agent_model.rs`.
 - No recording: the reference has no second Provider.
