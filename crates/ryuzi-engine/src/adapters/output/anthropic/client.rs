@@ -522,6 +522,8 @@ impl Anthropic {
         let keeps_system_turns = (model.starts_with("claude-opus")
             || model.starts_with("claude-fable")
             || model.starts_with("claude-sonnet-5-5")
+            // Documented (ADR 0099).
+            || model.starts_with("claude-sonnet-5-6")
             || model.starts_with("claude-haiku-5-5"))
             && !request.context.system.is_empty()
             && !request.tools.is_empty()
@@ -2418,18 +2420,26 @@ mod tests {
         limit!(dated, "claude-3-5-haiku-20241022", 8192);
         limit!(long_context, "claude-opus-5-5[1m]", 128000);
         limit!(unknown, "custom-model", 32000);
-        limit!(unknown_version, "claude-opus-5-6", 32000);
+        limit!(opus_5_6, "claude-opus-5-6", 128000);
+        limit!(sonnet_5_6, "claude-sonnet-5-6", 128000);
+        limit!(unknown_version, "claude-opus-5-7", 32000);
 
         /// A Model ID newer than the table keeps its family's 1M window for automatic compaction,
-        /// and the 32000 output the comparator sends for it (stock fix-compact-window,
-        /// sonnet56-ladder: `max_tokens` 32000, `[claude-code:unrecognized_model]`).
+        /// and the 32000 output the comparator sends for one it does not know (stock
+        /// fix-compact-window, sonnet56-ladder: `max_tokens` 32000,
+        /// `[claude-code:unrecognized_model]`).
         #[test]
         fn a_newer_model_of_a_family_keeps_its_window() {
             let client = Anthropic::new(|_| None);
-            for model in ["claude-sonnet-5-6", "claude-opus-5-6"] {
+            for (model, output) in [
+                ("claude-sonnet-5-7", 32000),
+                ("claude-opus-5-7", 32000),
+                ("claude-sonnet-5-6", 128000),
+                ("claude-opus-5-6", 128000),
+            ] {
                 let limits = client.compaction_limits(model, &Credential::api_key("public"), None);
                 assert_eq!(limits.context_window, Some(1_000_000), "{model}");
-                assert_eq!(limits.max_output_tokens, Some(32000), "{model}");
+                assert_eq!(limits.max_output_tokens, Some(output), "{model}");
             }
         }
 
@@ -2584,6 +2594,43 @@ mod tests {
                 .refresh("anthropic", [(model.to_owned(), levels)].into());
             check(client, model, 8123);
         }
+    }
+
+    /// What Anthropic documents of Opus 5.6 and Sonnet 5.6 (ADR 0099): thinking is always adaptive,
+    /// medium is their effort, and a system message may stand among the others.
+    #[test]
+    fn the_5_6_models_are_asked_as_they_are_documented() {
+        let messages = [Message::User("One.".into()), Message::System("Now.".into())];
+        let context = crate::domain::context::Context {
+            system: vec![crate::domain::context::SystemBlock {
+                text: "Rules.".into(),
+                cached: false,
+            }],
+            ..Default::default()
+        };
+        let tools = [ToolSpec {
+            name: "Read",
+            description: "Reads a file.",
+            schema: r#"{"type":"object","properties":{}}"#,
+        }];
+        for model in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+            let mut request = outbound(model, &messages);
+            request.context = &context;
+            request.tools = &tools;
+            let plan = Anthropic::new(|_| None).subscription();
+            let body = capture_outbound(plan, &request).body;
+            assert_eq!(body["thinking"]["type"], "adaptive", "{model}");
+            assert_eq!(body["output_config"]["effort"], "medium", "{model}");
+            let roles: Vec<_> = (body["messages"].as_array().unwrap().iter())
+                .map(|message| message["role"].as_str().unwrap())
+                .collect();
+            assert_eq!(roles, ["user", "system"], "{model}");
+        }
+        // With a key the Model's own refusal names the type, in the words of the migration guides.
+        let refusal = "\"thinking.type.disabled\" is not supported for this model. Use \
+                       \"thinking.type.adaptive\" and to minimize thinking, set \
+                       \"output_config.effort\" to \"low\".";
+        assert_eq!(Thinking::required(refusal), Some(Thinking::Adaptive));
     }
 
     fn haiku_plan_request(tools: &[ToolSpec]) -> super::super::super::catalog::tests::WireRequest {

@@ -194,7 +194,8 @@ impl Levels {
     /// The level the comparator sends a Model that `follow_comparator` gave levels when none was
     /// asked for and settings name no default (2.1.337's effort module; recorded in
     /// fixtures/print/effort-levels.json, the case without an option): medium for Opus, Sonnet
-    /// and Haiku 5.5, Fable and Mythos 5.2, xhigh for Opus 4.7, otherwise high.
+    /// and Haiku 5.5, Fable and Mythos 5.2, xhigh for Opus 4.7, otherwise high. Medium for Opus
+    /// and Sonnet 5.6 too, as Anthropic documents them (ADR 0099).
     fn comparator_default(&mut self, model: &str) {
         if self.default.is_some() || self.choices.is_empty() {
             return;
@@ -211,6 +212,8 @@ impl Levels {
             "claude-haiku-5-5",
             "claude-fable-5-2",
             "claude-mythos-5-2",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
         ]
         .into_iter()
         .any(is)
@@ -1674,6 +1677,8 @@ pub(super) mod tests {
             "claude-opus-5-5",
             "claude-haiku-5-5",
             "claude-fable-5-2[1m]",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
         ] {
             for level in ["low", "medium", "high", "xhigh", "max"] {
                 assert_eq!(select(model, level).as_deref(), Ok(level), "{model}");
@@ -1755,6 +1760,8 @@ pub(super) mod tests {
             "claude-haiku-5-5",
             "claude-fable-5-2[1m]",
             "claude-mythos-5-2",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
         ] {
             assert_eq!(level(model).as_deref(), Some("medium"), "{model}");
         }

@@ -70,8 +70,9 @@ pub(super) fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
         .collect()
 }
 
-/// The comparator's defaults (2.1.337, `Av` and the baked catalog). The Provider's
-/// own limit overrides this in `exchange`. Normalize only for the lookup.
+/// The comparator's defaults (2.1.337, `Av` and the baked catalog), and for the Models newer than
+/// it the ones Anthropic documents (ADR 0099). The Provider's own limit overrides this in
+/// `exchange`. Normalize only for the lookup.
 pub(super) fn default_output_tokens(model: &str) -> u64 {
     let id = model.to_ascii_lowercase().replace('.', "-");
     let id = id.trim_end_matches("[1m]").trim_end_matches("[2m]");
@@ -87,7 +88,7 @@ pub(super) fn default_output_tokens(model: &str) -> u64 {
         | "claude-sonnet-5" | "claude-fable-5" | "claude-fable-5-1" | "claude-mythos-5"
         | "claude-mythos-5-1" => 64000,
         "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-5-5" | "claude-fable-5-2"
-        | "claude-mythos-5-2" => 128000,
+        | "claude-mythos-5-2" | "claude-opus-5-6" | "claude-sonnet-5-6" => 128000,
         _ => 32000,
     }
 }

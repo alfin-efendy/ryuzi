@@ -20,6 +20,8 @@ pub(super) const OUTPUT_ROWS: usize = 10;
 pub(super) fn model_name(model: &str) -> String {
     match model {
         "claude-opus-5-5" => "Opus 5.5".into(),
+        "claude-opus-5-6" => "Opus 5.6".into(),
+        "claude-sonnet-5-6" => "Sonnet 5.6".into(),
         other => plain(other),
     }
 }
