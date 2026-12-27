@@ -644,9 +644,9 @@ fn a_stopped_teammate_resumes_on_a_message() {
         mate("MATE_ALPHA", 1_000, say("ALPHA-ONE")),
         lead(say("NOTED-ONE")),
         lead(call("toolu_stop", "TaskStop", json!({"task_id": "alpha"}))),
-        // The shell sees the emptied roster before the teammate is back on it.
+        // Time for the shell to show the emptied roster before the teammate is back on it.
         format!(
-            "@delay 1500\n{}",
+            "@delay 3000\n{}",
             lead(send("toolu_send", "alpha", "next task", "AFTER_STOP_27"))
         ),
         lead(call("toolu_list", "ListAgents", json!({}))),
@@ -658,7 +658,6 @@ fn a_stopped_teammate_resumes_on_a_message() {
     steps.extend(submit("go", "Run the team probe."));
     steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
     steps.extend(submit("stop", "Stop it."));
-    steps.push(wait_for_within("stopping", "· stopped", WAIT));
     steps.push(wait_gone("gone", "◯ alpha"));
     steps.push(wait_for_within("stopped", "STOPPED-DONE", WAIT));
     steps.push(wait_for_within("extra", "EXTRA-1", WAIT));

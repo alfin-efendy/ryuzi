@@ -276,8 +276,8 @@ fn mates_below_a_sub_agent<'a>(
     (shell, record, replies)
 }
 
-/// A shell whose teammate alpha answered its task with `ALPHA-ONE` and waits, and the replies of
-/// the lead's prompts `held`.
+/// A shell whose teammate alpha answered its task with `ALPHA-ONE` and waits, with the lead's Turn
+/// that told it so over too, and the replies of the lead's prompts `held`.
 fn mate_at_rest<'a>(
     boot: &'a mut Boot,
     held: &[&str],
@@ -293,7 +293,7 @@ fn mate_at_rest<'a>(
     shell.enter("Go.");
     shell.wait(|s| {
         let idle = agents(s).iter().any(|row| row.ends_with("idle"));
-        idle && !s.conversation.busy()
+        idle && s.conversation.can_resume()
     });
     let left = replies.split_off(2);
     (shell, record, left)
