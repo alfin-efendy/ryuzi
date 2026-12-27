@@ -338,6 +338,19 @@ const FORK_IN_FORK: &str = "Fork is not available inside a forked worker. You ar
 pub fn names_fork(call: &ToolUse) -> bool {
     (call.text("subagent_type")).is_some_and(|given| normalized(given) == FORK)
 }
+/// Whether one of the agent files takes the name of the fork type, and its place.
+pub(super) fn defines_fork(agents: &[Agent]) -> bool {
+    agents.iter().any(|agent| normalized(&agent.name) == FORK)
+}
+/// The Agent tool `spec` as it is beside an agent file of the fork type's name that came since the
+/// launch: it does not describe the fork type.
+pub(super) fn without_fork(spec: ToolSpec) -> ToolSpec {
+    let description = spec.description.strip_suffix(fork!());
+    ToolSpec {
+        description: description.unwrap_or(spec.description),
+        ..spec
+    }
+}
 /// The refusal of a call without subagent_type when there is no general-purpose type
 /// (subagent-types-print.json, disable-builtin-default), before its list of types.
 const REQUIRED_TYPE: &str =
@@ -709,11 +722,6 @@ impl Runner {
         &self.file_agents
     }
 
-    /// Whether the Agent `call` asks for a fork: it names that type, and the type is offered.
-    fn forks(&self, call: &ToolUse) -> bool {
-        self.fork != Fork::Off && names_fork(call)
-    }
-
     pub fn discard_launches(&mut self) {
         while let Some(queued) = self.queued.pop_front() {
             queued.child.inbox.close();
@@ -977,6 +985,14 @@ impl<E: Effects> Actions<E> {
             }
         }
         (arrived.then)();
+    }
+
+    /// Whether the Agent `call` asks for a fork: it names that type, and the type is offered and no
+    /// agent file's.
+    fn forks(&self, call: &ToolUse) -> bool {
+        self.agents.fork != Fork::Off
+            && names_fork(call)
+            && !defines_fork(&self.judged().agent_files)
     }
 
     /// What the Session's calls are judged against, also while a sub-agent runs on these Actions.
@@ -1729,7 +1745,7 @@ impl<E: Effects> Actions<E> {
             fork => fork,
         };
         let apart = fork == Fork::Apart;
-        let fork = match agents.iter().any(|agent| normalized(&agent.name) == FORK) {
+        let fork = match defines_fork(&agents) {
             true => Fork::Off,
             false => fork,
         };
@@ -2564,7 +2580,7 @@ fn prepare<E: Effects>(
     let runner = &actions.agents;
     let (agents, built_ins) = (&runner.file_agents, &runner.built_ins);
     let given = call.text("subagent_type");
-    let forked = runner.forks(call);
+    let forked = actions.forks(call);
     let kind = match given {
         _ if forked => match denied::rule(&policy, FORK) {
             Some(source) => return Err(denied::by_rule(FORK, source)),
@@ -4092,7 +4108,7 @@ pub(super) fn run_with_questions<E: Effects>(
     let teammate = named.filter(|_| {
         actions.agents.teaming
             && main
-            && !actions.agents.forks(call)
+            && !actions.forks(call)
             && call.text("isolation").is_none()
             && call.text("cwd").is_none()
     });
@@ -5212,6 +5228,30 @@ mod tests {
         };
         assert!(gone.starts_with("Agent type 'old' not found."), "{gone}");
         assert!(gone.contains("new, Plan, same"), "{gone}");
+    }
+
+    /// An agent file of the fork type's name takes its place while it is there, also one that
+    /// comes after the launch: the shell's Agent tool describes no fork, and a call starts the
+    /// file's agent.
+    #[test]
+    fn a_file_named_fork_takes_the_fork_types_place_while_it_is_there() {
+        let mut port = Worktrees::default();
+        let places = super::super::tests::places();
+        let mut actions = Actions::new(Default::default(), places, &mut port);
+        actions.judged().entrypoint = Entrypoint::Shell;
+        actions.enable_agents(&Context::default(), Vec::new(), None);
+        let input = r#"{"description":"Try","prompt":"Try it","subagent_type":"fork"}"#;
+        let files = [agent("fork", "Described")];
+        for (now, forks) in [(&[][..], true), (&files, false), (&[], true)] {
+            actions.judged().refresh_agents(now);
+            let offered = actions.judged().offered(false);
+            let spec = offered.iter().find(|tool| tool.name == "Agent").unwrap();
+            assert_eq!(spec.description.contains(fork!()), forks);
+            let Ok(child) = prepare(&mut actions, &agent_call(input), &[], "m", false) else {
+                panic!("the type did not start");
+            };
+            assert_eq!(child.fork.is_some(), forks);
+        }
     }
 
     /// FORCE is on for 1, true, yes and on alone, as the reference reads it (source only,

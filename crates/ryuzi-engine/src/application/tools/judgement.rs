@@ -520,6 +520,9 @@ impl Judgement {
         let mut spec = match self.teammate {
             // A teammate's sub-agents run within their calls, and theirs too.
             Some(_) => Some(agent::WITHIN),
+            None if agent::defines_fork(&self.agent_files) => {
+                Some(agent::without_fork(self.agent_spec.unwrap_or(agent::SPEC)))
+            }
             None => self.agent_spec,
         };
         if self.teams {
