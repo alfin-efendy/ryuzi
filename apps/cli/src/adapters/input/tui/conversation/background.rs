@@ -4,7 +4,7 @@ use super::super::{background_panel, printable, Input};
 use super::subagent_view::{row_count, Said, Viewed, Watched};
 use super::teammates::{Mates, Stopped};
 use super::*;
-use crate::adapters::input::{agent_records, print};
+use crate::adapters::input::agent_records;
 use crate::adapters::output::workflow::records;
 use crate::application::driver::launcher::{Asked, ChildRequest, Handed, Keep, Nesting};
 use crate::application::tools::mcp_task::{is_moved_call, McpRow};
@@ -798,7 +798,7 @@ fn launched_summaries(task: &tools::Background) -> Option<tools::agent::Summarie
 
 /// A row's decoration as one line of at most `room` cells: escape sequences and other controls
 /// left out, cut with an ellipsis (fixtures/terminal/subagent-status-line-120x40.json `main`).
-fn decoration(content: &str, room: usize) -> String {
+pub(super) fn decoration(content: &str, room: usize) -> String {
     let plain = printable::line(content.replace('\n', ""));
     if wrap::cells(&plain) <= room {
         return plain;
@@ -1030,21 +1030,59 @@ impl Conversation {
 
     /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as
     /// print mode's is, among the Session's Providers, on the Provider of the Turn's Model (spec
-    /// f12-background-and-delegated-work R12). Without it the Model went out as named, and a
-    /// Provider that does not serve it failed the sub-agent's first request (dogfood finding
-    /// 2026-12-22 22:30: `sonnet` on OpenCode Go). No Turn holds the Actions here.
+    /// f12-background-and-delegated-work R12). A Model of another Provider waits for the person's
+    /// answer (ADR 0100), which a background Session has nobody to give. Without it the Model went
+    /// out as named, and a Provider that does not serve it failed the sub-agent's first request
+    /// (dogfood finding 2026-12-22 22:30: `sonnet` on OpenCode Go). No Turn holds the Actions here.
     pub(super) fn resolve_agent_models(&self, outgoing: &Outgoing) {
         let Some((shared, _)) = &self.actions else {
             return;
         };
-        let models = print::subagent_models(&self.chat, &outgoing.model());
-        match shared.try_lock() {
-            Ok(mut actions) => actions.resolve_subagent_models(models),
-            Err(TryLockError::Poisoned(poisoned)) => {
-                poisoned.into_inner().resolve_subagent_models(models);
-            }
-            Err(TryLockError::WouldBlock) => {}
+        let person = !self.hosted && self.job.is_none();
+        let models = (self.chat).agent_models(outgoing, selection::refused, person);
+        let mut actions = match shared.try_lock() {
+            Ok(actions) => actions,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return,
+        };
+        actions.resolve_subagent_models(models);
+        actions.release_subagents(self.chat.elsewhere().clone());
+    }
+
+    /// Asks the question of a sub-agent that is to go to another Provider, once no other panel is
+    /// open and the input read before it is handled, and closes it when no sub-agent waits for
+    /// its answer anymore (ADR 0100). Whether the panel changed.
+    pub(super) fn poll_release(&mut self, input_pending: bool) -> bool {
+        let asked = self.chat.elsewhere().question();
+        let shown = match &self.panel {
+            Some(Panel::Switch(Switch {
+                reason: SwitchReason::SubAgents(release),
+                ..
+            })) => Some(release.id),
+            _ => None,
+        };
+        if shown.is_some() && shown == asked.as_ref().map(|release| release.id) {
+            return false;
         }
+        if shown.is_some() {
+            self.panel = None;
+        }
+        if input_pending || self.panel.is_some() {
+            return shown.is_some();
+        }
+        let Some(release) = asked else {
+            return shown.is_some();
+        };
+        self.panel = Some(Panel::Switch(Switch {
+            drawn: PromptFrame::Pending,
+            target: release.to.model.clone(),
+            reason: SwitchReason::SubAgents(release),
+            line: String::new(),
+            selector: String::new(),
+            // What sends nothing has the focus.
+            focus: 1,
+        }));
+        true
     }
 
     /// The background sub-agents launched from now on get `summaries`, when the shell has them
@@ -1159,6 +1197,8 @@ impl Conversation {
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
         let route = launched.map(|agent| outgoing.start_agent(&agent.turn));
+        let own = launched.map(|agent| outgoing.for_agent(&agent.turn));
+        let own = own.unwrap_or_else(|| outgoing.clone());
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
         } else {
@@ -1175,9 +1215,9 @@ impl Conversation {
                 status: "running",
                 description: task.shell.description.clone(),
                 start,
-                model: Some(route.model.id.clone()),
+                model: Some(outgoing.told(route)),
                 effort: route.effort.clone(),
-                context_window: outgoing.context_window(&route.model.id),
+                context_window: own.context_window(&route.model.id),
                 tokens: 0,
             };
             match self.agents.known.iter_mut().find(|known| known.id == id) {
@@ -1204,8 +1244,8 @@ impl Conversation {
         let mut child = child
             .with_hooks(self.turn_hooks())
             .with_nesting(nesting)
-            .with_label_writer(self.chat.label_writer(outgoing));
-        let model = route.map_or_else(|| outgoing.model().id, |route| route.model.id);
+            .with_label_writer(self.chat.label_writer(&own));
+        let model = route.map_or_else(|| outgoing.model().id, |route| outgoing.told(&route));
         let look = super::spinner::read(self.places.as_ref().and_then(Places::root));
         let said = Arc::new(Mutex::new(Said::new(model, self.preferences.clone(), look)));
         self.agents.said.insert(id, said.clone());

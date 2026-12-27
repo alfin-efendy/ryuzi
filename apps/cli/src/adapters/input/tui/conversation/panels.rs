@@ -825,12 +825,55 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// The sub-agent that asks for another Provider and the Model it is to run on, on one row of at
+/// most `room` cells. A call's words are the Model's, so they are cut before the Model's name is.
+fn leaving(release: &Release, room: usize) -> String {
+    let agent = &release.agent;
+    let kind = match agent.workflow {
+        true => "workflow".to_owned(),
+        false => background::decoration(&agent.kind, 40),
+    };
+    let asks = match agent.resumed {
+        true => "asks to go on with its conversation on",
+        false => "asks to run on",
+    };
+    let model = background::decoration(&release.to.model.qualified(), 60);
+    let taken = [&kind, asks, &model].map(wrap::cells).iter().sum::<usize>() + 11;
+    let said = background::decoration(&agent.description, room.saturating_sub(taken).max(1));
+    format!("{kind} agent \"{said}\" {asks} {model}")
+}
+
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json). `options` takes the cells of the
 /// two choices.
 pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -> Vec<String> {
     let target = &panel.target;
+    let (title, yes, no) = match &panel.reason {
+        SwitchReason::SubAgents(release) => {
+            let name = &release.to.name;
+            (
+                format!("Send sub-agents to {name}?"),
+                format!("Yes, allow {name} for sub-agents in this session"),
+                "No, do not send",
+            )
+        }
+        _ => (
+            "Switch model?".to_owned(),
+            format!("Yes, switch to {}", target.id),
+            "No, go back",
+        ),
+    };
     let (subtitle, explanation) = match &panel.reason {
+        SwitchReason::SubAgents(release) => (
+            format!("  {}", leaving(release, width.saturating_sub(4))),
+            format!(
+                "{0} gets each sub-agent's own conversation: its task and instructions, the \
+                 messages sent to it, and whatever it reads and gets back from its tools. This \
+                 conversation is not sent. A yes holds for every sub-agent on {0}, in workflows \
+                 too, until this session ends.",
+                release.to.name
+            ),
+        ),
         SwitchReason::Cache => (
             "  Your next response will be slower and use more tokens".to_owned(),
             format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
@@ -844,7 +887,7 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
     let marker = |index| if panel.focus == index { '❯' } else { ' ' };
     let mut rows = vec![
         "▔".repeat(width),
-        "  Switch model?".to_owned(),
+        format!("  {title}"),
         subtitle,
         String::new(),
     ];
@@ -854,9 +897,9 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             .map(|row| format!("  {row}")),
     );
     rows.push(String::new());
-    let yes = format!("  {} 1. Yes, switch to {}", marker(0), target.id);
+    let yes = format!("  {} 1. {yes}", marker(0));
     options.draw(&mut rows, yes, width, 2, 0);
-    let no = format!("  {} 2. No, go back", marker(1));
+    let no = format!("  {} 2. {no}", marker(1));
     options.draw(&mut rows, no, width, 2, 1);
     rows.push(String::new());
     rows.push("  Enter to confirm · Esc to cancel".into());

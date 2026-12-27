@@ -129,7 +129,7 @@ impl<E: Effects> Actions<E> {
         id: &str,
         message: &str,
         call: Option<&str>,
-    ) -> Result<Queued, &'static str> {
+    ) -> Result<Queued, String> {
         let listed = self.agents.listed.iter().find(|agent| agent.id == id);
         let inbox = listed.ok_or("nothing was kept of it")?.inbox().clone();
         let kept = inbox.take_kept(WINDING_DOWN);
@@ -138,7 +138,15 @@ impl<E: Effects> Actions<E> {
         // from source, unmeasured).
         if (kept.worktree.as_ref()).is_some_and(|(path, _)| !self.effects.is_dir(path)) {
             inbox.keep(kept);
-            return Err("the worktree it worked in no longer exists");
+            return Err("the worktree it worked in no longer exists".to_owned());
+        }
+        let mut kept = kept;
+        // A run that goes on by itself stays on the route it had.
+        if call.is_some() {
+            if let Err(why) = super::elsewhere::released_again(self, &mut kept.child) {
+                inbox.keep(kept);
+                return Err(why);
+            }
         }
         let Kept {
             mut child,

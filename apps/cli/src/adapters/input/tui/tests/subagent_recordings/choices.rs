@@ -421,9 +421,9 @@ impl crate::application::chat::Provider for Relay {
     }
 }
 
-/// An agent a message resumes after /model moved the Session to another Provider goes on there,
-/// and at its end its metadata names the Model and the level of that run, as `/tasks` does: no
-/// longer the family its call named, which that Model is not of.
+/// An agent a message resumes after /model moved the Session to another Provider goes back to the
+/// one it ran on once a person allows that (ADR 0100), and at its end its metadata names the Model
+/// and the level of that run with its Provider, as `/tasks` does.
 #[test]
 fn a_resumed_agents_metadata_names_what_it_went_on_with() {
     let sent = Arc::<Mutex<Vec<(String, String)>>>::default();
@@ -475,11 +475,14 @@ fn a_resumed_agents_metadata_names_what_it_went_on_with() {
         shell.key(Key::Enter);
     }
     shell.enter("Send it on.");
+    // Its conversation goes back to the Provider it ran on, which is another one now.
+    shell.wait(|s| s.conversation.asking());
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
     let (row, meta) = ended(&mut shell, 2);
-    let went = [("first", "small-haiku"), ("second", "m2")];
-    let went = went.map(|(provider, model)| (provider.to_owned(), model.to_owned()));
-    assert_eq!(*sent.lock().unwrap(), went);
-    assert_eq!(row, ["m2", "low"]);
-    assert_eq!([&meta["model"], &meta["effort"]], ["m2", "low"]);
-    assert_eq!(meta["modelNotNamed"], true, "{meta}");
+    let went = ("first".to_owned(), "small-haiku".to_owned());
+    assert_eq!(*sent.lock().unwrap(), [went.clone(), went]);
+    assert_eq!(row, ["first::small-haiku", "high"]);
+    let told = [&meta["model"], &meta["effort"]];
+    assert_eq!(told, ["first::small-haiku", "high"], "{meta}");
 }

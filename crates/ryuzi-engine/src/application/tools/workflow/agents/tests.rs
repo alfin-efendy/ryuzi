@@ -851,7 +851,7 @@ fn choosing_start(ends: Vec<End>) -> (Start, Chosen) {
     let kept = chosen.clone();
     let ends = Mutex::new(ends.into_iter());
     let start: Start = Arc::new(move |attempt: Attempt| {
-        lock(&kept).push((attempt.model, attempt.effort));
+        lock(&kept).push((attempt.model.map(|model| model.id), attempt.effort));
         let end = lock(&ends)
             .next()
             .unwrap_or_else(|| End::Completed("ok".into()));
@@ -863,8 +863,8 @@ fn choosing_start(ends: Vec<End>) -> (Start, Chosen) {
 /// A resolver that knows `sonnet` and `probe` and refuses every other name.
 fn resolver() -> Models {
     Arc::new(|name| match name {
-        "sonnet" => Ok("id-of-sonnet".into()),
-        "probe" => Ok("probe".into()),
+        "sonnet" => Ok("id-of-sonnet".to_owned().into()),
+        "probe" => Ok("probe".to_owned().into()),
         other => Err(format!("No provider offers the model {other}")),
     })
 }

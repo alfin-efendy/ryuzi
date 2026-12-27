@@ -39,6 +39,10 @@ impl Records {
         Arc::new(move |task: &Background, outgoing: &Outgoing| {
             let launched = task.launched.as_ref()?;
             let route = outgoing.start_agent(&launched.turn);
+            let told = outgoing.told(&route);
+            let elsewhere = (told != route.model.id).then_some(told);
+            let mut meta = metadata(task, launched, &route, &outgoing.model().id, &self.mask);
+            tell_provider(&mut meta, elsewhere.as_deref());
             let id = task.task.id.clone();
             let kept = Kept {
                 path: self.folder.join(format!("agent-{id}.jsonl")),
@@ -48,7 +52,8 @@ impl Records {
                 worktree: launched.choices.worktree.clone(),
                 prompt: launched.prompt.clone(),
                 resumed: launched.resumed.clone(),
-                meta: metadata(task, launched, &route, &outgoing.model().id, &self.mask),
+                meta,
+                elsewhere,
                 named: launched.choices.named.clone(),
                 turn: launched.turn.clone(),
                 model: route.model,
@@ -124,6 +129,14 @@ fn tell_route(meta: &mut Value, named: Option<&str>, route: &AgentRoute) {
     }
 }
 
+/// Says in `meta` that the Model is another Provider's than the conversation's: `elsewhere` names
+/// both (ADR 0100).
+fn tell_provider(meta: &mut Value, elsewhere: Option<&str>) {
+    if let Some(model) = elsewhere {
+        meta["model"] = model.into();
+    }
+}
+
 /// One sub-agent's run, on its thread.
 struct Kept {
     id: String,
@@ -135,6 +148,8 @@ struct Kept {
     /// What a run a message resumed adds to the conversation before its first request.
     resumed: Option<Vec<Message>>,
     named: Option<String>,
+    /// Its Model with its Provider, when that is another one than the conversation's.
+    elsewhere: Option<String>,
     turn: AgentTurn,
     model: ModelRef,
     mask: CredentialMask,
@@ -227,6 +242,7 @@ impl Transcript for Kept {
         // A run a message resumed on another Provider went out on something else than the first.
         if let Some(ran) = self.turn.ran() {
             tell_route(&mut meta, self.named.as_deref(), &ran);
+            tell_provider(&mut meta, self.elsewhere.as_deref());
         }
         let members = meta.as_object_mut().unwrap();
         if self.worktree.folder().is_none() {

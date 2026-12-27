@@ -1,0 +1,368 @@
+//! The yes that lets sub-agents go to another Provider, against two recording Providers and an
+//! in-memory credential store (ADR 0100).
+
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+
+use super::*;
+use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::recording::Recording;
+
+const HOME_KEY: &str = "test-home-key";
+const AWAY_KEY: &str = "test-away-key";
+const NEVER: &dyn Fn() -> bool = &|| false;
+
+/// A chat whose conversation runs on `home`, with a prompt sent, and that also has access to
+/// `away`.
+struct Two {
+    chat: Chat,
+    home: Arc<Recording>,
+    away: Arc<Recording>,
+    outgoing: Arc<Outgoing>,
+    models: Models,
+}
+
+fn wording(refused: &Refused) -> String {
+    match refused {
+        Refused::Consent { model, .. } => format!("UNANSWERED {}", model.qualified()),
+        Refused::Unresolved(why) => format!("UNRESOLVED {why:?}"),
+    }
+}
+
+fn two(person: bool) -> Two {
+    let home = Recording::new("home", "Home", &["main", "small-haiku"], Some("main")).shared();
+    let away = Recording::new("away", "Away", &["far", "far-haiku"], None).shared();
+    let store = Memory::default()
+        .with("home", Credential::api_key(HOME_KEY))
+        .with("away", Credential::api_key(AWAY_KEY));
+    let providers: Vec<Arc<dyn Provider>> = vec![home.clone(), away.clone()];
+    let mut chat = Chat::new(providers, Box::new(store));
+    chat.set_session_id("first");
+    chat.login("home").unwrap();
+    chat.login("away").unwrap();
+    let outgoing = Arc::new(chat.submit("MAIN PROMPT").unwrap());
+    let models = chat.agent_models(&outgoing, wording, person);
+    Two {
+        chat,
+        home,
+        away,
+        outgoing,
+        models,
+    }
+}
+
+impl Two {
+    fn to(&self, selected: &str) -> Arc<Destination> {
+        (self.models)(selected).unwrap().to.unwrap()
+    }
+
+    /// The sub-agent `id` on the Model `selected`.
+    fn agent(&self, id: &str, selected: &str) -> AgentTurn {
+        let picked = (self.models)(selected).unwrap();
+        AgentTurn::chosen(id.into(), Some(picked.id), None).toward(picked.to)
+    }
+
+    /// Waits, on a thread of its own, for the route to `to`.
+    fn wait(&self, to: &Arc<Destination>, who: &str) -> Receiver<Result<Route, Denial>> {
+        let (elsewhere, to) = (self.chat.elsewhere().clone(), to.clone());
+        let agent = Leaving {
+            kind: who.into(),
+            ..Leaving::default()
+        };
+        let (send, answered) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = send.send(elsewhere.reach(&to, agent, Mode::BypassPermissions, NEVER));
+        });
+        answered
+    }
+
+    fn asked(&self) -> Release {
+        for _ in 0..500 {
+            if let Some(release) = self.chat.elsewhere().question() {
+                return release;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("nothing was asked");
+    }
+
+    /// Lets the sub-agents go to `away`.
+    fn allow(&self) {
+        let waiting = self.wait(&self.to("away::far"), "first");
+        self.chat.answer_elsewhere(&self.asked(), true);
+        assert!(waiting.recv().unwrap().is_ok());
+    }
+
+    /// Opens the route of `agent`, which was allowed before.
+    fn go(&self, agent: &AgentTurn) {
+        let route = self.chat.elsewhere().reach(
+            agent.to().unwrap(),
+            Leaving::default(),
+            Mode::Default,
+            NEVER,
+        );
+        agent.go(route.ok().unwrap());
+    }
+}
+
+fn send(outgoing: &Outgoing, agent: &AgentTurn, messages: Vec<Message>) -> Result<(), TurnError> {
+    let request = Request {
+        model: String::new(),
+        messages,
+        tools: Vec::new(),
+        context: Arc::default(),
+    };
+    let interrupt = Interrupt::default();
+    (outgoing.isolated(request, Some(agent), &mut |_| {}, &interrupt)).map(drop)
+}
+
+fn task(text: &str) -> Vec<Message> {
+    vec![Message::User(text.into())]
+}
+
+fn refusal(result: Result<Route, Denial>) -> String {
+    match result.err() {
+        Some(Denial::Refused(why)) => why,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// Before the yes a sub-agent sends nothing anywhere, also not to the conversation's Provider;
+/// after it, its own conversation and its helpers' requests go to the other Provider alone, with
+/// that Provider's key.
+#[test]
+fn a_sub_agent_sends_nothing_before_the_yes_and_its_own_conversation_after_it() {
+    let two = two(true);
+    let agent = two.agent("a1", "away::far");
+    let refused = send(&two.outgoing, &agent, task("TASK")).unwrap_err();
+    assert_eq!(refused, TurnError::Failed("UNANSWERED away::far".into()));
+    assert!(two.home.requests().is_empty() && two.away.requests().is_empty());
+
+    two.allow();
+    two.go(&agent);
+    let thinking = |origin: &str| Content::Thinking {
+        thinking: format!("THOUGHT ON {origin}"),
+        signature: "signed".into(),
+        origin: Some([origin.into(), String::new()]),
+    };
+    let mut messages = task("TASK");
+    messages.push(Message::AssistantBlocks(vec![
+        thinking("home"),
+        thinking("away"),
+        Content::Text("SAID".into()),
+    ]));
+    send(&two.outgoing, &agent, messages).unwrap();
+    send(&two.outgoing, &agent.helper().unwrap(), task("PAGE")).unwrap();
+
+    assert!(two.home.requests().is_empty());
+    assert_eq!(two.away.keys(), [AWAY_KEY, AWAY_KEY]);
+    let sent = two.away.requests();
+    assert!(sent.iter().all(|request| request.model == "far"));
+    let all = format!("{sent:?}");
+    assert!(!all.contains("MAIN PROMPT") && !all.contains("THOUGHT ON home"));
+    assert!(all.contains("THOUGHT ON away") && all.contains("PAGE"));
+
+    // What it starts itself goes on beside it, with nothing of the conversation.
+    let own = two.outgoing.for_agent(&agent);
+    assert_eq!((own.recipient(), own.model().id.as_str()), ("away", "far"));
+    assert!(!format!("{:?}", own.request).contains("MAIN PROMPT"));
+    assert_eq!(two.outgoing.answering_for(Some(&agent)), "away");
+    assert_eq!(
+        two.outgoing.told(&two.outgoing.agent_route(&agent)),
+        "away::far"
+    );
+}
+
+/// The yes is for the sub-agents alone: the conversation still needs its own consent.
+#[test]
+fn a_yes_for_sub_agents_is_none_for_the_conversation() {
+    let mut two = two(true);
+    two.allow();
+    two.chat.finish("An answer.");
+    assert!(matches!(
+        two.chat.choose("away::far"),
+        Ok(Choice::Confirm(_))
+    ));
+    two.chat.cancel();
+    assert!(matches!(
+        two.chat.choose_headless("away::far"),
+        Err(Refused::Consent { .. })
+    ));
+}
+
+/// Several sub-agents that wait for one Provider share a question. A no is for them alone, with
+/// a reason that names the Provider, and the next one asks again; a yes holds from then on.
+#[test]
+fn waiting_sub_agents_share_one_question_and_a_no_is_not_kept() {
+    let two = two(true);
+    let to = two.to("away::far");
+    let waiting: Vec<_> = (["one", "two", "three"].iter())
+        .map(|who| {
+            let waits = two.wait(&to, who);
+            two.asked();
+            waits
+        })
+        .collect();
+    let first = two.asked();
+    assert_eq!(first.agent.kind, "one");
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(two.asked(), first);
+    two.chat.answer_elsewhere(&first, false);
+    for answered in waiting {
+        let why = refusal(answered.recv().unwrap());
+        assert!(why.contains("Away (away::far)"), "{why}");
+        assert!(why.contains("Nothing was sent"), "{why}");
+    }
+    assert_eq!(two.chat.elsewhere().question(), None);
+
+    let again = two.wait(&to, "four");
+    let second = two.asked();
+    assert_ne!(second.id, first.id);
+    // The answer to a question that is gone changes nothing.
+    two.chat.answer_elsewhere(&first, true);
+    assert_eq!(two.asked(), second);
+    two.chat.answer_elsewhere(&second, true);
+    assert!(again.recv().unwrap().is_ok());
+    let elsewhere = two.chat.elsewhere();
+    let other = two.to("away::far-haiku");
+    assert!((elsewhere.reach(&other, Leaving::default(), Mode::DontAsk, NEVER)).is_ok());
+}
+
+/// Without a person at the client nobody is asked, and dontAsk asks nobody: both refuse in the
+/// words of before.
+#[test]
+fn nobody_is_asked_without_a_person_or_in_dont_ask() {
+    for (person, mode) in [(false, Mode::BypassPermissions), (true, Mode::DontAsk)] {
+        let two = two(person);
+        let to = two.to("away::far");
+        let elsewhere = two.chat.elsewhere();
+        let result = elsewhere.reach(&to, Leaving::default(), mode, NEVER);
+        assert_eq!(refusal(result), "UNANSWERED away::far");
+        assert_eq!(elsewhere.question(), None);
+    }
+}
+
+/// A sub-agent stopped while it waits takes its question with it.
+#[test]
+fn a_stopped_sub_agent_withdraws_its_question() {
+    let two = two(true);
+    let to = two.to("away::far");
+    let elsewhere = two.chat.elsewhere();
+    let result = elsewhere.reach(&to, Leaving::default(), Mode::Default, &|| true);
+    assert_eq!(result.err(), Some(Denial::Stopped));
+    assert_eq!(elsewhere.question(), None);
+}
+
+/// Another Session, a logout of the Provider and another account of it each end the yes: what
+/// still runs there sends nothing more, and the next sub-agent asks again.
+#[test]
+fn another_session_a_logout_and_another_account_end_the_yes() {
+    type End = fn(&mut Chat);
+    let ends: [(&str, End); 3] = [
+        ("session", |chat| chat.set_session_id("second")),
+        ("logout", |chat| chat.logout("away").unwrap()),
+        ("account", |chat| {
+            let key = Credential::api_key("another-key");
+            chat.select_account("away", "work", key).unwrap();
+        }),
+    ];
+    for (what, end) in ends {
+        let mut two = two(true);
+        two.allow();
+        let agent = two.agent("a1", "away::far");
+        two.go(&agent);
+        send(&two.outgoing, &agent, task("ONE")).unwrap();
+        end(&mut two.chat);
+        let refused = send(&two.outgoing, &agent, task("TWO")).unwrap_err();
+        let TurnError::Failed(why) = refused else {
+            panic!("{what}: {refused:?}");
+        };
+        assert!(why.contains("Away") && why.contains("not sent"), "{why}");
+        assert_eq!(two.away.requests().len(), 1, "{what}");
+        assert!(two.home.requests().is_empty(), "{what}");
+
+        two.models = two.chat.agent_models(&two.outgoing, wording, true);
+        match (two.models)("away::far") {
+            // Without access it is refused as before, naming the Provider.
+            Err(why) => assert!(what == "logout" && why.contains("away"), "{why}"),
+            Ok(picked) => {
+                let waiting = two.wait(&picked.to.unwrap(), "again");
+                two.chat.answer_elsewhere(&two.asked(), false);
+                refusal(waiting.recv().unwrap());
+            }
+        }
+    }
+}
+
+/// What goes on into the next Session, as a workflow does through /clear, asks there again.
+#[test]
+fn a_workflow_that_outlives_its_session_asks_again() {
+    let mut two = two(true);
+    two.allow();
+    let to = two.to("away::far");
+    two.chat.set_session_id("second");
+    let waiting = two.wait(&to, "outlives");
+    two.chat.answer_elsewhere(&two.asked(), false);
+    refusal(waiting.recv().unwrap());
+}
+
+/// The same Session's ID given again ends nothing.
+#[test]
+fn the_same_session_keeps_the_yes() {
+    let mut two = two(true);
+    two.allow();
+    two.chat.set_session_id("first");
+    let agent = two.agent("a1", "away::far");
+    two.go(&agent);
+}
+
+/// A sub-agent of a sub-agent on the other Provider resolves its Models there: a family is that
+/// Provider's, and a Model of the conversation's Provider goes back to that one without a
+/// question.
+#[test]
+fn a_sub_agents_own_sub_agents_are_judged_on_its_provider() {
+    let two = two(true);
+    two.allow();
+    let agent = two.agent("a1", "away::far");
+    two.go(&agent);
+    let elsewhere = two.chat.elsewhere();
+    let models = elsewhere.models_on(&agent.home().unwrap()).unwrap();
+    assert_eq!(models("haiku"), Ok(Picked::from("far-haiku".to_owned())));
+    assert_eq!(models("opus"), Ok(Picked::from("far".to_owned())));
+    let back = models("home::main").unwrap();
+    let nested = AgentTurn::chosen("a2".into(), Some(back.id), None).toward(back.to);
+    two.go(&nested);
+    let own = two.outgoing.for_agent(&agent);
+    send(&own, &nested, task("NESTED")).unwrap();
+    assert_eq!(two.home.keys(), [HOME_KEY]);
+    assert!(two.away.requests().is_empty());
+}
+
+/// What a sub-agent has said so far goes back to the Provider it ran on and to no other, although
+/// the conversation is on another one by now: that one is then asked about.
+#[test]
+fn a_resumed_sub_agent_goes_back_to_the_provider_it_ran_on() {
+    let mut two = two(true);
+    let agent = AgentTurn::new("a1".into());
+    send(&two.outgoing, &agent, task("ONE")).unwrap();
+    assert_eq!(two.chat.elsewhere().returning(&agent), None);
+
+    two.chat.finish("An answer.");
+    two.chat.choose("away::far").unwrap();
+    two.chat.confirm().unwrap();
+    two.outgoing = Arc::new(two.chat.submit("NEXT").unwrap());
+    two.models = two.chat.agent_models(&two.outgoing, wording, true);
+    let to = two.chat.elsewhere().returning(&agent).unwrap();
+    assert_eq!(to.model.qualified(), "home::main");
+    // Whatever launches it, it does not go to the conversation's Provider of now.
+    let resumed = agent.fresh();
+    send(&two.outgoing, &resumed, task("TWO")).unwrap();
+    assert_eq!(two.home.requests().len(), 2);
+    assert!(two.away.requests().is_empty());
+
+    let waiting = two.wait(&to, "a1");
+    two.chat.answer_elsewhere(&two.asked(), true);
+    let route = waiting.recv().unwrap().ok().unwrap();
+    send(&two.outgoing, &resumed.again_on(route), task("THREE")).unwrap();
+    assert_eq!(two.home.requests().len(), 3);
+}

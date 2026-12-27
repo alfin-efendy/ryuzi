@@ -900,6 +900,7 @@ pub fn run_with_hooks<E: Effects>(
                     };
                     (result, report)
                 } else if messaging::is_tool(&call.name) {
+                    actions.agents.calling = Some(cancel.clone());
                     let (result, report, sent) = actions.run_messaging(call, grant);
                     tool_record = sent.map(ToolRecord::Sent);
                     match actions.agents.within.take() {
