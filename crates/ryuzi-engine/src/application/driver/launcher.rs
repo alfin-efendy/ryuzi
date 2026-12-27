@@ -1356,7 +1356,7 @@ mod tests {
                 thread::spawn(move || {
                     let agent = AgentTurn::new("a1".into());
                     let stop = Interrupt::default();
-                    send.send(describe(&outgoing, asked, &agent, &mut |_| {}, &stop))
+                    let _ = send.send(describe(&outgoing, asked, &agent, &mut |_| {}, &stop));
                 });
                 reply.recv_timeout(Duration::from_secs(10)).unwrap()
             };

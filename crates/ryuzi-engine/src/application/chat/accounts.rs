@@ -420,7 +420,8 @@ impl Accounts {
         }
         loop {
             let (sent, sent_at) = (Instant::now(), saved.now());
-            let ready = match self.on_trial(id, &key, model) {
+            let trial = self.on_trial(id, &key, model);
+            let ready = match trial {
                 true => {
                     (provider.takes_over(&key, interrupt)).map_err(|why| match interrupt.is_set() {
                         true => TurnError::Interrupted,
@@ -438,7 +439,7 @@ impl Accounts {
             };
             let why = match content.get() || interrupt.is_set() {
                 true => None,
-                false => self.why(saved, ask, &key, &error, limit.is_some()),
+                false => self.why(saved, ask, &key, &error, trial, limit.is_some()),
             };
             let Some(why) = why else {
                 return Err(error);
@@ -446,6 +447,8 @@ impl Accounts {
             self.note(saved, id, &key, model, &why, sent);
             let error = match (why, limit.take()) {
                 (Why::Limit(_), _) | (_, None) => error,
+                // The account was in use: that it is signed out is what the person has to know.
+                (Why::SignedOut, _) if !trial => error,
                 (_, Some(limit)) => limit,
             };
             limit = Some(error.clone());
@@ -521,18 +524,20 @@ impl Accounts {
 
     /// Why a request refused with `error` may go on elsewhere: its account's limit, as the answer
     /// proves it or as the levels known for a subscription do, or that an account just moved to
-    /// does not serve it. One that already `went_on` from a limit does not end for a sign-in
-    /// service or a Provider that is not reached: a machine that wakes has no network yet.
+    /// does not serve it. One that already `went_on` from a limit ends for no account that was signed
+    /// out while it waited, and for no sign-in service or Provider that is not reached: a machine
+    /// that wakes has no network yet.
     fn why(
         &self,
         saved: &dyn SavedAccounts,
         ask: &Ask<'_>,
         key: &Credential,
         error: &TurnError,
+        trial: bool,
         went_on: bool,
     ) -> Option<Why> {
         let (provider, model) = (ask.provider.id(), ask.model);
-        let trial = self.on_trial(provider, key, model);
+        let went_on = trial || went_on;
         match error {
             TurnError::Answered(answer) if answer.is_service_restriction() => None,
             TurnError::Answered(answer) if answer.reached.is_some() => {
@@ -549,18 +554,17 @@ impl Accounts {
                     at: Some(saved.when(reset)),
                 }))
             }
-            TurnError::Answered(answer) if trial => match answer.status {
+            TurnError::Answered(answer) if went_on => match answer.status {
                 _ if answer.account_refused => Some(Why::SignedOut),
                 401 => Some(Why::SignedOut),
-                403 | 404 => Some(Why::Lacks),
+                403 | 404 if trial => Some(Why::Lacks),
                 _ => None,
             },
-            TurnError::SignIn { refused: true, .. } if trial => Some(Why::SignedOut),
-            TurnError::SignIn { refused: false, .. } | TurnError::Unreachable(_)
-                if trial || went_on =>
-            {
-                Some(Why::Unready)
-            }
+            TurnError::SignIn { refused, .. } if went_on => Some(match refused {
+                true => Why::SignedOut,
+                false => Why::Unready,
+            }),
+            TurnError::Unreachable(_) if went_on => Some(Why::Unready),
             TurnError::Invalid(_) if trial => Some(Why::Lacks),
             _ => None,
         }

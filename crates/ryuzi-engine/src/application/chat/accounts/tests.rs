@@ -716,6 +716,42 @@ fn a_machine_that_wakes_without_a_network_loses_nothing_that_waits() {
     }
 }
 
+/// An account that served the Session and is signed out while everything waits ends nothing that
+/// another account can serve. Alone, it ends the request with the words about its sign-in.
+#[test]
+fn an_account_signed_out_during_a_pause_ends_nothing_that_another_serves() {
+    let mut it = session(&["work", "spare"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    assert!(it.turn("One").is_ok());
+    it.home.refuse("spare", Some(weekly(2)));
+    let outgoing = Arc::new(it.chat.submit("Two").unwrap());
+    let main = it.sends(&outgoing, None, &Interrupt::default());
+    it.paused();
+    it.home.refuse("spare", Some(signed_out(true)));
+    it.home.refuse("work", None);
+    let before = it.went().len();
+    it.wallet.pass(2 * HOUR + MARGIN);
+    while it.went().len() == before {
+        thread::yield_now();
+    }
+    it.wallet.pass(HOUR);
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    let line = "spare could not take over, check it in /connect. Going on with work.";
+    assert_eq!(it.lines()[1], line);
+
+    let mut it = session(&["work"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let main = it.sends(&outgoing, None, &Interrupt::default());
+    it.paused();
+    it.home.refuse("work", Some(signed_out(true)));
+    it.wallet.pass(8 * HOUR);
+    let ended = main.recv_timeout(PROMPT).unwrap().unwrap_err();
+    assert_eq!(ended, TurnError::Invalid("No sign-in.".into()));
+}
+
 /// Without a limit that it goes on from, and with the switch off, a sign-in that cannot be renewed
 /// ends the request with the words it always had.
 #[test]
