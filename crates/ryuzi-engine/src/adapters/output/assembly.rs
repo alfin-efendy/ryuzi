@@ -171,6 +171,26 @@ impl AgentFiles for Disk {
     }
 }
 
+/// The agent files of a Workspace the person trusted, from the folders its project had then: a
+/// repository that appears above it later adds none that nobody was asked about.
+pub struct TrustedAgents(Vec<PathBuf>);
+
+impl TrustedAgents {
+    pub fn of(workspace: &Path) -> TrustedAgents {
+        TrustedAgents(agents::project_folders(workspace))
+    }
+}
+
+impl AgentFiles for TrustedAgents {
+    fn user(&self) -> Vec<Agent> {
+        agents::user()
+    }
+
+    fn project(&self, _workspace: &Path) -> Vec<Agent> {
+        agents::in_folders(&self.0)
+    }
+}
+
 impl InstructionFiles for Disk {
     fn read(
         &self,

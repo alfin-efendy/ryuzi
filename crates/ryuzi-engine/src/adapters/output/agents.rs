@@ -22,10 +22,18 @@ pub fn user() -> Vec<Agent> {
 /// The project's agents for `workspace`: its own folder first, then those above it up to the
 /// repository root.
 pub fn project(workspace: &Path) -> Vec<Agent> {
+    in_folders(&project_folders(workspace))
+}
+
+/// The folders [`project`] reads for `workspace`, as the repositories around it are now.
+pub fn project_folders(workspace: &Path) -> Vec<PathBuf> {
     files::project_folders(workspace, "agents")
-        .iter()
-        .flat_map(|folder| read_folder(folder, Source::Project))
-        .collect()
+}
+
+/// The project's agents in `folders`, nearest first.
+pub fn in_folders(folders: &[PathBuf]) -> Vec<Agent> {
+    let read = |folder: &PathBuf| read_folder(folder, Source::Project);
+    folders.iter().flat_map(read).collect()
 }
 
 /// Every Markdown file in the folders the user's and the project's agents are read from, those
@@ -33,7 +41,7 @@ pub fn project(workspace: &Path) -> Vec<Agent> {
 pub fn files(workspace: &Path) -> Vec<PathBuf> {
     user_folder()
         .into_iter()
-        .chain(files::project_folders(workspace, "agents"))
+        .chain(project_folders(workspace))
         .flat_map(|folder| files::markdown_files(&folder))
         .map(|(_, path)| path)
         .collect()
@@ -288,9 +296,36 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
 
     fn agent(text: &str) -> Option<Agent> {
         super::agent(text, Source::User)
+    }
+
+    /// The folders of a project are those it had when it was trusted: a repository that appears
+    /// above it later adds none, and what changes in its own is read.
+    #[test]
+    fn the_folders_of_a_trusted_project_stay_while_their_files_change() {
+        let scratch = Scratch::new("agents-trusted");
+        let workspace = scratch.0.join("outer").join("ws");
+        let put = |folder: &Path, name: &str| {
+            let folder = folder.join(".ryuzi/agents");
+            fs::create_dir_all(&folder).unwrap();
+            let text = format!("---\nname: {name}\ndescription: Described\n---\nBody");
+            fs::write(folder.join(format!("{name}.md")), text).unwrap();
+        };
+        put(&workspace, "own");
+        put(&scratch.0.join("outer"), "alien");
+        let trusted = project_folders(&workspace);
+        fs::create_dir(scratch.0.join("outer/.git")).unwrap();
+        put(&workspace, "late");
+        let names = |agents: Vec<Agent>| {
+            let mut names: Vec<_> = agents.into_iter().map(|agent| agent.name).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(in_folders(&trusted)), ["late", "own"]);
+        assert_eq!(names(project(&workspace)), ["alien", "late", "own"]);
     }
 
     #[test]

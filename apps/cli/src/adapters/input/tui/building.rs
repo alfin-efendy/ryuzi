@@ -508,13 +508,14 @@ pub(super) fn session<P: Profile>(
     let (sources, web_search) = assembly_files::Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
     let launch_agents = launch.agents;
-    // The same files as the assembly reads for the Workspace opened and trusted above.
+    // The same files as the assembly reads, from the folders of the Workspace trusted above alone.
     let agent_files: conversation::AgentFiles = {
         let (workspace, plugins) = (workspace.clone(), loaded.agents());
         let definitions = launch_agents.definitions.clone();
+        let files = assembly_files::TrustedAgents::of(&workspace);
         Box::new(move || {
             let (plugins, definitions) = (plugins.clone(), definitions.clone());
-            assembly::agents(&assembly_files::Disk, &workspace, plugins, definitions)
+            assembly::agents(&files, &workspace, plugins, definitions)
         })
     };
     let inputs = assembly::Inputs {
