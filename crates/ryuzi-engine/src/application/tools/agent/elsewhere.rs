@@ -3,7 +3,7 @@
 //! ([`crate::application::chat::elsewhere`]).
 
 use super::super::{judged, Actions, Background, Cancel, Effects, SharedJudgement};
-use super::{Child, Runner, Template};
+use super::{Child, Models, Runner, Template};
 use crate::application::chat::elsewhere::{Denial, Elsewhere};
 use crate::application::chat::AgentTurn;
 use crate::domain::model::ModelRef;
@@ -19,6 +19,29 @@ impl Runner {
             self.models = models;
         }
     }
+
+    /// Has the sub-agents these Actions start go the way of `child`, which runs within a call of
+    /// theirs, as those of a worker's sub-agent go its way. Returns the way they went before.
+    pub(super) fn go_with(&mut self, child: &AgentTurn) -> Way {
+        let before = Way {
+            models: self.models.clone(),
+            driving: self.driving.replace(child.clone()),
+        };
+        self.judge_models_on(child.home());
+        before
+    }
+
+    pub(super) fn go_back(&mut self, Way { models, driving }: Way) {
+        self.models = models;
+        self.driving = driving;
+    }
+}
+
+/// Which way the sub-agents that Actions start go: what their Models are judged on, and the
+/// sub-agent within a call they go with.
+pub(super) struct Way {
+    models: Option<Models>,
+    driving: Option<AgentTurn>,
 }
 
 /// The Session's permission mode as it is now.

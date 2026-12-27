@@ -36,11 +36,22 @@ fn providers_of(
 /// As [`providers_of`], with the name of the type and the Model it names.
 fn typed_of<'a>(
     boot: &'a mut Boot,
-    (kind, model): (&str, &str),
+    kind: (&str, &str),
     turns: Vec<Vec<Content>>,
     second: Recording,
 ) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
     let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST)).turns(turns);
+    types_of(boot, &[kind], false, first, second)
+}
+
+/// As [`typed_of`], with several types, with `teams` or without, and the `first` Provider.
+fn types_of<'a>(
+    boot: &'a mut Boot,
+    types: &[(&str, &str)],
+    teams: bool,
+    first: Recording,
+    second: Recording,
+) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
     let (first, second) = (first.shared(), second.shared());
     let files = Files::default();
     let ran: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -57,20 +68,23 @@ fn typed_of<'a>(
     };
     let mut actions = Actions::new(Policy::default(), read_places(), effects())
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    let reviewer = Agent {
-        name: kind.into(),
+    let types = types.iter().map(|(kind, model)| Agent {
+        name: (*kind).into(),
         description: "Reviews".into(),
         instructions: String::new(),
         tools: Tools::All,
         disallowed_tools: Vec::new(),
         source: Source::User,
         definition: Box::new(Definition {
-            model: Some(model.into()),
+            model: Some((*model).into()),
             ..Definition::default()
         }),
+    });
+    let switches = tools::agent::Switches {
+        teams,
+        ..Default::default()
     };
-    let switches = tools::agent::Switches::default();
-    actions.enable_agents_with(&Default::default(), vec![reviewer], None, switches);
+    actions.enable_agents_with(&Default::default(), types.collect(), None, switches);
     let record = ToolRecord {
         provider: first.clone(),
         judgement: actions.judgement(),
@@ -306,6 +320,64 @@ fn a_message_after_the_logout_says_how_to_log_in() {
     assert!(told.contains("Run /login openai"), "{told}");
     assert!(!told.contains("the user did not"), "{told}");
     assert_eq!(second.requests().len(), 1);
+}
+
+/// What a teammate's sub-agent starts runs within the teammate's calls, and goes the way of the
+/// sub-agent that started it all the same: to the other Provider with one that goes there from a
+/// teammate on the conversation's, and back with one whose type names the conversation's from a
+/// teammate that went there.
+#[test]
+fn what_a_teammates_sub_agent_starts_goes_its_way() {
+    const TASK: &str = "<teammate-message teammate_id=\"team-lead\" summary=\"Mate\">\nREADY\n\
+                        </teammate-message>";
+    let types = [
+        ("away-reviewer", "openai::far"),
+        ("back-reviewer", "anthropic::claude-opus-5-5"),
+    ];
+    let call = |id: &str, prompt: &str, kind: &str| {
+        json!({"id": id, "name": "Agent", "input": {
+            "description": "Mate", "prompt": prompt, "subagent_type": kind}})
+    };
+    for (mates, reviewers, goes) in [
+        ("general-purpose", "away-reviewer", "openai"),
+        ("away-reviewer", "back-reviewer", "anthropic"),
+    ] {
+        let mut mate = call("toolu_mate", "READY", mates);
+        mate["input"]["name"] = json!("mate");
+        let mut turns = vec![queued(&mate), Vec::new()];
+        turns.extend(vec![text("DONE"); 20]);
+        let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+        let mut second = Recording::new("openai", "OpenAI", &["far"], None);
+        let (mates, reviewer) = match goes {
+            "openai" => (first.hold_prompt(TASK), second.hold_prompt("REVIEW")),
+            _ => (second.hold_prompt(TASK), first.hold_prompt("REVIEW")),
+        };
+        let mut boot = Boot::default();
+        let (first, second) = (
+            first.turns(turns.clone()),
+            second.turns(turns[1..].to_vec()),
+        );
+        let (mut shell, record, second) = types_of(&mut boot, &types, true, first, second);
+        mates
+            .send(queued(&call("toolu_review", "REVIEW", reviewers)))
+            .unwrap();
+        reviewer
+            .send(queued(&call("toolu_nested", "NESTED", "general-purpose")))
+            .unwrap();
+        let got = |provider: &Arc<Recording>, prompt: &str| {
+            (provider.requests().iter()).any(|request| {
+                matches!(request.messages.last(), Some(Message::User(text)) if text == prompt)
+            })
+        };
+        shell.enter("Go.");
+        shell.wait(|shell| shell.conversation.asking());
+        shell.key(Key::Up);
+        shell.key(Key::Enter);
+        for prompt in ["REVIEW", "NESTED"] {
+            shell.wait(|_| got(&record.provider, prompt) || got(&second, prompt));
+            assert_eq!(got(&second, prompt), goes == "openai", "{prompt}");
+        }
+    }
 }
 
 /// One Ctrl+C on the question is a no. The Turn goes on, and what it calls next under that no is

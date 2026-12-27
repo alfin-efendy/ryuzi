@@ -699,6 +699,8 @@ pub struct AgentTurn {
     to: Option<Arc<Destination>>,
     /// The route opened for it to a Provider besides the conversation's.
     route: Arc<OnceLock<Route>>,
+    /// The sub-agent within whose call it runs, on whose way it goes ([`AgentTurn::within`]).
+    within: Option<Box<AgentTurn>>,
     /// It stands for its short requests that are no part of its conversation
     /// ([`AgentTurn::helper`]).
     helper: bool,
@@ -759,6 +761,7 @@ impl AgentTurn {
             ran: Arc::default(),
             to: None,
             route: Arc::default(),
+            within: None,
             helper: false,
         }
     }
@@ -813,6 +816,15 @@ impl AgentTurn {
         Self { to, ..self }
     }
 
+    /// The sub-agent as one that `starter` starts while it runs within a call itself: it goes the
+    /// way of that one, not of the conversation the call belongs to.
+    pub(super) fn within(self, starter: Option<AgentTurn>) -> Self {
+        Self {
+            within: starter.map(Box::new),
+            ..self
+        }
+    }
+
     /// The Model of another Provider it is to go to.
     pub(super) fn to(&self) -> Option<&Arc<Destination>> {
         self.to.as_ref()
@@ -832,16 +844,18 @@ impl AgentTurn {
     }
 
     /// The Model whose Provider its own sub-agents' Models are judged on: what it ran on, or the
-    /// Model of another Provider it goes to.
+    /// Model of another Provider it goes to, or that of the sub-agent it runs within.
     pub(super) fn home(&self) -> Option<ModelRef> {
         let to = || self.to.as_ref().map(|to| to.model.clone());
-        self.ran().map(|ran| ran.model).or_else(to)
+        let ran = self.ran().map(|ran| ran.model);
+        ran.or_else(to).or_else(|| self.within.as_ref()?.home())
     }
 
     /// What a request that is no part of its conversation, a WebFetch's, goes out as when its own
     /// go to another Provider than the Turn's: it stays with them.
     pub(super) fn helper(&self) -> Option<Self> {
-        self.route.get().map(|_| Self {
+        let elsewhere = self.route.get().is_some() || self.within.is_some();
+        elsewhere.then(|| Self {
             helper: true,
             ..self.clone()
         })
@@ -1181,8 +1195,9 @@ impl Outgoing {
     /// The route and the Model that serve `agent` from here: the route a person opened for it;
     /// else what it ran on before, when that is another Provider than the one that answers the
     /// Turn, for its conversation goes to no other (a Combo's targets are the user's own choice
-    /// for all of it, ADR 0062); else what answers the Turn. None before a Combo's first answer,
-    /// and while its route to another Provider is not open.
+    /// for all of it, ADR 0062); else what serves the sub-agent within whose call it runs; else
+    /// what answers the Turn. None before a Combo's first answer, and while its route to another
+    /// Provider is not open.
     fn serving(&self, agent: &AgentTurn) -> Option<(Route, String)> {
         if let Some(route) = agent.route.get() {
             return Some((route.clone(), agent.home()?.id));
@@ -1190,7 +1205,10 @@ impl Outgoing {
         if agent.to.is_some() {
             return None;
         }
-        let (turn, model) = self.own_route()?;
+        let (turn, model) = match &agent.within {
+            Some(starter) => self.serving(starter)?,
+            None => self.own_route()?,
+        };
         match agent.routes().last() {
             Some(ran) if !ran.on(turn.provider.id()) && !turn.credential.combo => {
                 Some((ran.via.clone(), ran.route.model.id.clone()))

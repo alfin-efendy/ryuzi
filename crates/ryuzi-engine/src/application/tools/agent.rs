@@ -607,6 +607,9 @@ pub struct Runner {
     models: Option<Models>,
     /// Which other Providers its sub-agents may go to ([`Actions::release_subagents`]).
     elsewhere: Option<Elsewhere>,
+    /// The sub-agent that runs within a call of these Actions, whose way what it starts goes
+    /// ([`Runner::go_with`]).
+    driving: Option<AgentTurn>,
     /// The handle that stops the call these Actions run, for a call that waits for an answer.
     pub(super) calling: Option<Cancel>,
     /// The limits on sub-agents ([`Actions::set_subagent_limits`]) and the Session's sub-agents
@@ -3056,6 +3059,8 @@ fn drive<E: Effects>(
         foreground: !apart,
         depth: child.place.depth,
     });
+    // A worker's own already goes the way of its sub-agent.
+    let parent_way = (!apart).then(|| actions.agents.go_with(&child.turn));
     let (limit, shell) = (child.limit, child.shell);
     let (asked, entrypoint) = {
         let judged = actions.judged();
@@ -3344,6 +3349,9 @@ fn drive<E: Effects>(
         observer.keep(&messages, &turn.messages);
     }
     actions.agent_owner = parent_owner;
+    if let Some(way) = parent_way {
+        actions.agents.go_back(way);
+    }
     if swap {
         swap_inventory(&mut judged(&parent), &mut judged(&child.judgement));
     }
@@ -3539,6 +3547,7 @@ pub(super) fn run_with_questions<E: Effects>(
         Ok(child) => child,
         Err(text) => return refused(text),
     };
+    child.turn = child.turn.within(actions.agents.driving.clone());
     if by_teammate && child.background {
         return refused(format!(
             "In-process teammates cannot spawn background agents: agent type '{}' is defined \

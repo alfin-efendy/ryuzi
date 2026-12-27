@@ -623,6 +623,42 @@ fn a_yes_without_access_is_not_told_as_a_no() {
     assert_eq!(refusal(answered.unwrap()), why);
 }
 
+/// What a sub-agent starts within a call of its own goes its way too, whatever the Outgoing it is
+/// sent on goes to, with its page requests and what that one starts: to the other Provider, told
+/// with it, until the yes ends, or back to the conversation's own.
+#[test]
+fn what_runs_within_a_sub_agents_call_goes_its_way() {
+    let mut two = two(true);
+    two.allow();
+    let away = two.agent("a1", "away::far");
+    two.go(&away);
+    let nested = AgentTurn::new("a2".into()).within(Some(away.clone()));
+    let deeper = AgentTurn::new("a3".into()).within(Some(nested.clone()));
+    for agent in [&nested, &nested.helper().unwrap(), &deeper] {
+        send(&two.outgoing, agent, task("WITHIN")).unwrap();
+    }
+    assert_eq!(two.away.requests().len(), 3);
+    assert!(two.home.requests().is_empty());
+    let route = two.outgoing.agent_route(&nested);
+    assert_eq!(two.outgoing.told(&route), "away::far");
+    assert_eq!(nested.home().unwrap().provider, "away");
+    let own = two.outgoing.for_agent(&nested);
+    assert_eq!((own.recipient(), own.model().id.as_str()), ("away", "far"));
+
+    let models = (two.chat.elsewhere().models_on(&away.home().unwrap())).unwrap();
+    let picked = models("home::main").unwrap();
+    let back = AgentTurn::chosen("a4".into(), Some(picked.id), None).toward(picked.to);
+    two.go(&back);
+    let nested_back = AgentTurn::new("a5".into()).within(Some(back));
+    send(&own, &nested_back, task("BACK")).unwrap();
+    assert_eq!(two.home.requests().len(), 1);
+
+    two.chat.logout("away").unwrap();
+    let refused = send(&two.outgoing, &deeper, task("AFTER")).unwrap_err();
+    assert!(format!("{refused:?}").contains("not sent"), "{refused:?}");
+    assert_eq!(two.away.requests().len(), 3);
+}
+
 /// What goes on into the next Session, as a workflow does through /clear, asks there again.
 #[test]
 fn a_workflow_that_outlives_its_session_asks_again() {
