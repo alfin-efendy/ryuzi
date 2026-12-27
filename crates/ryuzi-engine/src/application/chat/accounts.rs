@@ -264,14 +264,16 @@ impl State {
         lent.find(|lent| lent.provider == provider && lent.model == model)
     }
 
-    /// Whether `model` goes on alone from the account `at`, which refused for `why`: it refused the
-    /// Model alone, or it was only lent to it.
-    fn lends(&self, at: &Place, model: &str, why: Option<&Why>) -> bool {
+    /// Whether `model` goes on alone from the account `at`, which refused for `why`, to `to`: it
+    /// refused the Model alone, or it was only lent to it, or the Session is on neither of the two,
+    /// whose account that says nothing about.
+    fn lends(&self, at: &Place, to: &Place, model: &str, why: Option<&Why>) -> bool {
         let used = self.in_use(&at.0).and_then(|used| place(&at.0, used));
         let was_lent = self.lent(&at.0, model).is_some_and(|lent| {
             lent.left.contains(at) || place(&at.0, &lent.to).as_ref() == Some(at)
         });
-        why.is_some_and(Why::of_model) || was_lent && used.is_some_and(|used| used != *at)
+        let elsewhere = used.is_some_and(|used| used != *at && (was_lent || used != *to));
+        why.is_some_and(Why::of_model) || elsewhere
     }
 
     /// What the last refusal of the account said, of `model` alone when given.
@@ -978,7 +980,7 @@ impl Accounts {
         let provider = ask.provider.id();
         let (from, to) = (place(provider, key)?, place(provider, next)?);
         self.0.mask.include(provider, next);
-        let first = match state.lends(&from, ask.model, why.as_ref()) {
+        let first = match state.lends(&from, &to, ask.model, why.as_ref()) {
             true => state.lend(&from, &to, ask.model, key, next),
             false => state.moves_on(&from, &to, next),
         };

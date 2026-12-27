@@ -1332,6 +1332,46 @@ fn a_lent_account_is_left_at_its_limit_without_the_session() {
     assert_eq!(it.answered("small")[7..], ["fourth"]);
 }
 
+/// An agent that is still at work on the account the person left by hand meets the limit of that one:
+/// its Model alone goes on elsewhere, and the Session stays on the account the person chose, although
+/// that one does not serve the agent's Model. Once that one is used up itself, the Session moves.
+#[test]
+fn the_limit_of_an_account_the_person_left_moves_no_session() {
+    let sonnet = limited(
+        Some("weekly Sonnet"),
+        Some(Wallet::START + 70 * HOUR),
+        "limited",
+    );
+    let mut it = TwoModels::on(
+        &["work", "third", "spare"],
+        vec![("third", "small", sonnet)],
+    );
+    let old = it.chat.submit("Go").unwrap();
+    it.chat.finish("Gone.");
+    (it.chat)
+        .select_account("home", "third", Wallet::account("third"))
+        .unwrap();
+    assert_eq!(it.round().len(), 1);
+    let refuse = |it: &TwoModels, label, hours| {
+        let refuses = ["small", "main"].map(|model| (label, model, weekly(hours)));
+        it.provider.refuses.lock().unwrap().extend(refuses);
+    };
+    refuse(&it, "work", 60);
+    let agent = AgentTurn::chosen("old".into(), Some("small".into()), None);
+    for _ in 0..2 {
+        let sent = old.isolated(task(), Some(&agent), &mut |_| {}, &Interrupt::default());
+        assert!(sent.is_ok(), "{sent:?}");
+    }
+    let line = "work reached its weekly limit, which resets 29 Dec 23:20. Going on with spare.";
+    assert_eq!(it.round(), [line]);
+    assert_eq!(it.chat.selected_label("home"), Some("third"));
+    assert_eq!(it.answered("main"), ["third"; 2]);
+    assert_eq!(it.answered("small"), ["spare"; 4]);
+    refuse(&it, "third", 50);
+    assert_eq!(it.round().len(), 1);
+    assert_eq!(it.chat.selected_label("home"), Some("spare"));
+}
+
 /// Without a person nothing waits: the run ends with the error.
 #[test]
 fn without_a_person_the_request_ends_when_all_accounts_are_used_up() {
