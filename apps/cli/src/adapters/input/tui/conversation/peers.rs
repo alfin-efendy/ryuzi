@@ -100,15 +100,21 @@ fn agent_entry(from: &str, body: &str) -> Entry {
 }
 
 /// Whether the last row that ended a Turn says what the waiting row `row` says, and nobody typed
-/// a prompt since: the Turns that a sub-agent's message or end starts meanwhile do not tell the
-/// same wait again (fixtures/background/sub-agent-messages-120x40.json, t-main-idle, and
-/// sub-agent-senders-120x40.json, t-sender-panel).
+/// a prompt since: the Turns that a sub-agent's message or end starts meanwhile, or that resume a
+/// paused workflow run, do not tell the same wait again
+/// (fixtures/background/sub-agent-messages-120x40.json, t-main-idle; sub-agent-senders-120x40.json,
+/// t-sender-panel; workflow-panel-actions-120x40.json, wa-row-wait, and wa-pause-resume, where
+/// /workflows and its result stand in between).
 pub(super) fn still_waits(transcript: &[Entry], row: &str) -> bool {
-    let typed =
-        |entry: &Entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. });
+    let typed = |entry: &Entry| match entry {
+        Entry::Submitted { line, result } => !line.starts_with('/') || result.is_empty(),
+        Entry::SlashPrompt { .. } => true,
+        _ => false,
+    };
     let since = transcript.iter().rev().take_while(|entry| !typed(entry));
     let mut ended = since.filter_map(|entry| match entry {
         Entry::Row(row) if row.starts_with("✻ ") => Some(row),
+        Entry::Waiting { row, .. } => Some(row),
         _ => None,
     });
     ended.next().is_some_and(|before| before == row)

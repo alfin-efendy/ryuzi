@@ -575,9 +575,8 @@ impl Conversation {
                 conversation.workflows.pending(),
             );
             match workflows::waiting_row(agents, runs) {
-                Some(row) if runs == 0 => {
-                    return (!peers::still_waits(transcript, &row)).then_some(Entry::Row(row))
-                }
+                Some(row) if peers::still_waits(transcript, &row) => return None,
+                Some(row) if runs == 0 => return Some(Entry::Row(row)),
                 Some(row) => {
                     return Some(Entry::Waiting {
                         row,
