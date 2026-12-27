@@ -594,7 +594,11 @@ echo done > parent
     assert!(dirs.workspace.join("child").exists());
     assert!((6.0..50.0).contains(&start.elapsed().as_secs_f64()));
     assert!(!body.to_string().contains("discard"));
-    let beats = || std::fs::metadata(dirs.workspace.join("child")).unwrap().len();
+    let beats = || {
+        std::fs::metadata(dirs.workspace.join("child"))
+            .unwrap()
+            .len()
+    };
     let written = beats();
     std::thread::sleep(std::time::Duration::from_secs(2));
     assert_eq!(beats(), written, "the child writes on");
