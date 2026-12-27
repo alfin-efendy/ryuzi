@@ -4,7 +4,7 @@
 //! words recorded where they could not go on (exit-dialog-kinds-120x40.json;
 //! subagent-background-120x40.json).
 
-use super::{bash, monitor};
+use super::{agent, bash, monitor};
 use crate::domain::background::Notices;
 
 /// What the notice says before its task: Ryuzi's own words, as [`bash::NOTICE`].
@@ -20,6 +20,8 @@ pub struct Work {
     pub id: String,
     /// What it does, or the prompt of a scheduled job.
     pub about: String,
+    /// The worktree a sub-agent leaves, which the notice names (ADR 0096).
+    pub worktree: Option<agent::LeftWorktree>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +51,10 @@ pub fn ended(work: &[Work]) -> Vec<Notices> {
         let of_kind = work.iter().filter(|work| work.kind == kind);
         of_kind.map(|work| work.id.as_str()).collect()
     };
-    let agents = work.iter().filter_map(|Work { kind, id, about }| {
+    let agents = work.iter().filter_map(|work| {
+        let Work {
+            kind, id, about, ..
+        } = work;
         let summary = match kind {
             Kind::Agent | Kind::Teammate => format!("Background agent \"{about}\" {UNFINISHED}"),
             Kind::Workflow {
@@ -65,11 +70,11 @@ pub fn ended(work: &[Work]) -> Vec<Notices> {
             }
             _ => return None,
         };
-        Some(notice(id, "failed", &summary))
+        Some(notice(id, "failed", &summary, work.worktree.as_ref()))
     });
     let jobs = work.iter().filter_map(|work| {
         let summary = format!("Stopped scheduled task: {}", work.about);
-        matches!(work.kind, Kind::Job { .. }).then(|| notice("", "stopped", &summary))
+        matches!(work.kind, Kind::Job { .. }).then(|| notice("", "stopped", &summary, None))
     });
     let commands = shells(&ids(Kind::Command));
     let waiting = shells(&ids(Kind::Monitor)).into_iter().chain(jobs);
@@ -121,20 +126,27 @@ fn shells(ids: &[&str]) -> Option<String> {
             ("", summary)
         }
     };
-    Some(notice(task, "stopped", &summary))
+    Some(notice(task, "stopped", &summary, None))
 }
 
 /// The prompt that tells that the task `task`, if one is named, has the `status` and how its
-/// `summary` says so.
-fn notice(task: &str, status: &str, summary: &str) -> String {
+/// `summary` says so, with the `worktree` that it left.
+fn notice(
+    task: &str,
+    status: &str,
+    summary: &str,
+    worktree: Option<&agent::LeftWorktree>,
+) -> String {
+    let worktree = worktree.map(|left| format!("\n{}", left.element()));
     let task = match task {
         "" => String::new(),
         id => format!("<task-id>{id}</task-id>\n"),
     };
     bash::notification(&format!(
-        "{NOTICE}\n\n<task-notification>\n{task}<status>{status}</status>\n<summary>{}</summary>\n\
+        "{NOTICE}\n\n<task-notification>\n{task}<status>{status}</status>\n<summary>{}</summary>{}\n\
          </task-notification>",
-        monitor::escape(summary)
+        monitor::escape(summary),
+        worktree.unwrap_or_default()
     ))
 }
 
@@ -162,6 +174,7 @@ mod tests {
             kind,
             id: id.to_owned(),
             about: about.to_owned(),
+            worktree: None,
         };
         let workflow = |resume: Option<&str>| Kind::Workflow {
             run: "wf_1".to_owned(),
@@ -227,5 +240,16 @@ mod tests {
         assert!(monitor.contains("<task-id>m1</task-id>\n<status>stopped</status>"));
         assert!(told[1].texts[1].contains("<task-id>a1</task-id>\n<status>failed</status>"));
         assert!(ended(&[]).is_empty());
+        // One that wrote in a worktree of its own left it there.
+        let apart = Work {
+            worktree: Some(agent::LeftWorktree {
+                place: ("D:\\w\\a1".into(), "worktree-a1".into()),
+                stays: true,
+            }),
+            ..work(Kind::Agent, "a1", "Held helper")
+        };
+        let left = "</summary>\n<worktree><worktreePath>D:\\w\\a1</worktreePath>\
+                    <worktreeBranch>worktree-a1</worktreeBranch></worktree>\n</task-notification>";
+        assert!(ended(&[apart])[0].texts[0].contains(left));
     }
 }

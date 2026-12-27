@@ -340,8 +340,8 @@ pub(super) fn plan_session_id(device_id: &str) -> String {
 }
 
 /// Most Claude models reject a system-role turn inside the messages (live 400
-/// on haiku-4-5 and sonnet-4-6: "role 'system' is not supported on this
-/// model"), so a subscription request folds each system turn into the
+/// on haiku-4-5, sonnet-4-6 and opus-4-6: "role 'system' is not supported on
+/// this model"), so a subscription request folds each system turn into the
 /// neighbouring user turn, as 9router's passthrough cleanup does. The API-key
 /// path keeps the comparator's shape.
 fn fold_plan_system_messages(body: &mut Value) {

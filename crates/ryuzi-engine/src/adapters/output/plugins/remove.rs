@@ -12,7 +12,8 @@ use serde_json::{Map, Value};
 
 use super::{
     inside, install_path, installed_plugins, known_marketplaces, manifest_path, no_profile,
-    plugins_dir, read, read_json, refusal, skills_folder, write_json, Market, Place, Refusal,
+    plugins_dir, read, read_json, refusal, skills_folder, write_json, Market, Place, Reading,
+    Refusal,
 };
 use crate::adapters::output::{process, profile, settings};
 use crate::domain::plugin::name::{self, Operand};
@@ -76,7 +77,11 @@ impl Installs {
                     Some(Place::Copy) | None => install_path(key, table?.get(key)?, workspace)?,
                 };
                 let source = Source::Market(market.to_owned());
-                read(&root, source, key.to_owned(), false).ok()?;
+                let reading = Reading {
+                    extensions: false,
+                    workflows: false,
+                };
+                read(&root, source, key.to_owned(), reading).ok()?;
                 let manifest = read_json(&manifest_path(&root, "plugin.json")).unwrap_or_default();
                 Some(Loaded {
                     key: key.to_owned(),

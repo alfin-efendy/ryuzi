@@ -441,6 +441,15 @@ enum Quota {
 }
 
 impl QuotaSnapshot {
+    /// When the last of the windows that are used up resets, as far as a reading told: until then
+    /// the account serves nothing.
+    pub fn used_up_until(self) -> Option<SystemTime> {
+        let windows = [self.session, self.weekly, self.monthly];
+        let full = (windows.into_iter().flatten()).filter(|window| window.remaining == Some(0.0));
+        let known = full.filter_map(|window| window.reset_at).max();
+        known.or(self.overall.reset_at.filter(|_| self.exhausted))
+    }
+
     fn assess(self, now: SystemTime) -> Quota {
         let windows = [Some(self.overall), self.session, self.weekly, self.monthly];
         if (self.exhausted && !self.overall.reset_passed(now))

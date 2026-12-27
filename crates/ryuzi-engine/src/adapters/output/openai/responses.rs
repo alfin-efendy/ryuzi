@@ -29,6 +29,7 @@ use crate::domain::{
     turn::{Answer, Event, Reply, TurnError},
 };
 
+pub(super) use input::codex_effort;
 pub(in crate::adapters::output) use input::go_body;
 use stream::Stream;
 
@@ -242,7 +243,7 @@ fn send_turn(
     };
     (sinks.event)(Event::FollowUp(follow_up));
     let next = send(Some(follow_up), &mut sinks, reply.content.is_empty())?;
-    Ok(reply.followed_by(next))
+    Ok(reply.followed_up(follow_up, next))
 }
 
 struct Sinks<'a> {

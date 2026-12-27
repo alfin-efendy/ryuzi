@@ -231,13 +231,15 @@ enum Ran {
 
 /// A queued command separates batches. Never send through it.
 pub(super) fn waiting_prompts(queue: &Queue) -> Vec<draft::Draft> {
-    queue
-        .iter()
-        .map_while(|effect| match effect {
-            Effect::Submit(line) => Some(line.clone()),
-            _ => None,
-        })
-        .collect()
+    queue.iter().map_while(queued_prompt).collect()
+}
+
+/// The prompt that `effect` sends, if it is one.
+pub(super) fn queued_prompt(effect: &Effect) -> Option<draft::Draft> {
+    match effect {
+        Effect::Submit(line) => Some(line.clone()),
+        _ => None,
+    }
 }
 
 /// Where the composer is drawn.
@@ -432,6 +434,16 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
+        let pointing = matches!(
+            input,
+            Input::Key(Key::Mouse(_) | Key::WheelUp | Key::WheelDown)
+        );
+        if !pointing {
+            self.conversation.last_key = Some(read);
+            if self.conversation.release_unsettled(read) {
+                return Vec::new();
+            }
+        }
         // With Vim on, INSERT and both visual modes take a pressed Esc before a running Turn
         // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
         // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
@@ -633,7 +645,9 @@ impl Shell<'_> {
                     return vec![Effect::Exit];
                 }
                 if self.conversation.move_chosen() {
-                    self.conversation.move_out(&self.session, &self.workspace);
+                    let waiting = self.waiting_in_a_pause();
+                    self.conversation
+                        .move_out(&waiting, &self.session, &self.workspace);
                     return Vec::new();
                 }
                 match self.conversation.offer_answer.take() {
@@ -698,6 +712,11 @@ impl Shell<'_> {
                     && self.composer.up_reaches_history(view::text_width(width)) =>
             {
                 self.recall_waiting();
+                return Vec::new();
+            }
+            Input::Key(Key::Esc) if self.conversation.withdraw_sign_in(&mut self.transcript) => {
+                self.cancel_wake_up(now);
+                self.drain_queue(now);
                 return Vec::new();
             }
             Input::Key(Key::Esc | Key::SendNow) if self.conversation.stopping() => {
@@ -783,13 +802,24 @@ impl Shell<'_> {
             }
             match effect {
                 Effect::Exit if ctrl_c && self.ask_exit(None) => {}
+                // Another account ends the wait of a Turn whose Provider's are used up (ADR 0101).
+                Effect::Login { provider, line }
+                    if self.conversation.paused() && !self.conversation.signing_in() =>
+                {
+                    self.conversation
+                        .login(&provider, line, &mut self.transcript)
+                }
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
                 // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
-                // and `busyWithQueuedPrompt`); with one it takes its turn.
+                // and `busyWithQueuedPrompt`); with one it takes its turn. While the Turn waits
+                // for an account to be usable again neither waits, and the queued prompts go
+                // along, unless something queued before a prompt would be lost (ADR 0101).
                 Effect::Background { line, prompt }
-                    if prompt.is_empty() || (self.queue.is_empty() && self.can_drain()) =>
+                    if prompt.is_empty()
+                        || self.conversation.paused() && self.lost().is_none()
+                        || (self.queue.is_empty() && self.can_drain()) =>
                 {
                     self.background(line, &prompt)
                 }
@@ -1079,7 +1109,7 @@ impl Shell<'_> {
                 _ => None,
             };
             match action {
-                Some(Action::Exit) if dialog != Dismiss::Switch => {}
+                Some(Action::Exit) if !matches!(dialog, Dismiss::Switch | Dismiss::Question) => {}
                 Some(action) => {
                     return self
                         .cancellation
@@ -1602,9 +1632,11 @@ impl Shell<'_> {
     /// Runs `/background`, typed as `line` with `prompt`.
     fn background(&mut self, line: String, prompt: &str) {
         self.begin_submission();
+        let waiting = self.waiting_in_a_pause();
         let notice = self.conversation.background(
             line,
             prompt,
+            &waiting,
             &self.session,
             &self.workspace,
             &mut self.transcript,
@@ -2296,6 +2328,9 @@ impl Shell<'_> {
                 }
             }
         }
+        // The export dialog keeps its keys: a question about another Provider waits for it.
+        let asks = self.export.is_none() && self.conversation.poll_release(now, input_pending);
+        let took = took || asks;
         // What the viewed sub-agent did since the last frame, or that its view closed.
         let took = self.follow_agent_view(viewed.as_deref()) || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {
@@ -2312,6 +2347,7 @@ impl Shell<'_> {
             self.composer.restore_shell(&command);
             self.scroll = 0;
         }
+        self.tick_agents();
         self.tick_skills(now);
         // The /powerup panel waits for its own chords (list-bindings-120x40.json).
         let panel_chord = self.conversation.powerup_open();
@@ -2370,6 +2406,13 @@ impl Shell<'_> {
             self.conversation.recalled_prompts();
             self.conversation.queue_paused = false;
             self.composer.take_back(&prompts);
+        }
+    }
+
+    /// The @ list offers the agents the last prompt took up ([`Conversation::submit`]).
+    fn tick_agents(&mut self) {
+        if let Some(agents) = self.conversation.take_fresh_agents() {
+            self.composer.set_agents(agents);
         }
     }
 
@@ -2773,6 +2816,10 @@ impl Shell<'_> {
         }
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
+        // The keys that a consent panel drops do not come here.
+        if self.conversation.history_frame().is_some() {
+            self.conversation.last_key = Some(console.last_read);
+        }
         // A lone ESC can still cancel the summary, even if a wake or an
         // earlier key in the same read reaches us before the hold expires.
         let defer_summary = self.conversation.rewind_open()
@@ -3468,6 +3515,9 @@ impl Shell<'_> {
         let mut agent_head = None;
         let mut spinner = self.conversation.spinner(now);
         let mut tip = self.conversation.tip();
+        if let Some((row, under)) = self.conversation.pause_rows(width) {
+            (spinner, tip) = (Some(row), under);
+        }
         if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let name = self.conversation.viewed_name().unwrap_or(&child.kind);

@@ -367,6 +367,26 @@ fn clear_loses_no_message_and_no_end_of_a_sub_agent_that_runs() {
     assert!(!actions.running());
 }
 
+/// A run that a sub-agent launched ends with it, and one that its message started goes on without it:
+/// so the stop of that sub-agent ends the wait for an account of the first alone (ADR 0101).
+#[test]
+fn a_stop_is_over_what_the_sub_agent_launched_and_not_what_its_message_started() {
+    let mut memory = Memory::default();
+    let [mut first, mut second, mut third, mut fourth] = [(); 4].map(|()| Memory::default());
+    let mut actions = entered(&mut memory, Entrypoint::Shell);
+    let (Pair { alpha, .. }, mut one, cancel_one) =
+        beta_ended(&mut actions, &mut first, &mut second);
+    send_from(&mut one, &alpha, "beta", "MARKER again.");
+    let (_again, sent) = one.next_agent(|| &mut third).unwrap();
+    launch_named(&mut one, "g", "gamma");
+    let (_inner, launched) = one.next_agent(|| &mut fourth).unwrap();
+    for run in [&sent, &launched] {
+        assert!(run.is_by_background() && !run.interrupt.is_over());
+    }
+    cancel_one.stop();
+    assert!(launched.interrupt.is_over() && !sent.interrupt.is_over());
+}
+
 /// What a sub-agent that TaskStop stopped has not heard of the runs its messages started is the
 /// main conversation's, once, and a message it still sends resumes nobody (not recorded).
 #[test]

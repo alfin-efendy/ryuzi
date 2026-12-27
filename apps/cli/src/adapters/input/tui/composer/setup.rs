@@ -20,6 +20,11 @@ impl Composer {
         }
     }
 
+    /// The @ list offers `agents` from now on.
+    pub fn set_agents(&mut self, agents: Vec<Agent>) {
+        self.agents = agents;
+    }
+
     /// The composer, offering `agents` in the @ list too.
     pub fn with_agents(self, agents: Vec<Agent>) -> Composer {
         Composer { agents, ..self }

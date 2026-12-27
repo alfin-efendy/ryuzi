@@ -632,6 +632,44 @@ fn a_sub_agents_message_carries_its_own_id() {
     assert!(mail.contains(&message), "{mail}");
 }
 
+/// The last reply of a teammate's own agent is judged at the output limit as any sub-agent's:
+/// text alone is its result, told as cut, and a call the limit cut has failed it.
+#[test]
+fn a_teammates_agent_cut_at_the_output_limit_is_told_so() {
+    let within = r#"{"description":"Check","prompt":"Check it.","run_in_background":false}"#;
+    let text = reply(vec![Content::Text("Half a".into())], "max_tokens");
+    let call = Reply {
+        cut_call: true,
+        ..text.clone()
+    };
+    for (cut, told) in [
+        (text, "Half a\n  [This reply was cut at the output limit.]"),
+        (call, "in the middle of a tool call, which did not run."),
+    ] {
+        let (mut main, mut own) = (Memory::default(), Memory::default());
+        let mut actions = lead(&mut main, Vec::new(), true);
+        launch(&mut actions, SPAWN, Vec::new());
+        let team = actions.agents.team.clone();
+        let mut replies = [uses("toolu_c", "Agent", within), cut, says("ALPHA-ONE")].into_iter();
+        let mut last = Vec::new();
+        work(&mut actions, &mut own, |request| {
+            last = request.messages;
+            let next = replies.next().unwrap();
+            if replies.len() == 0 {
+                team.stop("alpha");
+            }
+            Ok(next)
+        });
+        let Some(Message::UserBlocks(blocks)) = last.last() else {
+            panic!("{last:?}")
+        };
+        let Content::ToolResult(handed) = &blocks[0] else {
+            panic!("{blocks:?}")
+        };
+        assert!(handed.content.contains(told), "{}", handed.content);
+    }
+}
+
 /// The lead's SendMessage with `input`: its answer.
 fn lead_sends(actions: &mut Actions<&mut Memory>, input: &str) -> String {
     let send = call("toolu_m", "SendMessage", input);

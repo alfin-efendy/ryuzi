@@ -1,6 +1,7 @@
 //! What a Client shows of a run it launched (F12 R66; ticket 53), read without the Session's
 //! Actions, which a Turn may hold.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -132,6 +133,7 @@ impl Watch {
             },
             id: self.task.clone(),
             about: about.clone(),
+            worktree: None,
         }
     }
 
@@ -184,6 +186,7 @@ impl Watch {
             took: self.took(),
             total: counts.agents,
             tokens: counts.tokens,
+            folder: self.agents.as_ref().and_then(Agents::folder),
             phases,
             agents,
         }
@@ -294,6 +297,11 @@ impl Watch {
         Some(Resume { call, prompt })
     }
 
+    /// Whether the Workflow call `call` launched the run.
+    pub fn launched_by(&self, call: &str) -> bool {
+        self.call == call
+    }
+
     /// Whether the agent `id` is one of the run's.
     pub fn owns(&self, id: &str) -> bool {
         self.agents.as_ref().is_some_and(|agents| agents.ran(id))
@@ -331,6 +339,9 @@ pub struct Seen {
     /// How many agent() calls it made, and their tokens.
     pub total: usize,
     pub tokens: u64,
+    /// The folder of its agents' metadata and conversations, when its records are kept
+    /// ([`super::records::conversation`]).
+    pub folder: Option<PathBuf>,
     /// Its phases, in the order of their numbers: those its meta names are the first.
     pub phases: Vec<SeenPhase>,
     /// Its agents, in the order of their calls.
@@ -353,6 +364,8 @@ pub struct SeenAgent {
     pub standing: Standing,
     /// The Model its requests name, once it has one.
     pub model: Option<String>,
+    /// The effort level its requests carry, once it started and when that is known.
+    pub effort: Option<String>,
     /// It works in a worktree of its own.
     pub isolated: bool,
     /// Its tokens, while it runs once a reply told some, and how long it has run, or ran. A call
@@ -361,6 +374,16 @@ pub struct SeenAgent {
     pub time: Option<Duration>,
     /// How long ago a running agent started or last completed a block of a reply.
     pub idle: Duration,
+    /// Its ID, once it started, or that of the earlier run's agent whose saved result it was given.
+    pub id: Option<String>,
+    /// The agent type its call named.
+    pub kind: Option<String>,
+    /// The [`super::records::preview`] of its task and of its result, and why it failed.
+    pub task: Option<String>,
+    pub result: Option<String>,
+    pub error: Option<String>,
+    /// Its call was given the result an earlier run saved: no agent ran for it.
+    pub cached: bool,
 }
 
 /// Where an agent of a [`Seen`] run stands.

@@ -11,6 +11,10 @@
 //! with CRLF read as LF; a file whose literal `meta` statement is not valid holds no workflow.
 //! The script after `meta` is validated only when a definition would replace another, and when it
 //! runs.
+//!
+//! The files of a plugin's `workflows` folder are read by the same rules. Which plugins count is
+//! not decided here: the launch loads those the settings and the trust rules let it
+//! ([`super::plugins::load`]).
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -72,6 +76,26 @@ pub fn discover(cwd: &Path, print: bool) -> Discovered {
     }
 }
 
+/// The definitions of the workflows of `plugins`, each given by its name and its folder.
+pub fn of_plugins(plugins: &[(String, PathBuf)]) -> Vec<Definition> {
+    let of = |(name, root): &(String, PathBuf)| -> Vec<Definition> {
+        let own = read_plugin(root).into_iter();
+        own.map(|definition| definition.of_plugin(name)).collect()
+    };
+    plugins.iter().flat_map(of).collect()
+}
+
+/// The definitions of the plugin in `root`, each under the name its `meta` gives it.
+fn read_plugin(root: &Path) -> Vec<Definition> {
+    read_folder(&root.join("workflows"), Source::Plugin)
+}
+
+/// The commands of the workflows of the plugin in `root`, each under the name its `meta` gives
+/// it: [`crate::domain::plugin::command`] makes them the plugin's.
+pub(super) fn plugin_commands(root: &Path) -> Vec<Command> {
+    commands_of(Vec::new(), read_plugin(root), Found::default())
+}
+
 /// Whether workflows are on in `cwd` (F12 R67): the settings files' `disableWorkflows` and
 /// `enableWorkflows`, and the variables `RYUZI_DISABLE_WORKFLOWS` and `RYUZI_WORKFLOWS`.
 pub fn enabled(cwd: &Path) -> bool {
@@ -86,17 +110,22 @@ pub fn commands(cwd: &Path, print: bool) -> Vec<Command> {
     if !enabled(cwd) {
         return Vec::new();
     }
-    commands_of(discover(cwd, print).found)
+    commands_of(
+        bundled::definitions(),
+        Vec::new(),
+        discover(cwd, print).found,
+    )
 }
 
-/// The commands of the bundled definitions and the custom ones `found`, one for the definition
-/// each name runs (chunk-g2z69syr.js `v`). The Model may load each through the Skill tool but
-/// the bundled ones, which it may only call by name (chunk-5zsab5k8.js `disableModelInvocation`).
-fn commands_of(found: Found) -> Vec<Command> {
+/// The commands of the definitions `builtins` and `plugins` and the custom ones `found`, one for
+/// the definition each name runs (chunk-g2z69syr.js `v`). The Model may load each through the
+/// Skill tool but the bundled ones, which it may only call by name (chunk-5zsab5k8.js
+/// `disableModelInvocation`).
+fn commands_of(builtins: Vec<Definition>, plugins: Vec<Definition>, found: Found) -> Vec<Command> {
     let runtime = QuickJs::default();
     let valid =
         |script: &str| validation::validate(script, validation::Origin::Stored, &runtime).is_ok();
-    let catalog = lookup::Catalog::new(bundled::definitions(), Vec::new(), found, valid);
+    let catalog = lookup::Catalog::new(builtins, plugins, found, valid);
     (catalog.definitions())
         .filter_map(|definition| command(definition, definition.source != Source::BuiltIn))
         .collect()
@@ -353,7 +382,7 @@ mod tests {
             projects: vec![read_folder(&flows("p"), Source::Project)],
         };
 
-        let commands = commands_of(found);
+        let commands = commands_of(bundled::definitions(), Vec::new(), found);
 
         let listed: Vec<(&str, &str, Origin)> = (commands.iter())
             .map(|c| (c.name.as_str(), c.description.as_str(), c.origin))
@@ -382,6 +411,44 @@ mod tests {
         );
     }
 
+    /// F12 R66, R80 (ADR 0097): the workflows of a plugin are found under its name, each by the
+    /// name its `meta` gives it and by the rules of the custom files; the later of two of one name
+    /// has the command, as it is the one the name runs.
+    #[test]
+    fn a_plugins_workflows_are_found_under_its_name() {
+        let scratch = Scratch::new("plugin");
+        let script = |name: &str, value: &str| {
+            format!(
+                "export const meta = {{ name: '{name}', description: '{value}' }};\nreturn 1;\n"
+            )
+        };
+        scratch.write("one/workflows/a.js", &script("build", "First"));
+        scratch.write("one/workflows/b.js", &script("build", "Second"));
+        scratch.write("one/workflows/sub/c.js", &script("nested", "Nested"));
+        scratch.write("two/workflows/a.js", &script("build", "Other"));
+        let plugins = ["one", "two", "none"].map(|name| (name.to_owned(), scratch.0.join(name)));
+
+        let found = of_plugins(&plugins);
+
+        let named: Vec<(&str, &str)> = (found.iter())
+            .map(|d| (d.name.as_str(), d.description.as_str()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("one:build", "First"),
+                ("one:build", "Second"),
+                ("two:build", "Other")
+            ]
+        );
+        assert!(found.iter().all(|d| d.source == Source::Plugin));
+        let commands = plugin_commands(&plugins[0].1);
+        let named: Vec<(&str, &str)> = (commands.iter())
+            .map(|c| (c.name.as_str(), c.description.as_str()))
+            .collect();
+        assert_eq!(named, [("build", "Second")]);
+    }
+
     /// An empty `whenToUse` or `detail` says nothing, as if it were not there (chunk-g2z69syr.js
     /// `m`).
     #[test]
@@ -406,7 +473,7 @@ mod tests {
     /// description and phases those a person reads in the menu and the review.
     #[test]
     fn the_bundled_workflow_is_a_command_the_model_cannot_load() {
-        let commands = commands_of(Found::default());
+        let commands = commands_of(bundled::definitions(), Vec::new(), Found::default());
 
         let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["deep-research"]);

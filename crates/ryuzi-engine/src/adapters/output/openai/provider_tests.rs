@@ -218,6 +218,26 @@ fn follows_up_an_empty_reply_once_and_combines_usage() {
         .contains(follow_up));
 }
 
+/// What the request goes out on ended as its empty reply came: nothing follows it up.
+#[test]
+fn an_empty_reply_is_not_followed_up_on_what_has_ended() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (adapter, server) = mock(vec![("200 OK", "", EMPTY), ("200 OK", "", RESPONSE)]);
+    let ended = std::sync::Arc::new(AtomicBool::new(false));
+    let asks = ended.clone();
+    let interrupt = Interrupt::default().while_open(move || match asks.load(Ordering::SeqCst) {
+        false => Ok(()),
+        true => Err(failed("ENDED".into())),
+    });
+    let key = Credential::api_key(KEY);
+    let ends = &mut |event| {
+        ended.fetch_or(matches!(event, Event::FollowUp(_)), Ordering::SeqCst);
+    };
+    let result = adapter.stream(&request(), &key, &mut |_| {}, ends, &interrupt);
+    assert_eq!(result.err(), Some(failed("ENDED".into())));
+    assert_eq!(server.join().unwrap().len(), 1);
+}
+
 /// The interrupt of a short helper request sent at most twice, for low effort and 2,108 tokens.
 fn bounded() -> Interrupt {
     use crate::application::retry::{Bounds, RequestTurn};
@@ -253,6 +273,92 @@ fn a_bounded_request_keeps_to_its_bounds() {
     assert!(requests[0].get("max_completion_tokens").is_none());
     assert_eq!(requests[1]["reasoning_effort"], "low");
     assert_eq!(requests[1]["max_completion_tokens"], 2108);
+}
+
+/// The interrupt of a sub-agent's requests, which ask for `effort`.
+fn asking(effort: Option<&str>) -> Interrupt {
+    use crate::application::retry::RequestTurn;
+    let turn = RequestTurn::child("s", "agent:a1").asking(effort.map(str::to_owned));
+    Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)))
+}
+
+/// A sub-agent's own level goes out in the place of the Model's level in force (F12 R12, R66): a
+/// level the Model lacks leaves the one in force, and one that asks for none sends none.
+#[test]
+fn a_sub_agents_request_carries_the_level_it_asks_for() {
+    let cases = [
+        (None, "high"),
+        (Some("low"), "low"),
+        (Some("max"), "high"),
+        (Some(crate::application::chat::NO_EFFORT), "none"),
+    ];
+    let (adapter, server) = mock(vec![("200 OK", "", RESPONSE); cases.len()]);
+    let mut levels = super::super::catalog::Levels::default();
+    levels.choices = vec!["low".into(), "high".into()];
+    let listed = [("requested".to_owned(), levels)].into();
+    adapter.effort.refresh("openai", listed);
+    adapter
+        .effort
+        .select("openai", "requested", "high")
+        .unwrap();
+    let key = Credential::api_key(KEY);
+    for (asked, _) in cases {
+        let interrupt = asking(asked);
+        adapter
+            .stream(&request(), &key, &mut |_| {}, &mut |_| {}, &interrupt)
+            .unwrap();
+    }
+    let sent = server.join().unwrap();
+    assert_eq!(sent.len(), cases.len());
+    for ((asked, level), body) in cases.into_iter().zip(sent) {
+        assert_eq!(body["reasoning_effort"], level, "{asked:?}");
+        // The body's word where it asks for none.
+        let told = adapter.effort_sent("requested", &key, asked);
+        assert_eq!(told.as_deref().unwrap_or("none"), level, "{asked:?}");
+    }
+}
+
+/// Before a launch reads the listing of a ChatGPT account, the last one saved tells which levels
+/// its Models take, so a sub-agent's own level is not lost to the one in force; the listing this
+/// launch read goes before it. What is told is what the body names.
+#[test]
+fn a_codex_sub_agent_asks_for_a_level_of_the_saved_listing_until_one_is_read() {
+    use super::super::catalog::{cache::Listing, Effort, Levels};
+    use crate::application::chat::NO_EFFORT;
+    let account = "effort-saved-listing";
+    let key = Credential::oauth(
+        json!({"plan_provider":"openai","access_token":"synthetic"}),
+        Some(account.into()),
+    )
+    .unwrap();
+    let levels = |choices: &[&str]| {
+        let mut levels = Levels::default();
+        levels.choices = choices.iter().map(|level| (*level).to_owned()).collect();
+        [("shared".to_owned(), levels)].into()
+    };
+    let options = vec!["openai::shared".to_owned()];
+    let listing = Listing {
+        options: options.clone(),
+        effort: levels(&["low", "medium", "high"]),
+        codex_account: Some(account.into()),
+        ..Listing::default()
+    };
+    let cache = super::super::credentials::Protected::open().catalog_cache();
+    cache.unwrap().save("openai", &listing, &Default::default());
+
+    let mut adapter = OpenAi::new(|_| None);
+    adapter.effort = Effort::from_settings(&json!({"modelSettings":{
+        "openai::shared":{"effortLevel":"medium"}
+    }}));
+    let told = |asked| adapter.effort_sent("shared", &key, asked);
+    assert_eq!(told(None).as_deref(), Some("medium"));
+    assert_eq!(told(Some("high")).as_deref(), Some("high"));
+    assert_eq!(told(Some("max")).as_deref(), Some("medium"));
+    // A Codex body names a level in every case: its own first one where none is asked for.
+    assert_eq!(told(Some(NO_EFFORT)).as_deref(), Some("low"));
+    (adapter.effort).refresh_codex(account.into(), options, levels(&["low", "medium"]));
+    assert_eq!(told(Some("high")).as_deref(), Some("medium"));
+    assert_eq!(told(Some("low")).as_deref(), Some("low"));
 }
 
 /// The probe of an unknown Model counts among the sends a short helper request may have.

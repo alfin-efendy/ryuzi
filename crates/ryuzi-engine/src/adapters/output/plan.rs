@@ -19,7 +19,7 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 mod usage;
@@ -40,10 +40,7 @@ fn now() -> u64 {
     {
         return now;
     }
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    super::process::unix_now()
 }
 
 fn digest(fields: Value) -> String {
@@ -136,20 +133,20 @@ fn observe_at(
             let offered = row.get("at").cloned().unwrap_or_default();
             row.entry("choices_at").or_insert(offered);
         }
+        row.remove(BEYOND);
         row.insert("at".into(), json!(at));
         row.insert("codex".into(), Value::Bool(codex));
         for (k, window) in [("session", session), ("weekly", weekly)] {
-            // A successful Claude reply with a full window used extra usage.
-            // Keep its reset separately so the Combo still sees an available
-            // account. A missing window says nothing about that limit.
-            if provider == "anthropic" {
-                if let Some(level) = &window {
-                    let field = format!("{k}_overage_until");
-                    if answered && full(level) {
-                        row.insert(field, level["reset"].clone());
-                    } else {
-                        row.remove(&field);
-                    }
+            // A successful reply with a full window used extra usage, or left
+            // none of the plan. Keep its reset separately so the Combo still
+            // sees an available account. A missing window says nothing about
+            // that limit.
+            if let Some(level) = &window {
+                let field = format!("{k}_overage_until");
+                if answered && full(level) {
+                    row.insert(field, level["reset"].clone());
+                } else {
+                    row.remove(&field);
                 }
             }
             // Once the account answered, a window that claims the limit, carried or saved, is
@@ -174,22 +171,64 @@ fn observe_at(
     });
 }
 
+/// Until when the last reply said that the account goes on beyond its plan.
+const BEYOND: &str = "beyond_plan_until";
+
+/// Keeps a reply's own word that the account goes on beyond its plan until `until`, on extra usage.
+pub(super) fn observe_beyond(provider: &str, key: &Credential, until: u64) {
+    if let (Some(root), Some(file)) = (profile::data_dir(), scope(provider, key)) {
+        observe_beyond_at(&root.join(file), until);
+    }
+}
+
+fn observe_beyond_at(path: &Path, until: u64) {
+    let _ = profile::update_object(path, |row| {
+        if row.get("redeeming") != Some(&Value::Bool(true)) {
+            row.insert(BEYOND.into(), json!(until));
+        }
+    });
+}
+
 /// Missing observations and expired resets do not establish overage.
 pub(super) fn claude_overage(key: &Credential) -> bool {
-    let Some(file) = scope("anthropic", key) else {
-        return false;
-    };
-    let Some(row) = profile::data_dir().and_then(|root| usage::load(&root.join(file))) else {
-        return false;
-    };
-    row["stale"] != true
-        && ["session_overage_until", "weekly_overage_until"]
-            .iter()
-            .any(|field| row[*field].as_u64().is_some_and(|reset| reset > now()))
+    extra_usage("anthropic", key).is_some()
+}
+
+/// The window of the plan that is used up while the account goes on answering: the claim it goes by,
+/// where that is known, and when it resets. Claude's and ChatGPT's replies tell it. And whether the
+/// account is known to go on on extra usage that is billed, by a reply's own word or that of the
+/// usage page: a full window alone may be the last of the plan.
+pub(super) fn extra_usage(provider: &str, key: &Credential) -> Option<(&'static str, u64, bool)> {
+    extra_usage_at(&profile::data_dir()?.join(scope(provider, key)?), provider)
+}
+
+fn extra_usage_at(path: &Path, provider: &str) -> Option<(&'static str, u64, bool)> {
+    let row = usage::load(path).filter(|row| row["stale"] != true)?;
+    let ahead = |field: &str| row[field].as_u64().filter(|reset| *reset > now());
+    let beyond = ahead(BEYOND);
+    let windows = [
+        ("session_overage_until", "five_hour"),
+        ("weekly_overage_until", "seven_day"),
+    ];
+    let full = windows.iter().filter_map(|(field, claim)| {
+        let reset = ahead(field)?;
+        // ChatGPT's windows have the length of its plan.
+        let claim = if provider == "anthropic" { claim } else { &"" };
+        Some((*claim, reset))
+    });
+    let full = full.max_by_key(|(_, reset)| *reset);
+    let (claim, reset) = full.or(beyond.map(|reset| ("", reset)))?;
+    let on = row["extra_usage"] == true || row["credits"]["has_credits"] == true;
+    Some((claim, reset, on || beyond.is_some()))
 }
 
 pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
     read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
+}
+
+/// When the levels last read for the account were read, in seconds since the Unix epoch.
+pub(super) fn read_at(provider: &str, key: &Credential) -> Option<u64> {
+    usage::load(&profile::data_dir()?.join(scope(provider, key)?))?["at"].as_u64()
 }
 
 pub fn cached(account: AccountUsage, key: &Credential) -> Option<AccountUsage> {

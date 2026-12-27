@@ -146,6 +146,7 @@ impl Conversation {
         if let Some(images) = &images {
             self.chat.note_prompt_context(images.clone());
         }
+        self.take_up_agent_files();
         let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
         if let Some(notice) = &self.job_reports.passed {
             request = behind(notice.clone(), request);
@@ -189,6 +190,7 @@ impl Conversation {
                 self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
+                self.chat.elsewhere().prompted();
                 self.resolve_agent_models(&outgoing);
                 let mode = self.mode();
                 let mut running = start(
@@ -310,7 +312,12 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        for stopped in self.agents.untold.drain(..) {
+        // Whether one left its worktree is known once its run has ended.
+        let untold = std::mem::take(&mut self.agents.untold);
+        let ends = |task: &tools::Background| self.agents.winds_down(task, now);
+        let (ends, ended): (Vec<_>, Vec<_>) = untold.into_iter().partition(ends);
+        self.agents.untold = ends;
+        for stopped in ended {
             actions.tell_stop(stopped);
         }
         let batch = actions.notification_batch();
@@ -563,6 +570,7 @@ impl Conversation {
             index: self.prompts,
         });
         self.prompts += 1;
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,

@@ -300,11 +300,24 @@ impl Provider for OpenCodeGo {
         })
     }
 
+    fn effort_sent(&self, model: &str, _: &Credential, asked: Option<&str>) -> Option<String> {
+        self.effort.level_asked(Self::ID, model, asked).ok()?
+    }
+
     fn model_limits(&self, model: &str, _: &Credential) -> crate::domain::turn::ModelLimits {
         self.effort
             .go_model(model)
             .map(|m| m.limits)
             .unwrap_or_default()
+    }
+
+    fn takes_over(&self, key: &Credential, stop: &Interrupt) -> Result<(), TurnError> {
+        if !self.effort.go_lists(key) {
+            let models = (self.effort.discover_go_for(key, stop))
+                .map_err(|why| device::unusable(key, &why, TurnError::Invalid(why.clone())))?;
+            self.effort.refresh_go_for(key, models);
+        }
+        Ok(())
     }
 
     fn stream(
@@ -316,9 +329,9 @@ impl Provider for OpenCodeGo {
         stop: &Interrupt,
     ) -> Result<Reply, TurnError> {
         if device::reconnect(key) {
-            return Err(TurnError::Invalid(
-                device::RenewalError::Reconnect.message().into(),
-            ));
+            let why = device::RenewalError::Reconnect.message();
+            let error = TurnError::Invalid(why.into());
+            return Err(device::unusable(key, why, error));
         }
         let fresh;
         let key = if key.is_plan() {
@@ -328,10 +341,14 @@ impl Provider for OpenCodeGo {
                         device::RenewalError::Interrupted => TurnError::Interrupted,
                         // A failed renewal of a saved grant belongs to this Turn.
                         // The shell drops prompts only for invalid local settings.
-                        other if key.account_label.is_some() => {
-                            TurnError::Failed(other.message().into())
+                        other => {
+                            let why = other.message();
+                            let error = match key.account_label {
+                                Some(_) => TurnError::Failed(why.into()),
+                                None => TurnError::Invalid(why.into()),
+                            };
+                            device::unusable(key, why, error)
                         }
-                        other => TurnError::Invalid(other.message().into()),
                     },
                 )?;
             &fresh
@@ -361,6 +378,10 @@ impl Provider for OpenCode {
             models: Some(vec![]),
             default: None,
         })
+    }
+    // Only the Anthropic route names a level, and it knows those of Claude Models alone.
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        Anthropic::new(|_| None).effort_sent(model, key, asked)
     }
     fn stream(
         &self,
@@ -641,6 +662,8 @@ mod tests {
                 finished: now,
             },
             requests: 1,
+            after: None,
+            cut_call: false,
             content: vec![
                 Content::ToolUse(call("ReadFile")),
                 Content::ToolUse(call("Bash")),

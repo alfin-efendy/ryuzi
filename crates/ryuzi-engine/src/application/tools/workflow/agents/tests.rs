@@ -338,10 +338,13 @@ fn a_call_starts_one_attempt_with_its_framed_prompt_and_answers_with_the_final_m
 
 #[test]
 fn the_task_is_framed_with_every_line_indented_by_two_spaces() {
-    let framed = framed("first line\nsecond\n\nfourth");
+    let prompt = "first line\nsecond\n\nfourth";
+    let framed = framed(prompt);
     let (frame, task) = framed.rsplit_once(":\n").unwrap();
     assert!(!frame.is_empty());
     assert_eq!(task, "  first line\n  second\n  \n  fourth");
+    assert_eq!(unframed(&framed), prompt);
+    assert_eq!(unframed("  no frame"), "  no frame");
 }
 
 #[test]
@@ -572,7 +575,7 @@ fn a_script_run_by_name_with_agents_launches_a_named_child() {
             definition("child", "return await agent('Answer with the word ECHO.');"),
         ]],
     };
-    let catalog = super::super::catalog(found, runner.as_ref());
+    let catalog = super::super::catalog(found, Vec::new(), runner.as_ref());
     let tool = super::super::super::tests::call("toolu_wf45", "Workflow", r#"{"name":"flow"}"#);
     let mut runs = super::super::Runs::default();
     let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
@@ -626,7 +629,7 @@ fn a_named_childs_agents_choose_their_model_as_the_runs_own_do() {
             ),
         ]],
     };
-    let catalog = super::super::catalog(found, runner.as_ref());
+    let catalog = super::super::catalog(found, Vec::new(), runner.as_ref());
     let tool = super::super::super::tests::call("toolu_wf48", "Workflow", r#"{"name":"flow"}"#);
     let mut runs = super::super::Runs::default();
     let output = |task: &str| Ok(std::path::PathBuf::from(format!(r"D:\t\{task}.output")));
@@ -848,7 +851,7 @@ fn choosing_start(ends: Vec<End>) -> (Start, Chosen) {
     let kept = chosen.clone();
     let ends = Mutex::new(ends.into_iter());
     let start: Start = Arc::new(move |attempt: Attempt| {
-        lock(&kept).push((attempt.model, attempt.effort));
+        lock(&kept).push((attempt.model.map(|model| model.id), attempt.effort));
         let end = lock(&ends)
             .next()
             .unwrap_or_else(|| End::Completed("ok".into()));
@@ -860,8 +863,8 @@ fn choosing_start(ends: Vec<End>) -> (Start, Chosen) {
 /// A resolver that knows `sonnet` and `probe` and refuses every other name.
 fn resolver() -> Models {
     Arc::new(|name| match name {
-        "sonnet" => Ok("id-of-sonnet".into()),
-        "probe" => Ok("probe".into()),
+        "sonnet" => Ok("id-of-sonnet".to_owned().into()),
+        "probe" => Ok("probe".to_owned().into()),
         other => Err(format!("No provider offers the model {other}")),
     })
 }

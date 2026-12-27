@@ -14,6 +14,9 @@ A choice offered by a **Provider** for handling conversation requests.
 **Combo**:
 A named, ordered list of targets, each a **Provider**, an account and a **Model**. The user chooses a strategy that determines the order in which Ryuzi tries them for each **Turn**.
 
+**Account switch**:
+The user's standing choice, for one **Provider**, that a limit reached on one saved account lets the **Session** go on with the next one there. It is distinct from a **Combo**, which orders targets for each **Turn** and may name several **Providers**.
+
 **Default Model**:
 The **Model** designated as the initial choice for a **Provider**. It is distinct from the **Active Model** of a **Session**.
 

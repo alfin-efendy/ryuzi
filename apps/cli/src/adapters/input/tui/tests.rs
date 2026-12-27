@@ -51,6 +51,7 @@ use crate::domain::turn::{self, Answer, Connection, Limit, TurnError};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 use crate::domain::worktree as worktree_rules;
 
+mod account_switch;
 mod argument_rows;
 mod attached_files;
 #[cfg(windows)]

@@ -1,6 +1,7 @@
 //! The list and detail in fixtures/background. Shell commands, agents and the MCP calls moved
 //! to the background share a list.
 
+use super::subagent_line::{self, AgentTask};
 use super::{conversation::duration, keys::Key, view, wrap};
 use crate::application::tools::mcp_task::McpRow;
 use crate::application::tools::{Background, RunningShell};
@@ -19,6 +20,8 @@ pub(super) const OUTPUT_ROWS: usize = 10;
 pub(super) fn model_name(model: &str) -> String {
     match model {
         "claude-opus-5-5" => "Opus 5.5".into(),
+        "claude-opus-5-6" => "Opus 5.6".into(),
+        "claude-sonnet-5-6" => "Sonnet 5.6".into(),
         other => plain(other),
     }
 }
@@ -50,7 +53,10 @@ pub(super) struct Panel {
     agents: Vec<Background>,
     /// The moved MCP calls, newest first, listed after the commands and the agents.
     calls: Vec<McpRow>,
-    model: String,
+    /// The Model and the effort each agent runs on, by Task id.
+    runs_on: Vec<(String, String)>,
+    /// The Task ids of the agents that were stopped.
+    stopped: Vec<String>,
     /// The row the pointer is on: the number of rows for the one of earlier work, which the
     /// pointer reaches only past a moved call.
     selected: usize,
@@ -66,25 +72,36 @@ impl Panel {
             shells,
             agents: Vec::new(),
             calls: Vec::new(),
-            model: String::new(),
+            runs_on: Vec::new(),
+            stopped: Vec::new(),
             selected: 0,
             runtime: None,
             lines: Vec::new(),
         }
     }
 
-    pub fn with_agents(mut self, agents: Vec<Background>, model: &str) -> Self {
-        self.model = model_name(model);
+    /// Lists `agents` too, each with what `known` tells that it runs on.
+    pub fn with_agents(mut self, agents: Vec<Background>, known: &[AgentTask]) -> Self {
+        let runs_on = known.iter().map(|task| (task.id.clone(), task.runs_on()));
+        // An observer is on no list of the shell's.
+        let watching = agents.iter().filter_map(|agent| {
+            let ran = agent.launched.as_ref()?.turn.ran()?;
+            let runs_on = subagent_line::runs_on(&ran.model.id, ran.effort.as_deref());
+            Some((agent.task.id.clone(), runs_on))
+        });
+        self.runs_on = runs_on.chain(watching).collect();
+        let stopped = known.iter().filter(|task| task.status == "killed");
+        self.stopped = stopped.map(|task| task.id.clone()).collect();
         self.shells.extend(agents.iter().map(|a| a.shell.clone()));
         self.agents = agents;
-        self.detail = self.shells.len() == 1 && !self.completed(0);
+        self.detail = self.shells.len() == 1 && !self.ended(0);
         self
     }
 
     /// Lists `calls` too; one task alone opens its detail.
     pub fn with_calls(mut self, calls: Vec<McpRow>) -> Self {
         self.calls = calls;
-        self.detail = self.len() == 1 && !self.completed(0);
+        self.detail = self.len() == 1 && !self.ended(0);
         self
     }
 
@@ -125,8 +142,23 @@ impl Panel {
             .as_ref()
     }
 
+    /// The Model and the effort the agent at `index` runs on.
+    fn runs_on(&self, index: usize) -> &str {
+        let id = &self.shells[index].id;
+        let known = self.runs_on.iter().find(|(task, _)| task == id);
+        known.map_or("", |(_, runs_on)| runs_on)
+    }
+
     fn completed(&self, index: usize) -> bool {
         self.agent(index).is_some_and(|a| a.end.is_some())
+    }
+
+    fn stopped(&self, index: usize) -> bool {
+        (self.shells.get(index)).is_some_and(|shell| self.stopped.contains(&shell.id))
+    }
+
+    fn ended(&self, index: usize) -> bool {
+        self.completed(index) || self.stopped(index)
     }
 
     pub fn key(&mut self, key: Key) -> Action {
@@ -149,14 +181,14 @@ impl Panel {
                 }
                 self.back_to_list();
             }
-            Key::Char('x') if self.detail && !self.completed(self.selected) => {
+            Key::Char('x') if self.detail && !self.ended(self.selected) => {
                 return self.stop_selected();
             }
             // observer-review-120x40.json, foreground.
             Key::Char('f')
                 if self.detail
                     && self.agent(self.selected).is_some()
-                    && !self.completed(self.selected) =>
+                    && !self.ended(self.selected) =>
             {
                 return Action::View(self.shells[self.selected].id.clone());
             }
@@ -164,7 +196,7 @@ impl Panel {
             Key::Char('x')
                 if !self.calls.is_empty()
                     && self.selected < self.len()
-                    && !self.completed(self.selected) =>
+                    && !self.ended(self.selected) =>
             {
                 return self.stop_selected();
             }
@@ -245,20 +277,18 @@ impl Panel {
             for (index, shell) in self.shells.iter().enumerate() {
                 let mark = if index == self.selected { "❯" } else { " " };
                 if self.agent(index).is_some() {
-                    let done = self.completed(index);
-                    if index == 0 || self.completed(index - 1) != done {
-                        rows.push(if done { "    Completed" } else { "    Running" }.into());
-                    }
-                    let (icon, status) = if done {
-                        ("✔", "done")
-                    } else {
-                        ("◯", "running")
+                    let standing = |index| match () {
+                        _ if self.completed(index) => ("    Completed", "✔", "done"),
+                        _ if self.stopped(index) => ("    Stopped", "✘", "stopped"),
+                        _ => ("    Running", "◯", "running"),
                     };
+                    let (heading, icon, status) = standing(index);
+                    if index == 0 || standing(index - 1).0 != heading {
+                        rows.push(heading.into());
+                    }
                     let label = plain(&shell.description);
-                    rows.push(format!(
-                        "  {mark} {icon} {label}   {status} · {}",
-                        self.model
-                    ));
+                    let runs_on = self.runs_on(index);
+                    rows.push(format!("  {mark} {icon} {label}   {status} · {runs_on}"));
                     continue;
                 }
                 if index == 0 && !self.calls.is_empty() {
@@ -314,7 +344,20 @@ impl Panel {
         if let Some(agent) = self.agent(self.selected) {
             let kind = plain(&agent.kind);
             let elapsed = duration(self.runtime.unwrap_or_default());
-            rows.push(format!("  {kind} · {elapsed} · {}", self.model));
+            let runs_on = self.runs_on(self.selected);
+            let ended = self.ended(self.selected);
+            rows.push(match self.stopped(self.selected) {
+                true => format!("  {kind} · stopped · {runs_on}"),
+                false => format!("  {kind} · {elapsed} · {runs_on}"),
+            });
+            if let Some(folder) = agent.choices.worktree.folder() {
+                let where_it_is = match ended {
+                    true => format!("Left its worktree: {}", folder.display()),
+                    false => format!("Works in a worktree: {}", folder.display()),
+                };
+                let parts = wrap::hard(&plain(&where_it_is), width.saturating_sub(2));
+                rows.extend(parts.into_iter().map(|part| format!("  {part}")));
+            }
             rows.push(String::new());
             rows.push("  Prompt".into());
             for line in agent.prompt.lines() {
@@ -323,7 +366,14 @@ impl Panel {
                 }
             }
             rows.push(String::new());
-            rows.push("  ← to go back · x to stop · f to foreground · Enter/Space to close · Esc to close".into());
+            let stop = if self.stopped(self.selected) {
+                ""
+            } else {
+                "x to stop · f to foreground · "
+            };
+            rows.push(format!(
+                "  ← to go back · {stop}Enter/Space to close · Esc to close"
+            ));
             return rows;
         }
         rows.push("  shell".into());

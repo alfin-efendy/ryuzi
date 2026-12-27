@@ -99,10 +99,8 @@ impl OpenAi {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let reply = self.attempts(exchange, delta, event, interrupt)?;
-        if reply
-            .content
-            .iter()
-            .any(|block| matches!(block, Content::ToolUse(_)))
+        if !reply.cut_call
+            && (reply.content.iter()).any(|block| matches!(block, Content::ToolUse(_)))
         {
             return Ok(reply);
         }
@@ -112,7 +110,7 @@ impl OpenAi {
         event(Event::FollowUp(follow_up));
         exchange.follow_up = Some(follow_up);
         let next = self.attempts(exchange, delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     /// Retries the same request with ADR 0009's shared policy.
@@ -150,6 +148,7 @@ impl OpenAi {
                     && answer.status == 404
                     && answer.kind.as_deref() == Some(MODEL_NOT_FOUND) =>
             {
+                interrupt.goes()?;
                 let (delta, event) = sinks.into_inner();
                 delta(Delta::Resent);
                 self.exchange(exchange, Streaming::Off, delta, event, interrupt)
@@ -237,6 +236,7 @@ impl OpenAi {
                     return Err(error);
                 }
                 let mut stream = Stream::new(sent, &request.model, &request.tools, request_id);
+                stream.child = interrupt.of_child();
                 match streaming {
                     Streaming::On => {
                         read_events(response.body(), |data| stream.apply(data, delta, event))?;
@@ -340,6 +340,17 @@ impl Provider for OpenAi {
         self.effort.codex_limits(model, key)
     }
 
+    fn effort_sent(&self, model: &str, key: &Credential, asked: Option<&str>) -> Option<String> {
+        let level = self.effort.openai_level(model, key, asked).ok()?;
+        match key.is_plan() {
+            true => {
+                let lite = identity::is_responses_lite_model(model);
+                Some(responses::codex_effort(model, lite, level.as_deref()).to_owned())
+            }
+            false => level,
+        }
+    }
+
     fn stream(
         &self,
         request: &Request,
@@ -348,11 +359,9 @@ impl Provider for OpenAi {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        // Only a bounded helper request asks for a level of its own here.
-        let asked = interrupt.bounds().map(|bounds| bounds.effort);
         let effort = self
             .effort
-            .openai_level(&request.model, credential, asked)
+            .openai_level(&request.model, credential, interrupt.effort())
             .map_err(TurnError::Invalid)?;
         let store = super::credentials::Protected::open();
         if credential.is_plan() {
@@ -422,7 +431,8 @@ fn recover_codex(
     if interrupt.is_set() {
         return Err(TurnError::Interrupted);
     }
-    let mut fresh = result.map_err(|error| super::credentials::grant_failure(key.combo, error))?;
+    let mut fresh =
+        result.map_err(|error| super::credentials::sign_in_failure(key.combo, error))?;
     super::enrollment::validate(
         OpenAi::PROVIDER,
         fresh.authorization.as_deref().ok_or_else(|| {
@@ -642,6 +652,7 @@ pub(super) fn go_chat_reply(
     let request = stream.request;
     let mut state = Stream::new(stream.sent, &request.model, &request.tools, None);
     state.reasoning_field = reasoning_field;
+    state.child = stream.interrupt.of_child();
     stream.read(|data| state.apply(data, delta, event))?;
     state.finish(&request.model)
 }
@@ -678,6 +689,9 @@ struct Stream<'a> {
     block: Option<TextBlock>,
     content: Vec<Content>,
     calls: BTreeMap<u64, PendingCall>,
+    /// Whether a sub-agent asked for the reply: it goes on from a call the output limit cut.
+    child: bool,
+    cut_call: bool,
     tools: &'a [ToolSpec],
     stop_reason: Option<String>,
     usage: Usage,
@@ -712,6 +726,8 @@ impl<'a> Stream<'a> {
             block: None,
             content: Vec::new(),
             calls: BTreeMap::new(),
+            child: false,
+            cut_call: false,
             tools,
             stop_reason: None,
             usage: Usage::unreported(),
@@ -923,13 +939,15 @@ impl<'a> Stream<'a> {
     }
 
     /// Takes up the calls of a complete reply. One that the Provider's filter cut in its input is
-    /// left out, as a call without its end is on the other Providers.
+    /// left out, as a call without its end is on the other Providers. So is one of a sub-agent that
+    /// the output limit cut, which is followed up (ADR 0039).
     fn end_calls(
         &mut self,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
     ) -> Result<(), TurnError> {
         let filtered = self.filtered();
+        let limited = self.child && self.stop_reason.as_deref() == Some(stop_reason("length"));
         let mut ids = HashSet::new();
         let mut completed = Vec::new();
         for call in std::mem::take(&mut self.calls).into_values() {
@@ -941,6 +959,10 @@ impl<'a> Stream<'a> {
             let input = match serde_json::from_str(&call.arguments) {
                 Ok(input) => input,
                 Err(_) if filtered => continue,
+                Err(_) if limited => {
+                    self.cut_call = true;
+                    continue;
+                }
                 Err(_) if call.arguments.trim().is_empty() => Default::default(),
                 Err(error) => return Err(failed(format!("unreadable tool arguments: {error}"))),
             };
@@ -1037,7 +1059,9 @@ impl<'a> Stream<'a> {
                 first_text: self.first_text,
                 finished: Instant::now(),
             },
+            cut_call: self.cut_call,
             requests: 1,
+            after: None,
         })
     }
 }
@@ -1298,6 +1322,33 @@ BETWEEN",
         let error = format!("{:?}", cut(half, "tool_calls").unwrap_err());
         assert!(error.contains("unreadable tool arguments"), "{error}");
         assert_eq!(cut("", "tool_calls").unwrap().content.len(), 3);
+    }
+
+    /// A sub-agent's call that the output limit cut is left out and marked, for its follow-up; the
+    /// main conversation's stays an error.
+    #[test]
+    fn a_sub_agents_call_that_the_output_limit_cut_is_marked() {
+        let function = json!({"name": "Read", "arguments": r#"{"file_pa"#});
+        let call = json!([{"index": 0, "id": "cut", "type": "function", "function": function}]);
+        let events = [
+            chunk(r#""content":"Half""#, "null"),
+            chunk(&format!(r#""tool_calls":{call}"#), "null"),
+            chunk("", r#""length""#),
+        ];
+        let read = |child: bool| {
+            let mut stream = Stream::new(Instant::now(), "m", &[], None);
+            stream.child = child;
+            read_events(Box::new(std::io::Cursor::new(wire(&events))), |data| {
+                stream.apply(data, &mut |_| {}, &mut |_| {})
+            })?;
+            stream.finish("m")
+        };
+        let reply = read(true).unwrap();
+        assert!(reply.cut_call);
+        assert_eq!(reply.content, [Content::Text("Half".into())]);
+        assert!(reply.follow_up(true).is_some());
+        let error = format!("{:?}", read(false).unwrap_err());
+        assert!(error.contains("unreadable tool arguments"), "{error}");
     }
 
     /// A stream that ends before its finish reason drops the Turn with the usage so far and the

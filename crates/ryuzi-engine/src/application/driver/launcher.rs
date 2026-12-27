@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, TurnHooks, TurnLog};
+use crate::application::chat::elsewhere::Denial;
 use crate::application::chat::{Delta, Outgoing};
 use crate::application::pricing::Usd;
 use crate::application::retry::Interrupt;
@@ -31,6 +32,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::ToolUse;
 use crate::domain::model::ModelRef;
+use crate::domain::release::Picked;
 use crate::domain::session::Message;
 use crate::domain::turn::counting::Following;
 use crate::domain::turn::{Block, Event as Streamed, Reply, TurnError, Usage};
@@ -128,8 +130,9 @@ impl<E: Effects> Clone for Resuming<E> {
     }
 }
 
-/// What a Client keeps of a sub-agent's run, made for its task, if it keeps anything.
-pub type Keep = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
+/// What a Client keeps of a sub-agent's run, made for its task and what its requests go out on,
+/// if it keeps anything.
+pub type Keep = Arc<dyn Fn(&Background, &Outgoing) -> Option<Box<dyn Transcript>> + Send + Sync>;
 
 impl<E: Effects> Clone for Nesting<E> {
     fn clone(&self) -> Self {
@@ -320,7 +323,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
     }
 
     /// A launcher whose sub-agents' ends go to their completions alone, for no main
-    /// conversation to take up: a workflow's agents (F12 R66).
+    /// conversation to take up: a workflow's agents (F12 R66). They run on `outgoing` as it is.
     pub(super) fn detached(outgoing: Arc<Outgoing>, session: Arc<SessionState>) -> Self {
         Self {
             parent: Parent::Detached,
@@ -377,13 +380,23 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             replying,
             follows,
         } = child;
+        // What it goes out on, its helpers' requests and what it starts included. A run that an
+        // agent in the background starts keeps to the account of that one (ADR 0101).
+        let launched = task.launched.as_ref();
+        let settled = matches!(self.parent, Parent::Detached) || cancel.is_by_background();
+        let starting = match settled {
+            true => self.outgoing.clone(),
+            false => self.outgoing.starting(),
+        };
+        let outgoing =
+            launched.map_or_else(|| starting.clone(), |agent| starting.for_agent(&agent.turn));
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
                 Some((main, arrived)) => (main.clone(), *arrived, true),
                 None => (worker.arrival(), quiet as fn(), false),
             };
             let launching = Launching {
-                outgoing: self.outgoing.clone(),
+                outgoing: outgoing.clone(),
                 hooks: hooks.clone(),
                 budget: self.budget.clone(),
             };
@@ -408,13 +421,14 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             Parent::Arriving(arrival, arrived) => Parent::Arriving(arrival.clone(), *arrived),
             Parent::Detached => Parent::Detached,
         };
-        let outgoing = self.outgoing.clone();
         let session = self.session.clone();
         let child = id.clone();
         let awaited = (task.launched.as_ref()).and_then(|launched| launched.awaited.clone());
         let budget = self.budget.clone();
         let worker = thread::spawn(move || {
             let id = child;
+            // What is kept of its run opens where it works.
+            worker.isolate_agent(&cancel);
             let opened = transcript.as_mut().map_or(Ok(()), |kept| kept.open());
             let mut usage = Usage::default();
             let summarizing =
@@ -422,6 +436,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let end = worker.run_agent(
                 &cancel,
                 &mut |request, agent, interrupt| {
+                    let interrupt = &interrupt.of_agent();
                     if let Err(why) = &opened {
                         return Err(TurnError::Failed(why.clone()));
                     }
@@ -429,7 +444,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     // thread. Only the background agent's own requests have a watchdog, once
                     // no call waits for it, and only they are what its progress summaries
                     // describe and what a workflow counts its agent's blocks from.
-                    let own = agent.filter(|turn| turn.id == id);
+                    let own = agent.filter(|turn| turn.id == id && turn.converses());
                     let seeing_own = seen.as_ref().filter(|_| own.is_some());
                     let waiting = awaited.as_ref().filter(|_| own.is_some());
                     let watched_now = own.is_some() && waiting.is_none_or(|call| call.moved());
@@ -545,8 +560,8 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                             let mut spending = spend(&session.spending);
                             let within = budget();
                             spending.limit = within.map(|budget| budget.limit);
-                            charged =
-                                spending.charge(outgoing.answering(), &reply.model, &reply.usage);
+                            let answering = outgoing.answering_for(agent);
+                            charged = spending.charge(&answering, &reply.model, &reply.usage);
                             if let (Err(_) | Ok(Some(_)), Some(budget)) = (&charged, within) {
                                 budget.over.store(true, Ordering::SeqCst);
                             }
@@ -689,6 +704,24 @@ impl<E: Effects + Send + 'static> Launcher<E> {
 /// Nothing to tell when a nested sub-agent's end arrives: the sub-agent that waits for it looks.
 fn quiet() {}
 
+/// Sends a progress line's request about `agent`, whichever form it has. Nothing needs its reply, so
+/// it goes on with another account at a limit and never waits for one.
+fn describe(
+    outgoing: &Outgoing,
+    asked: LabelRequest,
+    agent: &crate::application::chat::AgentTurn,
+    event: &mut dyn FnMut(Streamed),
+    stop: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let stop = &stop.unneeded();
+    match asked {
+        LabelRequest::Fork(request) => outgoing.isolated(request, Some(agent), event, stop),
+        LabelRequest::Short(request, model) => limited(TIMEOUT, stop, || {
+            outgoing.brief(request, model.as_deref(), agent, BOUNDS, event, stop)
+        }),
+    }
+}
+
 /// The progress summaries of a background sub-agent about to start (spec
 /// f12-background-and-delegated-work R22): what they are, and the task they are of.
 struct Summarizing {
@@ -791,15 +824,7 @@ impl Summarizing {
                             }
                         }
                     };
-                    let reply = match asked {
-                        LabelRequest::Fork(request) => {
-                            outgoing.isolated(request, Some(agent), &mut event, &attempt)
-                        }
-                        LabelRequest::Short(request, model) => limited(TIMEOUT, &attempt, || {
-                            let model = model.as_deref();
-                            outgoing.brief(request, model, agent, BOUNDS, &mut event, &attempt)
-                        }),
-                    };
+                    let reply = describe(&outgoing, asked, agent, &mut event, &attempt);
                     interrupt.clear_close();
                     let completed = reply.as_ref().ok().map(|r| (&r.model, &r.usage));
                     if let Some((model, usage)) =
@@ -856,6 +881,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
         let ask = ask.clone();
         let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
+        // What the run begins on: the agents it starts later keep to that subscription.
+        let began = (lock(&session.launching).as_ref()).map(|turn| turn.outgoing.starting());
         let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
                 .as_ref()
@@ -872,6 +899,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     retyped: None,
                 });
             };
+            let outgoing = outgoing.keeping_to(began.as_deref());
             let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
             let asked = Requested {
@@ -910,14 +938,32 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 .launched
                 .as_ref()
                 .expect("a workflow's agent is launched");
+            // One whose Model is another Provider's waits here, in its run's slot, for a person's
+            // answer (ADR 0100). The template is free while it waits.
+            let releasing = lock(&template).releasing();
+            let released = releasing.release(&task, &attempt.cancel);
+            if let Err(denial) = released {
+                let end = match denial {
+                    Denial::Refused(why) => End::Refused { why, model: None },
+                    Denial::Stopped => End::Stopped,
+                };
+                return Box::new(move || Spawned {
+                    id: String::new(),
+                    tools: Vec::new(),
+                    usage: Usage::default(),
+                    tokens: 0,
+                    tool_uses: 0,
+                    end,
+                    denials: Vec::new(),
+                    retyped: None,
+                });
+            }
             let turn = outgoing.model();
-            // The Model the agent's requests name ([`Outgoing::isolated`]): the one its call,
-            // type or the variables chose, else the Turn's.
-            let model = ModelRef {
-                provider: turn.provider.clone(),
-                id: launched.model.clone().unwrap_or_else(|| turn.id.clone()),
-            };
-            let retyped = (launched.model != asked.model).then(|| launched.model.clone());
+            // The Model the agent's requests name: the one its call, type or the variables chose,
+            // else the Turn's.
+            let model = outgoing.agent_route(&launched.turn).model;
+            let asked_for = asked.model.as_ref().map(Picked::name);
+            let retyped = (launched.model != asked_for).then(|| launched.model.clone());
             // The effort the call or a variable chose, else the level in force for the Turn:
             // what a type sets of its own goes with its name.
             let effort = (asked.effort)
@@ -946,12 +992,15 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     retyped: None,
                 });
             }
+            let route = outgoing.start_agent(&launched.turn);
             let recorder = (attempt.begin)(Began {
                 id: &id,
                 kind: &launched.kind,
                 built_in: launched.built_in,
-                model: &model.id,
+                sent: &route.model,
+                model: &outgoing.told(&route),
                 turn: &turn.id,
+                effort: route.effort.as_deref(),
             });
             let seen = Arc::new(Mutex::new(Seen::default()));
             let mut child = ChildRequest::detached(worker, task, attempt.stall)
@@ -1059,7 +1108,7 @@ pub(super) fn observer_delivery<E: Effects + Send + 'static>(
                 }
                 let ask = shows.as_ref().map(|shows| shows.ask.clone());
                 let ask = ask.unwrap_or_else(|| mpsc::channel().0);
-                let launcher = Launcher::detached(outgoing.clone(), held.clone());
+                let launcher = Launcher::detached(outgoing.starting(), held.clone());
                 let (_, completion) = launcher.launch(child, ask, cancel);
                 let (usage, failed) = match completion.recv() {
                     Ok(done) => (done.usage, matches!(done.outcome, Outcome::Failed(_))),
@@ -1134,7 +1183,7 @@ fn watched(
     let Some(stall) = stall else {
         return send(interrupt, &mut |_| {});
     };
-    let request = Interrupt::default();
+    let request = interrupt.apart();
     let stop = request.clone();
     interrupt.on_set(Box::new(move || stop.set()));
     let stalled = Arc::new(AtomicBool::new(false));
@@ -1153,6 +1202,14 @@ fn watched(
             }
         })
     };
+    // A request that waits for an account to be usable again is not silent.
+    let progress = Arc::new(progress);
+    let waits = Arc::downgrade(&progress);
+    let request = request.watched_by(move || {
+        if let Some(progress) = waits.upgrade() {
+            let _ = progress.send(());
+        }
+    });
     let reply = send(&request, &mut |_| {
         let _ = progress.send(());
     });
@@ -1250,7 +1307,7 @@ pub(super) fn start<E: Effects + Send + 'static>(
     let launcher = Launcher::arriving(
         starting.arrival.clone(),
         starting.arrived,
-        outgoing,
+        outgoing.clone(),
         session,
         budget,
     );
@@ -1271,7 +1328,16 @@ pub(super) fn start<E: Effects + Send + 'static>(
         let ask = (starting.nesting.ask.clone()).unwrap_or_else(|| mpsc::channel().0);
         let nesting = starting.nesting.clone();
         let mut child = child.with_hooks(hooks.clone()).with_nesting(nesting);
-        if let Some(kept) = (starting.nesting.keep.as_ref()).and_then(|keep| keep(&child.task)) {
+        let turn = child.task.launched.as_ref().map(|agent| &agent.turn);
+        // The Model that writes these summaries is no other Provider's.
+        if turn.is_some_and(|turn| outgoing.answering_for(Some(turn)) != outgoing.answering()) {
+            child = child.with_label_writer(Writer::Short(None));
+        }
+        let kept = match &starting.nesting.keep {
+            Some(keep) => keep(&child.task, &outgoing),
+            None => parent.kept(&child.task),
+        };
+        if let Some(kept) = kept {
             child = child.with_transcript(kept);
         }
         launcher.launch(child, ask, cancel);
@@ -1305,7 +1371,7 @@ pub(super) fn start_teammates<E: Effects + Send + 'static>(
         Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
         None => return,
     };
-    let launcher = Launcher::detached(outgoing, mating.session.clone());
+    let launcher = Launcher::detached(outgoing.starting(), mating.session.clone());
     let stall = parent.agents.stall();
     let effects = mating.effects.clone();
     while let Some((worker, task, cancel)) = parent.next_teammate(|| effects()) {
@@ -1402,6 +1468,82 @@ pub(super) fn shutdown(session: &SessionState) -> thread::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A progress line goes on with the next account at a limit, as a fork and as a short request,
+    /// and ends when all are used up: nothing needs it (ADR 0101).
+    #[test]
+    fn a_progress_line_moves_and_never_waits() {
+        use crate::adapters::output::credentials::Memory;
+        use crate::adapters::output::recording::{Recording, Wallet};
+        use crate::application::chat::{AgentTurn, Chat};
+        use crate::domain::account_limit::Reached;
+        use crate::domain::turn::Answer;
+        let limit = || {
+            TurnError::Answered(Box::new(Answer {
+                status: 429,
+                reached: Some(Reached::default()),
+                ..Answer::default()
+            }))
+        };
+        let request = || crate::application::chat::Request {
+            model: String::new(),
+            messages: vec![crate::domain::session::Message::User("LOOK".into())],
+            tools: Vec::new(),
+            context: Arc::default(),
+        };
+        for asked in [LabelRequest::Fork as fn(_) -> _, |request| {
+            LabelRequest::Short(request, None)
+        }] {
+            let home = Recording::new("home", "Home", &["main"], Some("main")).shared();
+            let store = (Memory::default().with("home", Wallet::account("work")))
+                .beside(Some(Wallet::new("home", &["work", "spare"])));
+            let mut chat = Chat::new(vec![home.clone()], Box::new(store));
+            chat.login("home").unwrap();
+            chat.accounts().wait_at_limits();
+            let outgoing = Arc::new(chat.submit("One").unwrap());
+            let sends = || {
+                let (send, reply) = mpsc::channel();
+                let (outgoing, asked) = (outgoing.clone(), asked(request()));
+                thread::spawn(move || {
+                    let agent = AgentTurn::new("a1".into());
+                    let stop = Interrupt::default();
+                    let _ = send.send(describe(&outgoing, asked, &agent, &mut |_| {}, &stop));
+                });
+                reply.recv_timeout(Duration::from_secs(10)).unwrap()
+            };
+            home.refuse("work", Some(limit()));
+            assert!(sends().is_ok());
+            assert_eq!(home.keys(), ["secret-work", "secret-spare"]);
+            home.refuse("spare", Some(limit()));
+            assert_eq!(sends().unwrap_err(), limit());
+            assert_eq!(chat.accounts().pause(None), None);
+        }
+    }
+
+    /// A background sub-agent that waits for an account to be usable again is not given up as
+    /// silent, however long it waits. One whose request is silent is (ADR 0101).
+    #[test]
+    fn a_wait_for_an_account_is_no_stall() {
+        let stall = Duration::from_millis(200);
+        for waits in [true, false] {
+            let result = watched(Some(stall), &Interrupt::default(), |interrupt, _| {
+                for _ in 0..30 {
+                    if waits {
+                        interrupt.for_turn(None).alive();
+                    }
+                    if interrupt.sleep_until(Instant::now() + Duration::from_millis(20)) {
+                        return Err(TurnError::Interrupted);
+                    }
+                }
+                Err(TurnError::Cut)
+            });
+            let stalled = TurnError::Failed(stalled_reason(stall));
+            assert_eq!(
+                result.unwrap_err(),
+                if waits { TurnError::Cut } else { stalled }
+            );
+        }
+    }
 
     /// A progress summary's short request may take 20 s in all.
     #[test]

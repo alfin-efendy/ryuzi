@@ -372,6 +372,55 @@ fn a_bounded_request_keeps_to_its_bounds() {
     assert_eq!(body["reasoning"]["effort"], "low");
 }
 
+/// A sub-agent's own level goes out in the place of the Model's level in force on each route
+/// whose reply `stream` reads here (F12 R12, R66): a level the Model lacks leaves the one in
+/// force, and one that asks for none sends none.
+#[test]
+fn a_sub_agents_request_carries_the_level_it_asks_for() {
+    use crate::application::{chat::NO_EFFORT, retry::RequestTurn};
+    let routes = [
+        ("chat-completions", CHAT, "/reasoning_effort"),
+        ("responses", RESPONSES, "/reasoning/effort"),
+        ("messages", MESSAGES, "/output_config/effort"),
+    ];
+    let asked = [
+        (None, Some("high")),
+        (Some("low"), Some("low")),
+        (Some("max"), Some("high")),
+        (Some(NO_EFFORT), None),
+    ];
+    let rows: Vec<Value> = (routes.iter())
+        .map(|(id, ..)| {
+            json!({"id":id,"api":{(*id):{}},
+                "capabilities":{"reasoning":{"effort":["low","high"]}}})
+        })
+        .collect();
+    let replies = (routes.iter())
+        .flat_map(|(_, reply, _)| asked.map(|_| sse(reply)))
+        .collect();
+    let (go, worker) = provider(json!(rows), replies);
+    for (id, ..) in routes {
+        go.effort.select(OpenCodeGo::ID, id, "high").unwrap();
+        for (level, expected) in asked {
+            let told = go.effort_sent(id, &key(), level);
+            assert_eq!(told.as_deref(), expected, "{id}, {level:?}");
+            let turn = RequestTurn::child("s", "agent:a1").asking(level.map(str::to_owned));
+            let interrupt = Interrupt::default().for_turn(Some(Arc::new(turn)));
+            go.stream(&request(id), &key(), &mut |_| {}, &mut |_| {}, &interrupt)
+                .unwrap();
+        }
+    }
+    let sent = worker.join().unwrap();
+    let mut sent = sent.iter().skip(1);
+    for (id, _, member) in routes {
+        for (level, expected) in asked {
+            let body = &sent.next().expect("a request").body;
+            let carried = body.pointer(member).and_then(Value::as_str);
+            assert_eq!(carried, expected, "{id}, {level:?}");
+        }
+    }
+}
+
 #[test]
 fn messages_stream_defaults_and_override_preserve_tool_turns() {
     let (go, worker) = provider(
@@ -697,7 +746,7 @@ fn an_unsaved_account_cannot_stream_and_loses_its_listing() {
         &Interrupt::default(),
     );
     assert_eq!(
-        result.map(|reply| reply.text),
+        result.map(|reply| reply.text).map_err(TurnError::told),
         Err(TurnError::Invalid(
             "Could not renew OpenCode Go access. Try again.".into()
         ))
@@ -1128,6 +1177,10 @@ fn usage_limit_keeps_the_window_and_reset_of_the_console_envelope() {
             panic!("{error:?}")
         };
         assert_eq!(answer.kind.as_deref(), Some("GoUsageLimitError"));
+        let reached = answer.reached.clone().unwrap();
+        let window = crate::domain::account_limit::window(name);
+        assert_eq!((reached.window, reached.reset), (window, expected));
+        assert!(window.is_some());
         assert_eq!(
             answer.limit,
             Some(Limit {

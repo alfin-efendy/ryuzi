@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::action::{Content, ToolUse};
 use super::retry::Retrying;
+use super::session::Message;
 
 /// What follows up a reply that ended normally with no visible output (ADR 0039,
 /// fixtures/print/no-content-block-follow-up.json): a short functional message to the Model,
@@ -189,6 +190,11 @@ pub struct Reply {
     pub timeline: Timeline,
     /// How many requests the reply took: two after a follow-up.
     pub requests: u64,
+    /// The follow-up's text it came after, if one was sent ([`Reply::followed_up`]).
+    pub after: Option<&'static str>,
+    /// Whether the input of a call in it ended before it was whole. `content` leaves such a call
+    /// out, or has it with the input it could not read.
+    pub cut_call: bool,
     /// The last reply's content blocks, in order: thinking, text and tool uses.
     pub content: Vec<Content>,
 }
@@ -197,7 +203,7 @@ impl Reply {
     /// In max-tokens-tool-120x40.json the single Write block closed before
     /// the output limit. Its result, not a blank-reply follow-up, comes next.
     pub fn complete_write_at_limit(&self) -> bool {
-        self.stop_reason.as_deref() == Some("max_tokens")
+        self.at_limit()
             && matches!(self.content.as_slice(), [Content::ToolUse(call)]
                 if call.name == "Write"
                     && !call.id.is_empty()
@@ -205,12 +211,23 @@ impl Reply {
                     && call.text("content").is_some())
     }
 
+    /// Whether it stopped at the output limit and every call in it is whole: a sub-agent makes
+    /// them (ADR 0039).
+    pub fn whole_calls_at_limit(&self) -> bool {
+        self.at_limit() && !self.cut_call && self.has_call()
+    }
+
     /// The text that follows up this reply in the same Turn, if it needs one: a first reply that
     /// stopped at the end of its turn, at a stop sequence or at the output limit with no text
-    /// block holding more than whitespace (no block, blank text or thinking only). Only one
-    /// follow-up is sent per Turn.
-    pub fn follow_up(&self) -> Option<&'static str> {
-        if self.requests > 1 || !is_blank(&self.text) || self.complete_write_at_limit() {
+    /// block holding more than whitespace (no block, blank text or thinking only). One of a
+    /// sub-agent, a `child`, that stopped at the limit needs one when it is
+    /// [`Reply::cut_short`]. Only one follow-up is sent per Turn.
+    pub fn follow_up(&self, child: bool) -> Option<&'static str> {
+        let needed = match child && self.at_limit() {
+            true => self.cut_short(),
+            false => is_blank(&self.text) && !self.complete_write_at_limit(),
+        };
+        if self.requests > 1 || !needed {
             return None;
         }
         match self.stop_reason.as_deref()? {
@@ -220,13 +237,34 @@ impl Reply {
         }
     }
 
+    /// Whether it stopped at the output limit in the middle of a call, or with neither text nor a
+    /// call: nothing a sub-agent can end with (ADR 0039).
+    pub fn cut_short(&self) -> bool {
+        self.at_limit() && (self.cut_call || (is_blank(&self.text) && !self.has_call()))
+    }
+
+    pub fn at_limit(&self) -> bool {
+        self.stop_reason.as_deref() == Some("max_tokens")
+    }
+
+    fn has_call(&self) -> bool {
+        (self.content.iter()).any(|block| matches!(block, Content::ToolUse(_)))
+    }
+
     /// Why the Turn cannot end with this reply, if it stopped before it was finished.
     pub fn unfinished(&self) -> Option<Unfinished> {
-        let whole_call = |block: &Content| matches!(block, Content::ToolUse(_));
         match self.stop_reason.as_deref() {
             _ if self.refused => Some(Unfinished::Refused),
-            Some("tool_use") if !self.content.iter().any(whole_call) => Some(Unfinished::NoCall),
+            Some("tool_use") if !self.has_call() => Some(Unfinished::NoCall),
             _ => None,
+        }
+    }
+
+    /// This reply followed by `next`, the reply to the follow-up with the text `text`.
+    pub fn followed_up(self, text: &'static str, next: Reply) -> Reply {
+        Reply {
+            after: Some(text),
+            ..self.followed_by(next)
         }
     }
 
@@ -330,6 +368,22 @@ pub fn duration(elapsed: Duration) -> String {
 /// How a follow-up's text is sent: as a system reminder of its own.
 pub fn reminder(text: &str) -> String {
     format!("<system-reminder>\n{text}\n</system-reminder>")
+}
+
+/// The message that keeps a follow-up's text in the history.
+pub fn follow_up_message(text: &str) -> Message {
+    Message::UserBlocks(vec![Content::Text(reminder(text))])
+}
+
+/// Whether `message` is one of [`follow_up_message`]'s.
+pub fn is_follow_up(message: &Message) -> bool {
+    let told = |text: &str| {
+        [NO_VISIBLE_OUTPUT, OUTPUT_LIMIT]
+            .iter()
+            .any(|follow_up| text == reminder(follow_up))
+    };
+    matches!(message, Message::UserBlocks(blocks)
+        if matches!(blocks.as_slice(), [Content::Text(text)] if told(text)))
 }
 
 /// Whether `text` is only whitespace; an empty text is.
@@ -478,8 +532,26 @@ pub enum TurnError {
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
+    /// The saved sign-in of the request's account could not be renewed, or its Models or its project
+    /// not be looked up, so nothing was sent: for good when `refused`, for the service no longer
+    /// takes the account, and otherwise for now. Only what decides on the account that goes on sees
+    /// this ([`TurnError::told`], ADR 0101); it holds what the request ends with.
+    SignIn {
+        refused: bool,
+        error: Box<TurnError>,
+    },
     /// The user interrupted the Turn before its reply was complete.
     Interrupted,
+}
+
+impl TurnError {
+    /// What the request ends with where nothing follows a sign-in that could not be used.
+    pub fn told(self) -> TurnError {
+        match self {
+            TurnError::SignIn { error, .. } => *error,
+            error => error,
+        }
+    }
 }
 
 /// An error status a Provider answered a request with, and what its response said about it.
@@ -503,8 +575,14 @@ pub struct Answer {
     /// The rate limit a rejected request reached, as the `anthropic-ratelimit-unified-*` headers
     /// name it.
     pub limit: Option<Limit>,
+    /// The adapter confirmed that the request reached a limit of the account itself: waiting for
+    /// its reset or another account lifts it, and sending it again does not (ADR 0101).
+    pub reached: Option<super::account_limit::Reached>,
     /// The `host:port` of the server requests went to, when it is not the Provider's own.
     pub gateway: Option<String>,
+    /// The name of the Provider that answered, when it is none of the conversation's: a
+    /// sub-agent's on another one.
+    pub provider: Option<String>,
     /// The pictures of the request the error points at, when it refused one.
     pub pictures: crate::domain::image::Pointed,
 }
@@ -567,6 +645,8 @@ mod tests {
                 finished: now,
             },
             requests: 1,
+            after: None,
+            cut_call: false,
             content: Vec::new(),
         }
     }
@@ -672,21 +752,60 @@ mod tests {
     #[test]
     fn a_first_reply_without_visible_text_is_followed_up_by_its_stop_reason() {
         for stop in ["end_turn", "stop_sequence"] {
-            assert_eq!(reply("", Some(stop)).follow_up(), Some(NO_VISIBLE_OUTPUT));
             assert_eq!(
-                reply(" \n\t", Some(stop)).follow_up(),
+                reply("", Some(stop)).follow_up(false),
+                Some(NO_VISIBLE_OUTPUT)
+            );
+            assert_eq!(
+                reply(" \n\t", Some(stop)).follow_up(false),
                 Some(NO_VISIBLE_OUTPUT)
             );
         }
         assert_eq!(
-            reply("", Some("max_tokens")).follow_up(),
+            reply("", Some("max_tokens")).follow_up(false),
             Some(OUTPUT_LIMIT)
         );
-        assert_eq!(reply("Hi.", Some("end_turn")).follow_up(), None);
-        assert_eq!(reply("", Some("refusal")).follow_up(), None);
-        assert_eq!(reply("", None).follow_up(), None);
+        assert_eq!(reply("Hi.", Some("end_turn")).follow_up(false), None);
+        assert_eq!(reply("", Some("refusal")).follow_up(false), None);
+        assert_eq!(reply("", None).follow_up(false), None);
         let followed = reply("", Some("end_turn")).followed_by(reply("", Some("end_turn")));
-        assert_eq!(followed.follow_up(), None);
+        assert_eq!(followed.follow_up(false), None);
+    }
+
+    /// A sub-agent's reply at the output limit is judged by its calls before its text: whole ones
+    /// run, a cut one is followed up whatever stands before it, and text alone stands. The main
+    /// conversation is followed up as before.
+    #[test]
+    fn a_childs_reply_at_the_output_limit_is_judged_by_its_calls() {
+        let read = || {
+            vec![Content::ToolUse(ToolUse {
+                id: "t1".into(),
+                name: "Read".into(),
+                input: Default::default(),
+            })]
+        };
+        let limit = Some(OUTPUT_LIMIT);
+        let cases = [
+            ("", read(), false, None, limit),
+            ("Now.", read(), false, None, None),
+            ("Now.", read(), true, limit, None),
+            ("Now.", Vec::new(), true, limit, None),
+            ("", Vec::new(), true, limit, limit),
+            ("", Vec::new(), false, limit, limit),
+            ("Now.", Vec::new(), false, None, None),
+        ];
+        for (text, content, cut_call, child, main) in cases {
+            let runs = !content.is_empty() && !cut_call;
+            let reply = Reply {
+                content,
+                cut_call,
+                ..reply(text, Some("max_tokens"))
+            };
+            assert_eq!(reply.follow_up(true), child, "{reply:?}");
+            assert_eq!(reply.follow_up(false), main, "{reply:?}");
+            assert_eq!(reply.whole_calls_at_limit(), runs, "{reply:?}");
+            assert_eq!(reply.cut_short(), child.is_some(), "{reply:?}");
+        }
     }
 
     /// Another Provider's stop reason of the same name ends the Turn as before: only the reply's

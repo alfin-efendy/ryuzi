@@ -49,6 +49,46 @@ pub(in crate::adapters::output) fn go_body(
     Ok(body)
 }
 
+/// The level the body of a Codex request to `model` names for `effort`: it names one in every
+/// case, `none` included.
+pub(in crate::adapters::output::openai) fn codex_effort<'a>(
+    model: &str,
+    lite: bool,
+    effort: Option<&'a str>,
+) -> &'a str {
+    let raw_effort = effort.unwrap_or(if lite { "medium" } else { "low" });
+    let model = model.to_ascii_lowercase();
+    let base = model
+        .split('(')
+        .next()
+        .unwrap_or(&model)
+        .trim()
+        .trim_end_matches("[1m]");
+    let max_alias = matches!(
+        base,
+        "gpt-6.2-sol"
+            | "gpt-6.1-sol"
+            | "gpt-6.1-terra"
+            | "gpt-6-astra"
+            | "gpt-6-sol"
+            | "gpt-6-luna"
+            | "gpt-5.6-sol"
+            | "gpt-5.6-terra"
+            | "gpt-5.6-luna"
+    );
+    if raw_effort == "ultra" {
+        if lite || max_alias {
+            "max"
+        } else {
+            "xhigh"
+        }
+    } else if lite && matches!(raw_effort, "none" | "minimal") {
+        "low"
+    } else {
+        raw_effort
+    }
+}
+
 fn payload(
     request: &Request,
     follow_up: Option<&str>,
@@ -233,37 +273,7 @@ fn payload(
     });
     if let Format::Codex(effort) = format {
         let lite = identity.is_some_and(|identity| identity.lite);
-        let raw_effort = effort.unwrap_or(if lite { "medium" } else { "low" });
-        let model = request.model.to_ascii_lowercase();
-        let base = model
-            .split('(')
-            .next()
-            .unwrap_or(&model)
-            .trim()
-            .trim_end_matches("[1m]");
-        let max_alias = matches!(
-            base,
-            "gpt-6.2-sol"
-                | "gpt-6.1-sol"
-                | "gpt-6.1-terra"
-                | "gpt-6-astra"
-                | "gpt-6-sol"
-                | "gpt-6-luna"
-                | "gpt-5.6-sol"
-                | "gpt-5.6-terra"
-                | "gpt-5.6-luna"
-        );
-        let effort = if raw_effort == "ultra" {
-            if lite || max_alias {
-                "max"
-            } else {
-                "xhigh"
-            }
-        } else if lite && matches!(raw_effort, "none" | "minimal") {
-            "low"
-        } else {
-            raw_effort
-        };
+        let effort = codex_effort(&request.model, lite, effort);
         if effort != "none" {
             body["include"] = json!(["reasoning.encrypted_content"]);
         }

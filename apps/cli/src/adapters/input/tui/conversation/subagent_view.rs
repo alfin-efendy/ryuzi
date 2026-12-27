@@ -67,9 +67,10 @@ impl Said {
         root: Option<&Path>,
         started: Instant,
     ) -> Self {
-        let model = task.launched.as_ref().and_then(|agent| agent.model.clone());
+        let launched = task.launched.as_ref();
+        let route = launched.map(|agent| outgoing.start_agent(&agent.turn));
         Self {
-            model: model.unwrap_or_else(|| outgoing.model().id),
+            model: route.map_or_else(|| outgoing.model().id, |route| outgoing.told(&route)),
             preferences: preferences.clone(),
             records: Vec::new(),
             came: 0,
@@ -244,8 +245,19 @@ impl Transcript for Watched {
     }
 }
 
-/// The viewed agent's conversation as laid out, rebuilt when it grows, ends or, a teammate's,
-/// turns idle.
+/// What the layout of an agent's records takes besides them ([`transcript`]), of a conversation
+/// that is kept elsewhere than here: what a call changed or answered is told from its own input
+/// ([`Call::told_by_input`]).
+pub(super) struct Run<'a> {
+    /// The entry before the records, which a call among them can join.
+    pub(super) after: Option<&'a Entry>,
+    /// The agent works: its calls with no result yet run. Once it ended they leave the rows of
+    /// calls with no result.
+    pub(super) works: bool,
+}
+
+/// A viewed agent's conversation as laid out, rebuilt when it grows, ends or, a teammate's, turns
+/// idle.
 #[derive(Default)]
 pub(super) struct Viewed {
     id: String,
@@ -258,7 +270,104 @@ pub(super) struct Viewed {
     since: Option<Instant>,
 }
 
+impl Viewed {
+    /// Goes on with `entries` in place of those from the one at `from` on, and with the `calls`
+    /// after them, which run since `since`: for a conversation that is kept elsewhere. Gives how
+    /// many entries stay as they were.
+    pub(super) fn go_on(
+        &mut self,
+        from: usize,
+        entries: Vec<Entry>,
+        calls: Calls,
+        since: Instant,
+    ) -> usize {
+        let before = self.entries[from..].iter().zip(&entries);
+        let same = before.take_while(|(old, new)| old == new).count();
+        self.entries.truncate(from + same);
+        self.entries.extend(entries.into_iter().skip(same));
+        (self.calls, self.since) = (calls, Some(since));
+        from + same
+    }
+
+    /// The entries, without the last where the running call's rows count it.
+    pub(super) fn entries(&self, counted: bool) -> &[Entry] {
+        &self.entries[..self.entries.len() - usize::from(counted)]
+    }
+
+    /// The rows of the calls that run at `now`, each by itself when `opened`, and whether they
+    /// stand for the group that ends the entries too. `still`, nothing blinks; under `focus` the
+    /// text of thinking does not show.
+    pub(super) fn running_rows(
+        &self,
+        now: Instant,
+        width: usize,
+        opened: bool,
+        (still, focus): (bool, bool),
+    ) -> Option<(Laid, bool)> {
+        let at_work = AtWork {
+            calls: &self.calls,
+            whose: Whose::Agent { since: self.since? },
+            still,
+            focus,
+            thinks: false,
+        };
+        if opened {
+            return Some((at_work.opened(now, width, true)?, false));
+        }
+        let last = self.entries.last();
+        Some((at_work.rows(now, width, last)?, at_work.folds(last)))
+    }
+}
+
 impl Conversation {
+    /// The `records` of an agent's conversation that is kept elsewhere, laid out as `run` has them,
+    /// and its calls with no result yet.
+    pub(super) fn kept_conversation(
+        &self,
+        records: &[Record],
+        run: Run<'_>,
+    ) -> (Vec<Entry>, Calls) {
+        let before = usize::from(run.after.is_some());
+        let of = Of::Agent {
+            changes: Changes::ByInput { after: run.after },
+            mate: false,
+            works: run.works,
+        };
+        let (mut entries, calls) = self.agent_entries_of(records, &KeptResults::new(), of);
+        for entry in entries.iter_mut().skip(before) {
+            if let Entry::Reply { text, .. } = entry {
+                *text = web_permission_text(text, true).into_owned();
+            }
+        }
+        (entries, calls)
+    }
+
+    /// The entries an agent's `records` and the `results` of its calls give, and its calls with
+    /// no result yet, which run while it works.
+    fn agent_entries_of(
+        &self,
+        records: &[Record],
+        results: &KeptResults,
+        of: Of<'_>,
+    ) -> (Vec<Entry>, Calls) {
+        let source = Replayed {
+            records,
+            results,
+            places: self.places.as_ref(),
+            mcp: &self.mcp,
+            flat: self.flat,
+            of,
+        };
+        let (entries, mut calls) = transcript(source, &mut Vec::new());
+        for call in &mut calls.pending {
+            call.phase = Phase::Running;
+        }
+        // Between its calls and under them no thinking goes on (fixtures/terminal/
+        // thinking-with-calls-120x40.json, view-worded).
+        calls.thinking = None;
+        (entries, calls)
+    }
+
     /// The ID of the agent whose view is open.
     pub(in super::super) fn viewed_agent(&self) -> Option<&str> {
         self.agent_view().map(|task| task.task.id.as_str())
@@ -351,25 +460,12 @@ impl Conversation {
     /// The entries of what the agent `said`, and its calls with no result yet, which run while it
     /// `works`.
     fn said_so_far(&self, said: &Said, mate: bool, works: bool) -> (Vec<Entry>, Calls) {
-        let source = Replayed {
-            records: &said.records,
-            results: &said.results,
-            places: self.places.as_ref(),
-            mcp: &self.mcp,
-            flat: self.flat,
-            of: Of::Agent {
-                changes: &said.changes,
-                mate,
-                works,
-            },
+        let of = Of::Agent {
+            changes: Changes::Kept(&said.changes),
+            mate,
+            works,
         };
-        let (mut entries, mut calls) = transcript(source, &mut Vec::new());
-        for call in &mut calls.pending {
-            call.phase = Phase::Running;
-        }
-        // Between its calls and under them no thinking goes on (fixtures/terminal/
-        // thinking-with-calls-120x40.json, view-worded).
-        calls.thinking = None;
+        let (mut entries, calls) = self.agent_entries_of(&said.records, &said.results, of);
         let mut labels = said.labels.iter();
         for entry in &mut entries {
             if let Entry::Reply { text, label } = entry {
@@ -439,8 +535,7 @@ impl Conversation {
 
     /// The viewed agent's entries, without the last where the running call's rows count it.
     pub(in super::super) fn agent_entries(&self, counted: bool) -> &[Entry] {
-        let entries = &self.agents.viewed.entries;
-        &entries[..entries.len() - usize::from(counted)]
+        self.agents.viewed.entries(counted)
     }
 
     /// The spinner row of the viewed agent at `now` and the tip row under it, while it works: the
@@ -484,8 +579,7 @@ impl Conversation {
         ))
     }
 
-    /// The rows of the calls the viewed agent runs at `now`, each by itself when `opened`, and
-    /// whether they stand for the group that ends its entries too.
+    /// The rows of the calls the viewed agent runs ([`Viewed::running_rows`]).
     pub(in super::super) fn agent_running(
         &self,
         now: Instant,
@@ -493,20 +587,12 @@ impl Conversation {
         opened: bool,
     ) -> Option<(Laid, bool)> {
         let viewed = &self.agents.viewed;
-        let at_work = AtWork {
-            calls: &viewed.calls,
-            whose: Whose::Agent {
-                since: viewed.since?,
-            },
-            still: self.reduced_motion,
-            focus: self.preferences.focus,
-            thinks: false,
-        };
-        if opened {
-            return Some((at_work.opened(now, width, true)?, false));
-        }
-        let last = viewed.entries.last();
-        Some((at_work.rows(now, width, last)?, at_work.folds(last)))
+        viewed.running_rows(
+            now,
+            width,
+            opened,
+            (self.reduced_motion, self.preferences.focus),
+        )
     }
 }
 

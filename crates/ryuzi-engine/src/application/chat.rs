@@ -3,6 +3,10 @@
 //! print mode and tests drive the same use cases; only the Provider adapters and the credential
 //! store differ.
 
+pub mod accounts;
+use accounts::{Accounts, Ask, Known, SavedAccounts};
+pub mod elsewhere;
+use elsewhere::{Elsewhere, Offers, Route};
 mod inspection;
 pub use inspection::Counts;
 mod mask;
@@ -11,7 +15,7 @@ mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::retry::{Bounds, Interrupt, RequestTurn, Retrying};
@@ -21,6 +25,7 @@ use crate::domain::action::{Content, ResultBlock, ToolUse};
 use crate::domain::context::{self, Context, Mentioned, SystemBlock};
 use crate::domain::image;
 use crate::domain::model::{self, ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
+use crate::domain::release::Destination;
 use crate::domain::session::{Choice, ContextAnchor, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, ModelLimits, Reply, TurnError};
 use crate::domain::worktree::resuming;
@@ -321,10 +326,22 @@ pub trait Provider: Send + Sync {
     }
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
+    /// The effort [`Provider::stream`] sends with `key` for a request to `model` that asks for
+    /// `asked`: that level where the Model takes it, else the one in force. None where the request
+    /// names no level, as on a Provider without effort.
+    fn effort_sent(&self, _model: &str, _key: &Credential, _asked: Option<&str>) -> Option<String> {
+        None
+    }
     /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
     /// list them: by default any Model ID, as a Provider that takes any ID it is given does.
     fn unread(&self) -> Option<&[String]> {
         None
+    }
+    /// Readies the Provider for requests on `key`, a saved account that takes over from another
+    /// one: a Provider that lists its Models for each account reads that list. A list that cannot
+    /// be read is a [`TurnError::SignIn`].
+    fn takes_over(&self, _key: &Credential, _stop: &Interrupt) -> Result<(), TurnError> {
+        Ok(())
     }
     /// Sends `request`, with the retries ADR 0009 allows before response content, reports each
     /// part of the streamed reply, and each wait before a retry, to `delta` and the stream's
@@ -497,6 +514,16 @@ impl Credential {
         }
     }
 
+    /// Whether each request on it costs money of its own, as one on an API key does. A personal
+    /// key of OpenCode Go belongs to a subscription.
+    pub(crate) fn billed_by_use(&self, provider: &str) -> bool {
+        match self.plan_billing(provider) {
+            Billing::ApiUsage => true,
+            Billing::OpenCodeGo => false,
+            _ => !self.is_plan(),
+        }
+    }
+
     fn saved_source(&self) -> Source {
         match &self.authorization {
             Some(data) => Source::OAuth(self.method(), data["expires_at"].as_u64()),
@@ -525,13 +552,32 @@ impl fmt::Debug for Credential {
 /// A snapshot for planning and a locked writer for subsequent observations.
 pub trait ComboLimits: Send + Sync {
     fn blocked(&self, provider: &str, key: &Credential, model: &str) -> bool;
-    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64);
+    /// The remembered limits that keep `model` off this account, as every run knows them now.
+    /// Unlike [`ComboLimits::blocked`], one of a Model family keeps off that family alone.
+    fn known(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known>;
+    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64) {
+        self.remember_of(provider, key, model, None, reset);
+    }
+    /// [`ComboLimits::remember`] of a limit that is `family`'s alone, when given.
+    fn remember_of(
+        &self,
+        provider: &str,
+        key: &Credential,
+        model: Option<&str>,
+        family: Option<&str>,
+        reset: u64,
+    );
 }
 
 /// Where saved credentials are kept, one per Provider (ADR 0002). A credential that cannot be
 /// protected, read or removed is an error, never a fallback.
 pub trait CredentialStore: Send {
     fn combo_limits(&self) -> Option<Box<dyn ComboLimits>> {
+        None
+    }
+
+    /// The saved accounts, for a limit that moves requests between them (ADR 0101).
+    fn saved_accounts(&self) -> Option<Arc<dyn SavedAccounts>> {
         None
     }
 
@@ -674,7 +720,13 @@ impl Inventory {
 /// fork-unset, request 2).
 /// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
 /// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
+/// What it started on ([`Outgoing::start_agent`]) stays its own while the Provider is the same,
+/// whatever the Session changes to meanwhile, a run a message resumes included; on another one it
+/// starts anew, and takes up what it had there once it comes back.
 /// A progress summary shares the turn even when it starts before the first response.
+/// One whose Model is another Provider's goes there alone, on the route a person's yes opened, and
+/// sends nothing without it (ADR 0100). What it has said so far goes back to the Provider it ran
+/// on, also in a run a message resumes.
 #[derive(Clone)]
 pub struct AgentTurn {
     pub id: String,
@@ -682,7 +734,62 @@ pub struct AgentTurn {
     fork: bool,
     model: Option<String>,
     effort: Option<String>,
+    /// What it started on, on each Provider, the one it runs on last.
+    ran: Arc<Mutex<Vec<Ran>>>,
+    /// The other Provider's Model chosen for it.
+    to: Option<Arc<Destination>>,
+    /// The route opened for it to a Provider besides the conversation's.
+    route: Arc<OnceLock<Route>>,
+    /// The sub-agent within whose call it runs, on whose way it goes ([`AgentTurn::within`]).
+    within: Option<Box<AgentTurn>>,
+    /// It stands for its short requests that are no part of its conversation
+    /// ([`AgentTurn::helper`]).
+    helper: bool,
 }
+
+/// What a sub-agent started on, whether its requests can ask for just that ([`settles`]), and
+/// the Provider and account that served it last.
+struct Ran {
+    route: AgentRoute,
+    settled: bool,
+    via: Route,
+}
+
+impl Ran {
+    fn on(&self, provider: &str) -> bool {
+        self.route.model.provider == provider
+    }
+}
+
+/// What a sub-agent's requests go out on: their Model, and the effort level they carry, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentRoute {
+    pub model: ModelRef,
+    pub effort: Option<String>,
+}
+
+impl fmt::Debug for AgentTurn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AgentTurn")
+            .field("id", &self.id)
+            .field("fork", &self.fork)
+            .field("model", &self.model)
+            .field("effort", &self.effort)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The same sub-agent asking for the same.
+impl PartialEq for AgentTurn {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.fork == other.fork
+            && self.model == other.model
+            && self.effort == other.effort
+    }
+}
+
+impl Eq for AgentTurn {}
 
 impl AgentTurn {
     pub fn new(id: String) -> Self {
@@ -692,6 +799,11 @@ impl AgentTurn {
             fork: false,
             model: None,
             effort: None,
+            ran: Arc::default(),
+            to: None,
+            route: Arc::default(),
+            within: None,
+            helper: false,
         }
     }
 
@@ -712,13 +824,91 @@ impl AgentTurn {
         }
     }
 
-    /// The Model ID chosen for its requests, if any ([`AgentTurn::chosen`]).
-    pub fn model(&self) -> Option<&str> {
-        self.model.as_deref()
+    /// The Model chosen for its requests, if any ([`AgentTurn::chosen`]): its ID, with its
+    /// Provider when that is another one than the conversation's.
+    pub fn model(&self) -> Option<String> {
+        match &self.to {
+            Some(to) => Some(to.model.qualified()),
+            None => self.model.clone(),
+        }
+    }
+
+    /// What its requests go out on, once it started ([`Outgoing::start_agent`]).
+    pub fn ran(&self) -> Option<AgentRoute> {
+        self.routes().last().map(|ran| ran.route.clone())
+    }
+
+    /// `turn`, its requests carrying the level told of it as it started: they ask for that by its
+    /// name, or else for what was chosen for it, which gave the level.
+    fn carrying(&self, turn: RequestTurn) -> RequestTurn {
+        match self.routes().last().filter(|ran| ran.settled) {
+            Some(ran) => turn.settled(ran.route.effort.as_deref().unwrap_or(NO_EFFORT).to_owned()),
+            None => turn.asking(self.effort.clone()),
+        }
+    }
+
+    fn routes(&self) -> MutexGuard<'_, Vec<Ran>> {
+        self.ran.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The sub-agent on its chosen Model of another Provider, `to`: it sends nothing until its
+    /// route is opened ([`AgentTurn::go`]).
+    pub(super) fn toward(self, to: Option<Arc<Destination>>) -> Self {
+        Self { to, ..self }
+    }
+
+    /// The sub-agent as one that `starter` starts while it runs within a call itself: it goes the
+    /// way of that one, not of the conversation the call belongs to.
+    pub(super) fn within(self, starter: Option<AgentTurn>) -> Self {
+        Self {
+            within: starter.map(Box::new),
+            ..self
+        }
+    }
+
+    /// The Model of another Provider it is to go to.
+    pub(super) fn to(&self) -> Option<&Arc<Destination>> {
+        self.to.as_ref()
+    }
+
+    /// Lets it go on `route`, which a person's yes opened.
+    pub(super) fn go(&self, route: Route) {
+        let _ = self.route.set(route);
+    }
+
+    /// The same sub-agent on `route`, in the place of the one it had.
+    pub(super) fn again_on(&self, route: Route) -> Self {
+        Self {
+            route: Arc::new(OnceLock::from(route)),
+            ..self.clone()
+        }
+    }
+
+    /// The Model whose Provider its own sub-agents' Models are judged on: what it ran on, or the
+    /// Model of another Provider it goes to, or that of the sub-agent it runs within.
+    pub(super) fn home(&self) -> Option<ModelRef> {
+        let to = || self.to.as_ref().map(|to| to.model.clone());
+        let ran = self.ran().map(|ran| ran.model);
+        ran.or_else(to).or_else(|| self.within.as_ref()?.home())
+    }
+
+    /// What a request that is no part of its conversation, a WebFetch's, goes out as when its own
+    /// go to another Provider than the Turn's: it stays with them.
+    pub(super) fn helper(&self) -> Option<Self> {
+        let elsewhere = self.route.get().is_some() || self.within.is_some();
+        elsewhere.then(|| Self {
+            helper: true,
+            ..self.clone()
+        })
+    }
+
+    /// Whether these are its conversation's requests.
+    pub(super) fn converses(&self) -> bool {
+        !self.helper
     }
 
     /// The same sub-agent for a run a message resumes: its next request is its first again, on
-    /// the Provider and account of the Turn that resumes it.
+    /// the Provider it ran on.
     pub(super) fn fresh(&self) -> Self {
         Self {
             turn: Arc::default(),
@@ -740,9 +930,16 @@ pub struct Outgoing {
     attempts: Option<Attempts>,
     provider: Arc<dyn Provider>,
     credential: Credential,
+    /// The Providers of the conversation this belongs to ([`Chat::own_providers`]).
+    own: Arc<[String]>,
     anthropic_fetch_model: Option<String>,
     /// The Session's [`RemovedImages`], shared by every request about it.
     removed_images: RemovedImages,
+    /// What decides which saved account each request goes out on.
+    accounts: Accounts,
+    /// The route a person's yes opened, for what a sub-agent on another Provider and all it starts
+    /// go out on ([`Outgoing::for_agent`]).
+    route: Option<Route>,
     pub request: Request,
 }
 
@@ -954,6 +1151,7 @@ pub struct ResultCounter {
     provider: Arc<dyn Provider>,
     credential: Credential,
     model: String,
+    accounts: Accounts,
 }
 
 impl ResultCounter {
@@ -965,16 +1163,39 @@ impl ResultCounter {
             ResultBlock::Image(image) => Content::Image(image),
         });
         let messages = [Message::UserBlocks(blocks.collect())];
+        // A limit may have moved the Session since the Turn began.
+        let key = (self.accounts).current(self.provider.id(), &self.credential);
         let counted = self.provider.count_tokens(
             &self.model,
             &messages,
             &[],
-            &self.credential,
+            &key,
             stop,
             Some(RESULT_COUNT_LIMIT),
         );
         counted.ok().flatten()
     }
+}
+
+/// The level a request to `model` that asks for `asked` carries ([`Provider::effort_sent`]), none
+/// where its body says that it asks for none.
+fn level_sent(
+    provider: &dyn Provider,
+    key: &Credential,
+    model: &str,
+    asked: Option<&str>,
+) -> Option<String> {
+    let level = provider.effort_sent(model, key, asked)?;
+    // OpenAI's own word for no level.
+    (level != "none").then_some(level)
+}
+
+/// Whether requests that ask for the level of `route` by its name, or for none, carry it, so that no
+/// change of the Session's reaches them. The Provider can send another one for that name, as a
+/// ChatGPT account does for a level its Model does not list.
+fn settles(provider: &dyn Provider, key: &Credential, route: &AgentRoute) -> bool {
+    let asked = route.effort.as_deref().unwrap_or(NO_EFFORT);
+    level_sent(provider, key, &route.model.id, Some(asked)) == route.effort
 }
 
 impl Outgoing {
@@ -1001,6 +1222,7 @@ impl Outgoing {
                 provider,
                 credential,
                 model,
+                accounts: self.accounts.clone(),
             })
     }
 
@@ -1029,13 +1251,100 @@ impl Outgoing {
         Some(self.beside(self.responding()?))
     }
 
+    /// Whether no Combo routes it.
+    fn is_plain(&self) -> bool {
+        self.attempts.is_none() && self.route.is_none()
+    }
+
+    /// This for an agent that a workflow at work starts now, which `began` on that: on the same
+    /// subscription, and not on a key or an account that the person chose for the conversation since
+    /// (ADR 0101).
+    pub(super) fn keeping_to(self: &Arc<Self>, began: Option<&Outgoing>) -> Arc<Outgoing> {
+        let (provider, _, model) = self.destination();
+        let kept = began.filter(|began| {
+            let same = began.provider.id() == provider.id();
+            same && began.is_plain() && self.is_plain()
+        });
+        let kept = kept.map(|began| &began.credential);
+        match kept.filter(|key| self.accounts.moves(provider.id(), key)) {
+            Some(key) => Arc::new(self.beside((provider, key.clone(), model))),
+            None => self.starting(),
+        }
+    }
+
+    /// This for an agent that the conversation starts now: on what the Session uses since a person
+    /// chose that, or a limit moved it there (ADR 0101).
+    pub(super) fn starting(self: &Arc<Self>) -> Arc<Outgoing> {
+        let put = self.is_plain().then(|| {
+            self.accounts
+                .starts_on(self.provider.id(), &self.credential)
+        });
+        put.flatten().map_or_else(
+            || self.clone(),
+            |key| {
+                let (provider, _, model) = self.destination();
+                Arc::new(self.beside((provider, key, model)))
+            },
+        )
+    }
+
     /// The Provider, account and Model that answer the Turn now, none before a Combo's first
     /// answer.
     fn responding(&self) -> Option<(Arc<dyn Provider>, Credential, String)> {
         match &self.attempts {
             Some(attempts) => attempts.responding(),
-            None => Some(self.destination()),
+            None => {
+                let (provider, credential, model) = self.destination();
+                let credential = self.accounts.current(provider.id(), &credential);
+                Some((provider, credential, model))
+            }
         }
+    }
+
+    /// Sends `request` to `provider` on the account of `key`, or on the one that a limit moved the
+    /// Session to, and again on the next one when that reaches its limit ([`Accounts::send`]).
+    fn sends(
+        &self,
+        (provider, key): (&dyn Provider, &Credential),
+        request: &mut Request,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let model = request.model.clone();
+        let removed = &self.removed_images;
+        let ask = Ask {
+            provider,
+            model: &model,
+            interrupt,
+            waits: interrupt.is_needed(),
+        };
+        self.accounts.send(&ask, key, &mut |key, again, content| {
+            if !again {
+                return dispatch(provider, key, request, removed, delta, event, interrupt);
+            }
+            // Each account gets the conversation as it is, with its own reasoning alone.
+            let mut request = request.clone();
+            dispatch(
+                provider,
+                key,
+                &mut request,
+                removed,
+                &mut |part| {
+                    if !matches!(part, Delta::Retry(_) | Delta::Resent) {
+                        content.set(true);
+                    }
+                    delta(part);
+                },
+                &mut |part| {
+                    if !matches!(part, Event::Retry(_)) {
+                        content.set(true);
+                    }
+                    event(part);
+                },
+                interrupt,
+            )
+        })
     }
 
     /// Where the title request of this Turn's prompt goes ([`TitleRequests::ask_on`]).
@@ -1069,8 +1378,11 @@ impl Outgoing {
             attempts: None,
             provider,
             credential,
+            own: self.own.clone(),
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            accounts: self.accounts.clone(),
+            route: self.route.clone(),
             request: Request {
                 model,
                 messages: Vec::new(),
@@ -1080,6 +1392,153 @@ impl Outgoing {
                 context: self.request.context.clone(),
             },
         }
+    }
+
+    /// What answers the Turn now, as a route: the one a yes opened for this, or else one that
+    /// nothing ends.
+    fn own_route(&self) -> Option<(Route, String)> {
+        let (provider, credential, model) = self.responding()?;
+        let opened = self.route.clone();
+        let route = opened.unwrap_or_else(|| Route::new(provider, credential));
+        Some((route, model))
+    }
+
+    /// The route and the Model that serve `agent` from here: the route a person opened for it;
+    /// else what it ran on before, when that is another Provider than the one that answers the
+    /// Turn, for its conversation goes to no other (a Combo's targets are the user's own choice
+    /// for all of it, ADR 0062); else what serves the sub-agent within whose call it runs; else
+    /// what answers the Turn. None before a Combo's first answer, and while its route to another
+    /// Provider is not open.
+    fn serving(&self, agent: &AgentTurn) -> Option<(Route, String)> {
+        if let Some(route) = agent.route.get() {
+            return Some((route.clone(), agent.home()?.id));
+        }
+        if agent.to.is_some() {
+            return None;
+        }
+        let (turn, model) = match &agent.within {
+            Some(starter) => self.serving(starter)?,
+            None => self.own_route()?,
+        };
+        match agent.routes().last() {
+            Some(ran) if !ran.on(turn.provider.id()) && !turn.credential.combo => {
+                Some((ran.via.clone(), ran.route.model.id.clone()))
+            }
+            _ => Some((turn, model)),
+        }
+    }
+
+    /// What the requests of `agent` go out on here: what its first one on this Provider did,
+    /// else the Model chosen for it or the one that answers the Turn, at the level such a request
+    /// carries ([`Provider::effort_sent`]).
+    pub fn agent_route(&self, agent: &AgentTurn) -> AgentRoute {
+        let Some((via, serving)) = self.serving(agent) else {
+            // A Combo that did not answer yet, on which no sub-agent starts, or a Provider it may
+            // not go to.
+            return AgentRoute {
+                model: agent.home().unwrap_or_else(|| self.model()),
+                effort: None,
+            };
+        };
+        let provider = &*via.provider;
+        let ran = agent.routes();
+        if let Some(ran) = ran.iter().find(|ran| ran.on(provider.id())) {
+            return ran.route.clone();
+        }
+        // A Model chosen on the Provider it ran on is no ID of another one's.
+        let chosen = agent.model.as_deref().filter(|_| ran.is_empty());
+        let model = chosen.unwrap_or(&serving);
+        AgentRoute {
+            effort: level_sent(provider, &via.credential, model, agent.effort.as_deref()),
+            model: ModelRef {
+                provider: provider.id().to_owned(),
+                id: model.to_owned(),
+            },
+        }
+    }
+
+    /// What the requests of `agent` go out on from now on ([`Outgoing::agent_route`]): what is told
+    /// of it is then what its first request carries, whatever the Session changes to before that.
+    pub fn start_agent(&self, agent: &AgentTurn) -> AgentRoute {
+        let route = self.agent_route(agent);
+        let Some((via, _)) = self.serving(agent) else {
+            return route;
+        };
+        let settled = settles(&*via.provider, &via.credential, &route);
+        let mut ran = agent.routes();
+        let known = ran.iter().position(|ran| ran.on(&route.model.provider));
+        let known = known.map(|at| ran.remove(at));
+        ran.push(Ran {
+            settled: known.map_or(settled, |known| known.settled),
+            route: route.clone(),
+            via,
+        });
+        route
+    }
+
+    /// The name of the Model of `route`, a sub-agent's: its ID, with its Provider when that is
+    /// none of the conversation's.
+    pub fn told(&self, route: &AgentRoute) -> String {
+        match self.own.contains(&route.model.provider) {
+            true => route.model.id.clone(),
+            false => route.model.qualified(),
+        }
+    }
+
+    /// What `agent` and all it starts go out on: this, or beside it what serves the agent when
+    /// that is another Provider. Nothing of the conversation goes with it, and nothing goes out on
+    /// it once the yes that opened its route has ended.
+    pub fn for_agent(self: &Arc<Self>, agent: &AgentTurn) -> Arc<Outgoing> {
+        match self.serving(agent) {
+            Some((route, model)) if route.provider.id() != self.answering() => {
+                let lines = self.request.context.system.iter().take(2).cloned();
+                let context = Context {
+                    system: lines.collect(),
+                    ..Context::default()
+                };
+                let to = (route.provider.clone(), route.credential.clone(), model);
+                let mut own = self.beside(to);
+                own.route = Some(route);
+                own.request.context = Arc::new(context);
+                Arc::new(own)
+            }
+            _ => self.clone(),
+        }
+    }
+
+    /// The Provider that answers the requests of `agent`, or the Turn's without one.
+    pub fn answering_for(&self, agent: Option<&AgentTurn>) -> String {
+        let serving = agent.and_then(|agent| self.serving(agent));
+        serving.map_or_else(
+            || self.answering().to_owned(),
+            |(route, _)| route.provider.id().to_owned(),
+        )
+    }
+
+    /// What serves a request of `agent` now, or one that is no sub-agent's own: asked before each
+    /// one goes, which it does not once the yes that opened its route has ended (ADR 0075).
+    /// [`Route::guards`] asks again before each further attempt at it.
+    fn dispatched(&self, agent: Option<&AgentTurn>) -> Result<(Route, String), TurnError> {
+        let serving = match agent {
+            Some(agent) => self.serving(agent),
+            None => self.own_route(),
+        };
+        let to = agent.and_then(|agent| agent.to.as_ref());
+        let (route, model) = serving.ok_or_else(|| match to {
+            Some(to) => TurnError::Failed(to.unanswered.clone()),
+            None => TurnError::Cut,
+        })?;
+        route.open()?;
+        Ok((route, model))
+    }
+
+    /// The context window of the Model ID `model` on the Provider and account that answer the
+    /// Turn, as [`Chat::context_window`] gives the Active Model's.
+    pub fn context_window(&self, model: &str) -> Option<u64> {
+        let (provider, credential, _) = self.responder()?;
+        provider
+            .compaction_limits(model, credential, None)
+            .context_window
     }
 
     /// A tool may continue only on the exact account and Model that requested it.
@@ -1103,9 +1562,10 @@ impl Outgoing {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
-        let chosen = agent.and_then(|agent| agent.model.as_deref());
-        chosen.unwrap_or(model).clone_into(&mut request.model);
+        let (via, model) = self.dispatched(agent)?;
+        let own = agent.filter(|agent| agent.converses());
+        let route = own.map(|agent| self.start_agent(agent));
+        request.model = route.as_ref().map_or(model, |route| route.model.id.clone());
         if agent.is_some_and(|agent| agent.fork) {
             let summary = request.context.compacting;
             request.context = self.request.context.clone();
@@ -1113,29 +1573,33 @@ impl Outgoing {
                 Arc::make_mut(&mut request.context).compacting = true;
             }
         }
-        let turn = match agent {
+        let parent = self
+            .turn
+            .as_ref()
+            .map_or("", |turn| turn.session_id.as_str());
+        let turn = match own {
             Some(agent) => {
-                let parent = self
-                    .turn
-                    .as_ref()
-                    .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
                     let turn = RequestTurn::child(parent, &format!("agent:{}", agent.id));
-                    Arc::new(turn.asking(agent.effort.clone()))
+                    Arc::new(agent.carrying(turn))
                 });
-                Some(turn.clone())
+                turn.clone()
             }
-            None => self.helper_turn("agent-web-fetch"),
+            // The conversation's own page goes out by [`Outgoing::helper`].
+            None => Arc::new(RequestTurn::child(parent, "agent-web-fetch")),
         };
-        dispatch(
-            provider,
-            credential,
+        let mut reply = self.sends(
+            (&*via.provider, &via.credential),
             &mut request,
-            &self.removed_images,
             delta,
             event,
-            &interrupt.for_turn(turn),
-        )
+            &via.guards(interrupt).for_turn(Some(turn)),
+        );
+        if let Err(TurnError::Answered(answer)) = &mut reply {
+            let own = self.own.iter().any(|own| own == via.provider.id());
+            answer.provider = (!own).then(|| via.provider.name().to_owned());
+        }
+        reply
     }
 
     /// Sends a sub-agent's short helper `request` within `bounds`, after this Turn's client line
@@ -1150,9 +1614,9 @@ impl Outgoing {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let (provider, credential, responding) = self.responder().ok_or(TurnError::Cut)?;
-        let model = model.or(agent.model()).unwrap_or(responding);
-        model.clone_into(&mut request.model);
+        let (via, _) = self.dispatched(Some(agent))?;
+        let own = self.agent_route(agent).model.id;
+        model.unwrap_or(&own).clone_into(&mut request.model);
         let lines = self.request.context.system.iter().take(2);
         let lines: Vec<SystemBlock> = lines
             .map(|line| SystemBlock {
@@ -1168,20 +1632,22 @@ impl Outgoing {
             .as_ref()
             .map_or("", |turn| turn.session_id.as_str());
         let turn = RequestTurn::child(parent, "agent-summary").bounded(bounds);
-        dispatch(
-            provider,
-            credential,
+        self.sends(
+            (&*via.provider, &via.credential),
             &mut request,
-            &self.removed_images,
             &mut |_| {},
             event,
-            &interrupt.for_turn(Some(Arc::new(turn))),
+            &via.guards(interrupt).for_turn(Some(Arc::new(turn))),
         )
     }
 
     /// An approved helper request stays with the Provider already handling the Turn.
     pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
-        self.helper_for("web-fetch", prompt)
+        let helper = self.helper_for("web-fetch", prompt)?;
+        Some(Helper {
+            waits: true,
+            ..helper
+        })
     }
 
     pub fn helper_for<'a>(&'a self, role: &'static str, prompt: &'a str) -> Option<Helper<'a>> {
@@ -1197,6 +1663,8 @@ impl Outgoing {
             system: None,
             provider,
             credential,
+            accounts: &self.accounts,
+            waits: false,
             model: model.to_owned(),
         })
     }
@@ -1287,11 +1755,9 @@ impl Outgoing {
         compacting();
         Some(
             heartbeat(COMPACTING_STATUS_EVERY, &compacting, || {
-                dispatch(
-                    provider,
-                    credential,
+                self.sends(
+                    (provider, credential),
                     &mut request,
-                    &self.removed_images,
                     &mut |_| {},
                     &mut |_| {},
                     &interrupt.for_turn(self.helper_turn("compaction")),
@@ -1357,11 +1823,9 @@ impl Outgoing {
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(&request.model);
         }
-        dispatch(
-            &*self.provider,
-            &self.credential,
+        self.sends(
+            (&*self.provider, &self.credential),
             &mut request,
-            &self.removed_images,
             delta,
             event,
             interrupt,
@@ -1611,6 +2075,9 @@ pub struct Helper<'a> {
     system: Option<&'a str>,
     provider: &'a dyn Provider,
     credential: &'a Credential,
+    accounts: &'a Accounts,
+    /// Whether it waits while all accounts are used up, as one whose reply the Turn needs does.
+    waits: bool,
     pub model: String,
 }
 
@@ -1630,26 +2097,35 @@ impl<'a> Helper<'a> {
     }
 
     pub fn send(&self, interrupt: &Interrupt) -> Result<Reply, TurnError> {
-        self.provider.stream(
-            &Request {
-                model: self.model.clone(),
-                messages: vec![Message::User(self.prompt.to_owned())],
-                tools: Vec::new(),
-                context: Arc::new(Context {
-                    system: (self.system.iter())
-                        .map(|text| SystemBlock {
-                            text: (*text).to_owned(),
-                            cached: false,
-                        })
-                        .collect(),
-                    ..Context::default()
-                }),
-            },
-            self.credential,
-            &mut |_| {},
-            &mut |_| {},
-            &interrupt.for_turn(self.turn.clone()),
-        )
+        let request = Request {
+            model: self.model.clone(),
+            messages: vec![Message::User(self.prompt.to_owned())],
+            tools: Vec::new(),
+            context: Arc::new(Context {
+                system: (self.system.iter())
+                    .map(|text| SystemBlock {
+                        text: (*text).to_owned(),
+                        cached: false,
+                    })
+                    .collect(),
+                ..Context::default()
+            }),
+        };
+        let interrupt = &interrupt.for_turn(self.turn.clone());
+        let ask = Ask {
+            provider: self.provider,
+            model: &self.model,
+            interrupt,
+            waits: self.waits,
+        };
+        (self.accounts).send(&ask, self.credential, &mut |key, _, content| {
+            let mut event = |part: Event| {
+                if !matches!(part, Event::Retry(_)) {
+                    content.set(true);
+                }
+            };
+            (self.provider).stream(&request, key, &mut |_| {}, &mut event, interrupt)
+        })
     }
 }
 
@@ -1686,13 +2162,18 @@ pub struct Chat {
     context: Arc<Context>,
     /// The Session's; another Session starts with none.
     removed_images: RemovedImages,
+    /// The Session's sub-agents on other Providers; another Session starts with none.
+    elsewhere: Elsewhere,
+    accounts: Accounts,
 }
 
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
+        let credential_mask = CredentialMask::default();
         Chat {
+            accounts: Accounts::new(store.saved_accounts(), credential_mask.clone()),
             anthropic_fetch_model: None,
-            credential_mask: Default::default(),
+            credential_mask,
             inspection_cache: Default::default(),
             subscriptions: Vec::new(),
             selected_accounts: Vec::new(),
@@ -1707,6 +2188,7 @@ impl Chat {
             inventory: None,
             context: Arc::default(),
             removed_images: RemovedImages::default(),
+            elsewhere: Elsewhere::default(),
         }
     }
 
@@ -1721,6 +2203,9 @@ impl Chat {
     }
 
     pub fn set_session_id(&mut self, id: &str) {
+        if self.session_id.as_deref() != Some(id) {
+            self.elsewhere.end(None);
+        }
         self.session_id = Some(id.to_owned());
     }
 
@@ -2077,9 +2562,14 @@ impl Chat {
             self.defaults.retain(|(p, _)| p != provider);
             self.defaults.push((provider.to_owned(), credential));
         }
+        self.gain_access(provider, catalog);
+        Ok(LoggedIn { name, login })
+    }
+
+    fn gain_access(&mut self, provider: &str, catalog: Catalog) {
         self.access.retain(|(id, _)| id != provider);
         self.access.push((provider.to_owned(), catalog));
-        Ok(LoggedIn { name, login })
+        self.elsewhere.connected(provider);
     }
 
     /// Logs in to every Provider that has a credential, as a launch does, and returns the logins
@@ -2160,6 +2650,8 @@ impl Chat {
 
     /// Revocation keeps the account pinned for local logout. Do not pick a different default.
     pub fn lose_access(&mut self, provider: &str) {
+        self.elsewhere.lose(provider);
+        self.accounts.lost(provider);
         self.subscriptions.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
@@ -2219,6 +2711,8 @@ impl Chat {
             }
         }
         if active || participating {
+            self.elsewhere.lose(provider);
+            self.accounts.lost(provider);
             self.selected_accounts.retain(|(p, _, _)| p != provider);
             self.access.retain(|(p, _)| p != provider);
             self.session.lose(provider);
@@ -2269,6 +2763,10 @@ impl Chat {
                             != saved.as_ref().and_then(|(_, key)| key.account_id.as_ref())
                     }));
         let prior = self.selected_accounts.clone();
+        let chosen = match &saved {
+            Some((_, key)) => Some(key.clone()),
+            None => self.environment_credential(provider).cloned(),
+        };
         self.selected_accounts.retain(|(p, _, _)| p != provider);
         if let Some((label, key)) = saved {
             self.selected_accounts
@@ -2278,6 +2776,9 @@ impl Chat {
         if result.is_err() {
             self.selected_accounts = prior;
         } else {
+            // A yes for the sub-agents was for the account in use then.
+            self.elsewhere.end(Some(provider));
+            self.accounts.chose(provider, chosen.as_ref());
             if changes_recipient {
                 self.session.protect_transfer();
             }
@@ -2386,23 +2887,8 @@ impl Chat {
     /// [`Chat::resolve`] as the chat stands now, for a caller that resolves later on another
     /// thread: a sub-agent's Model in print mode, whose run keeps its Providers.
     pub fn resolver(&self) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
-        let active = self.session.active().map(|model| model.provider.clone());
-        let offers: Vec<(String, Option<Vec<String>>, bool)> = (self.offers().iter())
-            .map(|offer| {
-                let models = offer.models.map(<[String]>::to_vec);
-                (offer.provider.to_owned(), models, offer.connected)
-            })
-            .collect();
-        move |selected| {
-            let offers: Vec<Offer> = (offers.iter())
-                .map(|(provider, models, connected)| Offer {
-                    provider,
-                    models: models.as_deref(),
-                    connected: *connected,
-                })
-                .collect();
-            SelectedModel::parse(selected).resolve(active.as_deref(), &offers)
-        }
+        let offers = Offers::of(self);
+        move |selected| offers.resolve(selected)
     }
 
     /// [`Chat::resolver`] for the sub-agents of a conversation on `main`, the Model of the Turn
@@ -2415,20 +2901,8 @@ impl Chat {
         &self,
         main: &ModelRef,
     ) -> impl Fn(&str) -> Result<ModelRef, Unresolved> + Send + Sync {
-        let resolve = self.resolver();
-        let main = main.clone();
-        let offers = self.offers();
-        let offer = offers.iter().find(|offer| offer.provider == main.provider);
-        let listed = offer.map(|offer| offer.models.map(<[String]>::to_vec));
-        move |selected| {
-            let member = (listed.as_ref())
-                .and_then(|models| main.family_member(selected, models.as_deref()));
-            match member {
-                Some(member) => Ok(member),
-                None if model::is_family(selected) => Ok(main.clone()),
-                None => resolve(selected),
-            }
-        }
+        let (offers, main) = (Offers::of(self), main.clone());
+        move |selected| offers.for_sub_agent(&main, selected)
     }
 
     /// Who writes the progress summaries of the sub-agents launched on `outgoing` (ADR 0001,
@@ -2583,10 +3057,13 @@ impl Chat {
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: self.inventory.clone(),
             attempts,
+            own: self.own_providers(provider.id()),
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            accounts: self.accounts.clone(),
+            route: None,
             request: Request {
                 model,
                 messages,
@@ -2607,10 +3084,13 @@ impl Chat {
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: None,
             attempts: None,
+            own: self.own_providers(provider.id()),
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            accounts: self.accounts.clone(),
+            route: None,
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),

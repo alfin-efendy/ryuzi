@@ -21,7 +21,7 @@ use std::fs;
 use super::monitor::{provider, workspace};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};
-use crate::common::FreshDirs;
+use crate::common::{family_model, FreshDirs};
 use serde_json::{json, Value};
 
 /// The main conversation's Model in every case.
@@ -260,10 +260,10 @@ fn compare(names: &[&str]) {
             let probe = request["probe"].as_u64().unwrap();
             let model = request["model"].as_str().unwrap();
             let selected = source_of(&case, probe, model);
-            // A family name goes out as the comparator resolves it for a sub-agent (R12,
-            // `ModelRef::family_member`), not as `--model` sends it (ADR 0001 D1).
+            // A family name goes out as a sub-agent's does (R12, `ModelRef::family_member`; ADR
+            // 0099), not as `--model` sends it (ADR 0001 D1).
             let (model, effort) = match FAMILIES.iter().any(|f| selected.eq_ignore_ascii_case(f)) {
-                true => (model.to_owned(), request["effort"].clone()),
+                true => (family_model(model).to_owned(), request["effort"].clone()),
                 false => {
                     let (model, effortful) = selections.of(&selected);
                     let effort = match effortful {

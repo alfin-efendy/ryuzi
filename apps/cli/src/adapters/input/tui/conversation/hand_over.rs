@@ -87,11 +87,13 @@ impl Conversation {
     /// any other shell hands its conversation over, unless it has none yet. A prompt its hooks
     /// still look at is none (slash-background-hook-120x40.json): with nothing before it the
     /// notice for the row above the draft is given back and the Turn goes on; otherwise the prompt
-    /// is left behind, and the copy waits for one.
+    /// is left behind, and the copy waits for one. What waits in a pause goes along as `waiting`,
+    /// before `prompt`.
     pub(in super::super) fn background(
         &mut self,
         line: String,
         prompt: &str,
+        waiting: &[Draft],
         session: &str,
         workspace: &Path,
         transcript: &mut Vec<Entry>,
@@ -108,14 +110,25 @@ impl Conversation {
         if self.judged().is_some() && !self.said() {
             return Some(NOTHING_YET);
         }
-        self.hand_over(Asker::Command(line), prompt, session, workspace);
+        let waiting = (!waiting.is_empty()).then(|| Draft::join(waiting).echo());
+        let given = (!prompt.is_empty()).then(|| prompt.to_owned());
+        let prompts = waiting.into_iter().chain(given);
+        let prompt = prompts.collect::<Vec<_>>().join("\n");
+        self.hand_over(Asker::Command(line), &prompt, session, workspace);
         None
     }
 
-    /// Hands the Session `session` in `workspace` over as the person chose at exit.
-    pub(in super::super) fn move_out(&mut self, session: &str, workspace: &Path) {
+    /// Hands the Session `session` in `workspace` over as the person chose at exit, with what waits
+    /// in a pause.
+    pub(in super::super) fn move_out(
+        &mut self,
+        waiting: &[Draft],
+        session: &str,
+        workspace: &Path,
+    ) {
         if let Some(Panel::BackgroundExit(dialog)) = &self.panel {
-            self.hand_over(Asker::Exit(dialog.asked), "", session, workspace);
+            let asker = Asker::Exit(dialog.asked);
+            self.hand_over(asker, &Draft::join(waiting).echo(), session, workspace);
         }
     }
 
@@ -150,10 +163,12 @@ impl Conversation {
 
     /// Whether work runs that a Session handed over now would lose or repeat: the running Turn,
     /// until it waits before its next request ([`Running::handoff`]), a compaction or another
-    /// operation, and a command typed in shell mode.
+    /// operation, a sign-in and a command typed in shell mode. While all accounts are used up
+    /// neither a Turn nor a compaction works: what waits there begins again as well (ADR 0101).
     pub(in super::super) fn works(&self) -> bool {
         let turn = (self.running.as_ref()).is_some_and(|running| running.handoff.is_none());
-        turn || self.operation.is_some() || self.user_shell.is_some()
+        let works = turn || self.operation.is_some();
+        works && !self.paused() || self.signing_in() || self.user_shell.is_some()
     }
 
     /// The prompt that no journal holds yet: it waits for an automatic compaction or for its hooks.
@@ -268,7 +283,8 @@ impl Conversation {
     /// holds nothing yet, asks for a new one: the launch's options with the effort level the
     /// person chose, the Model or Combo and the permission mode the shell has now, during a Turn
     /// the request to answer it again, what goes along ([`Self::carried`]) and `prompt`. One given
-    /// with `/background` takes the Turn's place; one that waited for the Turn follows it.
+    /// with `/background` takes the Turn's place; one that waited for the Turn follows it, as one
+    /// given while the Turn waits for an account does.
     fn handed_launch(
         &self,
         asker: &Asker,
@@ -296,7 +312,7 @@ impl Conversation {
         // about, unless a reply answered that (exit-dialog-kinds-120x40.json, hook-first-move and
         // hook-move).
         let asks = !judged || self.unreplied() && !matches!(asker, Asker::Left);
-        if turn.is_some() && asks && !given {
+        if turn.is_some() && asks && (!given || self.paused()) {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());
@@ -362,6 +378,7 @@ impl Conversation {
             tasks,
             words: words.filter(|_| left),
             ended,
+            accounts: self.chat.accounts_in_use(),
             ..self.grants()
         }
     }
@@ -456,9 +473,10 @@ impl Conversation {
             }
         };
         // Nothing that runs here goes with the Session. The end of the Turn already stops some.
-        let (ended, untold) = (self.ending_work(), self.untold_work());
+        let (ended, mut untold) = (self.ending_work(), self.untold_work());
         self.turns.handed_over();
         let words = self.leave_work();
+        self.end_agents(&mut untold);
         self.leave_runs(&untold, &handoff.session);
         held(&self.carried(&handoff.asker, words, &untold));
         let ended: Vec<_> = ended.iter().map(background_exit::Work::of).collect();
@@ -552,6 +570,7 @@ impl Conversation {
             journal.protect(self.credential_mask());
             journal.bind_recipient(self.recipient(true).as_deref());
         }
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let hooks = self.actions.as_ref().and_then(|_| self.turn_hooks());
         let mut running = super::submit::start(
@@ -569,8 +588,8 @@ impl Conversation {
         self.running = Some(running);
     }
 
-    /// Ends the work of the Session as the shell ends: the running Turn, a compaction and a
-    /// command typed in shell mode. A command of theirs would keep the worktree it works in from
+    /// Ends the work of the Session as the shell ends: the running Turn, a compaction, a sign-in and
+    /// a command typed in shell mode. A command of theirs would keep the worktree it works in from
     /// its removal (fixtures/background/worktree-shell-120x40.json, command-remove and
     /// shell-remove), and run on under a shell that becomes the agent view. The work in the
     /// background ends as the Actions are dropped. Gives the words of the Turn's reply that no
@@ -580,6 +599,7 @@ impl Conversation {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
         }
+        self.stop_sign_in();
         let deadline = Instant::now() + Duration::from_secs(5);
         self.leave_user_shell(deadline);
         while !self.turns.interrupted_ended() && Instant::now() < deadline {

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use super::composer::Effect;
 use super::conversation::HandedOff;
 use super::draft::Draft;
-use super::shell::{waiting_prompts, Shell};
+use super::shell::{queued_prompt, Shell};
 use super::view::Entry;
 
 /// How long work is waited for, unless more than it would be lost.
@@ -168,7 +168,7 @@ impl Shell<'_> {
 
     /// The queued commands and prompts with pictures, which do not go with the Session: how many,
     /// and the word for them.
-    fn lost(&self) -> Option<(String, &'static str)> {
+    pub(super) fn lost(&self) -> Option<(String, &'static str)> {
         let goes = |prompt: &Draft| prompt.sent_images().is_empty();
         let queued = (self.queue.iter())
             .filter(|effect| !matches!(effect, Effect::Submit(prompt) if goes(prompt)));
@@ -180,14 +180,29 @@ impl Shell<'_> {
         }
     }
 
-    /// Hands the Session over with the prompts that wait, first the one that waits for an automatic
-    /// compaction or for its hooks.
+    /// Hands the Session over with the prompts that wait.
     fn depart(&mut self) {
         self.conversation.departure = None;
-        let mut prompts = Vec::from_iter(self.conversation.unrecorded_prompt().cloned());
-        prompts.extend(waiting_prompts(&self.queue));
+        let prompts = self.waiting();
         self.conversation
             .leave_for_agents(&prompts, &self.session, &self.workspace);
+    }
+
+    /// The prompts that wait, first the one that waits for an automatic compaction or for its hooks.
+    fn waiting(&self) -> Vec<Draft> {
+        let unrecorded = self.conversation.unrecorded_prompt().cloned();
+        let queued = self.queue.iter().filter_map(queued_prompt);
+        unrecorded.into_iter().chain(queued).collect()
+    }
+
+    /// Those that go along with a Session that is handed over while all accounts are used up, however
+    /// the person asks for it: they would wait for the reset here (ADR 0101). Otherwise only Left
+    /// takes them along.
+    pub(super) fn waiting_in_a_pause(&self) -> Vec<Draft> {
+        match self.conversation.paused() {
+            true => self.waiting(),
+            false => Vec::new(),
+        }
     }
 
     /// Gives up a Left that waits, and says `why`.

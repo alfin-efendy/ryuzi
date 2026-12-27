@@ -24,6 +24,10 @@ pub struct Carried {
     pub words: Option<String>,
     /// The work that ended with the shell, in the order it is told of.
     pub ended: Vec<Notices>,
+    /// The saved account that the Session is on for a Provider, where a limit may move it (ADR
+    /// 0101): the Provider's ID and the account's identifier in the credential store, never a
+    /// secret. A state without the member, as an older Ryuzi wrote it, names none.
+    pub accounts: Vec<(String, String)>,
 }
 
 /// Work that ended with the shell and is told of at once: a notification for each piece of it, and
@@ -45,14 +49,18 @@ impl Carried {
         let ended = (self.ended.iter())
             .map(|ended| json!({"texts": ended.texts, "asks": ended.asks}))
             .collect::<Vec<_>>();
-        json!({
+        let mut state = json!({
             "rules": rules(&self.rules),
             "dropped": rules(&self.dropped),
             "folders": self.folders,
             "tasks": self.tasks,
             "words": self.words,
             "ended": ended,
-        })
+        });
+        if !self.accounts.is_empty() {
+            state["accounts"] = json!(self.accounts);
+        }
+        state
     }
 
     /// The state `value` holds, if all of it can be read.
@@ -78,6 +86,16 @@ impl Carried {
                 asks: ended["asks"].as_bool()?,
             })
         });
+        let accounts = match &value["accounts"] {
+            Value::Null => Vec::new(),
+            accounts => {
+                let accounts = accounts.as_array()?.iter().map(|account| {
+                    let provider = account[0].as_str()?.to_owned();
+                    Some((provider, account[1].as_str()?.to_owned()))
+                });
+                accounts.collect::<Option<Vec<_>>>()?
+            }
+        };
         Some(Carried {
             rules: rules(&value["rules"])?,
             dropped: rules(&value["dropped"])?,
@@ -88,6 +106,7 @@ impl Carried {
                 words => Some(words.as_str()?.to_owned()),
             },
             ended: ended.collect::<Option<Vec<_>>>()?,
+            accounts,
         })
     }
 }
@@ -112,10 +131,12 @@ mod tests {
                 texts: vec!["ended".to_owned()],
                 asks: true,
             }],
+            accounts: vec![("anthropic".to_owned(), "an-id".to_owned())],
         };
         let sent: Value = serde_json::from_str(&carried.to_json().to_string()).unwrap();
         assert_eq!(Carried::from_json(&sent), Some(carried));
         let none = Carried::default();
+        assert_eq!(none.to_json().get("accounts"), None);
         assert_eq!(Carried::from_json(&none.to_json()), Some(none));
         for (part, wrong) in [
             ("rules", json!([["allow", "Read(open"]])),
@@ -125,6 +146,7 @@ mod tests {
             ("tasks", json!({})),
             ("words", json!(7)),
             ("ended", json!([{"texts": ["ended"]}])),
+            ("accounts", json!(["anthropic"])),
         ] {
             let mut sent = sent.clone();
             sent[part] = wrong;

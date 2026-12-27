@@ -658,7 +658,8 @@ fn saved_provider_opens_accounts_and_esc_restores_provider_focus() {
             "  OpenAI accounts",
             "  ❯ 1. work · API key · ✔ In use here · User default",
             "    2. personal · API key",
-            "    3. Add account",
+            "    3. When an account reaches its limit › Off",
+            "    4. Add account",
             "  ↑/↓ to move · Enter to use and set default · s to use this Session only",
             "  n to rename · d to remove · c to check connection · Esc to go back",
         ]
@@ -712,7 +713,7 @@ fn add_account_can_back_out_or_activate_a_second_key_without_changing_default() 
     }
     assert!(panel_rows(&shell)
         .iter()
-        .any(|row| row == "  ❯ 2. Add account"));
+        .any(|row| row == "  ❯ 3. Add account"));
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert!(openai.logins().is_empty());
     shell.key(Key::Enter);

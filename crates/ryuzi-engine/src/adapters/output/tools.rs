@@ -1030,6 +1030,13 @@ impl Effects for Local {
         super::workflows::discover(cwd, print).found
     }
 
+    fn plugin_workflows(
+        &self,
+        plugins: &[(String, PathBuf)],
+    ) -> Vec<crate::application::workflow::lookup::Definition> {
+        super::workflows::of_plugins(plugins)
+    }
+
     fn make_worktree(
         &mut self,
         working: &Path,

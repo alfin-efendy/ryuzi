@@ -23,10 +23,18 @@ pub fn user() -> Vec<Agent> {
 /// The project's agents for `workspace`: its own folder first, then those above it up to the
 /// repository root.
 pub fn project(workspace: &Path) -> Vec<Agent> {
+    in_folders(&project_folders(workspace))
+}
+
+/// The folders [`project`] reads for `workspace`, as the repositories around it are now.
+pub fn project_folders(workspace: &Path) -> Vec<PathBuf> {
     files::project_folders(workspace, "agents")
-        .iter()
-        .flat_map(|folder| read_folder(folder, Source::Project))
-        .collect()
+}
+
+/// The project's agents in `folders`, nearest first.
+pub fn in_folders(folders: &[PathBuf]) -> Vec<Agent> {
+    let read = |folder: &PathBuf| read_folder(folder, Source::Project);
+    folders.iter().flat_map(read).collect()
 }
 
 /// Every Markdown file in the folders the user's and the project's agents are read from, those
@@ -34,7 +42,7 @@ pub fn project(workspace: &Path) -> Vec<Agent> {
 pub fn files(workspace: &Path) -> Vec<PathBuf> {
     user_folder()
         .into_iter()
-        .chain(files::project_folders(workspace, "agents"))
+        .chain(project_folders(workspace))
         .flat_map(|folder| files::markdown_files(&folder))
         .map(|(_, path)| path)
         .collect()
@@ -78,6 +86,12 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
             .map(str::to_owned)
     };
     let off = |key| field(key) == Some("false");
+    // Its type's own Model, effort and isolation, a plugin's agent's too.
+    let own = |key| {
+        let value = field(key).map(str::trim).filter(|value| !value.is_empty());
+        value.map(str::to_owned)
+    };
+    let known = |isolation: &String| matches!(isolation.as_str(), "worktree" | "remote");
     Some(Agent {
         name: field("name")?.to_owned(),
         description: field("description")?.to_owned(),
@@ -86,6 +100,9 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
         disallowed_tools,
         source,
         definition: Box::new(Definition {
+            model: own("model"),
+            effort: own("effort"),
+            isolation: own("isolation").filter(known),
             observer: text("observer"),
             observer_message: text("observerMessage"),
             skips_subagents: source != Source::Plugin && off("observeSubagents"),
@@ -293,9 +310,36 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
 
     fn agent(text: &str) -> Option<Agent> {
         super::agent(text, Source::User)
+    }
+
+    /// The folders of a project are those it had when it was trusted: a repository that appears
+    /// above it later adds none, and what changes in its own is read.
+    #[test]
+    fn the_folders_of_a_trusted_project_stay_while_their_files_change() {
+        let scratch = Scratch::new("agents-trusted");
+        let workspace = scratch.0.join("outer").join("ws");
+        let put = |folder: &Path, name: &str| {
+            let folder = folder.join(".ryuzi/agents");
+            fs::create_dir_all(&folder).unwrap();
+            let text = format!("---\nname: {name}\ndescription: Described\n---\nBody");
+            fs::write(folder.join(format!("{name}.md")), text).unwrap();
+        };
+        put(&workspace, "own");
+        put(&scratch.0.join("outer"), "alien");
+        let trusted = project_folders(&workspace);
+        fs::create_dir(scratch.0.join("outer/.git")).unwrap();
+        put(&workspace, "late");
+        let names = |agents: Vec<Agent>| {
+            let mut names: Vec<_> = agents.into_iter().map(|agent| agent.name).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(in_folders(&trusted)), ["late", "own"]);
+        assert_eq!(names(project(&workspace)), ["alien", "late", "own"]);
     }
 
     #[test]
@@ -399,6 +443,53 @@ mod tests {
         assert_eq!(agents[0].source, Source::Project);
         assert_eq!(agents[0].instructions, "Project copy.");
         assert_eq!(agents[0].tools, Tools::Only(vec!["Read".to_owned()]));
+    }
+
+    /// The Model, the effort and the isolation an agent file names are its type's (F12 R12 and
+    /// R61); an isolation Ryuzi does not know is none.
+    #[test]
+    fn a_file_names_its_types_model_effort_and_isolation() {
+        let file = |front: &str| {
+            let text = format!(
+                "---
+name: helper
+description: Help
+{front}---
+Help out.
+"
+            );
+            *agent(&text).unwrap().definition
+        };
+        let chosen =
+            |definition: Definition| (definition.model, definition.effort, definition.isolation);
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            chosen(file(
+                "model: haiku
+effort: low
+isolation: worktree
+"
+            )),
+            (some("haiku"), some("low"), some("worktree"))
+        );
+        assert_eq!(
+            chosen(file(
+                "model: 
+effort: 3
+isolation: elsewhere
+"
+            )),
+            (None, some("3"), None)
+        );
+        assert_eq!(
+            chosen(file(
+                "isolation: remote
+"
+            ))
+            .2,
+            some("remote")
+        );
+        assert_eq!(file(""), Definition::default());
     }
 
     #[test]

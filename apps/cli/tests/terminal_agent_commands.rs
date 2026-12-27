@@ -551,6 +551,9 @@ fn bashes_opens_what_tasks_opens() {
         .strings()
         .iter()
         .any(|row| words(row) == bas));
+    // Ryuzi names the effort of a sub-agent's requests after its Model (ADR 0096).
+    const EFFORT: &str = " · medium effort";
+    let without_effort = |label: &str, n: usize| row(&capture, label, n).replace(EFFORT, "");
     // With one running sub-agent: its detail, as /tasks shows it; its runtime is an observation.
     let running = step("bashes-running");
     let tasks_running = tasks_step("tasks-running");
@@ -560,7 +563,7 @@ fn bashes_opens_what_tasks_opens() {
     }
     let kind = row(&capture, "bashes-running", 34);
     assert!(
-        kind.starts_with("  general-purpose · ") && kind.ends_with(" · Opus 5.5"),
+        kind.starts_with("  general-purpose · ") && kind.ends_with(&format!(" · Opus 5.5{EFFORT}")),
         "{kind}"
     );
     let esc = step("bashes-esc-1");
@@ -572,7 +575,7 @@ fn bashes_opens_what_tasks_opens() {
     let tasks_ended = tasks_step("tasks-ended");
     for n in [13, 17, 32, 34, 35, 37] {
         assert_eq!(recorded(&ended, n), recorded(&tasks_ended, n));
-        assert_eq!(row(&capture, "bashes-ended", n), recorded(&ended, n));
+        assert_eq!(without_effort("bashes-ended", n), recorded(&ended, n));
     }
     let closed = step("bashes-esc-2");
     for n in [37, 39] {
@@ -2528,11 +2531,11 @@ fn a_background_sub_agents_unresolvable_model_is_refused_at_its_call() {
 }
 
 /// Dogfood finding 2026-12-23 02:01 (spec f12-background-and-delegated-work R12): in the shell, as
-/// in print mode, a background sub-agent whose call names a Model family runs on the comparator's
-/// Model ID of it, not on the family's name, which the Anthropic API refuses with 404.
+/// in print mode, a background sub-agent whose call names a Model family runs on the ID of its
+/// newest Model (ADR 0099), not on the family's name, which the Anthropic API refuses with 404.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn a_background_sub_agents_family_goes_out_as_the_comparators_model_id() {
+fn a_background_sub_agents_family_goes_out_as_its_newest_model_id() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
@@ -2590,7 +2593,7 @@ fn a_background_sub_agents_family_goes_out_as_the_comparators_model_id() {
         .filter(|body| body.to_string().contains(CHILD))
         .map(|body| &body["model"])
         .collect();
-    assert_eq!(sent, [&json!("claude-sonnet-5-5")]);
+    assert_eq!(sent, [&json!("claude-sonnet-5-6")]);
 }
 
 /// The folder that holds git, from this process's PATH.

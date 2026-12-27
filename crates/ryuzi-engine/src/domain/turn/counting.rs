@@ -490,6 +490,8 @@ mod tests {
             },
             content: Vec::new(),
             requests: 1,
+            after: None,
+            cut_call: false,
         }
     }
 

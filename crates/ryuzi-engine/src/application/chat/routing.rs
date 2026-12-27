@@ -205,8 +205,7 @@ impl Chat {
             self.credential_mask
                 .include(destination.provider.id(), &destination.key);
         }
-        self.access.retain(|(p, _)| *p != model.provider);
-        self.access.push((model.provider.clone(), catalog));
+        self.gain_access(&model.provider, catalog);
         self.session.choose(model.clone());
         self.combo = Some(ComboRun::new(
             combo,
@@ -222,6 +221,16 @@ impl Chat {
 
     pub fn initial_combo_provider(&self) -> Option<&str> {
         Some(self.combo.as_ref()?.destinations.first()?.provider.id())
+    }
+
+    /// The Providers the conversation itself goes to: those of a Combo's targets, or `recipient`.
+    pub(super) fn own_providers(&self, recipient: &str) -> Arc<[String]> {
+        match &self.combo {
+            Some(run) => (run.destinations.iter())
+                .map(|to| to.provider.id().to_owned())
+                .collect(),
+            None => Arc::from([recipient.to_owned()]),
+        }
     }
 
     /// A different Session starts with the configured targets and no prior
@@ -573,7 +582,9 @@ impl Attempts {
                         .as_ref()
                         .filter(|limit| limit.claim == "model")
                         .map(|_| d.model.as_str());
-                    cache.remember(d.provider.id(), &d.key, model, reset);
+                    // The Combo passes the account over whatever the family is.
+                    let family = a.reached.as_ref().and_then(|reached| reached.family());
+                    cache.remember_of(d.provider.id(), &d.key, model, family, reset);
                 }
                 let moves_on = !a.is_service_restriction()
                     && (a.account_refused || matches!(a.status, 429 | 500..=599))
