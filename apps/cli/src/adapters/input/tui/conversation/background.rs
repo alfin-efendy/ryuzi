@@ -963,17 +963,23 @@ impl Agents {
             })
     }
 
-    /// Whether the run of an agent that was stopped has yet to end.
+    /// Whether the run of an agent that was stopped has yet to end, or the transcript to name the
+    /// worktree it left.
     pub(super) fn leaving(&self) -> bool {
-        self.left.iter().any(|left| !left.worktree.settled())
+        let mut left = self.left.iter();
+        left.any(|left| left.untold || !left.worktree.settled())
     }
 
     /// Names the worktree each agent the person stopped has left, a row each, once its run has
-    /// ended. Whether there was one.
-    fn tell_left(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    /// ended and what shows its stop stands above: the row of the call that waited for it, which
+    /// the running Turn has still `shown` as its own until then, or what tells of the stop of a
+    /// background one. Whether there was one.
+    fn tell_left(&mut self, shown: impl Fn(&str) -> bool, transcript: &mut Vec<Entry>) -> bool {
         let before = transcript.len();
         self.left.retain_mut(|left| {
-            if !left.worktree.settled() {
+            let id = &left.task.task.id;
+            let stop_waits = shown(&left.task.call) || self.untold.iter().any(|t| t.task.id == *id);
+            if !left.worktree.settled() || left.untold && stop_waits {
                 return true;
             }
             let Some(folder) = left.worktree.folder() else {
@@ -2109,7 +2115,13 @@ impl Conversation {
             changed = true;
         }
         changed |= self.launch_resumed(transcript);
-        changed |= self.agents.tell_left(transcript);
+        let calls = self.running.as_ref().map(|running| &running.calls);
+        let shown = |id: &str| {
+            let calls = calls.into_iter();
+            let mut shown = calls.flat_map(|calls| calls.call.iter().chain(&calls.pending));
+            shown.any(|call| call.id == id)
+        };
+        changed |= self.agents.tell_left(shown, transcript);
         if self.panel.is_some() {
             return changed || went;
         }

@@ -685,6 +685,42 @@ fn a_row_names_the_worktree_of_an_agent_the_person_stopped() {
     }
 }
 
+/// That row stands under the row of the stop, also where the run has ended by the time the shell
+/// looks: under the stopped call of an agent that the call waited for, and under what tells of the
+/// stop of a background one (ADR 0096).
+#[test]
+fn the_row_of_a_left_worktree_stands_under_the_stop() {
+    let x = [Key::Down, Key::Down, Key::Char('x')];
+    let told = "Agent \"Apart\" was stopped by user";
+    for (awaited, keys, stop) in [
+        (true, &x[..], "Interrupted"),
+        (true, &[Key::Esc], "Interrupted"),
+        (false, &x, told),
+    ] {
+        let after = [text("MORE"), text("MORE")].into_iter();
+        let turns = [starts_apart(awaited), Vec::new()].into_iter().chain(after);
+        let mut provider = anthropic().turns(turns.collect());
+        let _agent = provider.hold_prompt("Work apart.");
+        let mut boot = Boot::default();
+        let (mut shell, record) = isolating(&mut boot, provider, None);
+        shell.enter(MAIN);
+        shell.wait(|s| {
+            let sent = record.provider.requests().len();
+            let listed = !s.conversation.agent_tasks().is_empty();
+            listed && s.conversation.busy() == awaited && sent == 3 - usize::from(awaited)
+        });
+        keeps_its_worktree(&shell, &record);
+        for key in keys {
+            shell.key(*key);
+        }
+        thread::sleep(Duration::from_millis(300));
+        shell.wait(|s| row_of(s, "left its worktree").is_some() && !s.conversation.busy());
+        let (left, stopped) = (row_of(&shell, "left its worktree"), row_of(&shell, stop));
+        let drawn = shell.screen();
+        assert!(stopped.is_some() && left > stopped, "{keys:?}: {drawn:#?}");
+    }
+}
+
 /// A stop of the person takes effect at once where a call waits for an agent whose run goes on: the
 /// Turn ends, or goes on after `x`, and the next prompt is answered. What answers the call says of
 /// the worktree what is known then, and a row names it once the run has ended (ADR 0096).
