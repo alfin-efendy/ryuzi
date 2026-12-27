@@ -620,13 +620,13 @@ fn two_runs_have_a_row_each_until_30_seconds_after_their_end() {
     );
     let mut steps = submit("run", "Run it.").to_vec();
     steps.extend([
-        wait_for("launched", "◯ b"),
+        wait_for("launched", "✻ Waiting for 2 dynamic workflows"),
         sleep("release-a", 100),
         wait_for("escape", "✻ Waiting for 1 dynamic workflow"),
         sleep("release-b", 100),
         wait_for("done", "NOTIFIED-AGAIN"),
         sleep("evicting", 31_000),
-        sleep("evicted", 500),
+        wait_gone("evicted", "◯ b"),
     ]);
     let capture = case.launch(steps, |label| match label {
         "release-a" => case.open_gate(1),
@@ -984,7 +984,8 @@ fn tab_adds_words_to_a_reviews_answer() {
     let mut steps = review();
     steps.extend([
         press("tab", "Tab"),
-        text("words", "mind the gap"),
+        acting(text("words", "mind the gap")),
+        wait_for("words", "mind the gap"),
         press("accept", "Enter"),
         wait_for("notified", "NOTIFIED-FIFTY-THREE"),
         wait_for("done", "? for shortcuts"),
@@ -1002,7 +1003,8 @@ fn tab_adds_words_to_a_reviews_answer() {
         press("down-1", "Down"),
         press("down-2", "Down"),
         press("tab", "Tab"),
-        text("words", "not this one"),
+        acting(text("words", "not this one")),
+        wait_for("words", "not this one"),
         press("enter", "Enter"),
         wait_for("answered", "AGAIN-ANSWER"),
     ]);
@@ -1074,6 +1076,7 @@ fn a_workflow_agents_question_names_its_workflow() {
     let case = Case::new("w-yes");
     let mut steps = submit("run", "Run it.").to_vec();
     steps.extend([
+        wait_for("waits", "✻ Waiting for 1 dynamic workflow"),
         checkpoint(wait_for("ask", "Do you want to create out53.txt?")),
         press("accept", "Enter"),
         wait_for("notified", "NOTIFIED-FIFTY-THREE"),
@@ -1272,7 +1275,7 @@ fn the_menu_lists_each_workflow_and_asks_the_model_nothing() {
         ("late", "/late58", "No commands match \"/late58\"", 33),
         ("words", "/two", "No commands match \"/two\"", 33),
         ("clash", "/clash58", "Command side of a clash", 33),
-        ("skillc", "/skill58", "Skill side of a clash", 0),
+        ("skillc", "/skill58", "❯ /skill58", 0),
     ];
     let mut steps = Vec::new();
     for (label, typed, shown, _) in queries {
@@ -2062,22 +2065,20 @@ fn workflows_lists_running_completed_and_failed_runs() {
         steps.push(wait_for(&format!("ran-{n}"), shows));
     }
     steps.extend(browse("running", "1 running"));
+    steps.extend(drawing("running-down", "Down", "❯ ✔ second-run"));
+    steps.extend(drawing("running-down-2", "Down", "❯ ✘ thrower"));
+    steps.push(press("running-down-3", "Down"));
+    steps.extend(drawing("running-up", "Up", "❯ ✔ second-run"));
     steps.extend([
-        press("running-down", "Down"),
-        press("running-down-2", "Down"),
-        press("running-down-3", "Down"),
-        press("running-up", "Up"),
         press("running-escape", "Escape"),
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-3-THIRTY-TWO"),
     ]);
     steps.extend(browse("done", "3 completed"));
-    steps.extend([
-        press("done-down", "Down"),
-        press("done-enter", "Enter"),
-        press("done-enter-escape", "Escape"),
-        press("done-escape", "Escape"),
-    ]);
+    steps.extend(drawing("done-down", "Down", "❯ ✔ second-run"));
+    steps.extend(drawing("done-enter", "Enter", "Esc to go back"));
+    steps.extend(drawing("done-enter-escape", "Escape", "Esc to close"));
+    steps.push(press("done-escape", "Escape"));
     let capture = case.launch(steps, |label| {
         if label == "release" {
             case.open_gate(2);
