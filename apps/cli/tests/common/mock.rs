@@ -1,7 +1,6 @@
 //! The loopback recording stand-in for the Anthropic Messages API and the OpenAI Chat Completions
 //! API, `tools/mock-provider`, as the print fixtures were measured against it (seam S3).
 
-use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -13,6 +12,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::json::{quote, Json};
+use super::tools;
 
 /// A running mock that logs every request it receives.
 pub struct MockProvider {
@@ -275,32 +275,8 @@ fn script(events: &[String]) -> String {
         .collect()
 }
 
-/// Builds `tools/mock-provider` into its own target directory once per test run.
+/// `tools/mock-provider`, built once per test process ([`tools::build`]).
 fn binary() -> &'static Path {
     static TOOL: OnceLock<PathBuf> = OnceLock::new();
-    TOOL.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mock-provider");
-        let target = package.join("target");
-        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let status = Command::new(cargo)
-            .args([
-                "build",
-                "--release",
-                "--locked",
-                "--quiet",
-                "--manifest-path",
-            ])
-            .arg(package.join("Cargo.toml"))
-            .arg("--target-dir")
-            .arg(&target)
-            .status()
-            .expect("run cargo to build the mock provider");
-        assert!(
-            status.success(),
-            "building the mock provider failed: {status}"
-        );
-        target
-            .join("release")
-            .join(format!("mock-provider{}", env::consts::EXE_SUFFIX))
-    })
+    TOOL.get_or_init(|| tools::build("mock-provider", "mock-provider"))
 }

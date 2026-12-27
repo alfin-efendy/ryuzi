@@ -126,6 +126,16 @@ pub const REPLY_ON_RESUME: &str = "--reply-on-resume";
 /// the view's, which its process takes (agent-view-options-120x40.json, `forwardedFlags`).
 pub const DISPATCHED: &str = "--dispatched";
 
+/// The first option of a Session that `--bg` launched with options of its own, after the worktree
+/// it asks for: the rest are the launch's, which its process takes
+/// (bg-launch-options-piped.json, `sessionArgs`).
+pub const LAUNCHED: &str = "--launched";
+
+/// Whether `word` marks the options after it as the agent view's or a `--bg` launch's.
+pub fn is_mark(word: &str) -> bool {
+    matches!(word, DISPATCHED | LAUNCHED)
+}
+
 impl Launch {
     pub fn short(&self) -> &str {
         short_id(&self.session_id)
@@ -155,8 +165,8 @@ impl Launch {
         arguments.extend(self.options.iter().cloned());
         if let Some(prompt) = &self.prompt {
             let unnamed = (self.options.last()).is_some_and(|option| is_worktree_option(option));
-            // A shell's and the view's options can take any words, so the prompt after them is
-            // always marked off.
+            // A launch's options can take any words, so the prompt after them is always marked
+            // off.
             if prompt.starts_with('-') || unnamed || self.has_launch_options() {
                 arguments.push("--".to_owned());
             }
@@ -165,20 +175,35 @@ impl Launch {
         arguments
     }
 
-    /// Whether its options are the agent view's.
-    pub fn dispatched(&self) -> bool {
-        self.options
-            .first()
-            .is_some_and(|first| first == DISPATCHED)
+    /// Its options from their mark on, the agent view's or a `--bg` launch's. A worktree stands
+    /// before the mark, for the Session makes it once.
+    fn marked_options(&self) -> Option<&[String]> {
+        let worktree = match &self.options[..] {
+            [option, name, ..] if is_worktree_option(option) => 1 + usize::from(!is_mark(name)),
+            _ => 0,
+        };
+        (self.options.get(worktree..))
+            .filter(|words| words.first().is_some_and(|word| is_mark(word)))
     }
 
-    /// Whether its options are those of a shell's or the agent view's launch, which its job keeps.
+    /// Whether its options carry the mark of its own Client: the agent view's or `--bg`'s.
+    pub fn marked(&self) -> bool {
+        let mark = match self.source {
+            Source::View => DISPATCHED,
+            Source::Shell => LAUNCHED,
+            Source::Slash | Source::Left => return false,
+        };
+        (self.marked_options()).is_some_and(|words| words[0] == mark)
+    }
+
+    /// Whether its options are those of a shell's, the agent view's or a `--bg` launch, which its
+    /// job keeps.
     fn has_launch_options(&self) -> bool {
-        self.source.hands_over() || self.dispatched()
+        self.source.hands_over() || self.marked_options().is_some()
     }
 
     /// Starts the Session anew under its id in its job `job`, for it has no conversation to go on
-    /// with: with the agent view's options or the permission mode that the job keeps, and without
+    /// with: with the marked options or the permission mode that the job keeps, and without
     /// a prompt of its own, with the one the job was started with and never sent
     /// (chunk-jf5bp8cv.js `Aqi`, `intent`). A shell's other launch options go with its
     /// conversation, or with a Session it left before any prompt.
@@ -187,7 +212,8 @@ impl Launch {
         let kept = kept_options(job);
         let mode = matches!(kept.as_slice(), [option, _] if option == "--permission-mode");
         let unsaid = job["interactiveLineage"] == true && job["intent"] == "";
-        if job["respawnFlags"][0] == DISPATCHED || mode || unsaid {
+        let marked = job["respawnFlags"][0].as_str().is_some_and(is_mark);
+        if marked || mode || unsaid {
             self.options = kept;
         }
         if self.prompt.is_none() {
@@ -241,7 +267,7 @@ impl Launch {
     /// The arguments a crashed Session's process starts again with (chunk-dmyq58fg.js `gt`): with
     /// a journal, its conversation is resumed under the launch's permission mode and nothing is
     /// submitted again; without one, it starts as it was launched. `in_worktree` says that its
-    /// worktree is made already, so it is not asked for again. The agent view's options stay.
+    /// worktree is made already, so it is not asked for again. Marked options stay.
     pub fn restart_arguments(&self, journaled: bool, in_worktree: bool) -> Vec<String> {
         let mode = self.permission_mode_option();
         if journaled {
@@ -252,10 +278,7 @@ impl Launch {
         if !in_worktree {
             return self.arguments();
         }
-        let options = match self.dispatched() {
-            true => self.options.clone(),
-            false => mode,
-        };
+        let options = self.marked_options().map_or(mode, <[String]>::to_vec);
         let launched = Launch {
             options,
             ..self.clone()
@@ -385,10 +408,12 @@ impl Launch {
             "createdAt": self.created_at,
             "updatedAt": now,
         });
-        // A handed-over Session and one the view gave options keep them for when they are woken;
-        // a shell's keeps its permission mode (respawn-piped.json `expected.fresh`).
+        // A handed-over Session and one with marked options keep them for when they are woken;
+        // a launch without keeps its permission mode (respawn-piped.json `expected.fresh`).
         let mode = self.permission_mode_option();
-        if self.has_launch_options() {
+        if let Some(options) = self.marked_options() {
+            job["respawnFlags"] = options.into();
+        } else if self.has_launch_options() {
             job["respawnFlags"] = kept.into();
         } else if !mode.is_empty() {
             job["respawnFlags"] = mode.into();
@@ -1711,6 +1736,40 @@ mod tests {
             plain.options,
             ["--permission-mode", "plan", REPLY_ON_RESUME]
         );
+    }
+
+    /// bg-launch-options-piped.json `respawnFlags`: the job of a `--bg` launch keeps its options
+    /// from their mark on, for a restart in the worktree it already made, a wake and a Session
+    /// started anew; the worktree before the mark is asked for once.
+    #[test]
+    fn a_launchs_marked_options_stay_with_its_job() {
+        let words = |words: &[&str]| -> Vec<String> {
+            words.iter().map(|word| (*word).to_owned()).collect()
+        };
+        let marked = words(&["--launched", "--model", "m", "--permission-mode", "plan"]);
+        for worktree in [&["-w", "tree"][..], &["--worktree"], &[]] {
+            let mut launched = launch(Some("First."));
+            launched.options = words(worktree);
+            launched.options.extend(marked.clone());
+            let job = launched.job(7);
+            assert_eq!(job["respawnFlags"], json!(marked), "{worktree:?}");
+            let started = |options: &[String]| {
+                let mut arguments = words(&["--session-id", ID]);
+                arguments.extend_from_slice(options);
+                arguments.extend(words(&["--", "First."]));
+                arguments
+            };
+            assert_eq!(
+                launched.restart_arguments(false, false),
+                started(&launched.options)
+            );
+            assert_eq!(launched.restart_arguments(false, true), started(&marked));
+            let woken = with_kept_options(words(&["--resume", ID]), &job);
+            assert_eq!(woken[2..], marked);
+            let mut anew = launch(None);
+            anew.start_anew(&job);
+            assert_eq!(anew.arguments(), started(&marked));
+        }
     }
 
     /// chunk-5kmbjrwz.js `Psi`: the variable's two values win over the setting, any other value

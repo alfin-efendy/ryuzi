@@ -317,6 +317,40 @@ fn a_restarted_worktree_session_runs_in_its_worktree_again() {
     bench.owned.end();
 }
 
+/// AC2 with a worktree (remove-dirty-sibling-120x40.json `launches`): the Session makes it and
+/// runs in it with the Model given, and its job keeps the options without it, for its worktree is
+/// made only once.
+#[test]
+fn a_worktree_goes_along_with_the_other_options() {
+    let mut bench = Bench::answering("unused", &[]);
+    let prompt = "Say hi.";
+    let args = [
+        "--model",
+        "claude-sonnet-4-6",
+        "--bg",
+        "-w",
+        "blo-tree",
+        prompt,
+    ];
+    let run = bench.piped(&args);
+    assert_eq!(run.status.code(), Some(0));
+    let short = short_of(&String::from_utf8(run.stdout).unwrap());
+    let request = options::turn(&bench.mock, prompt, 1);
+    assert_eq!(request["model"], "claude-sonnet-4-6");
+    bench.status(&short, "idle");
+    let job = bench.read(&format!("jobs/{short}/state.json"));
+    let tree = bench.workspace.join(r".ryuzi\worktrees\blo-tree");
+    assert_eq!(job["worktreePath"], tree.to_string_lossy().as_ref());
+    let options = job["respawnFlags"].to_string();
+    assert!(
+        options.contains(r#""--model","claude-sonnet-4-6""#),
+        "{options}"
+    );
+    assert!(!options.contains("blo-tree"), "{options}");
+    assert!(bench.piped(&["stop", &short]).status.success());
+    bench.owned.end();
+}
+
 /// A stopped Session that made a worktree is woken in it while the folder exists, and in the
 /// Workspace once it is gone, with a notice that says so (background-wake-120x40.json
 /// `scenarios.launchedWorktree`). The Bash call left waiting at its prompt is not run and nothing

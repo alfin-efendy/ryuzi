@@ -62,13 +62,19 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     marked(text, width, width, false, false).0
 }
 
-/// [`rows`] with the rows that continue the one above them.
-pub(super) fn joined_rows(text: &str, width: usize) -> (Vec<String>, Vec<(usize, Join)>) {
+/// A plan's [`rows`] with the rows that continue the one above them. Its tables are fitted to
+/// `place`, the cells of the place the plan is drawn in
+/// (fixtures/terminal/plan-table-120x40.json).
+pub(super) fn plan_rows(
+    text: &str,
+    width: usize,
+    place: usize,
+) -> (Vec<String>, Vec<(usize, Join)>) {
     let code = Code {
         theme: Some("dark"),
         level: Level::None,
     };
-    let (rows, _, copying) = layout(text, width, width, false, code, Tables::Natural);
+    let (rows, _, copying) = layout(text, width, width, false, code, Tables::Within(place));
     (rows, copying.joins)
 }
 
@@ -194,12 +200,13 @@ pub fn marked_with(
     (rows, marks)
 }
 
-/// The widths a table's columns take: their widest cells, as a plan and the screen reader draw
-/// them, or what fits the terminal ([`fit::table`]).
+/// The widths a table's columns take: their widest cells, as the screen reader draws them, or
+/// what fits the terminal or a place in it so many cells wide ([`fit::table`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tables {
     Natural,
     Fitted,
+    Within(usize),
 }
 
 /// The reply's rows, the marks of their cells and what a selection copies of them.
@@ -255,8 +262,13 @@ pub(super) fn layout(
                     reply.block(rows, Drawn::Block);
                     next
                 }
-                Tables::Fitted => {
-                    let (rows, next) = fit::table(&lines, at, reply.code_width, struck);
+                Tables::Fitted | Tables::Within(_) => {
+                    let place = match tables {
+                        Tables::Within(place) => place,
+                        // The reply starts two cells in.
+                        _ => reply.code_width.saturating_add(2),
+                    };
+                    let (rows, next) = fit::table(&lines, at, reply.code_width, place, struck);
                     reply.nested(rows, Drawn::Block, "");
                     next
                 }

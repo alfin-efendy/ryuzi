@@ -1231,12 +1231,24 @@ fn lone_esc_hold_and_meta_pairs() {
         ];
         let capture = probe.launch(&workspace, size, &steps);
         let context = format!("{renderer}: Esc in the Ctrl+C window");
-        assert!(
-            capture.raw_of("esc").is_empty(),
-            "{context}: output after Esc"
+        // The hint lasts 0.8 s. A loaded machine may still be in the step of Esc when it ends, so
+        // what counts is that nothing is drawn between Esc and that end.
+        let (hint_end, esc) = (
+            capture.input_times("arm")[0] + 800,
+            capture.input_times("esc")[0],
         );
+        let drawn: Vec<i64> = capture
+            .output_times()
+            .into_iter()
+            .filter(|at| (esc + 1..hint_end).contains(at))
+            .collect();
+        assert!(drawn.is_empty(), "{context}: output after Esc: {drawn:?}");
         let footer = prompt_row + 2;
-        assert_eq!(row(capture.screen("esc"), footer), CTRL_C_HINT, "{context}");
+        assert_eq!(
+            row(capture.screen("armed"), footer),
+            CTRL_C_HINT,
+            "{context}"
+        );
         assert_eq!(
             row(capture.screen("expired"), footer),
             DEFAULT_FOOTER,

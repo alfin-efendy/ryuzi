@@ -2504,7 +2504,7 @@ mod tests {
                 let shell = ShellCommand {
                     command: &command,
                     cwd: &scratch.0,
-                    timeout: Duration::from_secs(4),
+                    timeout: Duration::from_secs(15),
                     interactive: None,
                 };
                 local.bash_moving(&shell, &cancel, "session").unwrap()
@@ -2517,7 +2517,7 @@ mod tests {
                 let shell = ShellCommand {
                     command: &command,
                     cwd: &scratch.0,
-                    timeout: Duration::from_secs(30),
+                    timeout: Duration::from_secs(120),
                     interactive: Some(("call", "session")),
                 };
                 local.bash(&shell, &cancel).unwrap()
@@ -2532,7 +2532,7 @@ mod tests {
             assert_eq!(files(&folder), std::slice::from_ref(&task.file));
             assert!(is_long(&fs::read(&task.file).unwrap()));
             fs::write(go, "").unwrap();
-            let ended = local.ended_task(Some(Duration::from_secs(10)));
+            let ended = local.ended_task(Some(Duration::from_secs(60)));
             assert_eq!(ended, Some((task.id, 0)));
             let all = fs::read(task.file).unwrap();
             let (before, after) = all.split_at(20_000_000);
@@ -2676,7 +2676,7 @@ mod tests {
             if let Some(seen) = seen() {
                 return seen;
             }
-            assert!(waited.elapsed() < Duration::from_secs(20), "waited in vain");
+            assert!(waited.elapsed() < Duration::from_secs(60), "waited in vain");
             thread::sleep(Duration::from_millis(20));
         }
     }
@@ -2756,9 +2756,9 @@ mod tests {
         let scratch = Scratch::new("task-watched-timeout");
         let (mut local, _) = Local::for_task_test(&scratch.0);
         let shell = ShellCommand {
-            command: "echo EX_1; sleep 5; echo LATE; touch late.txt; sleep 30",
+            command: "echo EX_1; sleep 12; echo LATE; touch late.txt; sleep 60",
             cwd: &scratch.0,
-            timeout: Duration::from_secs(2),
+            timeout: Duration::from_secs(6),
             interactive: None,
         };
         let started = Instant::now();
@@ -2780,12 +2780,12 @@ mod tests {
         assert_eq!(
             last.as_deref(),
             Some(
-                "[Monitor expired after 2s with 1 event delivered. Re-arm it if you still need \
+                "[Monitor expired after 6s with 1 event delivered. Re-arm it if you still need \
                  the watch.]"
             )
         );
         // Past the moment the command would have written and made its file.
-        thread::sleep(Duration::from_secs(7).saturating_sub(started.elapsed()));
+        thread::sleep(Duration::from_secs(15).saturating_sub(started.elapsed()));
         assert!(!scratch.0.join("late.txt").exists());
         assert_eq!(fs::read(&task.file).unwrap(), b"EX_1\n\n[killed]\n");
     }

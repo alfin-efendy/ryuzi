@@ -75,7 +75,8 @@ fn launch() -> ExitCode {
                 job,
                 prompt,
                 reply,
-                from_view: view.is_some(),
+                from_view: view.as_ref().is_some_and(|view| view.dispatched),
+                folders_agreed: view.is_some(),
                 effort: match view {
                     Some(view) => view.effort,
                     None => (cli::background::handed_effort(&words).0).map(str::to_owned),
@@ -793,13 +794,16 @@ fn launch() -> ExitCode {
             options,
             resume,
             fork,
-        }) => match cli::background::refused_launch(spelled, print) {
+            lacks,
+            misread,
+        }) => match cli::background::refused_launch(spelled, print, lacks.as_deref()) {
             Some(refused) => refused,
-            None => cli::background::launch(prompt, session_id, options, resume, fork),
+            None => cli::background::launch(prompt, session_id, options, &misread, resume, fork),
         },
         Ok(Invocation::Service { origin, spawned_by }) => {
             cli::background::serve(&origin, &spawned_by)
         }
+        Ok(Invocation::AgentsHelp) => cli::answer(&cli::agents_help()),
         Ok(Invocation::Agents {
             json,
             all,
