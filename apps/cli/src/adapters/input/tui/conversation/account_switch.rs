@@ -41,6 +41,12 @@ impl Conversation {
         })
     }
 
+    /// Whether the running Turn waits because all accounts of its Provider are used up.
+    pub fn paused(&self) -> bool {
+        let own = self.running.as_ref().map(|running| &running.interrupt);
+        own.is_some() && self.chat.accounts().pause(own).is_some()
+    }
+
     /// What a request beside the running Turn goes out on, as a background agent's does.
     #[cfg(test)]
     pub(in super::super) fn beside_the_turn(&self) -> crate::application::chat::Outgoing {

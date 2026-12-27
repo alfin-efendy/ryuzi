@@ -727,6 +727,10 @@ impl Shell<'_> {
             }
             match effect {
                 Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
+                // Another account ends the wait of a Turn whose Provider's are used up (ADR 0101).
+                Effect::Login { provider, line } if self.conversation.paused() => self
+                    .conversation
+                    .login(&provider, line, &mut self.transcript),
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,

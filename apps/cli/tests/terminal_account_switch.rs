@@ -11,12 +11,16 @@
 mod common;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use common::accounts::seed_plan_accounts;
 use common::json::Json;
-use common::mock::{text_script, tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, tool_uses_script, MockProvider};
+use common::shell::{
+    exit_by_ctrl_c_twice, exit_when_idle, keys, keys_apart, resize, sleep, text, wait_for,
+    wait_for_within, wait_gone, Capture, Probe, Step,
+};
 use common::FreshDirs;
 use ryuzi_engine::adapters::output::anthropic::Anthropic;
 use ryuzi_engine::adapters::output::process;
@@ -247,5 +251,404 @@ fn print_modes_sub_agents_go_on_with_the_next_account() {
         let moves = run.stderr().matches("Going on with home.").count();
         assert_eq!(moves, 1, "{}", run.stderr());
         run.assert_labels_only();
+    }
+}
+
+/// What the main conversation's requests hold and no sub-agent's does.
+const MAIN: &str = "MAIN_PROMPT look into it.";
+const LANE: &str = "Going on with home.";
+const USED_UP: &str = "All Anthropic accounts are used up.";
+
+/// A shell in a workspace of its own on the accounts `work` and `home`, each with the scripts and
+/// the options of its mock.
+struct Shell {
+    probe: Probe,
+    ws: PathBuf,
+    /// Moves the program's clock on, once it holds the seconds.
+    clock: PathBuf,
+    args: [Vec<String>; 2],
+    vars: Vec<(&'static str, String)>,
+}
+
+/// What a run left: its screens and what each account got.
+struct Left {
+    capture: Capture,
+    work: Vec<Json>,
+    home: Vec<Json>,
+    probe: Probe,
+}
+
+impl Shell {
+    fn new(settings: &str) -> Shell {
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        let mut all: Value = serde_json::from_str(settings).unwrap();
+        all["theme"] = json!("auto");
+        all["permissions"] = json!({"allow": ["Agent", "Workflow"]});
+        probe.write_settings(&all.to_string());
+        let clock = probe.dir("clock").join("ahead");
+        Shell {
+            probe,
+            ws,
+            clock,
+            args: Default::default(),
+            vars: Vec::new(),
+        }
+    }
+
+    /// The mock of account `at` takes `args` too.
+    fn mock(&mut self, at: usize, args: &[&str]) {
+        self.args[at].extend(args.iter().map(|arg| (*arg).to_owned()));
+    }
+
+    /// The next request on account `at` that the `directives` match gets `script`.
+    fn queue(&mut self, at: usize, directives: &str, script: &str) {
+        let name = format!("{at}-{}.sse", self.args[at].len());
+        let file = self.probe.dir("scripts").join(name);
+        fs::write(&file, format!("{directives}\n\n{script}")).unwrap();
+        self.mock(at, &["--queue-events", &file.to_string_lossy()]);
+    }
+
+    /// Runs the shell; as the step `label` is done, its clock goes on by `seconds`.
+    fn run(self, steps: &[Step], later: Option<(&str, u64)>) -> Left {
+        let start = |at: usize, name: &str| {
+            let args: Vec<&str> = self.args[at].iter().map(String::as_str).collect();
+            MockProvider::start_with(&self.probe.dir(name), &args)
+        };
+        let (work, home) = (start(0, "work"), start(1, "home"));
+        save(&self.probe.dir("profile"), &[&work, &home]);
+        let clock = self.clock.clone();
+        let mut env = self.vars.clone();
+        env.push(("RYUZI_TEST_CLOCK", clock.to_string_lossy().into_owned()));
+        let args = ["--model", MODEL];
+        let capture =
+            (self.probe).launch_saved(&args, &self.ws, (120, 40), steps, &env, |record| {
+                if let Some((label, seconds)) = later {
+                    if record.get("label").is_some_and(|at| at.str() == label) {
+                        fs::write(&clock, seconds.to_string()).unwrap();
+                    }
+                }
+            });
+        assert_eq!(capture.exit_code(), 0);
+        Left {
+            capture,
+            work: work.finish(),
+            home: home.finish(),
+            probe: self.probe,
+        }
+    }
+}
+
+impl Left {
+    fn rows(&self, label: &str) -> Vec<String> {
+        self.capture.screen(label)["rows"].strings()
+    }
+
+    fn row(&self, label: &str, words: &str) -> String {
+        let rows = self.rows(label);
+        let row = rows.iter().find(|row| row.contains(words));
+        row.unwrap_or_else(|| panic!("{words}: {rows:#?}")).clone()
+    }
+
+    /// How many of an account's requests hold `words` and are none of the main conversation's.
+    fn agents(requests: &[Json], words: &str) -> usize {
+        let bodies = requests.iter().map(|request| request["bodyUtf8"].str());
+        let own = bodies.filter(|body| body.contains(words) && !body.contains("MAIN_PROMPT"));
+        own.count()
+    }
+}
+
+fn prompt(steps: Vec<Step>, exit: impl IntoIterator<Item = Step>) -> Vec<Step> {
+    let mut all = vec![
+        wait_for("composer", "claude-opus-5-5"),
+        sleep("ready", 400),
+        text("type-main", MAIN),
+        keys("submit-main", &["Enter"]),
+    ];
+    all.extend(steps);
+    all.extend(exit);
+    all
+}
+
+/// The case that led here: several background agents at the limit of one account. A person turns
+/// the switch on in /connect, the agents go on with the other account and end with their results,
+/// one of them with an agent of its own, and one line tells of it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn background_agents_go_on_with_the_next_account() {
+    let reset = process::unix_now() + 70 * HOUR;
+    let status = limit("seven_day", reset).replace("status:", "@status ");
+    let mut shell = Shell::new("{}");
+    let input = |n: usize| {
+        json!({"description": format!("Look {n}"), "prompt": format!("SUB_TASK_{n}"),
+               "run_in_background": true, "subagent_type": "general-purpose"})
+        .to_string()
+    };
+    let inputs: Vec<String> = (0..5).map(input).collect();
+    let ids: Vec<String> = (0..5).map(|n| format!("toolu_{n}")).collect();
+    let calls: Vec<_> = (ids.iter().zip(&inputs))
+        .map(|(id, input)| (id.as_str(), "Agent", input.as_str()))
+        .collect();
+    let calls = tool_uses_script("msg_calls", &calls);
+    shell.queue(0, &format!("@match {MAIN}"), &calls);
+    for _ in 0..5 {
+        shell.queue(
+            0,
+            &format!("@match SUB_TASK\n@unless MAIN_PROMPT\n{status}"),
+            "",
+        );
+    }
+    shell.mock(0, &["--reply", "MAIN_NOTED"]);
+    let nested = json!({"description": "Deeper", "prompt": "NESTED_TASK",
+                        "run_in_background": false, "subagent_type": "general-purpose"});
+    let nested = tool_use_script("msg_nested", "toolu_n", "Agent", &nested.to_string());
+    shell.queue(1, "@match SUB_TASK_0\n@unless MAIN_PROMPT", &nested);
+    shell.mock(1, &["--reply", "HOME_DONE"]);
+    let mut steps = vec![
+        wait_for("composer", "claude-opus-5-5"),
+        sleep("ready", 400),
+        text("type-connect", "/connect"),
+        sleep("typed-connect", 300),
+        keys("open-connect", &["Enter"]),
+        wait_for("providers", "Select a provider:"),
+        keys("open-accounts", &["Enter"]),
+        wait_for("accounts", "When an account reaches its limit › Off"),
+        keys_apart("to-switch", &["Up", "Up"], 100),
+        wait_for("help", "On: this conversation, and the sub-agents' own"),
+        keys("turn-on", &["Enter"]),
+        wait_for("on", "When an account reaches its limit › On"),
+        keys_apart("close", &["Esc", "Esc"], 200),
+        wait_gone("closed", "Select a provider:"),
+    ];
+    steps.extend(
+        prompt(
+            vec![
+                wait_for_within("moved", LANE, 60_000),
+                wait_for_within("noted", "HOME_DONE", 60_000),
+                wait_gone("ended", "Working"),
+                sleep("settled", 3_000),
+            ],
+            exit_when_idle(),
+        )
+        .split_off(2),
+    );
+    let left = shell.run(&steps, None);
+    let profile = left.probe.dir("profile");
+    let settings: Value =
+        serde_json::from_slice(&fs::read(profile.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["switchAccountAtLimit"], json!({"anthropic": true}));
+    let line = format!(
+        "work reached its weekly limit, which resets {}. {LANE}",
+        told(reset)
+    );
+    assert!(left.row("moved", LANE).contains(&line));
+    let screens = left.rows("settled").join("\n");
+    assert_eq!(screens.matches(LANE).count(), 1, "{screens}");
+    assert!(!screens.contains("limit is reached"), "{screens}");
+    // Each agent that ran into the limit went out again there, and the nested one went there.
+    let refused = Left::agents(&left.work, "SUB_TASK");
+    assert!((1..=5).contains(&refused), "{refused}");
+    for n in 0..5 {
+        assert!(
+            Left::agents(&left.home, &format!("SUB_TASK_{n}")) >= 1,
+            "{n}"
+        );
+    }
+    assert_eq!(Left::agents(&left.work, "NESTED_TASK"), 0);
+    assert!(Left::agents(&left.home, "NESTED_TASK") >= 1);
+    // The metadata of each names its Model and no account, and it completed.
+    let root = profile.join("projects");
+    let kept: Vec<String> = common::shell::tree(&root);
+    let metas = kept.iter().filter(|path| path.ends_with(".meta.json"));
+    let metas: Vec<String> = metas
+        .map(|path| fs::read_to_string(root.join(path)).unwrap())
+        .collect();
+    assert!(metas.len() >= 5, "{kept:#?}");
+    for meta in metas {
+        assert!(meta.contains("claude-opus-5-5"), "{meta}");
+        assert!(
+            !meta.contains("home") && !IDS.iter().any(|id| meta.contains(id)),
+            "{meta}"
+        );
+    }
+}
+
+/// All accounts used up: the running Turn says until when, on a narrow screen too, and goes on by
+/// itself once the clock has passed the earliest reset, as after a machine's sleep.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_paused_turn_goes_on_by_itself_at_the_reset() {
+    let reset = process::unix_now() + 2 * HOUR + 600;
+    let mut shell = Shell::new(ON);
+    shell.mock(0, &["--respond", &limit("seven_day", reset + 60 * HOUR)]);
+    shell.mock(
+        1,
+        &[
+            "--respond",
+            &limit("five_hour", reset),
+            "--reply",
+            "GONE_ON",
+        ],
+    );
+    let steps = prompt(
+        vec![
+            wait_for_within("paused", USED_UP, 60_000),
+            resize("narrow", 80, 40),
+            wait_for("at-80", USED_UP),
+            resize("narrower", 60, 40),
+            wait_for("at-60", USED_UP),
+            resize("wide", 120, 40),
+            wait_for("slept", USED_UP),
+            wait_for_within("replied", "GONE_ON", 30_000),
+            wait_gone("ended", USED_UP),
+        ],
+        exit_when_idle(),
+    );
+    let left = shell.run(&steps, Some(("slept", 2 * HOUR + 620)));
+    let goes_on = format!("Going on {} (in 2 h 1", told(reset));
+    let row = left.row("paused", USED_UP);
+    assert!(row.contains(&format!("{USED_UP} {goes_on}")), "{row}");
+    assert!(row.trim_end().ends_with("· Esc to stop"), "{row}");
+    for (label, width) in [("at-80", 80), ("at-60", 60)] {
+        let rows = left.rows(label);
+        let at = rows.iter().position(|row| row.contains(USED_UP)).unwrap();
+        assert_eq!(rows[at].trim(), USED_UP);
+        assert!(rows[at + 1].contains(&goes_on), "{rows:#?}");
+        assert!(
+            rows[at + 1].trim_end().ends_with("Esc to stop"),
+            "{width}: {rows:#?}"
+        );
+    }
+    assert_eq!((left.work.len(), left.home.len()), (1, 2));
+    // One line for the one move, which came before the pause.
+    let screen = left.rows("ended").join("\n");
+    assert_eq!(screen.matches(LANE).count(), 1, "{screen}");
+}
+
+/// Esc ends the wait of the Turn and gives its prompt back, as before any reply.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn escape_ends_a_pause() {
+    let reset = process::unix_now() + 2 * HOUR;
+    let mut shell = Shell::new(ON);
+    shell.mock(0, &["--respond", &limit("seven_day", reset)]);
+    shell.mock(1, &["--respond", &limit("five_hour", reset)]);
+    let steps = prompt(
+        vec![
+            wait_for_within("paused", USED_UP, 60_000),
+            keys("escape", &["Esc"]),
+            wait_gone("stopped", USED_UP),
+            sleep("settled", 1_500),
+            // The prompt is back in the composer: the first press clears it.
+            keys("clear", &["Ctrl+C"]),
+            sleep("cleared", 1_000),
+        ],
+        exit_by_ctrl_c_twice(),
+    );
+    let left = shell.run(&steps, None);
+    assert_eq!((left.work.len(), left.home.len()), (1, 1));
+}
+
+/// Another account chosen in /connect ends the wait of the running Turn at once, also one whose
+/// limit is remembered.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_account_chosen_in_connect_ends_a_pause() {
+    let reset = process::unix_now() + 2 * HOUR;
+    let mut shell = Shell::new(ON);
+    let limited = limit("seven_day", reset);
+    shell.mock(
+        0,
+        &[
+            "--respond",
+            "reply:FIRST",
+            "--respond",
+            &limited,
+            "--reply",
+            "GONE_ON",
+        ],
+    );
+    shell.mock(1, &["--respond", &limit("five_hour", reset)]);
+    let steps = prompt(
+        vec![
+            wait_for_within("first", "FIRST", 60_000),
+            text("type-second", "Go on."),
+            keys("submit-second", &["Enter"]),
+            wait_for_within("paused", USED_UP, 60_000),
+            text("type-connect", "/connect"),
+            sleep("typed-connect", 300),
+            keys("open-connect", &["Enter"]),
+            wait_for("providers", "Select a provider:"),
+            keys("open-accounts", &["Enter"]),
+            wait_for("accounts", "When an account reaches its limit › On"),
+            keys("choose-work", &["s"]),
+            wait_for("asked", "work"),
+            sleep("asked-settled", 700),
+            keys("accept", &["Up", "Enter"]),
+            wait_for_within("replied", "GONE_ON", 30_000),
+        ],
+        exit_when_idle(),
+    );
+    let left = shell.run(&steps, None);
+    assert_eq!(
+        (left.work.len(), left.home.len()),
+        (3, 1),
+        "{:#?}",
+        left.rows("asked")
+    );
+}
+
+/// A workflow's agents wait with no Turn running, which the shell says without naming a key, and go
+/// on at the reset. Leaving the shell while they wait takes no longer than ever.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_workflows_agents_wait_and_the_shell_can_be_left() {
+    let script = "export const meta = { name: 'three', description: 'Three looks' };\n\
+                  const all = await parallel(['A', 'B', 'C'].map((n) => () => \
+                  agent('FLOW_TASK_' + n, { label: 'look-' + n })));\n\
+                  return { all };\n";
+    let reset = process::unix_now() + 2 * HOUR;
+    for goes_on in [true, false] {
+        let mut shell = Shell::new(ON);
+        // The first agent runs into both limits, and the others start while it waits.
+        (shell.vars).push(("RYUZI_WORKFLOW_PREFIX_STAGGER_MS", "2000".into()));
+        let call = json!({ "script": script }).to_string();
+        let call = tool_use_script("msg_flow", "toolu_flow", "Workflow", &call);
+        shell.queue(0, &format!("@match {MAIN}"), &call);
+        for (at, claim) in [(0, "seven_day"), (1, "five_hour")] {
+            let status = limit(claim, reset).replace("status:", "@status ");
+            shell.queue(
+                at,
+                &format!("@match FLOW_TASK\n@unless MAIN_PROMPT\n{status}"),
+                "",
+            );
+        }
+        shell.mock(0, &["--reply", "WORK_SAYS"]);
+        shell.mock(1, &["--reply", "HOME_SAYS"]);
+        let waits = "Background agents go on";
+        let mut steps = vec![wait_for_within("paused", waits, 60_000)];
+        if goes_on {
+            steps.push(wait_gone("went-on", waits));
+            steps.push(wait_gone("ended", "Working"));
+            steps.push(sleep("settled", 3_000));
+        }
+        let steps = prompt(steps, exit_when_idle());
+        let left = shell.run(&steps, goes_on.then_some(("paused", 2 * HOUR + 10)));
+        let row = left.row("paused", waits);
+        assert!(
+            row.contains(&format!("{USED_UP} {waits} {}", told(reset))),
+            "{row}"
+        );
+        assert!(!row.contains("Esc"), "{row}");
+        let sent = Left::agents(&left.work, "FLOW_TASK") + Left::agents(&left.home, "FLOW_TASK");
+        match goes_on {
+            // They joined the wait without asking an account that is known to refuse.
+            true => {
+                assert_eq!(sent, 5);
+                assert_eq!(left.rows("settled").join("\n").matches(LANE).count(), 1);
+            }
+            false => assert_eq!(sent, 2),
+        }
     }
 }

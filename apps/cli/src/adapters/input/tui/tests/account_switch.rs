@@ -137,6 +137,29 @@ fn escape_stops_a_paused_turn() {
     assert_eq!(shell.conversation.pause_rows(WIDTH), None);
 }
 
+/// /connect opens at once while the Turn waits, for another account ends the wait. While a Turn
+/// works it takes its turn, as before.
+#[test]
+fn connect_opens_while_a_turn_is_paused() {
+    let mut boot = Boot::default();
+    let (mut shell, openai, wallet) = over(&mut boot);
+    openai.refuse("work", Some(limited(70)));
+    openai.refuse("spare", Some(limited(2)));
+    shell.enter("First.");
+    shell.wait(|shell| shell.conversation.paused());
+    shell.enter("/connect");
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("Select a provider:"), "{screen}");
+    assert!(shell.conversation.paused());
+    // The panel's Esc closes the panel, and the Turn waits on.
+    shell.key(Key::Esc);
+    assert!(shell.conversation.paused());
+    assert!(state(&shell, 120)[0].ends_with("Esc to stop"));
+    (wallet.accounts.lock().unwrap()).push(Wallet::account("new"));
+    shell.wait(|shell| !shell.conversation.turn_running());
+    assert_eq!(openai.keys().last().unwrap(), "secret-new");
+}
+
 /// Without a running Turn the same row tells what the agents in the background wait for. A Turn
 /// that does not wait itself shows its own state.
 #[test]
