@@ -136,8 +136,8 @@ struct State {
     good: Vec<(Place, String, u64)>,
     /// The accounts the person chose, tried whatever is known about them.
     chosen: Vec<Place>,
-    /// The keys the person put the Session on while something of theirs waited ([`is_apart`]), each
-    /// with the interrupt and the Provider of what goes on with it.
+    /// What the person chose while something waited, each with the interrupt and the Provider of
+    /// what goes on with it: a key ([`is_apart`]) or an account.
     put: Vec<(Interrupt, String, Credential)>,
     /// The moves the chat did not take up yet.
     moves: Vec<(String, Credential)>,
@@ -240,7 +240,7 @@ impl State {
         })
     }
 
-    /// The key that the person put on what `interrupt` stops.
+    /// The key or the account that the person put on what `interrupt` stops.
     fn put_on(&self, provider: &str, interrupt: &Interrupt) -> Option<Credential> {
         let mut put = self.put.iter();
         let put = put.find(|(stop, id, _)| id == provider && stop.is_same(interrupt));
@@ -436,14 +436,16 @@ impl Accounts {
             ..
         } = *ask;
         let id = provider.id();
+        // The person's own choice comes first: it needs no consent of the switch.
+        let put = self.state().put_on(id, interrupt);
+        let key = put.as_ref().unwrap_or(key);
         let Some(saved) = self.lets(id, key) else {
             return attempt(key, false, &content);
         };
-        let put = self.state().put_on(id, interrupt);
-        let mut key = put.unwrap_or_else(|| self.current(id, key));
+        let mut key = self.current(id, key);
         // What ends the request when no account is left: the last limit, or that an account was not
         // reached, and not that one which was to take over does not serve it.
-        let mut limit = self.joins(id, model).filter(|_| !is_apart(id, &key));
+        let mut limit = self.joins(id, model);
         if let Some(error) = &limit {
             key = self.settle(saved, ask, &key, error)?;
         } else if let Some(free) = self.leaves_extra(saved, ask, &key) {
@@ -718,7 +720,8 @@ impl Accounts {
         let mut fresh = true;
         loop {
             interrupt.goes()?;
-            if let Some(key) = self.state().put_on(provider.id(), interrupt) {
+            let put = self.state().put_on(provider.id(), interrupt);
+            if let Some(key) = put.filter(|key| is_apart(provider.id(), key)) {
                 return Ok(key);
             }
             let look = self.look(saved, provider.id(), model, fresh);
@@ -864,10 +867,11 @@ impl Accounts {
     pub(super) fn chose(&self, provider: &str, key: Option<&Credential>) {
         let mut state = self.state();
         state.put.retain(|(_, id, _)| id != provider);
-        if let Some(key) = key.filter(|key| is_apart(provider, key)) {
+        let apart = key.is_some_and(|key| is_apart(provider, key));
+        if let Some(key) = key {
             let own = |waiting: &&Waiting| {
                 let agent = waiting.interrupt.turn().is_some_and(RequestTurn::is_agents);
-                waiting.provider == provider && !agent
+                waiting.provider == provider && !(apart && agent)
             };
             let put = (state.waiting.iter().filter(own))
                 .map(|waiting| {
@@ -876,11 +880,12 @@ impl Accounts {
                 })
                 .collect();
             state.put = [std::mem::take(&mut state.put), put].concat();
-            state.moves.retain(|(id, _)| id != provider);
+        }
+        state.moves.retain(|(id, _)| id != provider);
+        if apart {
             return;
         }
         state.uses(provider, key);
-        state.moves.retain(|(id, _)| id != provider);
         if let Some(at) = key.and_then(|key| place(provider, key)) {
             state.left.retain(|left| *left != at);
             state.spent.retain(|spent| spent.place != at);

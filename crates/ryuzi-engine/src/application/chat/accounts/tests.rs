@@ -538,6 +538,70 @@ fn the_environments_key_takes_up_the_conversation_as_any_key() {
     }
 }
 
+/// What the person chose during a pause is theirs and no move of the switch: with it off again, what
+/// went on with that key or that account stays there, and does not go back to the used-up one.
+#[test]
+fn what_the_person_chose_stays_when_the_switch_is_turned_off() {
+    for chosen in ["key", "spare"] {
+        let mut it = used_up_beside_a_key();
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let (turn, agents) = (Interrupt::default(), Interrupt::default());
+        let main = it.sends(&outgoing, None, &turn);
+        it.waiting(1);
+        let own = AgentTurn::new("a".into());
+        let agent = it.sends(&outgoing, Some(&own), &agents);
+        it.waiting(2);
+        it.home.refuse("spare", None);
+        it.wallet.pass(1);
+        let key = match chosen {
+            "key" => Wallet::key("key"),
+            _ => Wallet::account("spare"),
+        };
+        it.chat.select_account("home", chosen, key).unwrap();
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+        // An account ends the agents' wait too, a key does not.
+        if chosen == "spare" {
+            assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+        }
+        it.wallet.on.store(false, SeqCst);
+        let again = it.sends(&outgoing, None, &turn);
+        assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went().last().unwrap(), chosen);
+        if chosen == "spare" {
+            let again = it.sends(&outgoing, Some(&own), &agents);
+            assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
+            assert_eq!(it.went().last().unwrap(), chosen);
+        }
+    }
+}
+
+/// An account that the person chose is left at its limit as any other, once the switch is on.
+#[test]
+fn a_chosen_account_is_left_at_its_limit() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.chat.accounts().wait_at_limits();
+    for (label, hours) in [("work", 3), ("spare", 2), ("third", 4)] {
+        it.home.refuse(label, Some(weekly(hours)));
+    }
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let turn = Interrupt::default();
+    let main = it.sends(&outgoing, None, &turn);
+    it.waiting(1);
+    it.home.refuse("third", None);
+    let third = Wallet::account("third");
+    it.chat.select_account("home", "third", third).unwrap();
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    it.home.refuse("third", Some(weekly(80)));
+    it.home.refuse("work", None);
+    it.wallet.pass(4 * HOUR);
+    for _ in 0..2 {
+        let again = it.sends(&outgoing, None, &turn);
+        assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+    let went = it.went();
+    assert_eq!(went[went.len() - 4..], ["third", "third", "work", "work"]);
+}
+
 /// A personal key of OpenCode Go belongs to a subscription, so it takes part.
 #[test]
 fn only_what_is_billed_by_use_is_left_out() {
