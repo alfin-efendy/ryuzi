@@ -46,8 +46,9 @@ fn a_pause_is_of_the_turn_that_waits_for_it() {
     moved.store(true, Ordering::SeqCst);
     assert!(!of_turn(&it));
     assert!(it.chat.accounts().pause(None).is_some());
-    // A stop of the one in the background ends its wait alone.
+    // A stop of the one in the background ends its wait alone, and its pause at once.
     beside.set();
+    assert_eq!(it.chat.accounts().pause(Some(&beside)), None);
     let stopped = other.recv_timeout(PROMPT).unwrap();
     assert_eq!(stopped.unwrap_err(), TurnError::Interrupted);
     until_waiting(&it, 1);

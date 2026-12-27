@@ -410,11 +410,12 @@ impl Accounts {
 
     /// The pause that a request on `turn`, a running Turn's interrupt, waits in, or one of what the
     /// Turn waits for, as a sub-agent of its. Without a Turn it is that of any request. Of several
-    /// it is the one that ends first.
+    /// it is the one that ends first. One that was stopped is over, also before its thread knows.
     pub fn pause(&self, turn: Option<&Interrupt>) -> Option<Pause> {
         let saved = self.0.saved.as_ref()?;
         let (provider, until, alone, unreached) = (self.state().waiting.iter())
             .filter(|waiting| turn.is_none_or(|turn| waiting.interrupt.is_of(turn)))
+            .filter(|waiting| !waiting.interrupt.is_set())
             .min_by_key(|waiting| waiting.until)
             .map(|one| (one.name.clone(), one.until, one.alone, one.unreached))?;
         // The margin past the reset is no news to a person.
