@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/96
 type: story
 title: "Resume a stopped teammate and tell it what its work did"
-status: ready-for-agent
+status: done
 blocked_by: [27, 57, 69, 94]
 covers: [R19, R62]
 areas: [teammate-lifecycle]
