@@ -684,3 +684,46 @@ fn a_row_names_the_worktree_of_an_agent_the_person_stopped() {
         assert!(screen.join("").contains(&folder), "{screen:#?}");
     }
 }
+
+/// A stop of the person takes effect at once where a call waits for an agent whose run goes on: the
+/// Turn ends, or goes on after `x`, and the next prompt is answered. What answers the call says of
+/// the worktree what is known then, and a row names it once the run has ended (ADR 0096).
+#[test]
+fn a_stop_waits_for_no_run_of_an_agent_its_call_waits_for() {
+    const X: [Key; 3] = [Key::Down, Key::Down, Key::Char('x')];
+    const X_ESC: [Key; 5] = [Key::Down, Key::Down, Key::Char('x'), Key::Esc, Key::Esc];
+    let ctrl_c = [Key::Esc, Key::CtrlC];
+    for keys in [&ctrl_c[..1], &ctrl_c[1..], &ctrl_c, &X, &X_ESC] {
+        let long = tool_call("toolu_long", "Bash", json!({"command": "echo long"}));
+        let after = if keys == X { "MORE" } else { "NEXT" };
+        let turns = vec![starts_apart(true), vec![long], text(after), text("NEXT")];
+        let (open, gate) = mpsc::channel();
+        let mut boot = Boot::default();
+        let (mut shell, record) = isolating(&mut boot, anthropic().turns(turns), Some(gate));
+        shell.enter(MAIN);
+        shell.wait(|_| !record.ran.lock().unwrap().is_empty());
+        let folder = keeps_its_worktree(&shell, &record);
+        let stopped = Instant::now();
+        for key in keys {
+            shell.key(*key);
+            let next = Instant::now() + Duration::from_millis(50);
+            shell.wait(|_| Instant::now() > next);
+        }
+        shell.wait(|s| !s.conversation.busy());
+        shell.enter("Next.");
+        shell.wait(|s| !s.conversation.busy() && row_of(s, "NEXT").is_some());
+        let took = stopped.elapsed();
+        assert!(took < Duration::from_secs(5), "{keys:?} took {took:?}");
+        assert_eq!(row_of(&shell, "left its worktree"), None, "{keys:?}");
+        if keys == X {
+            let requests = record.provider.requests();
+            let told = result(follow_up(&requests, "toolu_apart"), "toolu_apart");
+            let left = format!("\nworktreePath: {folder} (kept only if it holds changes)\n");
+            let interrupted = tools::INTERRUPTED;
+            assert!(told.starts_with(&format!("{interrupted}{left}")), "{told}");
+        }
+        drop(open);
+        shell.wait(|s| row_of(s, "Apart left its worktree: ").is_some());
+        assert!(shell.screen().join("").contains(&folder), "{keys:?}");
+    }
+}

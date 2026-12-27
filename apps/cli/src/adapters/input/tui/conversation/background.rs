@@ -952,7 +952,7 @@ impl Agents {
     }
 
     /// Whether the run of the agent `task`, which `x` stopped, has yet to leave its worktree at
-    /// `now`: for 10 seconds, as whatever else tells of a stop waits for that (ADR 0096).
+    /// `now`: for 10 seconds, as the answer to a TaskStop waits for that (ADR 0096).
     pub(super) fn winds_down(&self, task: &tools::Background, now: Instant) -> bool {
         let agent = task.launched.as_ref();
         let ran = self.stopped_at(&task.task.id);
