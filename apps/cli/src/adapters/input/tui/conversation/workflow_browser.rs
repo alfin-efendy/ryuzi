@@ -109,6 +109,8 @@ pub(super) struct Browser {
     /// The run whose view is open, by its ID.
     viewed: Option<String>,
     place: Place,
+    /// The run whose view is open and how long it ran, once it ended.
+    ended: Option<(String, Duration)>,
     /// The form that saves a run's script, over the list or the view it was opened from.
     form: Option<SaveForm>,
     /// How many updates wait for the panel to close.
@@ -160,8 +162,8 @@ impl Browser {
     }
 
     /// Takes up the `live` runs, the only one there is with its view (chunk-4w3v5y8w.js `Y`), and
-    /// how many updates wait for the panel to close. Whether that opened a view or changed how
-    /// many wait.
+    /// how many updates wait for the panel to close. Whether that opened a view, started one over
+    /// or changed how many wait.
     pub(super) fn follow(&mut self, live: &[Seen], waiting: usize) -> bool {
         let mut changed = std::mem::replace(&mut self.waiting, waiting) != waiting;
         let runs = listed(live, &self.recorded);
@@ -171,14 +173,16 @@ impl Browser {
                 changed = true;
             }
         }
-        // A resumed run starts over, without the agents it has not called again yet.
-        let run = runs
-            .iter()
-            .find(|run| Some(&run.id) == self.viewed.as_ref());
-        let phases = run.map(groups).unwrap_or_default();
-        let agents = |group: &Group| !group.agents.is_empty();
-        if self.place.agent.is_some() && !phases.get(self.place.phase).is_some_and(agents) {
-            (self.place.agent, self.place.only) = (None, None);
+        // A run that ended stays as it is until it is resumed, and its view then starts over
+        // (workflow-panel-agents-120x40.json, wp-resumed-under).
+        let mut runs = runs.into_iter();
+        let run = runs.find(|run| Some(&run.id) == self.viewed.as_ref());
+        let ended = run.filter(|run| run.state != State::Running);
+        let ended = ended.map(|run| (run.id, run.took));
+        let before = std::mem::replace(&mut self.ended, ended);
+        let viewed = |(id, _): &(String, Duration)| Some(id) == self.viewed.as_ref();
+        if before.as_ref().is_some_and(viewed) && before != self.ended {
+            self.place = Place::default();
             changed = true;
         }
         changed

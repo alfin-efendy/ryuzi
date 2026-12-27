@@ -363,6 +363,26 @@ fn f_shows_the_stopped_agents_of_a_paused_run() {
     replay.stays(F, "f-3");
 }
 
+/// wp-resumed-under: a paused run that is resumed under the open panel starts its view over, so the
+/// phases have the keys again and x is the run's, also while its agents are the same ones.
+#[test]
+fn a_run_resumed_under_the_panel_gives_the_keys_back_to_its_phases() {
+    let mut paused = four_ways([Done, Failed, Stopped, Stopped]);
+    (paused.state, paused.resumable) = (State::Paused, true);
+    let mut replay = Replay::of(AGENTS, "wp-resumed-under", paused);
+    replay.shows("again");
+    replay.stays(Key::Right, "right-again");
+    replay.stays(F, "f-again");
+    let mut resumed = four_ways([Done, Failed, Running, Queued]);
+    // The saved result of the first agent is given without an agent that runs for it.
+    (resumed.agents[0].tokens, resumed.agents[0].time) = (None, None);
+    replay.goes_on(resumed.clone(), "resumed");
+    replay.stays(Key::Right, "resumed-right");
+    // It goes on, and its view stays.
+    replay.goes_on(resumed, "resumed-right");
+    replay.stays(Key::Left, "resumed-left");
+}
+
 /// wp-filter-empties: a filter stays while the agents change state under it, also when it shows
 /// none any more, and f goes on from it.
 #[test]
