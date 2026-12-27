@@ -20,16 +20,16 @@ mod mouse;
 #[path = "common/prompt_clicks.rs"]
 mod prompt_clicks;
 
-use std::collections::BTreeSet;
 use std::fs;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    acting, clipboard_stand_in, ending_at, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick,
-    raw, row, sleep, substitute, text, wait_for, wait_for_inverse, wait_for_not_inverse,
-    wait_for_rows, wait_gone, Capture, Probe, Step, CONSENT_QUIET_MS, PRODUCT, VERSION,
+    clipboard_stand_in, ending_at, exit_by_ctrl_c_twice, inverse_runs, keys, post, quick, raw, row,
+    sleep, substitute, text, wait_for, wait_for_inverse, wait_for_rows, wait_gone, Capture, Probe,
+    Step, CONSENT_QUIET_MS, PRODUCT, VERSION,
 };
+use common::waits::{cell_waits, cells, inverse, plain, push_waited, push_waits, Wait};
 
 const FIXTURE: &str = "terminal/mouse-selection-120x40.json";
 /// The rows above the notice row: the transcript's at 120x40.
@@ -625,17 +625,49 @@ struct Checked<'a> {
     step: &'a Json,
     /// The recorded notice of the snapshot before it.
     before: Option<String>,
+    /// The wait that saw the step's notice drawn. On a loaded machine the notice may already be
+    /// gone from the step's own snapshot, which waits for the rest.
+    drawn: Option<String>,
 }
 
-/// A wait for a notice to go, the input step that last posted it and the time it lasts there.
+/// A wait for a notice to go, when the notice was last posted and the time it lasts from there.
 struct Gone {
     label: String,
-    posted: String,
+    posted: Posted,
     lasts: i64,
 }
 
-/// A wait, still to be given its step label.
-type Wait = Box<dyn Fn(&str) -> Step>;
+impl Gone {
+    /// How long the notice showed, from the output that drew it to the output that took it away.
+    /// From its input it must have shown as long as recorded: the shell posts it after that, at a
+    /// time a loaded machine leaves open.
+    fn shown(&self, capture: &Capture, name: &str) -> i64 {
+        let Gone {
+            label,
+            posted,
+            lasts,
+        } = self;
+        let end = capture.drawn_time(label);
+        let input = capture.input_times(&posted.input)[0];
+        assert!(
+            end - input >= lasts - 150,
+            "{name}: the notice gone at {label} went {} ms after its input, recorded {lasts} ms",
+            end - input
+        );
+        let drawn = posted.drawn.as_ref().map(|wait| capture.drawn_time(wait));
+        end - drawn.unwrap_or(input)
+    }
+}
+
+/// The steps between which a notice was posted: a loaded machine reads the input late, and the
+/// clipboard write comes before the draw.
+#[derive(Clone)]
+struct Posted {
+    /// The input that posted it.
+    input: String,
+    /// The wait that saw it drawn. None for a text already shown, which draws nothing new.
+    drawn: Option<String>,
+}
 
 /// What a recorded snapshot shows of what an input can change.
 #[derive(Default)]
@@ -661,31 +693,6 @@ impl Shown {
     }
 }
 
-/// The cells of inverse runs given as (row, first column, column after the last).
-fn cells(runs: &[(usize, usize, usize)]) -> BTreeSet<(usize, usize)> {
-    runs.iter()
-        .flat_map(|&(row, from, to)| (from..to).map(move |column| (row, column)))
-        .collect()
-}
-
-fn inverse((row, column): (usize, usize)) -> Wait {
-    Box::new(move |label| wait_for_inverse(label, row, column))
-}
-
-fn plain((row, column): (usize, usize)) -> Wait {
-    Box::new(move |label| wait_for_not_inverse(label, row, column))
-}
-
-/// The waits for the far cell of what appears in inverse video and of what disappears, from the
-/// recorded runs `before` an input to those `after` it.
-fn cell_waits(before: &[(usize, usize, usize)], after: &[(usize, usize, usize)]) -> Vec<Wait> {
-    let (was, is) = (cells(before), cells(after));
-    let mut waits: Vec<Wait> = Vec::new();
-    waits.extend(is.difference(&was).last().map(|&cell| inverse(cell)));
-    waits.extend(was.difference(&is).last().map(|&cell| plain(cell)));
-    waits
-}
-
 /// The wait for a text the recording shows after an input and not before it (`has`), or the
 /// other way round (`had`).
 fn text_wait(text: &str, had: bool, has: bool) -> Option<Wait> {
@@ -697,36 +704,25 @@ fn text_wait(text: &str, had: bool, has: bool) -> Option<Wait> {
     }
 }
 
-/// Adds `action`, a step labelled `label`, its snapshot taken once `waits` have seen what it
-/// changes; with none, once the screen is quiet. Returns the label of the input's write.
-fn push_waited(steps: &mut Vec<Step>, label: &str, action: Step, waits: Vec<Wait>) -> String {
-    if waits.is_empty() {
-        steps.push(action);
-        return label.to_owned();
-    }
-    steps.push(acting(action));
-    push_waits(steps, label, waits);
-    format!("{label} input")
-}
-
-/// Adds `waits`, the last under `label`: its snapshot is taken once every one has passed.
-fn push_waits(steps: &mut Vec<Step>, label: &str, waits: Vec<Wait>) {
-    let last = waits.len() - 1;
-    for (n, wait) in waits.iter().enumerate() {
-        steps.push(if n == last {
-            wait(label)
-        } else {
-            quick(wait(&format!("{label} {n}")))
-        });
-    }
+/// The wait for the whole row of `notice`: a shorter notice is part of the hinted one it replaces.
+fn notice_wait(notice: &str) -> Wait {
+    let rows = [(NOTICE_ROW, ending_at(notice, 118))];
+    Box::new(move |label| wait_for_rows(label, &rows, 40))
 }
 
 /// The waits for what the recording says the input of `label` changes from the snapshot before
-/// it, so that the step's snapshot is not taken before the redraw: the selection, the copy
-/// notice, the footer's copy and shortcuts hints, and the scrolled hint. Empty when the
+/// it, so that the step's snapshot is not taken before the redraw: the copy notice, the
+/// selection, the footer's copy and shortcuts hints, and the scrolled hint. Empty when the
 /// recording says none of them changes.
 fn changes(label: &str, before: &Shown, after: &Shown, tall: bool) -> Vec<Wait> {
     let mut waits: Vec<Wait> = Vec::new();
+    if let Some(notice) = after
+        .notice
+        .as_ref()
+        .filter(|_| after.notice != before.notice)
+    {
+        waits.push(notice_wait(notice));
+    }
     if tall && matches!(label, "wheel" | "wheel-down") {
         // How far a notch scrolls is not compared, so the rows of a scrolled selection are not
         // known. The screen cell where it starts unscrolled is: a wheel step moves the
@@ -741,15 +737,6 @@ fn changes(label: &str, before: &Shown, after: &Shown, tall: bool) -> Vec<Wait> 
         }
     } else {
         waits.extend(cell_waits(&before.selection, &after.selection));
-    }
-    if let Some(notice) = after
-        .notice
-        .as_ref()
-        .filter(|_| after.notice != before.notice)
-    {
-        // The whole row: a shorter notice is part of the hinted one it replaces.
-        let rows = [(NOTICE_ROW, ending_at(notice, 118))];
-        waits.push(Box::new(move |label| wait_for_rows(label, &rows, 40)));
     }
     for (text, had, has) in [
         (" · ctrl+c to copy", &before.footer, &after.footer),
@@ -787,7 +774,7 @@ fn replay(name: &str) {
     let mut gone: Vec<Gone> = Vec::new();
     let mut shown: Option<String> = None;
     let mut before = Shown::default();
-    let mut posted: Option<(String, i64)> = None;
+    let mut posted: Option<(Posted, i64)> = None;
     let mut selected = false;
     for step in case["steps"].array() {
         let label = step["label"].str();
@@ -802,7 +789,8 @@ fn replay(name: &str) {
             // here too.
             let (from, lasts) = posted.clone().expect("a notice was posted");
             let wait = format!("gone-before-{label}");
-            steps.push(wait_gone(&wait, "copied "));
+            steps.push(quick(wait_gone(&wait, "copied ")));
+            steps.push(wait_gone(&format!("{wait} settled"), "copied "));
             gone.push(Gone {
                 label: wait,
                 posted: from,
@@ -823,16 +811,24 @@ fn replay(name: &str) {
                 keys(label, &names.iter().map(String::as_str).collect::<Vec<_>>())
             }
         };
-        // Wait for what the input changes before comparing it. A notice's lifetime is
-        // measured from the input that posted it, including the time it took to draw.
-        // A notice already waited away is not on the screen before this input.
+        // Wait for what the input changes before comparing it. A notice already waited away is
+        // not on the screen before this input.
         before.notice = shown.clone();
-        let waits = changes(label, &before, &after, tall);
+        let mut waits = changes(label, &before, &after, tall);
+        // The notice's own wait, the first one, tells when it was drawn. Another wait must follow
+        // it: the last one includes the quiet window.
+        let drawn = now.as_ref().filter(|_| now != shown).map(|notice| {
+            if waits.len() == 1 {
+                waits.push(notice_wait(notice));
+            }
+            format!("{label} 0")
+        });
         before = after;
         let sent = push_waited(&mut steps, label, action, waits);
         checked.push(Checked {
             step,
             before: shown.clone(),
+            drawn: drawn.clone(),
         });
         // An input posts the notice it changes, and one that copies posts it again: it writes,
         // or it is Ctrl+C on a selection already copied. Typing under a notice posts nothing.
@@ -844,13 +840,37 @@ fn replay(name: &str) {
         if let Some(text) = now.as_ref().filter(|_| posts) {
             let hinted = text.ends_with(notices["autoCopyHint"].str());
             let lasts = notices[if hinted { "hintedMs" } else { "plainMs" }].integer();
-            posted = Some((sent, lasts));
+            posted = Some((Posted { input: sent, drawn }, lasts));
         }
         shown = now;
         selected = !recorded_selection(step).is_empty();
     }
     steps.extend(exit_by_ctrl_c_twice());
-    let (capture, writes) = launch(&reply, &steps, Some(case));
+    // A starved shell takes a notice away late, by any time, but not the same notice in every
+    // launch. A notice that stays longer than recorded is late each time.
+    let mut shortest = vec![i64::MAX; gone.len()];
+    let late = |shortest: &[i64]| -> Vec<String> {
+        (gone.iter().zip(shortest))
+            .filter(|(gone, ms)| **ms > gone.lasts + 600)
+            .map(|(gone, ms)| format!("{}: {ms} ms, recorded {} ms", gone.label, gone.lasts))
+            .collect()
+    };
+    let mut launches = 0;
+    let (capture, writes) = loop {
+        launches += 1;
+        let (capture, writes) = launch(&reply, &steps, Some(case));
+        for (least, gone) in shortest.iter_mut().zip(&gone) {
+            *least = gone.shown(&capture, name).min(*least);
+        }
+        if launches == 3 || late(&shortest).is_empty() {
+            break (capture, writes);
+        }
+    };
+    let late = late(&shortest);
+    assert!(
+        late.is_empty(),
+        "{name}: the shortest time a notice showed in {launches} launches: {late:?}"
+    );
 
     assert_reply_rows(&capture, case, tall);
     assert_eq!(
@@ -880,20 +900,8 @@ fn replay(name: &str) {
             assert_eq!(changes[sets..], recorded_changes[reset..], "{name}: resets");
         }
     }
-    for Checked { step, before } in &checked {
-        assert_step(&capture, name, step, before.as_ref(), tall, &fixture);
-    }
-    for Gone {
-        label,
-        posted,
-        lasts,
-    } in &gone
-    {
-        let shown = capture.snapshot_time(label) - capture.input_times(posted)[0];
-        assert!(
-            (lasts - 150..=lasts + 900).contains(&shown),
-            "{name}: the notice posted at {posted} showed {shown} ms, recorded {lasts} ms"
-        );
+    for checked in &checked {
+        assert_step(&capture, name, checked, tall, &fixture);
     }
     let recorded: Vec<String> = case["steps"]
         .array()
@@ -934,14 +942,12 @@ fn assert_reply_rows(capture: &Capture, case: &Json, tall: bool) {
     }
 }
 
-fn assert_step(
-    capture: &Capture,
-    name: &str,
-    step: &Json,
-    before: Option<&String>,
-    tall: bool,
-    fixture: &Json,
-) {
+fn assert_step(capture: &Capture, name: &str, checked: &Checked, tall: bool, fixture: &Json) {
+    let Checked {
+        step,
+        before,
+        drawn,
+    } = checked;
     let label = step["label"].str();
     let screen = capture.screen(label);
     let context = format!("{name}, step {label}");
@@ -967,13 +973,18 @@ fn assert_step(
         .collect();
     assert_eq!(selection(screen), expected, "{context}: the selected cells");
     let recorded = recorded_notice(step);
+    let notice_screen = drawn.as_ref().map_or(screen, |wait| capture.screen(wait));
     // A notice recorded both before and after this input may be the earlier one still showing.
     if recorded.is_some() || before.is_none() {
-        assert_eq!(notice(screen), recorded, "{context}: the copy notice");
+        assert_eq!(
+            notice(notice_screen),
+            recorded,
+            "{context}: the copy notice"
+        );
     }
     if let Some(text) = &recorded {
         assert_eq!(
-            row(screen, NOTICE_ROW).trim_end().chars().count(),
+            row(notice_screen, NOTICE_ROW).trim_end().chars().count(),
             118,
             "{context}: the notice ends two cells before the right edge: {text}"
         );

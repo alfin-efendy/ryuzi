@@ -470,6 +470,11 @@ fn entry_lines(
             lines.extend(message_lines(body, width, code));
             lines
         }
+        Entry::AgentMessage { name, body } if detailed => {
+            let mut lines = at_edge(&format!("Message from {name}"), width);
+            lines.extend(message_lines(body, width, code));
+            lines
+        }
         Entry::ObserverReport { .. } if detailed => entry
             .laid_held(width, true, false, view::Alone::Commands)
             .rows
@@ -525,6 +530,7 @@ fn entry_lines(
         | Entry::Framed { .. }
         | Entry::Event { .. }
         | Entry::PeerMessage { .. }
+        | Entry::AgentMessage { .. }
         | Entry::ObserverReport { .. }
         | Entry::AgentPrompt { .. }
         | Entry::Rows(_) => entry

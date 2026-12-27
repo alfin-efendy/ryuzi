@@ -10,9 +10,11 @@ mod option_hover;
 mod prompt_clicks;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_cells, inverse_runs, keys, keys_apart, raw,
-    row, sleep, text, wait_for, wait_gone, Probe, LOGO, PRODUCT, VERSION,
+    clipboard_stand_in, exit_by_ctrl_c_twice, exit_when_idle, inverse_cells, inverse_runs, keys,
+    keys_apart, raw, row, sleep, text, wait_for, wait_for_rows, wait_for_title_change, wait_gone,
+    Probe, LOGO, PRODUCT, VERSION,
 };
+use common::waits::{cell_waits, push_waits};
 use serde_json::Value;
 use std::fs;
 
@@ -1221,17 +1223,11 @@ fn bindings(name: &str) {
     );
 }
 
-/// The text of the last row of the step's dialog that the step before did not show there.
-fn changed_row(previous: &Value, step: &Value) -> Option<String> {
-    let before = previous["dialog"].as_object()?;
-    (step["dialog"].as_object()?.iter())
-        .filter(|(index, row)| before.get(*index) != Some(*row))
-        .filter_map(|(index, row)| {
-            let text = row.as_str()?.trim_start_matches('❯').trim();
-            (!text.is_empty()).then(|| (index.parse::<usize>().unwrap(), text.to_owned()))
-        })
-        .max()
-        .map(|(_, text)| text)
+/// The recorded inverse runs of a step's dialog.
+fn recorded_inverse(step: &Value) -> Vec<(usize, usize, usize)> {
+    (step["inverse"].as_array().unwrap().iter())
+        .map(|span| serde_json::from_value(span.clone()).unwrap())
+        .collect()
 }
 
 /// Replays one case of question-digit-toggles-120x40.json in the pseudo console.
@@ -1362,7 +1358,8 @@ fn replay_dialog(data: &Value, name: &str) {
         ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
     ];
     let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
-    let mut previous = &Value::Null;
+    let mut inverse = Vec::new();
+    let mut page = None;
     for step in steps_of {
         let label = step["label"].as_str().unwrap();
         for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
@@ -1379,22 +1376,31 @@ fn replay_dialog(data: &Value, name: &str) {
                 }
             });
         }
-        // What the step's screen must show: the image row, else the focused row of the dialog,
-        // the reply or the declined row, or the composer's chip. A digit leaves the focused row,
-        // so its recording waits for the row the step changed.
-        let changed = (data["case"] == "question-digit-toggles-120x40")
-            .then(|| changed_row(previous, step))
-            .flatten();
-        previous = step;
-        let target = if let Some(changed) = changed {
-            changed
-        } else if let Some(dialog) = step["dialog"].as_object() {
-            let rows: Vec<&str> = dialog.values().filter_map(Value::as_str).collect();
-            (rows.iter().find(|row| row.contains("[Image #")))
-                .or_else(|| rows.iter().rfind(|row| row.starts_with('❯')))
-                .map(|row| row.trim_start_matches('❯').trim().to_owned())
-                .unwrap_or_else(|| rows[rows.len() / 2].trim().to_owned())
-        } else if let Some(rows) = step["transcript"].as_array() {
+        // The step's snapshot is taken once the screen shows what is compared: the whole dialog
+        // and the inverse cells the step changes, else the reply or the declined row, or the
+        // composer's chip. A row that stood there before, or only the focused one, does not say
+        // that the step's own frame is drawn.
+        if let Some(dialog) = step["dialog"].as_object() {
+            let rows: Vec<(usize, String)> = (dialog.iter())
+                .map(|(index, row)| (index.parse().unwrap(), row.as_str().unwrap().to_owned()))
+                .collect();
+            let runs = recorded_inverse(step);
+            let mut waits = cell_waits(&inverse, &runs);
+            waits.push(Box::new(move |label| wait_for_rows(label, &rows, 40)));
+            push_waits(&mut steps, label, waits);
+            inverse = runs;
+            // Below the rule and the tabs, a blank row and the page's question. A key that comes
+            // before the shell counts a new page as drawn goes to the draft or is dropped.
+            let question = dialog.values().nth(3);
+            if question != page {
+                steps.push(wait_for_title_change(&format!("{label} taken")));
+                page = question;
+            }
+            continue;
+        }
+        inverse.clear();
+        page = None;
+        let target = if let Some(rows) = step["transcript"].as_array() {
             let rows: Vec<&str> = rows.iter().filter_map(Value::as_str).collect();
             let declined = rows.iter().any(|row| row.starts_with("● Declined"));
             let rows: Vec<&str> = (rows.iter().copied())
@@ -1421,7 +1427,8 @@ fn replay_dialog(data: &Value, name: &str) {
             wait_for("left", "Declined to answer"),
         ]);
     }
-    steps.extend(exit_by_ctrl_c_twice());
+    // The Turn goes on with the answers, and a Ctrl+C would only stop it.
+    steps.extend(exit_when_idle());
     let capture = probe.launch_with(&[], &ws, (120, 40), &steps, &env);
     for step in steps_of {
         let label = step["label"].as_str().unwrap();
@@ -1436,13 +1443,10 @@ fn replay_dialog(data: &Value, name: &str) {
                     "{name} {label} row {index}"
                 );
             }
-            let recorded: Vec<(usize, usize, usize)> = (step["inverse"].as_array().unwrap().iter())
-                .map(|span| serde_json::from_value(span.clone()).unwrap())
-                .collect();
             let drawn: Vec<(usize, usize, usize)> = (inverse_runs(screen).into_iter())
                 .filter(|(row, ..)| *row >= top)
                 .collect();
-            assert_eq!(drawn, recorded, "{name} {label} inverse");
+            assert_eq!(drawn, recorded_inverse(step), "{name} {label} inverse");
         } else if let Some(rows) = step["transcript"].as_array() {
             let rows: Vec<String> = (rows.iter())
                 .map(|row| {
@@ -1789,13 +1793,14 @@ fn pointed(name: &str) {
         text("prompt-text", "Ask me."),
         keys("prompt-enter", &["Enter"]),
         wait_for("question", "Chat about this"),
+        wait_for_title_change("question taken"),
         // A prompt takes no click in its first 300 ms.
         sleep("settle", 400),
     ];
     steps.extend(option_hover::gestures(name));
     steps.push(keys("esc", &["Esc"]));
     steps.push(wait_gone("gone", "Chat about this"));
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(exit_when_idle());
     let args = ["--permission-mode", "default"];
     let capture = match name.ends_with("-mono") {
         true => probe.launch_with(&args, &ws, (120, 40), &steps, &env),

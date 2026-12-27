@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/136
 type: story
 title: "A command's own colours are drawn"
-status: ready-for-agent
+status: done
 blocked_by: [128, 133]
 covers: [R6, R13]
 areas: [output/own-colours]

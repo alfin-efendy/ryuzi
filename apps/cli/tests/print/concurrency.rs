@@ -63,15 +63,22 @@ fn agents(words: &[(&str, &str)]) -> String {
 }
 
 fn agents_with(words: &[(&str, &str)], input: impl Fn(&str) -> Value) -> String {
-    let mut events = vec![json!({"type":"message_start","message":{"id":"msg_f39_two",
+    let words = words.iter();
+    let uses = words.map(|(id, word)| json!({"id": id, "name": "Agent", "input": input(word)}));
+    calls("msg_f39_two", &uses.collect::<Vec<_>>())
+}
+
+/// One reply `id` with the tool calls `uses` (`id`, `name` and `input` of each), in order.
+pub(super) fn calls(id: &str, uses: &[Value]) -> String {
+    let mut events = vec![json!({"type":"message_start","message":{"id":id,
         "type":"message","role":"assistant","model":"{{model}}","content":[],"stop_reason":null,
         "stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}})];
-    for (index, (id, word)) in words.iter().enumerate() {
+    for (index, tool) in uses.iter().enumerate() {
         events.extend([
             json!({"type":"content_block_start","index":index,"content_block":{"type":"tool_use",
-                "id":id,"name":"Agent","input":{}}}),
+                "id":tool["id"],"name":tool["name"],"input":{}}}),
             json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta",
-                "partial_json":input(word).to_string()}}),
+                "partial_json":tool["input"].to_string()}}),
             json!({"type":"content_block_stop","index":index}),
         ]);
     }
@@ -213,10 +220,13 @@ impl Case {
     }
 
     fn logged(&self, marker: &str, count: usize) {
-        self.until(marker, |case| {
-            fs::read_to_string(case.dirs.harness().join("engine.log"))
-                .is_ok_and(|log| log.matches(marker).count() >= count)
-        });
+        self.until(marker, |case| case.has_logged(marker, count));
+    }
+
+    /// Whether the run wrote `marker` to its debug log `count` times or more.
+    pub(super) fn has_logged(&self, marker: &str, count: usize) -> bool {
+        fs::read_to_string(self.dirs.harness().join("engine.log"))
+            .is_ok_and(|log| log.matches(marker).count() >= count)
     }
 }
 
@@ -305,8 +315,10 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            for name in ["main", "child", "alpha", "agent"] {
-                let _ = fs::write(self.harness.join(format!("{name}.gate")), "");
+            for script in fs::read_dir(&self.harness).into_iter().flatten().flatten() {
+                let script = fs::read_to_string(script.path()).unwrap_or_default();
+                let holds = script.lines().filter_map(|l| l.strip_prefix("@hold "));
+                holds.for_each(|gate| drop(fs::write(gate, "")));
             }
             let _ = child.kill();
             let _ = child.wait();

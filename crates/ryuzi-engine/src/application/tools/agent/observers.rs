@@ -30,6 +30,7 @@ use super::{
 use crate::application::chat::USER_INTERRUPT;
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::agent::{Agent, Tools};
+use crate::domain::agent_message;
 use crate::domain::context::Context;
 use crate::domain::journal::INTERRUPTED;
 use crate::domain::observer::{
@@ -673,7 +674,9 @@ impl Pairing {
             inbox: Default::default(),
             resumable: false,
             continuable: false,
+            mode: None,
             resumed: None,
+            folder: None,
             awaited: None,
             opening,
             tap: None,
@@ -1237,8 +1240,12 @@ impl<E: Effects> Actions<E> {
         // report on it for ever (observer-review-120x40.json, two).
         tap.muted = count > 0 && reports.is_empty() && others.is_empty();
         if !others.is_empty() {
+            let message = |text: &&str| agent_message::unframed(text).is_some();
             tap.add(Item::Told {
-                source: "task-notification",
+                source: match others.iter().any(message) {
+                    true => "peer",
+                    false => "task-notification",
+                },
                 text: others.join("\n"),
             });
         }
@@ -1508,6 +1515,23 @@ mod tests {
             framing.contains("\nThe task\n</coordinator-task>"),
             "{framing}"
         );
+    }
+
+    /// A sub-agent's message that starts a Turn is told as one that joins a running Turn is: as
+    /// another agent's, and not as the end of a task (not measured).
+    #[test]
+    fn a_message_that_starts_a_turn_is_told_as_an_agents() {
+        for (text, source) in [
+            (agent_message::framed("alpha", ["MARKER"], false), "peer"),
+            ("A command ended".into(), "task-notification"),
+        ] {
+            let mut memory = Memory::default();
+            let (mut actions, observing, deliveries) = lead(&mut memory);
+            actions.observed_turn_begins(&Message::User(text), false);
+            actions.observed_turn_ends("completed");
+            let digest = digest(&deliveries.recv().unwrap(), &observing).unwrap();
+            assert!(digest.contains(&format!("source=\"{source}\"")), "{digest}");
+        }
     }
 
     /// The shell sends no digest of the Turn in which it sets its observers up, and one of the

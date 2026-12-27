@@ -361,10 +361,15 @@ impl<'a> Replay<'a> {
             Record::TurnError { text, status, .. } => {
                 show_error(&mut self.entries, *status, text.clone());
             }
-            // Under the rows of the calls before it, as it showed live.
+            // A sub-agent's message or an observer's report that joined the Turn, under the rows
+            // of the calls before it, as it showed live. An agent's view shows no message, which
+            // may be one of the conversation it was forked from.
             Record::Message(Message::System(text)) => {
-                if let Some(report) = observers::replayed(text, true) {
-                    self.push(report);
+                let shown = matches!(self.source.of, Of::Session { .. });
+                let messages = shown.then(|| peers::replayed(text)).flatten();
+                let report = observers::replayed(text, true);
+                for entry in messages.into_iter().flatten().chain(report) {
+                    self.push(entry);
                 }
             }
             Record::RewindSummary(_)

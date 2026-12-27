@@ -7,7 +7,7 @@ use super::subagent_recordings::{agent_shell, background_shell};
 use super::*;
 use crate::application::tools::cron::Job;
 use crate::application::tools::workflow::{State, Watch};
-use crate::domain::background::{Launch, Source, REPLY_ON_RESUME};
+use crate::domain::background::{Carried, Launch, Source, REPLY_ON_RESUME};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -119,7 +119,7 @@ fn shell_call(id: &str, description: &str) -> Content {
 }
 
 /// Launches a sub-agent that the recordings hold at its prompt.
-fn agent_call() -> Content {
+pub(super) fn agent_call() -> Content {
     let input = json!({"description": "Read the notes", "prompt": "Hold.",
         "subagent_type": "general-purpose", "run_in_background": true});
     tool_call("agent", "Agent", input)
@@ -137,7 +137,7 @@ fn now() -> i64 {
     process::now_ms() as i64
 }
 
-fn job(cron: &str, prompt: &str) -> Job {
+pub(super) fn job(cron: &str, prompt: &str) -> Job {
     Job {
         wake_up: None,
         id: "0123abcd".into(),
@@ -157,7 +157,7 @@ fn once_at(ahead: i64) -> String {
     crate::domain::cron::pinning(now() + ahead, &process::local_offset_ms)
 }
 
-fn plant(record: &ToolRecord, job: Job) {
+pub(super) fn plant(record: &ToolRecord, job: Job) {
     crate::application::tools::judged(&record.judgement).plant_job(job);
 }
 
@@ -648,8 +648,14 @@ fn the_second_choice_hands_the_session_over() {
         assert!(resumed.copy && resumed.from == "session");
         assert_eq!(launch.prompt, None);
         assert_eq!(launch.handed.as_ref().unwrap().intent, "Run it.");
+        // slash-background-state-120x40.json, `work-stops`: what is told of the work there.
+        let ended = &launch.carried.as_ref().unwrap().ended;
+        let told: Vec<_> = (ended.iter())
+            .map(|told| (told.texts.len(), told.asks))
+            .collect();
+        assert_eq!(told, [(1, true), (2, false)], "{ended:?}");
         ASKED.fetch_add(1, Ordering::SeqCst);
-        Ok(Box::new(()))
+        Ok(Box::new(|_: &Carried| ()))
     }
     for (asked, case, label) in [
         ("Ctrl+C", "move-shell", "move-moving"),
@@ -698,7 +704,7 @@ fn a_running_turn_is_moved_at_once() {
             .iter()
             .any(|option| option == REPLY_ON_RESUME));
         assert_eq!(launch.prompt, None);
-        Ok(Box::new(()))
+        Ok(Box::new(|_: &Carried| ()))
     }
     let scratch = Scratch::new("exit-kinds-moved-turn");
     let mut boot = Boot::default();
@@ -766,7 +772,7 @@ fn keys_do_nothing_while_the_session_moves() {
         while !ANSWERS.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(5));
         }
-        Ok(Box::new(()))
+        Ok(Box::new(|_: &Carried| ()))
     }
     let scratch = Scratch::new("exit-kinds-moving");
     let mut boot = Boot::default();

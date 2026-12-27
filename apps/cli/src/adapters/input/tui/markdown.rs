@@ -44,6 +44,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::highlight::reply::{Fence, Message};
 use super::javascript;
+use super::own_colours;
 use super::selection::{Copying, Join};
 use super::theme::Level;
 use super::wrap;
@@ -61,13 +62,19 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     marked(text, width, width, false, false).0
 }
 
-/// [`rows`] with the rows that continue the one above them.
-pub(super) fn joined_rows(text: &str, width: usize) -> (Vec<String>, Vec<(usize, Join)>) {
+/// A plan's [`rows`] with the rows that continue the one above them. Its tables are fitted to
+/// `place`, the cells of the place the plan is drawn in
+/// (fixtures/terminal/plan-table-120x40.json).
+pub(super) fn plan_rows(
+    text: &str,
+    width: usize,
+    place: usize,
+) -> (Vec<String>, Vec<(usize, Join)>) {
     let code = Code {
         theme: Some("dark"),
         level: Level::None,
     };
-    let (rows, _, copying) = layout(text, width, width, false, code, Tables::Natural);
+    let (rows, _, copying) = layout(text, width, width, false, code, Tables::Within(place));
     (rows, copying.joins)
 }
 
@@ -127,6 +134,8 @@ pub struct Code {
 /// All labelled fences in a reply share Message `yi`'s traversal, including the ones
 /// inside a list or quote. A question preview draws only text.
 struct Fences {
+    /// The text holds the marks of its own colours ([`own_colours`]).
+    own: bool,
     message: Message,
     next: usize,
     highlighting: Option<Code>,
@@ -137,6 +146,7 @@ impl Fences {
     fn new(highlighting: Option<Code>, tables: Tables) -> Self {
         // The screen reader has its own flat renderer, so the streamed gates stay off here.
         Self {
+            own: false,
             message: Message::new(false),
             next: 0,
             highlighting,
@@ -199,13 +209,14 @@ pub fn read(text: &str, width: usize, highlighting: Code) -> Vec<String> {
     layout(text, width, width, false, highlighting, Tables::Sentences).0
 }
 
-/// How a table is drawn: its columns as wide as their widest cells, as a plan has them, or as fits
-/// the terminal ([`fit::table`]), or read as [`sentences`].
+/// How a table is drawn: its columns as wide as their widest cells, or as fits the terminal or a
+/// place in it so many cells wide ([`fit::table`]), or read as [`sentences`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tables {
     Natural,
     Fitted,
     Sentences,
+    Within(usize),
 }
 
 /// The reply's rows, the marks of their cells and what a selection copies of them.
@@ -219,13 +230,16 @@ pub(super) fn layout(
 ) -> (Vec<String>, Vec<Vec<Marked>>, Copying) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
+    let own = own_colours::held(&text);
     let mut reply = Reply {
+        own,
         width: prose.min(width),
         code_width: width,
         ..Reply::default()
     };
     let mut at = 0;
     let mut fences = Fences::new(Some(highlighting), tables);
+    fences.own = own;
     while at < lines.len() {
         let line = lines[at];
         at = if blank(line) {
@@ -258,8 +272,13 @@ pub(super) fn layout(
                     reply.block(rows, Drawn::Block);
                     next
                 }
-                Tables::Fitted => {
-                    let (rows, next) = fit::table(&lines, at, reply.code_width, struck);
+                Tables::Fitted | Tables::Within(_) => {
+                    let place = match tables {
+                        Tables::Within(place) => place,
+                        // The reply starts two cells in.
+                        _ => reply.code_width.saturating_add(2),
+                    };
+                    let (rows, next) = fit::table(&lines, at, reply.code_width, place, struck);
                     reply.nested(rows, Drawn::Block, "");
                     next
                 }
@@ -314,6 +333,8 @@ enum Drawn {
 
 #[derive(Default)]
 struct Reply {
+    /// The text holds the marks of its own colours ([`own_colours`]).
+    own: bool,
     copying: Copying,
     /// The column prose wraps in.
     width: usize,
@@ -390,7 +411,9 @@ impl Reply {
                 true => self.code_width,
                 false => self.width,
             };
-            let line: Chars = line.chars().zip(marks.by_ref()).collect();
+            let fresh = (self.own && index == 0).then_some((own_colours::FRESH, None));
+            let line = fresh.into_iter().chain(line.chars().zip(marks.by_ref()));
+            let line: Chars = line.collect();
             marks.next();
             for (row, runs, join) in wrapped_marked(line, width) {
                 let at = self.rows.len();
@@ -409,6 +432,7 @@ impl Reply {
     fn nested(&mut self, lines: Vec<ListRow>, drawn: Drawn, prefix: &str) {
         self.block(Vec::new(), drawn);
         let offset = prefix.width();
+        let first = self.rows.len();
         for (line, wraps, list_join) in lines {
             let rows = match wraps {
                 true => wrapped_marked(line, self.width.saturating_sub(offset)),
@@ -429,7 +453,13 @@ impl Reply {
                 for (from, to, mark) in runs {
                     self.marks.push((at, (from + offset, to + offset, mark)));
                 }
-                self.rows.push(format!("{prefix}{row}"));
+                // Each item of a list has marked its own rows.
+                let edge = match self.own && drawn == Drawn::Block {
+                    true if at == first => String::from(own_colours::FRESH),
+                    true => String::from(own_colours::EDGE),
+                    false => String::new(),
+                };
+                self.rows.push(format!("{prefix}{edge}{row}"));
             }
         }
     }
@@ -720,6 +750,8 @@ fn list(
     fences: &mut Fences,
     continued: bool,
 ) -> (Vec<ListRow>, usize) {
+    // A quote is one text with the lists in it.
+    let own = fences.own && continued;
     let mut open: Vec<Open> = Vec::new();
     let mut after_table = false;
     let mut rows = Vec::new();
@@ -807,6 +839,13 @@ fn list(
                         _ => " ".repeat(hanging),
                     };
                     let mut line = unmarked(&prefix);
+                    if own {
+                        let edge = match (at, index) {
+                            (0, 0) => own_colours::FRESH,
+                            _ => own_colours::EDGE,
+                        };
+                        line.push((edge, None));
+                    }
                     line.extend(row);
                     let join = join.map(|join| Join {
                         column: hanging,
@@ -1185,7 +1224,7 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
 fn held_table(lines: &[&str], at: usize, tables: Tables) -> (Vec<String>, usize) {
     match tables {
         Tables::Sentences => sentences(lines, at, usize::MAX),
-        Tables::Natural | Tables::Fitted => quoted_table(lines, at),
+        Tables::Natural | Tables::Fitted | Tables::Within(_) => quoted_table(lines, at),
     }
 }
 

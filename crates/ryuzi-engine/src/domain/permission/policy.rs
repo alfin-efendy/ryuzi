@@ -180,6 +180,16 @@ impl Policy {
         }
     }
 
+    /// The allow and deny rules `source` gave, each with its kind.
+    pub fn given_by(&self, source: Source) -> Vec<(Kind, Rule)> {
+        let of_kind = |kind| {
+            let rules = self.rules(kind).iter();
+            let given = rules.filter(move |(_, from)| *from == source);
+            given.map(move |(rule, _)| (kind, rule.clone()))
+        };
+        of_kind(Kind::Allow).chain(of_kind(Kind::Deny)).collect()
+    }
+
     /// Adds a `kind` rule from `source`.
     pub fn add(&mut self, kind: Kind, rule: Rule, source: Source) {
         self.rules_mut(kind).push((rule, source));

@@ -19,7 +19,7 @@ pub enum Color {
 }
 
 impl Color {
-    fn describe(self) -> String {
+    pub fn describe(self) -> String {
         match self {
             Color::Default => String::new(),
             Color::Index(i) => i.to_string(),

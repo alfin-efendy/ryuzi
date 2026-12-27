@@ -251,7 +251,7 @@ fn a_sub_agent_the_person_stopped_is_not_resumed() {
         let mut actions = entered(&mut memory, Entrypoint::Shell);
         let id = launch_named(&mut actions, "a", "alpha");
         let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
-        actions.agents.listed[0].inbox.stop_by_person();
+        actions.agents.known.sub_agents()[0].inbox.stop_by_person();
         if wound_down {
             actions.agents.stop(&id).unwrap();
             run_rounds(&mut worker, &cancel, 0, |_| {});
@@ -414,7 +414,8 @@ fn an_expired_sub_agent_is_resumed_past_the_concurrency_limit() {
         ..Default::default()
     });
     let (id, _) = ended_alpha(&mut actions, &mut other, None);
-    actions.agents.listed[0].ended = Instant::now().checked_sub(Duration::from_secs(60));
+    let alpha = actions.agents.known.sub_agents().remove(0);
+    alpha.inbox.ended_for(Duration::from_secs(60));
     assert!(actions.listed_agents().is_empty());
     launch_named(&mut actions, "b", "beta");
     let _running = actions.next_agent(|| &mut beta).unwrap();
@@ -854,7 +855,8 @@ fn an_ended_sub_agent_keeps_its_name_from_a_session_of_the_same_name() {
     let mut actions = entered(&mut memory, Entrypoint::Print);
     actions.set_peers(machine.clone());
     let (id, _) = ended_alpha(&mut actions, &mut other, None);
-    actions.agents.listed[0].ended = Instant::now().checked_sub(Duration::from_secs(60));
+    let alpha = actions.agents.known.sub_agents().remove(0);
+    alpha.inbox.ended_for(Duration::from_secs(60));
     assert!(actions.listed_agents().is_empty());
     let input = json!({"to": "alpha", "message": "MARKER.", "notify_when_idle": true});
     let asking = call("s", "SendMessage", &input.to_string());

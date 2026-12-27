@@ -554,6 +554,7 @@ impl<E: Effects> Actions<E> {
                 .map_or_else(|| path.clone(), Path::to_path_buf),
         };
         let reading = matches!(call.name.as_str(), "Read" | "Glob" | "Grep");
+        let (mode, plans, cycled) = self.offering(judged);
         let offer = match (&ask, call.name.as_str()) {
             (Ask::SuspiciousPath(path), _) => Offer::Directory(folder(path)),
             // bash-shapes-follow-ups-120x40.json, d-plain-default-tty.
@@ -602,27 +603,31 @@ impl<E: Effects> Actions<E> {
                 content: Some(format!("domain:{host}")),
             }),
             // In acceptEdits, a read an ask rule matches asks with Yes and No only
-            // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits).
-            (Ask::Rule, _) if reading && judged.policy.mode == Mode::AcceptEdits => Offer::Nothing,
-            (Ask::Rule, _) if reading => Offer::AcceptEdits,
+            // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits). A
+            // Session in dontAsk, where a sub-agent alone asks, offers no other mode either.
+            (Ask::Rule, _) if reading => match mode {
+                Mode::AcceptEdits | Mode::DontAsk => Offer::Nothing,
+                _ => Offer::AcceptEdits,
+            },
             // In acceptEdits only the folder is offered (fixtures/settings/
             // add-dir-120x40-and-print.json, writeOutsideAddedDir).
             (Ask::Edit(path), "Write" | "Edit" | "NotebookEdit")
                 if judged.places.holding(path).is_none() =>
             {
-                match judged.policy.mode {
-                    Mode::AcceptEdits => Offer::SessionFolder(folder(path)),
+                match mode {
+                    Mode::AcceptEdits | Mode::DontAsk => Offer::SessionFolder(folder(path)),
                     _ => Offer::AcceptEditsIn(folder(path)),
                 }
             }
             // plan-mode-questions-120x40: only the cycled workspace prompt omits choice 2.
-            (Ask::Edit(_), "Write" | "Edit") if judged.plan.active => {
-                if judged.plan.cycled {
+            (Ask::Edit(_), "Write" | "Edit") if plans => {
+                if cycled {
                     Offer::Nothing
                 } else {
                     Offer::AcceptEditsFromPlan
                 }
             }
+            (_, "Write" | "Edit" | "NotebookEdit") if mode == Mode::DontAsk => Offer::Nothing,
             (_, "Write" | "Edit" | "NotebookEdit") => Offer::AcceptEdits,
             _ => Offer::Nothing,
         };
@@ -632,6 +637,21 @@ impl<E: Effects> Actions<E> {
             offer,
             change,
             workflow: None,
+        }
+    }
+
+    /// The mode that says what a question's second choice offers about a file, whether it plans
+    /// and whether it came to plan from another mode. The shell's choice changes the Session, so
+    /// the Session's own mode says it, whatever mode a sub-agent's definition names
+    /// (fixtures/background/agent-modes-120x40.json).
+    fn offering(&self, judged: &Judgement) -> (Mode, bool, bool) {
+        let of = |judged: &Judgement| {
+            let plan = &judged.plan;
+            (judged.policy.mode, plan.active, plan.cycled)
+        };
+        match &self.agents.live {
+            Some(live) if judged.entrypoint == Entrypoint::Shell => of(&super::judged(live)),
+            _ => of(judged),
         }
     }
 
@@ -766,6 +786,26 @@ impl<E: Effects> Actions<E> {
     }
 
     pub(super) fn check_snapshot(
+        &mut self,
+        call: &ToolUse,
+        one_call: bool,
+        judged: Judgement,
+        model: &str,
+    ) -> Check {
+        let unasked = judged.asks_nobody;
+        match self.decide(call, one_call, judged, model) {
+            // Neither the mode that would ask nor the one the definition names is told
+            // (fixtures/background/agent-modes-print.json, plan with dontAsk).
+            Check::Ask(_) | Check::ModeDenied(_) if unasked => {
+                let tool = permission_tool(&call.name);
+                let text = format!("Permission to use {tool} has been denied. {DONT_ASK_GUIDANCE}");
+                Check::ModeDenied(ToolResult::not_run(&call.id, text))
+            }
+            check => check,
+        }
+    }
+
+    fn decide(
         &mut self,
         call: &ToolUse,
         one_call: bool,

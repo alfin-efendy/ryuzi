@@ -171,7 +171,7 @@ pub fn wrap(from: Option<&str>, name: Option<&str>, mode: Class, body: &str) -> 
         header.push_str(&format!(" from-name=\"{name}\""));
     }
     header.push_str(&format!(" from-mode=\"{}\">", mode.word()));
-    format!("{header}\n{}\n</{TAG}>", escaped(body))
+    format!("{header}\n{}\n</{TAG}>", escaped(body, TAG))
 }
 
 /// The characters that draw nothing or move what does.
@@ -211,9 +211,9 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `text` with every opening and closing tag of the wrapper in it, in any letter case, broken
-/// by a backslash after its `<` (chunk-zehxf34x.js `rlc`).
-fn escaped(text: &str) -> String {
+/// `text` with every opening and closing tag of the wrapper `name` in it, in any letter case,
+/// broken by a backslash after its `<` (chunk-zehxf34x.js `rlc`).
+pub(super) fn escaped(text: &str, name: &str) -> String {
     let mut kept = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('<') {
@@ -221,8 +221,8 @@ fn escaped(text: &str) -> String {
         kept.push_str(before);
         let tag = after.strip_prefix('/').unwrap_or(after);
         if tag
-            .get(..TAG.len())
-            .is_some_and(|word| word.eq_ignore_ascii_case(TAG))
+            .get(..name.len())
+            .is_some_and(|word| word.eq_ignore_ascii_case(name))
         {
             kept.push('\\');
         }
@@ -279,8 +279,8 @@ pub fn unwrap(content: &str) -> Option<Envelope> {
 /// in a content that is no wrapper, is kept from reading as one (chunk-8dymc9v8.js `End`).
 pub fn received(content: &str) -> String {
     match unwrap(content).and_then(|_| parts(content)) {
-        Some((header, body)) => format!("{header}\n{}\n</{TAG}>", escaped(body)),
-        None => escaped(content),
+        Some((header, body)) => format!("{header}\n{}\n</{TAG}>", escaped(body, TAG)),
+        None => escaped(content, TAG),
     }
 }
 

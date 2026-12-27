@@ -7,7 +7,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, exit_by_ctrl_c_twice, fixture_rows, inverse_cells, keys, post, quick, row,
-    text, tree, wait_for, Probe, Step, PRODUCT, VERSION,
+    text, tree, wait_for, wait_gone, Probe, Step, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -18,6 +18,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
 const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+
+/// What the footer adds while a Turn runs. The reply is drawn before the Turn ends.
+const TURN_RUNS: &str = "esc to interrupt";
 
 fn footer(text: &str) -> &str {
     text.trim_end_matches("{agentsSuffix}")
@@ -916,7 +919,8 @@ fn plan_dialog_no_auto() {
             wait_for("dialog", "Would you like to proceed?"),
             keys("arrows", &["Down", "Down", "Down", "Up", "Up", "Up"]),
             keys("approve", &["Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
             text("followup", "Write after."),
             keys("submit2", &["Enter"]),
             wait_for("after", "Wrote after."),
@@ -1017,7 +1021,8 @@ fn plan_dialog_no_auto() {
             steps.push(keys("nav", nav));
         }
         steps.push(keys("shifttab", &["Shift+Tab"]));
-        steps.push(wait_for("done", "Coding done."));
+        steps.push(wait_for("reply", "Coding done."));
+        steps.push(wait_gone("done", TURN_RUNS));
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
             &["--permission-mode", "plan"],
@@ -1081,7 +1086,8 @@ fn plan_dialog_no_auto() {
             keys("down", &["Down", "Down"]),
             text("typed", "Add a test step."),
             keys("shifttab", &["Shift+Tab"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -1157,7 +1163,8 @@ fn plan_dialog_no_auto() {
             keys("pu1", &["PageUp"]),
             keys("down", &["Down"]),
             keys("approve", &["Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -1577,6 +1584,108 @@ fn assert_reminder(requests: &[Value]) {
             "{messages}"
         );
     }
+}
+
+/// Rows of terminal/plan-table-120x40.json from the screen's row `first` on.
+fn assert_table_rows(screen: &Json, recorded: &Json, first: usize, shown_path: &str, what: &str) {
+    let rows = recorded["rows"].array();
+    assert!(!rows.is_empty(), "{what}");
+    for (at, raw) in rows.iter().enumerate() {
+        let expected = raw
+            .str()
+            .replace("Claude", PRODUCT)
+            .replace(r"~\profile\plans\plan-it-{adj}-{noun}.md", shown_path);
+        let actual = row(screen, first + at);
+        assert_eq!(actual.trim_end(), expected, "{what} row {}", first + at);
+    }
+}
+
+/// Replays terminal/plan-table-120x40.json: a plan whose tables wrap, paged to its last row and
+/// rejected, then a plan with one wide table, approved.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_tables_fit_the_dialog_and_the_transcript() {
+    let fixture = common::fixture("terminal/plan-table-120x40.json");
+    let plan = |name: &str| {
+        let plans = fixture["plans"].array().iter();
+        let mut named = plans.filter(|plan| plan["name"].str() == name);
+        named.next().unwrap()
+    };
+    let (tall, wide) = (plan("tall"), plan("wide"));
+    let (probe, ws) = plan_probe();
+    let mock = PlanMock::start(vec![
+        Script::WritePlan {
+            id: "toolu_f02132_tall_w",
+            content: tall["plan"].str().into(),
+        },
+        Script::ExitPlanMode {
+            id: "toolu_f02132_tall_x",
+            plan: tall["plan"].str().into(),
+            hold: false,
+        },
+        Script::WritePlan {
+            id: "toolu_f02132_wide_w",
+            content: wide["plan"].str().into(),
+        },
+        Script::ExitPlanMode {
+            id: "toolu_f02132_wide_x",
+            plan: wide["plan"].str().into(),
+            hold: false,
+        },
+        Script::Text("PLAN-DONE"),
+    ]);
+    let mut steps = vec![
+        wait_for("composer", "plan mode on"),
+        text("prompt", "Plan it."),
+        keys("submit", &["Enter"]),
+        wait_for("tall", "Would you like to proceed?"),
+        // Each wait names a table that only the page after the key shows.
+        keys("page-down", &["PageDown"]),
+        wait_for("down", "│ s4   │"),
+        keys("page-end", &["PageDown"]),
+        wait_for("end", "│ s6   │"),
+        keys("reject", &["Escape"]),
+        wait_for("dialog-closed", "plan mode on"),
+        wait_gone("rejected", TURN_RUNS),
+        text("again", "Plan it again."),
+        keys("submit-again", &["Enter"]),
+        wait_for("wide", "Would you like to proceed?"),
+        keys("approve", &["1"]),
+        wait_for("approved", "PLAN-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "plan"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    mock.finish();
+    let shown = plan_shown(&probe.home, &plan_file_in(&probe.profile));
+    for (label, recorded) in [
+        ("tall", &tall["dialog"]),
+        ("down", &tall["pageDown"].array()[0]),
+        ("end", &tall["pageDown"].array()[1]),
+        ("wide", &wide["dialog"]),
+    ] {
+        assert_table_rows(cap.screen(label), recorded, 2, &shown, label);
+    }
+    assert_table_rows(
+        cap.screen("rejected"),
+        &tall["rejected"],
+        0,
+        &shown,
+        "rejected",
+    );
+    let approved = cap.screen("approved");
+    let title = format!("● Approved {PRODUCT}'s plan");
+    let first = (0..40).find(|&at| row(approved, at) == title).unwrap();
+    assert_table_rows(approved, &wide["approved"], first, &shown, "approved");
 }
 
 /// Replays fixtures/authorization/plan-mode-120x40.json's e12-empty-yes and e12-empty-esc

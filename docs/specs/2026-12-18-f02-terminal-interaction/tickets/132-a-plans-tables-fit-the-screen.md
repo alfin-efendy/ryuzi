@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/132
 type: story
 title: "A plan's tables fit the screen"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R13]
 areas: [markdown/plan-tables]

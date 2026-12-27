@@ -89,6 +89,7 @@ mod one_transcript;
 mod option_clicks;
 mod option_hover;
 mod orchestration;
+mod own_colours;
 mod own_rows;
 mod panel;
 mod peer_messages;
@@ -16065,6 +16066,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
         view::Entry::PeerMessage {
             name: p(),
             summary: None,
+            body: p(),
+        },
+        view::Entry::AgentMessage {
+            name: p(),
             body: p(),
         },
         view::Entry::AgentPrompt {

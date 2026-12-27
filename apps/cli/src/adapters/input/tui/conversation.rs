@@ -91,6 +91,7 @@ use crate::application::tools::{
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::background::{Carried, Rules};
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary, SavedMode};
 use crate::domain::model::ModelRef;
@@ -231,6 +232,12 @@ pub struct Conversation {
     job_reports: job::JobReports,
     /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
+    /// The rules of the launch options, which the person can take back.
+    pub(super) launch_rules: Rules,
+    /// The additional folders of the settings, which every Session of the Workspace has.
+    pub(super) settings_folders: Vec<std::path::PathBuf>,
+    /// What the shell that handed this Session over sent along and is not used up.
+    pub(super) carried: Option<Carried>,
     pub(super) session_name: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
@@ -489,6 +496,8 @@ enum Event {
     /// A call of the sub-agent that runs within a call was answered: its lines
     /// ([`reader::child_lines`]).
     AgentAnswered(Vec<String>),
+    /// This message of a sub-agent joined the Turn, as the Model is sent it.
+    Messaged(String),
     /// The sub-agent that ran within a call completed: its row's result.
     AgentDone(String),
     /// A call needs approval; the answer goes back on the sender.
@@ -559,6 +568,7 @@ impl Event {
             }
             driver::Event::Delta(delta) => Event::Delta(delta),
             driver::Event::AccountRefused(line, _) => Event::Delta(Delta::AccountRefused(line)),
+            driver::Event::AgentMessage(text) => Event::Messaged(text),
             driver::Event::AgentReply(text, content) => Event::AgentReply(
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),
@@ -1690,10 +1700,13 @@ impl Conversation {
             departure: None,
             service: |workspace, launch| {
                 let held = super::agent_view::hand_over(workspace, launch)?;
-                Ok(Box::new(held))
+                Ok(Box::new(move |carried: &Carried| held.leave(carried)))
             },
             job_reports: Default::default(),
             relaunch: Vec::new(),
+            launch_rules: Rules::new(),
+            settings_folders: Vec::new(),
+            carried: None,
             chat,
             memory: Default::default(),
             effort: Effort::default(),
