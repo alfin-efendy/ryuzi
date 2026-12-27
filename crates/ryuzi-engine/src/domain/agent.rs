@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::permission::{DeclaredMode, Kind, McpServer, Rule};
+use super::permission::{DeclaredMode, Rule};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -96,16 +96,14 @@ impl Agent {
             .any(|entry| tool_name(entry) == tool)
     }
 
-    /// Whether `disallowedTools` takes the tool `tool` of `server` away, by its name, the server's
-    /// or a pattern of either, as a deny rule does (fixtures/background/
-    /// agent-mcp-servers-print.json, inline-disallowed, session-disallowed and
-    /// session-disallowed-star).
-    pub fn disallows_of(&self, tool: &str, server: McpServer<'_>) -> bool {
+    /// The entries of `disallowedTools` that name tools of a tool server: one tool, a server or a
+    /// pattern of either, as a deny rule does (fixtures/background/agent-mcp-servers-print.json,
+    /// inline-disallowed, session-disallowed and session-disallowed-star).
+    pub fn server_exclusions(&self) -> impl Iterator<Item = Rule> + '_ {
         let entries = self.disallowed_tools.iter().map(|entry| tool_name(entry));
-        let mut rules = entries
+        entries
             .filter(|entry| entry.starts_with("mcp__"))
-            .filter_map(Rule::parse);
-        rules.any(|rule| rule.covers(tool, Some(server), Kind::Deny))
+            .filter_map(Rule::parse)
     }
 
     /// List entries as written, even unknown tools. The comparator lists an explicitly

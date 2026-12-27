@@ -64,6 +64,9 @@ pub struct Judgement {
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
     pub(super) agent_exclusions: Vec<&'static str>,
+    /// What its type's `disallowedTools` says of tool servers. It holds for a tool a list change
+    /// adds later too.
+    pub(super) server_exclusions: Vec<Rule>,
     /// The Bash rules a workflow agent's call clamps its commands to (F12 R66): a command they
     /// do not admit is denied before the Session's rules judge it.
     pub(super) clamp: Option<permission::Clamp>,
@@ -315,6 +318,10 @@ impl Judgement {
     pub(super) fn withheld_by_agent(&self, name: &str) -> bool {
         (self.agent_tools.as_ref()).is_some_and(|tools| !tools.contains(&name))
             || self.agent_exclusions.contains(&name)
+            || self.mcp_server(name).is_some_and(|server| {
+                let mut rules = self.server_exclusions.iter();
+                rules.any(|rule| rule.covers(name, Some(server), permission::Kind::Deny))
+            })
     }
 
     /// Whether this conversation is a coordinator's: the main one, in coordinator mode.
@@ -794,6 +801,7 @@ impl<E: Effects> Actions<E> {
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
+                server_exclusions: Vec::new(),
                 clamp: None,
                 declared_modes: Vec::new(),
                 asks_nobody: false,

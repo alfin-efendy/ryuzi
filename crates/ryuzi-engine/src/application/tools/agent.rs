@@ -2135,12 +2135,7 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
             child.agent_exclusions.push(tool.name);
         }
     }
-    let servers = child.mcp_tools.iter();
-    let taken: Vec<_> = servers
-        .filter(|tool| file.disallows_of(tool.spec.name, tool.server))
-        .map(|tool| tool.spec.name)
-        .collect();
-    child.agent_exclusions.extend(taken);
+    child.server_exclusions.extend(file.server_exclusions());
     let declared = match &file.tools {
         Tools::All => return Ok(()),
         Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text), &[])),
@@ -3295,6 +3290,7 @@ fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) 
     swap(&mut session.active_agent, &mut child.active_agent);
     swap(&mut session.agent_tools, &mut child.agent_tools);
     swap(&mut session.agent_exclusions, &mut child.agent_exclusions);
+    swap(&mut session.server_exclusions, &mut child.server_exclusions);
     swap(&mut session.clamp, &mut child.clamp);
     swap(&mut session.mcp_tools, &mut child.mcp_tools);
     swap(&mut session.mcp_added, &mut child.mcp_added);

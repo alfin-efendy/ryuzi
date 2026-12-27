@@ -65,7 +65,7 @@ pub(super) fn serve<E: Effects>(
         let tools = match (server, client) {
             (ToolServer::Named(name), _) => offer.tools_of(&session, name),
             (ToolServer::Own(..), Some(client)) => {
-                let tools = offer.hold(client.definitions(None), &wanted.agent);
+                let tools = offer.hold(client.definitions(None));
                 if child.resumed.is_none() {
                     offer.untold_guidance.extend(client.guidance());
                 }
@@ -159,16 +159,13 @@ impl Judgement {
             .collect()
     }
 
-    /// Takes in the tools of a server of the definition `agent`, but those its disallowedTools
-    /// name (inline-disallowed), and gives their names. The first tool of a name stands: one this
-    /// conversation has already, as from a server of the Session (inline-same-name).
-    fn hold(&mut self, tools: Vec<Definition>, agent: &Agent) -> Vec<&'static str> {
+    /// Takes in the tools of a server of the definition and gives their names. The first tool of a
+    /// name stands: one this conversation has already, as from a server of the Session
+    /// (inline-same-name).
+    fn hold(&mut self, tools: Vec<Definition>) -> Vec<&'static str> {
         let mut names = Vec::new();
         for tool in tools {
             let name = tool.spec.name;
-            if agent.disallows_of(name, tool.server) {
-                continue;
-            }
             names.push(name);
             let held = self
                 .mcp_tools
@@ -443,13 +440,19 @@ mod tests {
     }
 
     /// The tools a list change adds during a sub-agent's call of the Session's server come to the
-    /// sub-agent, and to the main conversation with its own next call.
+    /// sub-agent, unless its type's `disallowedTools` names them, and to the main conversation
+    /// with its own next call.
     #[test]
     fn each_conversation_takes_up_a_list_change_by_itself() {
-        for client in [Entrypoint::Print, Entrypoint::Shell] {
+        let clients = [Entrypoint::Print, Entrypoint::Shell];
+        for (client, disallowed) in clients.into_iter().flat_map(|c| [(c, false), (c, true)]) {
             let log = Log::default();
             let mut memory = Memory::default();
-            let mut actions = session(client, &mut memory, agent("keeper", "Described"), &log);
+            let mut keeper = agent("keeper", "Described");
+            if disallowed {
+                keeper.disallowed_tools = vec!["mcp__probe__l*".into()];
+            }
+            let mut actions = session(client, &mut memory, keeper, &log);
             let mut changing = fake("probe", "dynamic", &log);
             changing.changes = true;
             actions.set_mcp(changing);
@@ -479,7 +482,8 @@ mod tests {
                 );
                 told.count()
             };
-            assert_eq!(announced(&requests[2].1), 1, "to the sub-agent");
+            let told = usize::from(!disallowed);
+            assert_eq!(announced(&requests[2].1), told, "to the sub-agent");
             assert_eq!(announced(&messages), 1, "to the main conversation");
             assert!(actions.judged().mcp_server("mcp__probe__late").is_some());
         }
