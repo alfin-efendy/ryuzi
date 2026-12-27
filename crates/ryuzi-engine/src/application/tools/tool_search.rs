@@ -144,10 +144,8 @@ impl Judgement {
             .filter(|t| deferred(t.name) && !self.disabled_for(t.name, model, None))
             .collect::<Vec<_>>();
         pool.sort_by_key(|t| t.name);
-        if self.takes_protocol() {
-            if let Some(send) = pool.iter_mut().find(|t| t.name == messaging::SEND.name) {
-                *send = messaging::SEND_TEAMED;
-            }
+        if let Some(send) = pool.iter_mut().find(|t| t.name == messaging::SEND.name) {
+            *send = self.send_spec();
         }
         pool.extend(self.enabled_mcp(model));
         pool

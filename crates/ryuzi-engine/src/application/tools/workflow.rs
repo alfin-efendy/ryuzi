@@ -596,7 +596,8 @@ impl Run {
             ended: self.end.clone(),
             agents: self.agents.clone(),
             call: self.call.clone(),
-            resume: resume_call(self, '\'', self.args.as_ref()),
+            resume: resume_call(self, single, self.args.as_ref()),
+            resume_elsewhere: resume_call(self, json_text, self.args.as_ref()),
             stop: self.stop.clone(),
             decided: self.decided.clone(),
             exited: self.settled.clone(),
@@ -1007,16 +1008,28 @@ fn lock(launched: &Launched) -> MutexGuard<'_, Vec<Watch>> {
     launched.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The call that resumes `run` from its saved script, its strings in `quote`, with `args` when
-/// there are any to name; none for a run without a script file or without a journal.
-fn resume_call(run: &Run, quote: char, args: Option<&Value>) -> Option<String> {
+/// The call that resumes `run` from its saved script, its strings as `quoted` writes them, with
+/// `args` when there are any to name; none for a run without a script file or without a journal.
+fn resume_call(run: &Run, quoted: fn(&str) -> String, args: Option<&Value>) -> Option<String> {
     run.agents.as_ref().and_then(Agents::journal)?;
-    let file = run.script_file.as_ref()?.display();
+    let file = quoted(&run.script_file.as_ref()?.display().to_string());
     let args = args.map_or_else(String::new, |args| format!(", args: {args}"));
+    let id = quoted(&run.id);
     Some(format!(
-        "Workflow({{scriptPath: {quote}{file}{quote}, resumeFromRunId: {quote}{}{quote}{args}}})",
-        run.id
+        "Workflow({{scriptPath: {file}, resumeFromRunId: {id}{args}}})"
     ))
+}
+
+fn single(text: &str) -> String {
+    format!("'{text}'")
+}
+
+fn double(text: &str) -> String {
+    format!("\"{text}\"")
+}
+
+fn json_text(text: &str) -> String {
+    Value::from(text).to_string()
 }
 
 /// What a launch tells the Model: the Task, its summary, the folder of its agents'
@@ -1042,7 +1055,7 @@ fn launched_text(run: &Run) -> String {
             run.id
         ));
     }
-    if let Some(call) = resume_call(run, '"', None) {
+    if let Some(call) = resume_call(run, double, None) {
         text.push_str(&format!(
             "\nTo resume it after you edited the script, or after it was stopped, with the same \
              args if it had any: {call}. Its agent() calls give their saved results up to the \
@@ -1331,7 +1344,7 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
             }
             if let Some(journal) = run.agents.as_ref().and_then(Agents::journal) {
                 let mut note = diagnostics(&journal);
-                if let Some(call) = resume_call(run, '\'', run.args.as_ref()) {
+                if let Some(call) = resume_call(run, single, run.args.as_ref()) {
                     note.push_str(&format!(
                         "\nTo run it again after an edit of the script: {call}. Its agent() calls \
                          give their saved results up to the first one that failed or changed \
@@ -1350,7 +1363,7 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
         outcome => {
             if let Some(folder) = &run.transcripts {
                 let mut note = format!("Transcripts of the run's agents: {}", folder.display());
-                if let Some(call) = resume_call(run, '\'', run.args.as_ref()) {
+                if let Some(call) = resume_call(run, single, run.args.as_ref()) {
                     let resume = format!("To resume after you edit the script: {call}\n");
                     note.insert_str(0, &resume);
                 }

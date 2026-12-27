@@ -415,7 +415,8 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         }
         // A shell's launch options, read as that shell read them.
         _ => {
-            shell_options(words).filter(|_| handed_words(words))?;
+            let (_, shells) = handed_effort(words);
+            shell_options(shells).filter(|_| handed_words(shells))?;
             carried = words.iter().map(|word| (*word).to_owned()).collect();
             options = Default::default();
             marked
@@ -430,6 +431,15 @@ fn hosted(args: &[&str], job: Option<&str>) -> Option<Invocation> {
         carried,
         reply,
     })
+}
+
+/// The effort level that leads the options `words` a shell hands over, where the person chose one
+/// there, and the options after it.
+pub fn handed_effort<'a, 'w>(words: &'w [&'a str]) -> (Option<&'a str>, &'w [&'a str]) {
+    match words {
+        ["--effort", level, words @ ..] => (Some(*level), words),
+        words => (None, words),
+    }
 }
 
 /// Whether `words` are options as a shell hands them over: those that go along, its Model if it
@@ -701,6 +711,7 @@ pub fn launch(
         source: background::Source::Shell,
         resumed: None,
         handed: None,
+        carried: None,
     };
     // Why the Session is a copy, and the short id of the conversation it was asked to take; or
     // the name of the job it goes on in.
@@ -848,7 +859,9 @@ pub fn shell(
     let marked = view_options::taken(&words);
     let carried = match &marked {
         Some(taken) => view_options::shell(&taken.shell).ok(),
-        None => (!words.is_empty()).then(|| shell_options(&words)).flatten(),
+        None => (!words.is_empty())
+            .then(|| shell_options(handed_effort(&words).1))
+            .flatten(),
     };
     let mut shell = carried.unwrap_or_else(|| Invocation::Interactive {
         slash_commands: true,
@@ -2014,6 +2027,11 @@ mod tests {
         let mut woken = vec!["--resume", id];
         woken.extend(options);
         assert_eq!(taken(&woken), Some((None, false, model.clone(), 1)));
+        // slash-background-state-120x40.json, `effort`: a level the person chose leads them.
+        let level = [&["--resume", id, "--effort", "max"][..], &options].concat();
+        assert_eq!(taken(&level), Some((None, false, model.clone(), 1)));
+        assert_eq!(handed_effort(&level[2..]), (Some("max"), &options[..]));
+        assert_eq!(handed_effort(&options), (None, &options[..]));
         // One its shell left before any prompt has no conversation to take
         // (agent-view-actions-120x40.json, `shell-empty`).
         let unstarted = [&["--session-id", id][..], &options].concat();

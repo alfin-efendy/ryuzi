@@ -326,13 +326,18 @@ impl Conversation {
         if !self.exit_dialog_open() {
             self.panel = None;
         }
-        // A monitor's event and an observer's report end nothing.
-        let over =
-            (batch.iter()).any(|ended| ended.event.is_none() && ended.told != tools::Told::Report);
+        // A monitor's event, an observer's report and a message end nothing.
+        let ends = |told| !matches!(told, tools::Told::Report | tools::Told::Message);
+        let over = (batch.iter()).any(|ended| ended.event.is_none() && ends(ended.told));
         self.shells_changed(transcript, over);
         let at = transcript.len();
         for ended in &batch {
-            transcript.extend(background::told_row(&ended.prompt));
+            // A sub-agent's messages show who sent them
+            // (fixtures/background/sub-agent-messages-120x40.json, t-main-idle).
+            match peers::replayed(&ended.prompt) {
+                Some(rows) => transcript.extend(rows),
+                None => transcript.extend(background::told_row(&ended.prompt)),
+            }
             if ended.workflow {
                 self.workflows.told(&ended.ended.task.id);
             } else if ended.ended.launched.is_some() && self.agents.enabled() {
@@ -344,6 +349,41 @@ impl Conversation {
         let prompts = batch.iter().map(|n| n.prompt.clone()).collect();
         self.send_unprompted(prompts, at, hooks, now);
         self.show_stop_rows(transcript);
+        true
+    }
+
+    /// Tells of the work that ended with the shell this Session comes from, the next of what is
+    /// told together: a row for each notice, and the notices in a Turn of their own or with the
+    /// next request (fixtures/background/slash-background-state-120x40.json, `work-stops`).
+    /// Reports whether there was any.
+    pub(in super::super) fn tell_ended(
+        &mut self,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
+        let ended = self.carried.as_mut().map(|carried| &mut carried.ended);
+        let Some(ended) = ended.filter(|ended| !ended.is_empty()) else {
+            return false;
+        };
+        let told = ended.remove(0);
+        let at = transcript.len();
+        let rows = told
+            .texts
+            .iter()
+            .filter_map(|text| background::told_row(text));
+        transcript.extend(rows);
+        if told.asks {
+            let hooks = self.turn_hooks();
+            self.send_unprompted(told.texts, at, hooks, now);
+            if let Some(running) = &mut self.running {
+                running.untold = true;
+            }
+        } else {
+            let told = told.texts.into_iter().map(Content::Text).collect();
+            let told = Message::UserBlocks(told);
+            self.record(|journal| journal.message(&told));
+            self.chat.append_local(told);
+        }
         true
     }
 
@@ -836,20 +876,7 @@ impl Conversation {
             (running.calls).tool_event(event, now, context, transcript, &mut self.usage);
         }
         running.end_block(transcript, self.chat.model_id(), &self.preferences);
-        // A streamed prefix can follow earlier, already recorded replies.
-        let mut partial = running.reply.as_str();
-        for message in &saved {
-            if let Message::AssistantBlocks(blocks) = message {
-                for block in blocks {
-                    if let Content::Text(text) = block {
-                        if !is_blank(text) {
-                            partial = partial.strip_prefix(text).unwrap_or_default();
-                        }
-                    }
-                }
-            }
-        }
-        let partial = partial.to_owned();
+        let partial = unrecorded(&running.reply, &saved).to_owned();
         let mut additions = Vec::new();
         // Replacement can beat End after the worker recorded a rejection and
         // its cancelled siblings. They get no separate tool marker here.
@@ -1190,6 +1217,24 @@ impl Conversation {
     }
 }
 
+/// What `said`, the words of a Turn's replies, holds after those of the replies in `saved`, which
+/// are recorded already.
+pub(super) fn unrecorded<'a>(said: &'a str, saved: &[Message]) -> &'a str {
+    let mut rest = said;
+    for message in saved {
+        if let Message::AssistantBlocks(blocks) = message {
+            for block in blocks {
+                if let Content::Text(text) = block {
+                    if !is_blank(text) {
+                        rest = rest.strip_prefix(text.as_str()).unwrap_or_default();
+                    }
+                }
+            }
+        }
+    }
+    rest
+}
+
 /// Submits a `prompt`'s request through the Session's handle, `turns`, whose owner thread runs
 /// it in the engine's Turn driver. The shell polls its events. The Turn first
 /// records the prompt after its attachments in the Session's journal. If recording fails or
@@ -1267,6 +1312,7 @@ pub(super) fn start(
         took: Duration::ZERO,
         keep_prompt: false,
         scheduled: false,
+        untold: false,
         wake: None,
         report,
     }

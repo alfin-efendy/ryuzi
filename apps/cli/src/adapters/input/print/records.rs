@@ -451,7 +451,6 @@ impl Records {
         // command has no task records, so its Turn's result has none, as before it had them. A
         // monitor's event, and the notice of its stop, name no run
         // (fixtures/background/bg-monitor-print.json, resultRecords).
-        let report = notified.filter(|notified| notified.told == Told::Report);
         let origin = notified.filter(|notified| !notified.agent).map(|notified| {
             let run = (notified_run
                 .as_ref()
@@ -464,8 +463,8 @@ impl Records {
             ];
             object(&members.into_iter().flatten().collect::<Vec<_>>())
         });
-        // A Turn an observer's report started names that observer.
-        let origin = origin.or_else(|| report.map(super::report_origin));
+        // A Turn that an agent's own words started names that agent.
+        let origin = origin.or_else(|| notified.and_then(super::sender_origin));
         let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
                 &turn.reply.usage,
@@ -666,8 +665,14 @@ impl Records {
     /// background sub-agent's command has none, as its start has none. A monitor's event has none either,
     /// since the monitor still runs (fixtures/background/bg-monitor-print.json, taskRecords),
     /// and a monitor Ryuzi stopped has a stop's. A background sub-agent's end has its own, when
-    /// it ended.
+    /// it ended. A run that a sub-agent's message started has its start here, and a message none
+    /// (fixtures/background/sub-agent-messages-print.json, taskRecords).
     pub(super) fn ended(&self, notification: &Notification) {
+        match notification.told {
+            Told::Message => return,
+            Told::Began => return self.began(&notification.ended),
+            _ => {}
+        }
         let task = &notification.ended.task.id;
         // A tool server's moved call's task records are F01's shapes, not written yet (R36's
         // gap). A workflow's end is taken up further down (ticket 45).

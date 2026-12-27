@@ -342,7 +342,8 @@ pub struct Hosted {
     /// Whether the folders its `--add-dir` names are agreed to: the view's or the `--bg` launch's
     /// person is not at this shell to be asked about them.
     pub folders_agreed: bool,
-    /// The effort level the view's or the launch's `--effort` names.
+    /// The effort level the view's or the launch's `--effort` names, or the person chose in the
+    /// shell that handed the Session over.
     pub effort: Option<String>,
 }
 
@@ -353,6 +354,11 @@ impl Hosted {
         daemon::job_name(&self.job)
             .or_else(|| self.prompt.clone())
             .unwrap_or_else(|| self.job.clone())
+    }
+
+    /// What the shell that handed this Session over sent along, if one did.
+    pub(super) fn carried(&self) -> Option<crate::domain::background::Carried> {
+        daemon::carried(&daemon::Profile::current()?, &self.job)
     }
 
     /// Registers the Session `session_id` while it waits in `workspace` before its shell opens:

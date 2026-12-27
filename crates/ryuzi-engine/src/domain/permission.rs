@@ -47,8 +47,8 @@ use hook_paths::{
 pub use places::Places;
 pub use policy::{supported_host_name, Policy};
 pub use types::{
-    Ask, Call, Decision, Denial, Grant, HookBlock, Kind, Launch, McpServer, Mode, Rule, Source,
-    SourceSettings,
+    Ask, Call, Decision, DeclaredMode, Denial, Grant, HookBlock, Kind, Launch, McpServer, Mode,
+    Rule, Source, SourceSettings,
 };
 
 #[cfg(test)]

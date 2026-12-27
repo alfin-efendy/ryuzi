@@ -102,6 +102,10 @@ pub enum Fault {
     Hang,
     /// The normal result, this many milliseconds late.
     Slow(u64),
+    /// Stdio only: the normal result, right after the next call's answer.
+    After,
+    /// The normal result at once, whatever `hold` says.
+    Free,
     /// HTTP only: this status instead of an answer.
     Status(u16),
     /// HTTP only: 404 for an expired session, which is forgotten.
@@ -133,10 +137,12 @@ impl Fault {
             "tool-error" => Ok(Self::ToolError),
             "exit" => Ok(Self::Exit),
             "hang" => Ok(Self::Hang),
+            "after" => Ok(Self::After),
+            "free" => Ok(Self::Free),
             "expire" => Ok(Self::Expire),
             "drop" => Ok(Self::Drop),
             _ => Err(format!(
-                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit, hang, slow:MS, status:CODE, expire or drop)"
+                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit, hang, slow:MS, after, free, status:CODE, expire or drop)"
             )),
         }
     }
@@ -224,11 +230,17 @@ pub enum Received {
 pub struct Peer {
     options: Options,
     calls: u64,
+    /// The answer that the `after` fault keeps for the next call.
+    late: Option<Action>,
 }
 
 impl Peer {
     pub fn new(options: Options) -> Self {
-        Self { options, calls: 0 }
+        Self {
+            options,
+            calls: 0,
+            late: None,
+        }
     }
 
     /// The `tools/call` requests handled so far.
@@ -333,27 +345,32 @@ impl Peer {
     }
 
     fn call(&mut self, id: &Value, params: &Value) -> Vec<Action> {
+        let late = self.late.take();
         let mut actions = self.call_answer(id, params);
+        actions.extend(late);
         if let Some(file) = &self.options.hold {
-            actions.insert(0, Action::Hold(file.clone()));
+            if self.fault() != Some(Fault::Free) {
+                actions.insert(0, Action::Hold(file.clone()));
+            }
         }
         actions
     }
 
+    /// The fault of the last call.
+    fn fault(&self) -> Option<Fault> {
+        let mut faults = self.options.faults.iter();
+        faults.find(|(n, _)| *n == self.calls).map(|(_, f)| *f)
+    }
+
     fn call_answer(&mut self, id: &Value, params: &Value) -> Vec<Action> {
         self.calls += 1;
-        let fault = self
-            .options
-            .faults
-            .iter()
-            .find(|(n, _)| *n == self.calls)
-            .map(|(_, f)| *f);
+        let fault = self.fault();
         let normal = || match self.tool_result(params) {
             Ok(value) => result(id, value),
             Err(message) => error_response(id, -32602, &message),
         };
         match fault {
-            None => vec![send(normal())],
+            None | Some(Fault::Free) => vec![send(normal())],
             Some(Fault::Malformed) => vec![Action::Send(malformed(id)), send(normal())],
             Some(Fault::MalformedOnly) => vec![Action::Send(malformed(id))],
             Some(Fault::Error) => vec![send(error_response(id, -32603, "mcp-peer fault"))],
@@ -364,6 +381,10 @@ impl Peer {
             Some(Fault::Exit) => vec![Action::Exit(FAULT_EXIT_STATUS)],
             Some(Fault::Hang) => Vec::new(),
             Some(Fault::Slow(ms)) => vec![Action::Delay(ms), send(normal())],
+            Some(Fault::After) => {
+                self.late = Some(send(normal()));
+                Vec::new()
+            }
             Some(Fault::Status(code)) => vec![Action::Status(code)],
             Some(Fault::Expire) => vec![Action::Expire],
             Some(Fault::Drop) => vec![Action::Drop],
@@ -597,6 +618,26 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_kept_for_the_next_call_follows_its_own() {
+        let options = Options {
+            faults: vec![(1, Fault::After)],
+            ..Options::default()
+        };
+        let mut p = peer(options);
+        let (_, first) = p.handle(&call_line(1, "echo", json!({"text": "a"})));
+        assert!(first.is_empty());
+        let (_, second) = p.handle(&call_line(2, "echo", json!({"text": "b"})));
+        let answers = sent(&second);
+        assert_eq!(answers.len(), 2);
+        for (answer, id, text) in [(&answers[0], 2, "echo: b"), (&answers[1], 1, "echo: a")] {
+            assert_eq!(answer["id"], id);
+            assert_eq!(answer["result"]["content"][0]["text"], text);
+        }
+        let (_, third) = p.handle(&call_line(3, "echo", json!({"text": "c"})));
+        assert_eq!(third.len(), 1);
+    }
+
+    #[test]
     fn transport_faults_become_their_actions() {
         let options = Options {
             faults: vec![
@@ -715,7 +756,7 @@ mod tests {
     fn a_held_call_waits_for_its_file_before_any_answer() {
         let options = Options {
             hold: Some("release".into()),
-            faults: vec![(2, Fault::ToolError)],
+            faults: vec![(2, Fault::ToolError), (3, Fault::Free)],
             ..Options::default()
         };
         let mut p = peer(options);
@@ -725,5 +766,7 @@ mod tests {
             let reply = &sent(&actions[1..])[0];
             assert_eq!(reply["result"]["content"][0]["text"], text);
         }
+        let (_, free) = p.handle(&call_line(3, "echo", json!({"text": "b"})));
+        assert_eq!(sent(&free)[0]["result"]["content"][0]["text"], "echo: b");
     }
 }

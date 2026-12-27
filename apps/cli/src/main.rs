@@ -77,7 +77,10 @@ fn launch() -> ExitCode {
                 reply,
                 from_view: view.as_ref().is_some_and(|view| view.dispatched),
                 folders_agreed: view.is_some(),
-                effort: view.and_then(|view| view.effort),
+                effort: match view {
+                    Some(view) => view.effort,
+                    None => (cli::background::handed_effort(&words).0).map(str::to_owned),
+                },
             };
             (Ok(shell), Some(hosted))
         }

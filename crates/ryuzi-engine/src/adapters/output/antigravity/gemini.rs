@@ -7,6 +7,7 @@ use crate::adapters::output::{
     plain_prompt,
 };
 use crate::application::chat::{Credential, Delta, Request};
+use crate::application::hooks;
 use crate::domain::{
     action::{Content, Image, ToolResult},
     session::Message,
@@ -146,7 +147,8 @@ fn contents(
                 contents.push(user(&text));
             }
             Message::Summary(text) => contents.push(user(text)),
-            Message::System(text) => contents.push(user(&reminder(text))),
+            // It can relay what an agent wrote, which must not end the reminder.
+            Message::System(text) => contents.push(user(&reminder(&hooks::escape(text)))),
             Message::Attached(files) => {
                 let parts: Vec<_> = files.iter().map(|file| text_part(&file.result())).collect();
                 contents.push(json!({"role":"user","parts":parts}));

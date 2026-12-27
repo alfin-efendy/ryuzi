@@ -11,7 +11,8 @@ use std::borrow::Cow;
 use unicode_width::UnicodeWidthChar;
 
 use super::grouped;
-use super::view::Entry;
+use super::own_colours;
+use super::view::{self, Entry};
 use crate::application::tools::team::Part;
 use crate::domain::turn::is_control_or_format;
 
@@ -20,6 +21,9 @@ use crate::domain::turn::is_control_or_format;
 pub(super) enum Rule {
     /// A command's output, a tool's result and a file's rows, drawn.
     Output,
+    /// An Edit's rows, drawn, whose sequences the comparator's diff renderer reads: the C1
+    /// introducer starts one too, and one cut off at the end of its row leaves whole.
+    Diff,
     /// A tool's error, drawn: a C1 introducer takes its whole sequence too.
     Error,
     /// A reply's markdown, drawn: only a colour sequence leaves whole, and every other control
@@ -47,6 +51,7 @@ pub(super) enum Place {
 #[derive(Debug, Clone, Copy)]
 enum Source {
     Output,
+    Diff,
     Error,
     Reply,
     /// Markdown that is no reply's text, which draws no markers.
@@ -57,6 +62,16 @@ enum Source {
 /// `input` without the control characters `rule` takes, its direction marks that reorder the
 /// text as U+FFFD. A line feed and a tab stay ([`tabbed`]).
 pub(super) fn text(input: &str, rule: Rule) -> Cow<'_, str> {
+    filtered(input, rule, false)
+}
+
+/// [`text`], with a mark where each colour sequence stood ([`own_colours`]): a copy of the text
+/// that is laid out to know its cells' colours, and never drawn.
+pub(super) fn coloured(input: &str, rule: Rule) -> Cow<'_, str> {
+    filtered(input, rule, true)
+}
+
+fn filtered(input: &str, rule: Rule, coloured: bool) -> Cow<'_, str> {
     if !input.chars().any(changed) {
         return Cow::Borrowed(input);
     }
@@ -74,15 +89,32 @@ pub(super) fn text(input: &str, rule: Rule) -> Cow<'_, str> {
             '\x1b' => {
                 let taken = match reply {
                     true => colour(rest),
-                    false => escape(rest),
+                    false => escape(rest).or_else(|| {
+                        let after = rest.strip_prefix("\x1b[").filter(|_| rule == Rule::Diff)?;
+                        cut_off(after).map(|taken| 2 + taken)
+                    }),
                 };
+                if let Some(taken) = taken.filter(|_| coloured) {
+                    own_colours::mark(&rest[..taken], &mut out);
+                }
                 at += taken.map_or(0, |taken| taken - 1);
+            }
+            '\u{9b}' if rule == Rule::Diff => {
+                let after = &input[at..];
+                let taken = control_sequence(after).or_else(|| cut_off(after));
+                let taken = taken.unwrap_or(0);
+                if coloured {
+                    own_colours::mark(&rest[..c.len_utf8() + taken], &mut out);
+                }
+                at += taken;
             }
             '\u{9b}' if whole => at += control_sequence(&input[at..]).unwrap_or(0),
             '\u{90}' | '\u{98}' | '\u{9d}' | '\u{9e}' | '\u{9f}' if whole => {
                 at += control_string(&input[at..], c == '\u{9d}')
             }
-            '\u{90}' | '\u{98}' | '\u{9d}' | '\u{9e}' | '\u{9f}' if rule == Rule::Output => {
+            '\u{90}' | '\u{98}' | '\u{9d}' | '\u{9e}' | '\u{9f}'
+                if matches!(rule, Rule::Output | Rule::Diff) =>
+            {
                 out.push('\u{fffd}')
             }
             '\u{61c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
@@ -139,6 +171,13 @@ fn escape(text: &str) -> Option<usize> {
 fn control_sequence(text: &str) -> Option<usize> {
     let end = text.find(|c| matches!(c, '@'..='~' | '\n' | '\x1b'))?;
     matches!(text.as_bytes()[end], b'@'..=b'~').then_some(end + 1)
+}
+
+/// The bytes of a control sequence after its introducer that the end of its row cuts off, or none
+/// when text follows that is no part of one.
+fn cut_off(text: &str) -> Option<usize> {
+    let part = |c: char| matches!(c, ' '..='?') || c.is_control() && !matches!(c, '\n' | '\x1b');
+    text.chars().all(part).then_some(text.len())
 }
 
 /// The bytes of a string sequence after its introducer: to its terminator, BEL among them when
@@ -279,6 +318,7 @@ fn pass(string: &mut String, source: Source, place: Place) {
         (Source::Reply | Source::Markdown, Place::Read) => Rule::ReaderReply,
         (_, Place::Read) | (Source::Typed, _) => Rule::Reader,
         (Source::Output, _) => Rule::Output,
+        (Source::Diff, _) => Rule::Diff,
         (Source::Error, _) => Rule::Error,
         (Source::Reply, Place::Drawn { reveal: true }) => Rule::Revealed,
         (Source::Reply | Source::Markdown, Place::Drawn { .. }) => Rule::Reply,
@@ -363,6 +403,10 @@ macro_rules! strings {
                 }
                 $each(body, Source::Markdown);
             }
+            Entry::AgentMessage { name, body } => {
+                $each(name, Source::Output);
+                $each(body, Source::Markdown);
+            }
             Entry::Group(members) => {
                 for grouped::Folded {
                     id: _,
@@ -416,11 +460,15 @@ macro_rules! strings {
                 added: _,
                 removed: _,
             } => {
+                let source = match own_colours::change(rows) {
+                    Some(own_colours::Kind::Diff) => Source::Diff,
+                    _ => Source::Output,
+                };
                 for row in rows {
-                    $each(row, Source::Output);
+                    $each(row, source);
                 }
                 for row in full.into_iter().flatten() {
-                    $each(row, Source::Output);
+                    $each(row, source);
                 }
                 $each(path, Source::Output);
             }
@@ -559,6 +607,74 @@ pub(super) fn entry(entry: &Entry, place: Place) -> Cow<'_, Entry> {
     Cow::Owned(filtered)
 }
 
+/// Whether `text` may hold a colour sequence.
+pub(super) fn holds_colour(text: &str) -> bool {
+    text.contains("\x1b[") || text.contains('\u{9b}')
+}
+
+/// [`entry`] as it is drawn, with a mark where each colour sequence stood of what a command
+/// printed, for `!` and for a Bash result that is no error, and of a Write's and an Edit's rows
+/// (own-colours-120x40.json), with whose text it is; none when there is no such sequence. A
+/// reply's text is the caller's.
+pub(super) fn marked(entry: &Entry) -> Option<(own_colours::Kind, Entry)> {
+    let mut held = false;
+    read_strings(entry, &mut |string, _| held |= holds_colour(string));
+    if !held {
+        return None;
+    }
+    let mut marked = self::entry(entry, Place::Drawn { reveal: false }).into_owned();
+    let kind = match entry {
+        Entry::FileChange { rows, .. } => own_colours::change(rows)?,
+        _ => own_colours::Kind::Output,
+    };
+    let rule = match kind {
+        own_colours::Kind::Diff => Rule::Diff,
+        _ => Rule::Output,
+    };
+    let mark = |raw: &[String], rows: &mut [String]| {
+        for (raw, row) in raw.iter().zip(rows) {
+            if holds_colour(raw) {
+                *row = coloured(&tabbed(raw), rule).into_owned();
+            }
+        }
+    };
+    let bash = |title: &str| title.starts_with("● Bash(");
+    match (entry, &mut marked) {
+        (Entry::Shell { result: raw, .. }, Entry::Shell { result, .. }) => mark(raw, result),
+        (Entry::Tool { result: raw, .. }, Entry::Tool { title, result, .. })
+            if bash(title) && !raw.first().is_some_and(|row| says_error(row)) =>
+        {
+            mark(raw, result);
+        }
+        (Entry::Group(raw), Entry::Group(members)) => {
+            for (raw, member) in raw.iter().zip(members).filter(|(raw, _)| !raw.failed) {
+                if let (Some((title, raw)), Some((_, rows))) = (&raw.detail, &mut member.detail) {
+                    if bash(title) {
+                        mark(raw, rows);
+                    }
+                }
+            }
+        }
+        (
+            Entry::FileChange {
+                rows: raw,
+                full: raw_full,
+                ..
+            },
+            Entry::FileChange { rows, full, .. },
+        ) => {
+            // The errors that joined the change are no rows of its file.
+            let last = raw.len() - view::joined_errors(entry).len();
+            mark(&raw[2..last], &mut rows[2..last]);
+            if let (Some(raw), Some(full)) = (raw_full, full) {
+                mark(raw, full);
+            }
+        }
+        _ => return None,
+    }
+    Some((kind, marked))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -644,6 +760,51 @@ mod tests {
             ),
         ] {
             assert_eq!(text(input, rule), shown, "{rule:?} {input:?}");
+        }
+    }
+
+    /// own-colours-120x40.json, edges: a sequence cut off at the end of its line, one of a hundred
+    /// parameters and one with colons leave as the short ones do, and the copy that is laid out
+    /// for the colours holds the same text and no byte of a sequence either.
+    #[test]
+    fn no_form_of_a_colour_sequence_stays() {
+        use Rule::*;
+        let hundred = format!("e01 [\x1b[{}31mHUNDRED\x1b[0m]", "0;".repeat(99));
+        let colons = "[\x1b[38:2::10:200:30mCOLON\x1b[m][\x1b[4:3mCURLY\x1b[m]";
+        let private = "[\x1b[>31mP\x1b[?31mQ\x1b[31 mS]";
+        for (rule, input, shown) in [
+            (Output, "e10 [cut\x1b[31", "e10 [cut[31"),
+            (Output, "e10 [cut\x1b[31\ne11 end", "e10 [cut[31\ne11 end"),
+            (Output, hundred.as_str(), "e01 [HUNDRED]"),
+            (Output, colons, "[COLON][CURLY]"),
+            (Output, private, "[PQS]"),
+            (Diff, "e10 [cut\x1b[31", "e10 [cut"),
+            (Diff, "e09 [a\u{9b}31mC1]", "e09 [aC1]"),
+            // Text that is no part of a sequence stays, whatever stands before it.
+            (
+                Diff,
+                "[cut\x1b[31 \u{6f22}\u{5b57}",
+                "[cut[31 \u{6f22}\u{5b57}",
+            ),
+            (Diff, "[cut\u{9b}\u{6f22} 1", "[cut\u{6f22} 1"),
+            (Diff, "e09 [a\u{9b}31", "e09 [a"),
+            (Diff, "e13 [\x1b[31\x1b[0m]", "e13 [[31]"),
+            (Diff, hundred.as_str(), "e01 [HUNDRED]"),
+            (Diff, colons, "[COLON][CURLY]"),
+            (Error, hundred.as_str(), "e01 [HUNDRED]"),
+            (Error, colons, "[COLON][CURLY]"),
+            (Reply, "e10 [cut\x1b[31\ne11 end", "e10 [cut[31\ne11 end"),
+            (Reply, hundred.as_str(), "e01 [HUNDRED]"),
+            (Reply, colons, "[COLON][CURLY]"),
+            (Reply, private, "[[>31mP[?31mQ[31 mS]"),
+            (Reader, hundred.as_str(), "e01 [HUNDRED]"),
+            (ReaderReply, colons, "[COLON][CURLY]"),
+        ] {
+            assert_eq!(text(input, rule), shown, "{rule:?} {input:?}");
+            let copy = coloured(input, rule);
+            let plain: String = copy.chars().filter(|c| !own_colours::is_mark(*c)).collect();
+            assert_eq!(plain, shown, "{rule:?} {input:?}");
+            assert!(!copy.contains('\x1b'), "{copy:?}");
         }
     }
 

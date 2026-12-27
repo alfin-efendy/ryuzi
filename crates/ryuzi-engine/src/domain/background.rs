@@ -4,11 +4,14 @@
 //! restarted with, and what `agents --json` and `stop` make of the profile's jobs and
 //! registrations.
 
+mod carried;
+
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
+pub use self::carried::{Carried, Notices, Rules};
 use super::permission::Mode;
 
 /// How the first `--bg` of a profile starts the background service.
@@ -103,6 +106,8 @@ pub struct Launch {
     pub resumed: Option<Resumed>,
     /// What a shell says of the conversation it hands over.
     pub handed: Option<Handed>,
+    /// What goes along with it.
+    pub carried: Option<Carried>,
 }
 
 /// What a shell says of the conversation it hands over: the prompt its job is named after and the
@@ -237,6 +242,7 @@ impl Launch {
                 "intent": handed.intent,
                 "reply": handed.reply,
             })),
+            "carried": self.carried.as_ref().map(Carried::to_json),
         })
     }
 
@@ -342,6 +348,13 @@ impl Launch {
             intent: intent.to_owned(),
             reply: value["handed"]["reply"].as_str().map(str::to_owned),
         });
+        let carried = match &value["carried"] {
+            Value::Null => None,
+            carried => match Carried::from_json(carried).filter(|_| source.hands_over()) {
+                Some(carried) => Some(carried),
+                None => return Err("the request's state of a shell can't be read".into()),
+            },
+        };
         Ok(Launch {
             session_id,
             workspace,
@@ -351,6 +364,7 @@ impl Launch {
             source,
             resumed,
             handed,
+            carried,
         })
     }
 
@@ -1785,6 +1799,7 @@ mod tests {
             source: Source::Shell,
             resumed: None,
             handed: None,
+            carried: None,
         }
     }
 
@@ -1804,15 +1819,27 @@ mod tests {
                 intent: "Say hello.".into(),
                 reply: Some("Hello.".into()),
             }),
+            carried: Some(Carried {
+                folders: vec!["CARRIED".into()],
+                ..Default::default()
+            }),
             ..launch(None)
         };
         assert!(handed.waits_for_client());
         assert_eq!(Launch::from_json(&handed.to_json()), Ok(handed.clone()));
+        // Only a shell sends what goes along, and whole.
+        for (key, value) in [("source", json!("shell")), ("carried", json!({}))] {
+            let mut request = handed.to_json();
+            request["options"] = json!([]);
+            request[key] = value;
+            assert!(Launch::from_json(&request).is_err(), "{key}");
+        }
         let session = handed.session_id.clone();
         let mut arguments = vec!["--session-id", &session, "--fork-session", "--resume", ID];
         arguments.extend(options);
         assert_eq!(handed.arguments(), arguments);
         let job = handed.job(9);
+        assert!(!job.to_string().contains("CARRIED"), "{job}");
         assert_eq!(job["intent"], "Say hello.");
         assert_eq!(job["detail"], "Hello.");
         assert_eq!(job["needs"], "send a prompt to start");

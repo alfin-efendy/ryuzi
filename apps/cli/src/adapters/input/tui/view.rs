@@ -23,6 +23,7 @@ use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
+use super::own_colours;
 use super::printable;
 use super::result_clicks::{blank, Hover, Target};
 use super::rewind;
@@ -827,6 +828,13 @@ pub enum Entry {
         summary: Option<String>,
         body: String,
     },
+    /// A message that this conversation's sub-agent `name` sent it: the row says only that, and
+    /// the detailed transcript adds what it says
+    /// (fixtures/background/sub-agent-messages-120x40.json).
+    AgentMessage {
+        name: String,
+        body: String,
+    },
     /// The report an observer sent under the name `from`, `text` being what the Model reads: a row
     /// says who sent it, and the detailed transcript shows the whole of it
     /// (fixtures/background/observer-120x40.json, expand).
@@ -1118,15 +1126,18 @@ impl Entry {
                 name,
                 summary: Some(_),
                 ..
-            } if !verbose => wrapped_at_words(
-                &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
-                width,
-            ),
-            Entry::PeerMessage {
-                name,
-                summary,
-                body,
-            } if verbose => {
+            }
+            | Entry::AgentMessage { name, .. }
+                if !verbose =>
+            {
+                wrapped_at_words(
+                    &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
+                    width,
+                )
+            }
+            Entry::PeerMessage { name, body, .. } | Entry::AgentMessage { name, body }
+                if verbose =>
+            {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
@@ -1136,15 +1147,20 @@ impl Entry {
                 };
                 let (body, _, soft) =
                     markdown::layout(&body, column, prose, false, code, markdown::Tables::Fitted);
-                let summary = summary.as_deref().unwrap_or_default();
-                let mut laid = wrapped_at_words(format!("@ {name}❯ {summary}").trim_end(), width);
+                let sender = match self {
+                    Entry::PeerMessage { summary, .. } => {
+                        format!("@ {name}❯ {}", summary.as_deref().unwrap_or_default())
+                    }
+                    _ => format!("\u{203a} Message from {name}"),
+                };
+                let mut laid = wrapped_at_words(sender.trim_end(), width);
                 // The body's rows start after their two cells, as a reply's do.
                 laid.copying.append(soft, laid.rows.len(), 2);
                 laid.rows
                     .extend(body.into_iter().map(|row| format!("  {row}")));
                 laid
             }
-            Entry::PeerMessage { name, body, .. } => {
+            Entry::PeerMessage { name, body, .. } | Entry::AgentMessage { name, body } => {
                 let line = body.lines().find(|line| !line.trim().is_empty());
                 let line = line.unwrap_or_default().split_whitespace();
                 let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
@@ -1607,6 +1623,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::PeerMessage {
             summary: Some(_), ..
         }
+        | Entry::AgentMessage { .. }
         | Entry::ObserverReport { .. }
         | Entry::Framed { .. }
         | Entry::Event { .. }
@@ -1714,6 +1731,10 @@ pub fn export(
             } => Entry::PeerMessage {
                 name: redact(name),
                 summary: summary.as_deref().map(redact),
+                body: redact(body),
+            },
+            Entry::AgentMessage { name, body } => Entry::AgentMessage {
+                name: redact(name),
                 body: redact(body),
             },
             Entry::Rows(rows)
@@ -1934,6 +1955,72 @@ fn markdown_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<Stri
     bulleted(markdown::layout(text, column, prose, false, code, markdown::Tables::Fitted).0)
 }
 
+/// The colours the text `raw` of a reply brings to its `rows`, which hold `marks`: from its marked
+/// copy, which `lay` lays out as the reply itself ([`own_colours`]). The columns are the screen's.
+fn reply_colours(
+    raw: &str,
+    (rows, marks): (&[String], &[Vec<Marked>]),
+    level: theme::Level,
+    lay: impl FnOnce(&str) -> Vec<String>,
+) -> Vec<Vec<own_colours::Run>> {
+    if !printable::holds_colour(raw) {
+        return vec![Vec::new(); rows.len()];
+    }
+    let copy = lay(&printable::coloured(raw, printable::Rule::Reply));
+    let mut runs = own_colours::runs(own_colours::Kind::Reply, &copy, rows, marks, level);
+    for (from, to, _) in runs.iter_mut().flatten() {
+        *from += 2;
+        *to += 2;
+    }
+    runs
+}
+
+/// `row` with the blank cells after its text that the colours `runs` show on.
+fn with_blanks(mut row: String, runs: &[own_colours::Run]) -> String {
+    let shows = |style: &Style| {
+        let drawn = Modifier::REVERSED | Modifier::UNDERLINED | Modifier::CROSSED_OUT;
+        style.bg.is_some_and(|bg| bg != Color::Reset) || style.add_modifier.intersects(drawn)
+    };
+    let shown = runs.iter().rev().find(|(_, _, style)| shows(style));
+    let end = shown.map_or(0, |&(_, to, _)| to);
+    row.push_str(&" ".repeat(end.saturating_sub(wrap::cells(&row))));
+    row
+}
+
+/// `row` as the classic renderer prints it with the colours `runs` its text brings.
+fn classic_own_row(row: String, runs: &[own_colours::Run]) -> String {
+    if runs.is_empty() {
+        return row;
+    }
+    let row = with_blanks(row, runs);
+    let Ok(columns) = u16::try_from(wrap::cells(&row)) else {
+        return row;
+    };
+    let area = Rect::new(0, 0, columns, 1);
+    let mut buf = Buffer::empty(area);
+    own_colours::paint(&mut buf, area, 0, runs, 0..0);
+    styled_row(&row, &buf, 0, 0, &[])
+}
+
+/// The rows the classic renderer prints of `entry`, neither a reply nor a submitted line, with the
+/// colours its text brings at colour `level`.
+pub(super) fn classic_entry_rows(
+    entry: &Entry,
+    width: usize,
+    verbose: bool,
+    level: theme::Level,
+) -> Vec<String> {
+    let rows = entry.transcript_rows(width, verbose, true);
+    let Some((kind, copy)) = printable::marked(entry) else {
+        return rows;
+    };
+    let copy = copy.laid_held(width, verbose, true, Alone::Commands).rows;
+    let own = own_colours::runs(kind, &copy, &rows, &[], level);
+    let rows = rows.into_iter().zip(own);
+    rows.map(|(row, runs)| classic_own_row(row, &runs))
+        .collect()
+}
+
 /// A reply's rows as the classic renderer prints them: the rows and cell styles the fullscreen
 /// frame draws, the bullet, a dim language name and highlighted code in `colours`, each style
 /// written with SGR (fixtures/terminal/mermaid-fences-120x40.json: `seed-classic-*` and
@@ -1951,10 +2038,17 @@ pub(super) fn classic_reply_rows(
         theme: (!plain_code).then(|| colours.theme_name()),
         level: colours.level,
     };
-    let text = printable::text(text, printable::Rule::Reply);
+    let lay = |text: &str| {
+        let tables = markdown::Tables::Fitted;
+        markdown::layout(text, column, prose, false, code, tables)
+    };
+    let raw = text;
+    let text = printable::text(raw, printable::Rule::Reply);
     let text = mermaid::shown(&text, Some(width));
-    let (rows, marks, _) =
-        markdown::layout(&text, column, prose, false, code, markdown::Tables::Fitted);
+    let (rows, marks, _) = lay(&text);
+    let own = reply_colours(raw, (&rows, &marks), colours.level, |copy| {
+        lay(&mermaid::shown(copy, Some(width))).0
+    });
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
     };
@@ -1962,9 +2056,10 @@ pub(super) fn classic_reply_rows(
     let mut seen_diagram = false;
     bulleted(rows)
         .into_iter()
-        .zip(marks)
+        .zip(marks.into_iter().zip(own))
         .enumerate()
-        .map(|(index, (row, runs))| {
+        .map(|(index, (row, (runs, own)))| {
+            let row = with_blanks(row, &own);
             // One row at a time, as the frame paints it: the bullet, then the marks two cells in.
             let mut buf = Buffer::empty(area);
             buf.set_string(0, 0, &row, Style::default());
@@ -2001,6 +2096,7 @@ pub(super) fn classic_reply_rows(
                 }
                 seen_diagram = true;
             }
+            own_colours::paint(&mut buf, area, 0, &own, 0..0);
             styled_row(&row, &buf, 0, 0, &runs)
         })
         .collect()
@@ -2100,6 +2196,7 @@ fn full_sgr(style: Style) -> String {
         (Modifier::DIM, "2"),
         (Modifier::ITALIC, "3"),
         (Modifier::UNDERLINED, "4"),
+        (Modifier::SLOW_BLINK, "5"),
         (Modifier::REVERSED, "7"),
         (Modifier::CROSSED_OUT, "9"),
     ]
@@ -2264,10 +2361,31 @@ impl Widget for &Frame<'_> {
         let mut marks = std::borrow::Cow::Borrowed(above.marks.as_slice());
         self.mark_edits(usize::from(area.width), &mut roles, &mut marks);
         theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
+        self.paint_own(area, buf, &roles, above);
     }
 }
 
 impl Frame<'_> {
+    /// Draws the colours that the texts on the screen bring themselves over the theme's, but not
+    /// over what covers a text: the hint of a scrolled view and the prompt pinned on its first row
+    /// (fixtures/terminal/own-colours-120x40.json, scroll-full).
+    fn paint_own(&self, area: Rect, buf: &mut Buffer, roles: &[Role], above: Rc<Above>) {
+        let screen = (usize::from(area.width), usize::from(area.height));
+        let Some((skipped, shown)) = self.shown_rows(&above, screen.0, screen.1) else {
+            return;
+        };
+        let view = (above, skipped, shown);
+        let covered = self.first_row_is_covered(&view, screen) == Some(true);
+        let rows = view.0.own.iter().skip(skipped).zip(0..area.height);
+        for (runs, y) in rows.take(shown).skip(usize::from(covered)) {
+            let hint = match roles[usize::from(y)] {
+                Role::Jump(from, to, _) => from..to,
+                _ => 0..0,
+            };
+            own_colours::paint(buf, area, y, runs, hint);
+        }
+    }
+
     /// Compare whole Edit results, even when the first line is above the screen. Reuse the
     /// marks while the result, theme, highlighting setting and available width stay the same.
     fn mark_edits(
@@ -2740,6 +2858,8 @@ pub(super) struct Above {
     roles: Vec<Role>,
     /// The marked spans of each row.
     marks: Vec<Vec<Marked>>,
+    /// The colours the text of each row brings itself.
+    own: Vec<Vec<own_colours::Run>>,
 }
 
 /// The last fullscreen layout. Scroll, selection and hover only change which cells of it
@@ -2922,6 +3042,7 @@ impl Frame<'_> {
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
+        let mut own = Vec::new();
         let mut agent_label = None;
         let latest_shell = self
             .transcript
@@ -3000,7 +3121,8 @@ impl Frame<'_> {
                 }
                 (entry, _) => entry,
             };
-            let filtered = printable::entry(entry, printable::Place::Drawn { reveal });
+            let raw = entry;
+            let filtered = printable::entry(raw, printable::Place::Drawn { reveal });
             let entry = filtered.as_ref();
             roles.resize(above.len(), Role::Plain);
             if matches!(
@@ -3079,7 +3201,7 @@ impl Frame<'_> {
                         level: self.colours.level,
                     };
                     let struck = self.colours.struck;
-                    let (rows, mut row_marks, soft) = match self.layout {
+                    let lay = |text: &str| match self.layout {
                         Some(cache) => {
                             let mut replies = cache.replies.borrow_mut();
                             replies.rows(text, width, prose, struck, code)
@@ -3089,6 +3211,14 @@ impl Frame<'_> {
                             markdown::layout(text, width, prose, struck, code, tables)
                         }
                     };
+                    let (rows, mut row_marks, soft) = lay(text);
+                    if let (Entry::Reply { text: raw, .. }, false) = (raw, reveal) {
+                        let runs = reply_colours(raw, (&rows, &row_marks), code.level, |copy| {
+                            lay(&mermaid::shown(copy, Some(width + 2))).0
+                        });
+                        own.resize(above.len(), Vec::new());
+                        own.extend(runs);
+                    }
                     // The reply's rows start after its two cells.
                     copying.append(soft, above.len(), 2);
                     if revealed.is_some() {
@@ -3131,13 +3261,18 @@ impl Frame<'_> {
                         None
                     };
                     let entry = preview.as_ref().map_or(entry, |(preview, _)| preview);
+                    let copy = printable::marked(raw).map(|(kind, copy)| {
+                        let preview = preview.as_ref();
+                        let preview = preview.and_then(|_| results::shell_preview(&copy, width));
+                        (kind, preview.map_or(copy, |(preview, _)| preview))
+                    });
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
                     // A missing tool's errors stand under the change, outside what a click opens.
                     let errors = match entry {
                         Entry::FileChange { rows, .. } => results::joined_errors(rows).len(),
                         _ => 0,
                     };
-                    let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
+                    let lay = |entry: &Entry| {
                         // Only the classic detailed transcript names a group's Task calls.
                         let named = classic && matches!(entry, Entry::Group(_));
                         // The fullscreen renderer groups no call in its detailed transcript, and
@@ -3157,11 +3292,18 @@ impl Frame<'_> {
                         if opened && in_summary.is_none_or(|(_, last)| index == last) {
                             laid.insert_blank(laid.rows.len() - errors);
                         }
+                        laid
+                    };
+                    let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
+                        let laid = lay(entry);
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
                         match entry {
                             Entry::PeerMessage { .. } if verbose => {
                                 entry_roles.fill(Role::Plain);
                                 entry_roles[0] = Role::Sender;
+                            }
+                            Entry::AgentMessage { .. } if verbose => {
+                                entry_roles.fill(Role::Plain);
                             }
                             Entry::PeerMessage { summary: None, .. } => {
                                 entry_roles.fill(Role::Received);
@@ -3174,6 +3316,17 @@ impl Frame<'_> {
                         (laid, entry_roles)
                     });
                     let rows = laid.rows;
+                    if let Some((kind, copy)) = copy {
+                        let copy = lay(&copy).rows;
+                        own.resize(above.len(), Vec::new());
+                        own.extend(own_colours::runs(
+                            kind,
+                            &copy,
+                            &rows,
+                            &[],
+                            self.colours.level,
+                        ));
+                    }
                     copying.append(laid.copying, above.len(), 0);
                     roles.resize(above.len(), Role::Plain);
                     let foldable = summarized.is_some()
@@ -3277,8 +3430,10 @@ impl Frame<'_> {
         }
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
+        own.resize(above.len(), Vec::new());
         Above {
             copying,
+            own,
             rows: above,
             prompts,
             entry_ends,
@@ -3389,30 +3544,35 @@ impl Frame<'_> {
         width: usize,
         height: usize,
     ) -> Option<(Rc<Above>, usize, usize)> {
+        let above = self.above(width);
+        let (skipped, shown) = self.shown_rows(&above, width, height)?;
+        Some((above, skipped, shown))
+    }
+
+    /// [`Frame::transcript_view`] of the rows `above`.
+    fn shown_rows(&self, above: &Above, width: usize, height: usize) -> Option<(usize, usize)> {
         // A dialog leaves the transcript's last rows above it, where a kept selection is drawn
         // and copied from (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
         if let Some(panel) = &self.panel {
             let room = height.saturating_sub(panel.len());
-            let above = self.above(width);
             let mut skipped = above.rows.len().saturating_sub(room);
             if self.scroll_test.is_some() {
                 skipped = skipped.saturating_sub(self.scroll);
             }
-            return Some((above, skipped, room));
+            return Some((skipped, room));
         }
         let room = if self.detailed {
             height.saturating_sub(3)
         } else {
             self.room(width, height)?.1
         };
-        let above = self.above(width);
         let skipped = self.scroll_start(above.rows.len().saturating_sub(room));
         let shown = if let Some(menu) = &self.menu {
             room.saturating_sub(menu.fullscreen(width).len())
         } else {
             room
         };
-        Some((above, skipped, shown))
+        Some((skipped, shown))
     }
 
     /// Read the composer's or panel's actual cells, including its rules,
@@ -3511,15 +3671,16 @@ impl Frame<'_> {
         )
     }
 
-    /// Whether a prompt is pinned over the transcript's first row on the screen, or nothing
-    /// where the screen has no room for the composer.
+    /// Whether the transcript's first row on the screen is hidden, under a pinned prompt or left
+    /// blank, or nothing where the screen has no room for the composer.
     fn first_row_is_covered(
         &self,
         (above, skipped, shown): &(Rc<Above>, usize, usize),
         screen: (usize, usize),
     ) -> Option<bool> {
         if self.detailed {
-            return Some(false);
+            // No prompt is pinned there.
+            return Some(first_row_covered(above, *skipped, *skipped));
         }
         let room = match (&self.panel, &self.menu) {
             (None, Some(_)) => self.room(screen.0, screen.1)?.1,
@@ -4119,7 +4280,10 @@ pub(super) fn classic_detailed(
     };
     // The classic renderer's hidden characters are not measured: no markers there.
     let Above {
-        mut rows, roles, ..
+        mut rows,
+        roles,
+        own,
+        ..
     } = capped.above_with(width, false, true);
     let columns = u16::try_from(width).ok();
     let columns = columns.filter(|_| frame.colours.panel_palette().is_some());
@@ -4129,6 +4293,9 @@ pub(super) fn classic_detailed(
                 *row = painted_row(row, role, columns, frame.colours);
             }
         }
+    }
+    for (row, runs) in rows.iter_mut().zip(&own) {
+        *row = classic_own_row(std::mem::take(row), runs);
     }
     rows.remove(0);
     if hidden > 0 {

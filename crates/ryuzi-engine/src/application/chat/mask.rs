@@ -5,6 +5,8 @@ use std::hash::{BuildHasher, RandomState};
 use std::ops::Range;
 use std::sync::{Arc, RwLock};
 
+use serde_json::Value;
+
 use super::Credential;
 
 const BASE: u64 = 257;
@@ -62,6 +64,25 @@ impl CredentialMask {
 
     pub(crate) fn redact_field(&self, field: &str, text: &str) -> String {
         self.redact_with_field(Some(field), text)
+    }
+
+    /// Redacts each text in `value`, which is the value of `field`, if of any.
+    pub fn redact_json(&self, field: Option<&str>, value: &mut Value) {
+        match value {
+            Value::String(text) => {
+                *text = match field {
+                    Some(field) => self.redact_field(field, text),
+                    None => self.redact(text),
+                };
+            }
+            Value::Array(items) => {
+                (items.iter_mut()).for_each(|value| self.redact_json(field, value));
+            }
+            Value::Object(fields) => {
+                (fields.iter_mut()).for_each(|(field, value)| self.redact_json(Some(field), value));
+            }
+            _ => {}
+        }
     }
 
     fn redact_with_field(&self, field: Option<&str>, text: &str) -> String {

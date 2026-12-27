@@ -45,6 +45,7 @@ use crate::application::tools::{
     self, agent, coordinator, messaging, monitor, Actions, Answer, Background, Effects, Told,
 };
 use crate::domain::action::{Content, ToolUse};
+use crate::domain::agent_message;
 use crate::domain::batch;
 use crate::domain::command::Catalog;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -1156,7 +1157,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         running_or_waiting,
         &mut |(run, session), further, previous| {
             let (pending, from) = match further {
-                Further::Stopped(_) => return Ok(previous),
+                Further::Stopped(_) | Further::Noted(_) => return Ok(previous),
                 Further::Told(outgoing, told) => {
                     let prompt = (&told_prompt(&told), false);
                     let ready = &mut |_: &Actions<E>, _| {};
@@ -1334,6 +1335,9 @@ type Running<'a, 'b, P, E> = (&'a mut Configured<P, E>, &'a mut Held<'b>);
 enum Further {
     /// The background work the wait's ceiling stopped, to be told; no Turn follows it.
     Stopped(Vec<Background>),
+    /// The starts and ends of the runs that a sub-agent's messages started, which that sub-agent
+    /// hears of; no Turn follows them.
+    Noted(Vec<Notification>),
     /// Ends to tell, the last of which names the Turn's origin, with the request the dispatch
     /// check passed for them.
     Told(Box<Outgoing>, Vec<Notification>),
@@ -1437,6 +1441,17 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 return Ok(outcome);
             }
             let mut actions = run.actions();
+            let noted = actions.noted();
+            if !noted.is_empty() {
+                drop(actions);
+                if noted.iter().any(|noted| noted.told == Told::Ended) {
+                    let line = "[engine] the end of a resumed sub-agent waits for its sender";
+                    debug::log(Level::Debug, line);
+                }
+                let noted = Further::Noted(noted);
+                outcome = turn((&mut *run, &mut *session), noted, outcome)?;
+                continue;
+            }
             let told = actions.notification_batch();
             if !told.is_empty() {
                 drop(actions);
@@ -1874,6 +1889,10 @@ fn stream_turn<P: FnOnce(), E: Effects + Send + 'static>(
             for task in &tasks {
                 records.stopped(task);
             }
+            Ok(previous)
+        }
+        Further::Noted(noted) => {
+            noted.iter().for_each(|noted| records.ended(noted));
             Ok(previous)
         }
         Further::Told(outgoing, told) => {
@@ -2547,8 +2566,8 @@ fn notification_result(
 /// a random run ID ([`run_id`]), which a monitor's event and the notice of its stop do not have
 /// (fixtures/background/bg-monitor-print.json, resultRecords).
 fn notification_origin(notification: &Notification) -> String {
-    if notification.told == Told::Report {
-        return report_origin(notification);
+    if let Some(origin) = sender_origin(notification) {
+        return origin;
     }
     let run = (notification.told == Told::Ended).then(|| ("runId", string(&run_id())));
     let members = [
@@ -2559,14 +2578,34 @@ fn notification_origin(notification: &Notification) -> String {
     object(&members.into_iter().flatten().collect::<Vec<_>>())
 }
 
-/// The origin of a Turn an observer's report started: the observer it came from
-/// (fixtures/background/observer-print.json, agent-report-late).
-fn report_origin(notification: &Notification) -> String {
-    object(&[
-        ("kind", string("observer")),
+/// The origin of a Turn that an agent's own words started: the observer a report came from
+/// (fixtures/background/observer-print.json, agent-report-late), or the sub-agent that sent the
+/// main conversation a message, with what it says, or with each of those it sent in a row
+/// (fixtures/background/sub-agent-messages-print.json, p-main-idle and p-main-twice). None for any
+/// other notification.
+fn sender_origin(notification: &Notification) -> Option<String> {
+    let kind = match notification.told {
+        Told::Report => "observer",
+        Told::Message => "peer",
+        _ => return None,
+    };
+    let mut members = vec![
+        ("kind", string(kind)),
         ("from", string(&notification.summary)),
         ("senderTaskId", string(&notification.ended.task.id)),
-    ])
+    ];
+    if let Some((_, bodies)) = agent_message::unframed(&notification.prompt) {
+        let body = |body: &&str| ("body", string(body));
+        members.push(("name", string(&notification.ended.shell.description)));
+        members.push(match &bodies[..] {
+            [one] => body(one),
+            many => {
+                let many: Vec<String> = many.iter().map(|one| object(&[body(one)])).collect();
+                ("members", format!("[{}]", many.join(",")))
+            }
+        });
+    }
+    Some(object(&members))
 }
 
 /// A random task run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.

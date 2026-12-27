@@ -851,8 +851,9 @@ fn observers_of_a_conversation_and_of_its_sub_agent_come_to_rest() {
     assert!(!digests.iter().any(own), "{digests:#?}");
 }
 
-/// Left hands the Session over at once with an observer at work, as for a background sub-agent
-/// (left). When the service refuses the Session, the observer goes on here.
+/// Left hands the Session over at once with an observer at work, and the Session is told that it was
+/// not finished, as for a background sub-agent (left). When the service refuses the Session, the
+/// observer goes on here.
 #[test]
 fn left_does_not_wait_for_an_observer() {
     let run = Watched::reviewed("left");
@@ -867,6 +868,15 @@ fn left_does_not_wait_for_an_observer() {
     shell.key(Key::Left);
     let launch = asked_for(&mut shell);
     assert!(launch.resumed.is_some());
+    let ended = launch.carried.unwrap().ended;
+    let told: Vec<_> = (ended.iter())
+        .flat_map(|told| told.texts.iter().map(|text| (told.asks, text)))
+        .collect();
+    let unfinished = "\"watcher@lead\" didn't finish before the previous session ended";
+    assert!(
+        matches!(told[..], [(true, text)] if text.contains(unfinished)),
+        "{told:?}"
+    );
     assert!(shell.conversation.observers_working());
     answered(&mut shell, &observer, "OBS_ONE");
 }

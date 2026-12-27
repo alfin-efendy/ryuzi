@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+mod between;
 mod resume;
 
 fn identity() -> Identity {
@@ -28,6 +29,7 @@ fn agent(id: &str, name: Option<&str>, status: Status, started: Instant) -> List
         started,
         status,
         teammate: false,
+        parent: None,
         ended: None,
         inbox: Default::default(),
         shown: true,
@@ -210,7 +212,6 @@ fn an_observer_takes_no_message_and_sends_none() {
     };
     for ended in [None, Some(Instant::now())] {
         let listed = [Listed::observer("a1", "watcher", Instant::now(), ended)];
-        assert!(!listed[0].takes_messages());
         assert_eq!(
             message(&listed, false),
             "That agent cannot receive messages (it is a background observer, or its status \
@@ -435,7 +436,9 @@ fn entered(memory: &mut Memory, entrypoint: Entrypoint) -> Actions<&mut Memory> 
 
 /// Launches a background sub-agent for the Agent call `id`, named `name`, and gives its ID.
 fn launch_named(actions: &mut Actions<&mut Memory>, id: &str, name: &str) -> String {
-    let input = json!({"name": name, "description": "Work", "prompt": "Look."}).to_string();
+    let input = json!({"name": name, "description": "Work", "prompt": "Look.",
+        "run_in_background": true});
+    let input = input.to_string();
     agent::run(
         actions,
         &call(id, "Agent", &input),
@@ -646,10 +649,10 @@ fn the_shells_answer_says_nothing_was_moved_and_keeps_no_flag() {
     }
 }
 
-/// A sub-agent does not message another through the main conversation's Actions, running or
-/// ended: only the main conversation resumes one.
+/// A teammate, or a sub-agent of one, reaches no sub-agent of the conversation yet, running or
+/// ended, and is told so.
 #[test]
-fn a_sub_agent_sender_queues_nothing_and_resumes_nothing() {
+fn a_teammate_queues_a_sub_agent_nothing_and_resumes_none() {
     let mut memory = Memory::default();
     let mut other = Memory::default();
     let mut actions = entered(&mut memory, Entrypoint::Print);
@@ -660,11 +663,17 @@ fn a_sub_agent_sender_queues_nothing_and_resumes_nothing() {
         foreground: true,
         depth: 1,
     };
-    actions.agent_owner = Some(sender.clone());
-    let (answer, record) = send(&mut actions, "alpha", "MARKER.");
-    actions.agent_owner = None;
-    assert_eq!(answer["success"], false);
-    assert!(record.is_none());
+    let unsent = |actions: &mut Actions<&mut Memory>| {
+        actions.agent_owner = Some(sender.clone());
+        actions.judged().teammate = Some("mate".into());
+        let (answer, record) = send(actions, "alpha", "MARKER.");
+        actions.agent_owner = None;
+        actions.judged().teammate = None;
+        let message = answer["message"].as_str().unwrap();
+        assert_eq!((answer["success"].clone(), record), (json!(false), None));
+        assert!(message.contains("cannot deliver a teammate's"), "{message}");
+    };
+    unsent(&mut actions);
     let mut requests = Vec::new();
     let told = worker.run_agent(
         &cancel,
@@ -681,12 +690,8 @@ fn a_sub_agent_sender_queues_nothing_and_resumes_nothing() {
         .all(|request| delivered(request, "MARKER").is_empty()));
     actions.finish_agent(&id, told);
     assert!(!actions.agents.has_launches());
-    actions.agent_owner = Some(sender);
-    let (answer, record) = send(&mut actions, "alpha", "MARKER.");
-    let message = answer["message"].as_str().unwrap();
-    assert_eq!(answer["success"], false, "{answer}");
-    assert!(message.contains("only the main conversation"), "{message}");
-    assert!(record.is_none());
+    unsent(&mut actions);
+    assert!(!actions.agents.has_launches());
 }
 
 /// The name `main` addresses the main conversation, so no sub-agent is registered under it
@@ -752,7 +757,7 @@ fn during_command(
         .for_client(ClientCapabilities::none(), Entrypoint::Shell);
     actions.enable_agents(&Default::default(), Vec::new(), None);
     launch_named(&mut actions, "a", "alpha");
-    let inbox = actions.agents.listed[0].inbox.clone();
+    let inbox = actions.agents.known.sub_agents()[0].inbox.clone();
     let (mut worker, cancel) = actions.next_agent(|| &mut other).unwrap();
     let stop = cancel.clone();
     worker.effects.during_bash = Some(Box::new(move || {
@@ -1188,8 +1193,7 @@ fn a_session_of_a_sub_agents_name_is_reached_by_its_address_alone() {
 /// The names of a conversation's sub-agents are one set for all of them, as the comparator's
 /// registry is (chunk-xs97k5af.js `me` reads `agentNameRegistry`; read from source, unmeasured):
 /// a sub-agent's send to another's name, and the main conversation's to one a sub-agent started,
-/// go to no Session of that name. Ryuzi delivers neither yet, and says so. Once the Session is
-/// left, the names are free.
+/// reach that sub-agent and no Session of that name. Once the Session is left, the names are free.
 #[test]
 fn a_name_of_another_sub_agent_of_the_conversation_reaches_no_session() {
     let mut memory = Memory::default();
@@ -1202,28 +1206,18 @@ fn a_name_of_another_sub_agent_of_the_conversation_reaches_no_session() {
     let id = launch_named(&mut actions, "a", "alpha");
     let (_alpha, _cancel) = actions.next_agent(|| &mut second).unwrap();
     launch_named(&mut one, "b", "beta");
-    let unsent = |sender: &mut Actions<&mut Memory>, input: Value| {
-        let sending = call("s", "SendMessage", &input.to_string());
-        let (result, _, record) = sender.run_messaging(&sending, Grant::Mode);
-        let answer: Value = serde_json::from_str(&result.content).unwrap();
-        assert!(machine.sent().is_empty(), "{input}: {answer}");
-        assert_eq!(answer["success"], false, "{input}: {answer}");
-        assert_eq!(record, None);
-        let message = answer["message"].as_str().unwrap().to_owned();
-        assert!(
-            message.contains("is a sub-agent of this session"),
-            "{message}"
-        );
-        message
-    };
     for to in ["alpha", "Alpha", id.as_str()] {
-        let message = unsent(&mut one, json!({"to": to, "message": "MARKER."}));
-        assert!(message.contains("cannot deliver"), "{message}");
+        let (answer, _) = send(&mut one, to, "MARKER.");
+        assert_eq!(answer["pin"]["id"], id.as_str(), "{answer}");
     }
     let asking = json!({"to": "alpha", "message": "MARKER.", "notify_when_idle": true});
-    let message = unsent(&mut one, asking);
-    assert!(message.contains("notify_when_idle"), "{message}");
-    unsent(&mut actions, json!({"to": "beta", "message": "MARKER."}));
+    let asking = call("s", "SendMessage", &asking.to_string());
+    let (refused, _, record) = one.run_messaging(&asking, Grant::Mode);
+    assert!(refused.content.contains("is a sub-agent of this session"));
+    assert!(refused.content.contains("notify_when_idle") && record.is_none());
+    let (answer, _) = send(&mut actions, "beta", "MARKER.");
+    assert_eq!(answer["pin"]["name"], "beta", "{answer}");
+    assert!(machine.sent().is_empty());
     actions.leave_session();
     for to in ["alpha", "beta"] {
         let (answer, _) = send(&mut actions, to, "MARKER.");
