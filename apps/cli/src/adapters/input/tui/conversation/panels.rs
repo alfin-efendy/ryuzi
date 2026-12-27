@@ -884,7 +884,15 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
                 prompt. Nothing is sent until then.", target.id),
         ),
     };
-    let marker = |index| if panel.focus == index { '❯' } else { ' ' };
+    // No digit answers a sub-agent's question, so its choices have none.
+    let numbered = !matches!(panel.reason, SwitchReason::SubAgents(_));
+    let choice = |index, words: &str| {
+        let marker = if panel.focus == index { '❯' } else { ' ' };
+        match numbered {
+            true => format!("  {marker} {}. {words}", index + 1),
+            false => format!("  {marker} {words}"),
+        }
+    };
     let mut rows = vec![
         "▔".repeat(width),
         format!("  {title}"),
@@ -897,12 +905,14 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             .map(|row| format!("  {row}")),
     );
     rows.push(String::new());
-    let yes = format!("  {} 1. {yes}", marker(0));
-    options.draw(&mut rows, yes, width, 2, 0);
-    let no = format!("  {} 2. {no}", marker(1));
-    options.draw(&mut rows, no, width, 2, 1);
+    options.draw(&mut rows, choice(0, &yes), width, 2, 0);
+    options.draw(&mut rows, choice(1, no), width, 2, 1);
     rows.push(String::new());
-    rows.push("  Enter to confirm · Esc to cancel".into());
+    let keys = match numbered {
+        true => "  Enter to confirm · Esc to cancel",
+        false => "  ↑/↓ to navigate · Enter to confirm · Esc to cancel",
+    };
+    rows.push(keys.into());
     #[cfg(test)]
     super::super::option_clicks::row_below(&mut rows);
     rows

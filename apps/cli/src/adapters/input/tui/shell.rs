@@ -397,6 +397,10 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
+        let pointing = input.paging() || matches!(input, Input::Key(Key::Mouse(_)));
+        if !pointing && self.export.is_none() && !self.conversation.modal() {
+            self.conversation.composed = Some(read);
+        }
         // With Vim on, INSERT and both visual modes take a pressed Esc before a running Turn
         // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
         // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).

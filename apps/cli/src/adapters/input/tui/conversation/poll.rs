@@ -60,7 +60,7 @@ impl Conversation {
             panel.advance(now);
         }
         took |= self.poll_agents(transcript);
-        took |= self.poll_release(input_pending);
+        took |= self.poll_release(now, input_pending);
         took |= self.workflows.refresh(now, transcript);
         // A background agent runs from the call that launched it, beside the Turn.
         took |= self.take_handed_agents();

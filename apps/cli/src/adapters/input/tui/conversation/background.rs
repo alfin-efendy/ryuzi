@@ -1050,9 +1050,9 @@ impl Conversation {
     }
 
     /// Asks the question of a sub-agent that is to go to another Provider, once no other panel is
-    /// open and the input read before it is handled, and closes it when no sub-agent waits for
-    /// its answer anymore (ADR 0100). Whether the panel changed.
-    pub(super) fn poll_release(&mut self, input_pending: bool) -> bool {
+    /// open, the input read before it is handled and the person writes nothing, and closes it when
+    /// no sub-agent waits for its answer anymore (ADR 0100). Whether the panel changed.
+    pub(super) fn poll_release(&mut self, now: Instant, input_pending: bool) -> bool {
         let asked = self.chat.elsewhere().question();
         let shown = match &self.panel {
             Some(Panel::Switch(Switch {
@@ -1067,7 +1067,8 @@ impl Conversation {
         if shown.is_some() {
             self.panel = None;
         }
-        if input_pending || self.panel.is_some() {
+        let writing = |read| now.saturating_duration_since(read) < COMPOSING;
+        if input_pending || self.panel.is_some() || self.composed.is_some_and(writing) {
             return shown.is_some();
         }
         let Some(release) = asked else {

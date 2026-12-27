@@ -102,12 +102,46 @@ fn the_question_holds_a_calls_words_on_one_row() {
     assert!(asks.ends_with("…\" asks to run on openai::far"), "{asks}");
     assert!(wrap::cells(asks) <= 118 && !asks.contains('\x1b'), "{asks}");
     let marked: Vec<&String> = rows.iter().filter(|row| row.starts_with("  ❯")).collect();
-    assert_eq!(marked, ["  ❯ 2. No, do not send"]);
+    assert_eq!(marked, ["  ❯ No, do not send"]);
     assert!(second.requests().is_empty());
 
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
     assert!(!shell.conversation.asking() && second.requests().is_empty());
+}
+
+/// The question does not open over a prompt the person writes, but once the composer had no key
+/// for a while. No digit answers it, so none that was meant for the draft is a yes, and the draft
+/// is there again after the answer.
+#[test]
+fn the_question_waits_for_a_draft_and_takes_no_digit() {
+    const DRAFT: &str = "also do step 2 of the other plan";
+    let mut boot = Boot::default();
+    let (mut shell, _record, second) = two_providers(&mut boot);
+    shell.enter("Start it.");
+    for c in DRAFT.chars() {
+        shell.key(Key::Char(c));
+        let next = Instant::now() + Duration::from_millis(80);
+        while Instant::now() < next {
+            shell.tick(Instant::now());
+            assert!(!shell.conversation.asking(), "asked before {c:?}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let typed = Instant::now();
+    shell.wait(|shell| shell.conversation.asking());
+    assert!(typed.elapsed() > Duration::from_millis(1_300));
+    for digit in ['1', '2', '\u{ff11}'] {
+        shell.key(Key::Char(digit));
+        assert!(shell.conversation.asking(), "{digit} answered");
+    }
+    assert!(second.requests().is_empty());
+
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|_| second.requests().len() == 1);
+    assert!(!shell.conversation.asking());
+    assert_eq!(shell.composer.draft().text(), DRAFT);
 }
 
 /// A sub-agent that the one on the other Provider started sends nothing there once the yes ended,

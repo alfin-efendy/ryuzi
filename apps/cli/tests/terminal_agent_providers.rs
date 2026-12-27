@@ -14,8 +14,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, keys, post, sleep, text, tree, wait_exit, wait_for, wait_for_within,
-    Capture, Probe, Step,
+    exit_by_ctrl_c_twice, keys, keys_apart, post, sleep, text, tree, wait_exit, wait_for,
+    wait_for_within, Capture, Probe, Step,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -27,7 +27,7 @@ const MAIN: &str = "MAIN_PROMPT start the reviewer.";
 /// The key saved for OpenAI: it reaches that Provider alone.
 const OPENAI_KEY: &str = "sk-elsewhere-openai-key-NOT-REAL-0123456789abcdef";
 const QUESTION: &str = "Send sub-agents to OpenAI?";
-const YES: &str = "1. Yes, allow OpenAI for sub-agents in this session";
+const YES: &str = "Yes, allow OpenAI for sub-agents in this session";
 /// The question's rows under its rule, as the reviewer leads to it.
 const PANEL: [&str; 11] = [
     "  Send sub-agents to OpenAI?",
@@ -37,10 +37,10 @@ const PANEL: [&str; 11] = [
     "  reads and gets back from its tools. This conversation is not sent. A yes holds for every sub-agent on OpenAI, in",
     "  workflows too, until this session ends.",
     "",
-    "    1. Yes, allow OpenAI for sub-agents in this session",
-    "  ❯ 2. No, do not send",
+    "    Yes, allow OpenAI for sub-agents in this session",
+    "  ❯ No, do not send",
     "",
-    "  Enter to confirm · Esc to cancel",
+    "  ↑/↓ to navigate · Enter to confirm · Esc to cancel",
 ];
 /// What a refused call tells the Model after a no.
 const DECLINED: &str = "The user chose not to send a sub-agent to OpenAI (openai::gpt-mock)";
@@ -238,7 +238,7 @@ fn a_sub_agent_goes_to_another_provider_after_a_yes() {
             wait_for_within("asked", YES, 60_000),
             post("before", tick),
             sleep("settled", 500),
-            keys("yes", &["1"]),
+            keys("yes", &["Up", "Enter"]),
             wait_for_within("launched", "BOTH_LAUNCHED", 60_000),
             wait_for_within("ended", "/tasks to see subagents", 60_000),
             text("type-tasks", "/tasks"),
@@ -293,6 +293,37 @@ fn a_no_sends_nothing_and_the_next_call_asks_again() {
     assert_eq!(left.first_got().matches(DECLINED).count(), 3);
 }
 
+/// The question lets a person write on: it opens once the composer had no key for a while, a digit
+/// meant for the draft does not answer it, and the draft is there again after the answer.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_digit_typed_into_a_draft_sends_nothing() {
+    let mut run = Run::new();
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.says("NONE_LAUNCHED");
+    let draft: Vec<String> = "also-do-the-second-step"
+        .chars()
+        .map(String::from)
+        .collect();
+    let left = run.launch(&[], &[], |_| {
+        let draft: Vec<&str> = draft.iter().map(String::as_str).collect();
+        asked(vec![
+            keys_apart("draft", &draft, 120),
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("digit", &["1"]),
+            sleep("after-digit", 1_000),
+            keys("escape", &["Esc"]),
+            wait_for_within("done", "NONE_LAUNCHED", 60_000),
+        ])
+    });
+    left.assert_shows("draft", "also-do-the-second-step");
+    assert!(!left.rows("draft").join(" ").contains(QUESTION));
+    left.assert_shows("after-digit", QUESTION);
+    left.assert_shows("done", "also-do-the-second-step");
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
+}
+
 /// A message resumes a sub-agent that ended on the other Provider: its conversation goes on there,
 /// with no second question.
 #[test]
@@ -314,7 +345,7 @@ fn a_resumed_sub_agent_goes_on_where_it_ran() {
         asked(vec![
             wait_for_within("asked", YES, 60_000),
             sleep("asked-settled", 500),
-            keys("yes", &["1"]),
+            keys("yes", &["Up", "Enter"]),
             wait_for_within("noted", "FIRST_NOTED", 60_000),
             text("type-again", MAIN),
             keys("submit-again", &["Enter"]),
@@ -393,7 +424,7 @@ fn a_cleared_session_asks_again() {
         asked(vec![
             wait_for_within("asked", YES, 60_000),
             sleep("asked-settled", 500),
-            keys("yes", &["1"]),
+            keys("yes", &["Up", "Enter"]),
             wait_for_within("noted", "FIRST_NOTED", 60_000),
             text("type-clear", "/clear"),
             sleep("typed-clear", 300),
@@ -427,7 +458,7 @@ fn a_logout_ends_the_yes() {
         asked(vec![
             wait_for_within("asked", YES, 60_000),
             sleep("asked-settled", 500),
-            keys("yes", &["1"]),
+            keys("yes", &["Up", "Enter"]),
             wait_for_within("noted", "FIRST_NOTED", 60_000),
             text("type-logout", "/logout openai"),
             sleep("typed-logout", 300),

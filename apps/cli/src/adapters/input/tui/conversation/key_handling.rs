@@ -602,6 +602,12 @@ impl Conversation {
                 }
                 _ => {}
             },
+            // The question of a sub-agent opens by itself, over what the person writes: no
+            // character answers it (ADR 0100).
+            Some(Panel::Switch(Switch {
+                reason: SwitchReason::SubAgents(_),
+                ..
+            })) if matches!(key, Key::Char(_)) => {}
             Some(Panel::Switch(switch)) => match key.folded_digit() {
                 Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),
