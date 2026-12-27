@@ -2,7 +2,9 @@
 //! switch, the levels last read for each account and the limits a Combo remembers. All of it is
 //! read from the data directory anew each time, for another Ryuzi process writes there too.
 
+use std::collections::HashMap;
 use std::io;
+use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use super::credentials::{Protect, Protected};
@@ -14,19 +16,30 @@ use crate::domain::account_limit;
 pub(super) struct Saved<P: Protect> {
     store: Protected<P>,
     limits: Box<dyn ComboLimits>,
+    /// The user's switch of each Provider as it was last read.
+    switches: Mutex<HashMap<String, bool>>,
 }
 
 impl<P: Protect> Saved<P> {
     pub(super) fn new(store: Protected<P>) -> Option<Saved<P>> {
         let limits = quota::combo_limits(store.dir()?.to_owned())?;
-        Some(Saved { store, limits })
+        Some(Saved {
+            store,
+            limits,
+            switches: Mutex::default(),
+        })
     }
 }
 
 impl<P: Protect> Protected<P> {
-    /// Whether the user lets a limit of `provider` move requests between its saved accounts.
+    /// Whether the user lets a limit of `provider` move requests between its saved accounts, as
+    /// far as the settings can be read.
     pub fn switches(&self, provider: &str) -> bool {
-        (self.dir()).is_some_and(|dir| settings::switches_accounts_in(dir, provider))
+        self.read_switch(provider).unwrap_or(false)
+    }
+
+    fn read_switch(&self, provider: &str) -> Option<bool> {
+        settings::switches_accounts_in(self.dir()?, provider)
     }
 
     /// Saves that choice in the user's settings.
@@ -37,8 +50,14 @@ impl<P: Protect> Protected<P> {
 }
 
 impl<P: Protect> SavedAccounts for Saved<P> {
+    /// Settings that cannot be read take back no consent: the last answer holds.
     fn switches(&self, provider: &str) -> bool {
-        self.store.switches(provider)
+        let read = self.store.read_switch(provider);
+        let mut last = (self.switches.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(on) = read {
+            last.insert(provider.to_owned(), on);
+        }
+        last.get(provider).copied().unwrap_or(false)
     }
 
     fn accounts(&self, provider: &str) -> Vec<Credential> {
@@ -135,6 +154,64 @@ mod tests {
         let left: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(left, serde_json::json!({"theme": "dark"}));
+    }
+
+    /// Settings that cannot be read or parsed are no answer: what they said last holds, before any
+    /// they say Off, and turning it off holds at once.
+    #[test]
+    fn settings_that_cannot_be_read_leave_the_switch_as_it_was() {
+        let (scratch, saved) = saved("saved-unread");
+        let file = scratch.0.join("settings.json");
+        std::fs::write(&file, "{").unwrap();
+        assert!(!saved.switches("anthropic"));
+        std::fs::remove_file(&file).unwrap();
+        saved.store.switch("anthropic", true).unwrap();
+        assert!(saved.switches("anthropic"));
+        for unread in ["", r#"{"switchAccountAtLimit":{"anthropic":fal"#, "[]"] {
+            std::fs::write(&file, unread).unwrap();
+            assert!(saved.switches("anthropic"), "{unread}");
+            assert!(!saved.switches("openai"));
+        }
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(saved.switches("anthropic"));
+        std::fs::remove_dir(&file).unwrap();
+        for off in [r#"{"switchAccountAtLimit":{"anthropic":false}}"#, "{}"] {
+            std::fs::write(&file, off).unwrap();
+            assert!(!saved.switches("anthropic"), "{off}");
+            saved.store.switch("anthropic", true).unwrap();
+            assert!(saved.switches("anthropic"));
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(!saved.switches("anthropic"));
+    }
+
+    /// Another setting saved meanwhile, in this process or another, never shows a reader a part of
+    /// the file.
+    #[test]
+    fn the_switch_stays_on_while_another_setting_is_saved() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (scratch, saved) = saved("saved-meanwhile");
+        saved.store.switch("anthropic", true).unwrap();
+        let file = scratch.0.join("settings.json");
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for n in 0..200 {
+                    let theme = if n % 2 == 0 { "dark" } else { "light" };
+                    let edit = settings::change(&file, |all| {
+                        all.insert("theme".into(), theme.into());
+                        Ok(true)
+                    });
+                    edit.unwrap();
+                }
+                done.store(true, Ordering::SeqCst);
+            });
+            while !done.load(Ordering::SeqCst) {
+                assert!(saved.store.read_switch("anthropic") != Some(false));
+                assert!(saved.switches("anthropic"));
+            }
+        });
     }
 
     /// A limit is remembered in a Combo's file, and one that a Combo or another run wrote there is
