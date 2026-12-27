@@ -2,7 +2,7 @@
 //! switch, the levels last read for each account and the limits a Combo remembers. All of it is
 //! read from the data directory anew each time, for another Ryuzi process writes there too.
 
-use std::path::PathBuf;
+use std::io;
 use std::time::UNIX_EPOCH;
 
 use super::credentials::{Protect, Protected};
@@ -13,20 +13,32 @@ use crate::domain::account_limit;
 
 pub(super) struct Saved<P: Protect> {
     store: Protected<P>,
-    dir: PathBuf,
     limits: Box<dyn ComboLimits>,
 }
 
 impl<P: Protect> Saved<P> {
-    pub(super) fn new(store: Protected<P>, dir: PathBuf) -> Option<Saved<P>> {
-        let limits = quota::combo_limits(dir.clone())?;
-        Some(Saved { store, dir, limits })
+    pub(super) fn new(store: Protected<P>) -> Option<Saved<P>> {
+        let limits = quota::combo_limits(store.dir()?.to_owned())?;
+        Some(Saved { store, limits })
+    }
+}
+
+impl<P: Protect> Protected<P> {
+    /// Whether the user lets a limit of `provider` move requests between its saved accounts.
+    pub fn switches(&self, provider: &str) -> bool {
+        (self.dir()).is_some_and(|dir| settings::switches_accounts_in(dir, provider))
+    }
+
+    /// Saves that choice in the user's settings.
+    pub fn switch(&self, provider: &str, on: bool) -> io::Result<()> {
+        let dir = self.dir().ok_or(io::ErrorKind::NotFound)?;
+        settings::switch_accounts_in(dir, provider, on)
     }
 }
 
 impl<P: Protect> SavedAccounts for Saved<P> {
     fn switches(&self, provider: &str) -> bool {
-        settings::switches_accounts_in(&self.dir, provider)
+        self.store.switches(provider)
     }
 
     fn accounts(&self, provider: &str) -> Vec<Credential> {
@@ -77,7 +89,7 @@ mod tests {
                 .change("anthropic", Change::Add(label, &key, false))
                 .unwrap();
         }
-        let saved = Saved::new(store, scratch.0.clone()).unwrap();
+        let saved = Saved::new(store).unwrap();
         (scratch, saved)
     }
 
@@ -114,12 +126,12 @@ mod tests {
             assert_eq!(on(), (expected, false), "{text}");
         }
         std::fs::write(&file, r#"{"theme":"dark"}"#).unwrap();
-        settings::switch_accounts_in(&scratch.0, "anthropic", true).unwrap();
-        settings::switch_accounts_in(&scratch.0, "openai", true).unwrap();
+        saved.store.switch("anthropic", true).unwrap();
+        saved.store.switch("openai", true).unwrap();
         assert_eq!(on(), (true, true));
-        settings::switch_accounts_in(&scratch.0, "anthropic", false).unwrap();
+        saved.store.switch("anthropic", false).unwrap();
         assert_eq!(on(), (false, true));
-        settings::switch_accounts_in(&scratch.0, "openai", false).unwrap();
+        saved.store.switch("openai", false).unwrap();
         let left: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(left, serde_json::json!({"theme": "dark"}));

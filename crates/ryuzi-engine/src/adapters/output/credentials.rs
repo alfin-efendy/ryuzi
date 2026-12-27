@@ -321,9 +321,12 @@ impl<P: Protect> Protected<P> {
     }
 
     pub fn catalog_cache(&self) -> Option<super::catalog::cache::Cache> {
-        Some(super::catalog::cache::Cache::new(
-            self.file.as_ref()?.parent()?,
-        ))
+        Some(super::catalog::cache::Cache::new(self.dir()?))
+    }
+
+    /// The data directory it is kept in.
+    pub(super) fn dir(&self) -> Option<&Path> {
+        self.file.as_ref()?.parent()
     }
 
     /// What a failure with the file at `path` reads as, naming the file.
@@ -1067,13 +1070,11 @@ impl<P: Protect> Protected<P> {
 
 impl<P: Protect> CredentialStore for Protected<P> {
     fn saved_accounts(&self) -> Option<Arc<dyn SavedAccounts>> {
-        let dir = self.file.as_ref()?.parent()?.to_owned();
-        let saved = super::saved_accounts::Saved::new(self.clone(), dir)?;
-        Some(Arc::new(saved))
+        Some(Arc::new(super::saved_accounts::Saved::new(self.clone())?))
     }
 
     fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
-        super::quota::combo_limits(self.file.as_ref()?.parent()?.to_owned())
+        super::quota::combo_limits(self.dir()?.to_owned())
     }
 
     fn quota(

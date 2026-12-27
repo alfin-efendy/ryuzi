@@ -218,7 +218,7 @@ pub(super) fn switches_accounts_in(dir: &Path, provider: &str) -> bool {
 }
 
 /// Turns it on for `provider`, or takes the Provider out again.
-pub fn switch_accounts_in(dir: &Path, provider: &str, on: bool) -> io::Result<()> {
+pub(super) fn switch_accounts_in(dir: &Path, provider: &str, on: bool) -> io::Result<()> {
     change(&user_settings_file_in(dir), |settings| {
         if read_through_schema(settings) {
             *settings = in_schema_order(std::mem::take(settings));
