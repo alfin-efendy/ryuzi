@@ -126,6 +126,8 @@ struct State {
     in_use: Vec<(String, Credential)>,
     /// The accounts the Session went on from. What still holds one takes up the one in use.
     left: Vec<Place>,
+    /// The Models that go on without the Session, for an account refused them alone.
+    lent: Vec<Lent>,
     /// The accounts that refused a request at their limit, or refused to take over.
     spent: Vec<Spent>,
     /// The accounts moved to, each with the Models it answered since: its refusal of another one
@@ -144,6 +146,14 @@ struct State {
     /// Each move's Provider and line.
     lines: Vec<(String, String)>,
     waiting: Vec<Waiting>,
+}
+
+/// The account that serves one Model of a Provider in the place of those that refused it alone.
+struct Lent {
+    provider: String,
+    model: String,
+    left: Vec<Place>,
+    to: Credential,
 }
 
 /// What an account's own refusals say: until when it serves nothing.
@@ -207,6 +217,17 @@ enum Why {
     Unready,
 }
 
+impl Why {
+    /// Whether it is about the Model alone, so that the account still serves the others.
+    fn of_model(&self) -> bool {
+        match self {
+            Why::Limit(reached) => reached.family().is_some(),
+            Why::Lacks => true,
+            Why::SignedOut | Why::Unready => false,
+        }
+    }
+}
+
 fn place(provider: &str, key: &Credential) -> Option<Place> {
     Some((provider.to_owned(), key.account_id.clone()?))
 }
@@ -232,6 +253,22 @@ impl State {
         self.in_use.retain(|(id, _)| id != provider);
         let used = key.map(|key| (provider.to_owned(), key.clone()));
         self.in_use.extend(used);
+    }
+
+    /// The account that serves `model` where others refused it alone.
+    fn lent(&self, provider: &str, model: &str) -> Option<&Lent> {
+        let mut lent = self.lent.iter();
+        lent.find(|lent| lent.provider == provider && lent.model == model)
+    }
+
+    /// Whether `model` goes on alone from the account `at`, which refused for `why`: it refused the
+    /// Model alone, or it was only lent to it.
+    fn lends(&self, at: &Place, model: &str, why: Option<&Why>) -> bool {
+        let used = self.in_use(&at.0).and_then(|used| place(&at.0, used));
+        let was_lent = self.lent(&at.0, model).is_some_and(|lent| {
+            lent.left.contains(at) || place(&at.0, &lent.to).as_ref() == Some(at)
+        });
+        why.is_some_and(Why::of_model) || was_lent && used.is_some_and(|used| used != *at)
     }
 
     /// What the last refusal of the account said, of `model` alone when given.
@@ -262,6 +299,56 @@ impl State {
         spent
             .find(|spent| spent.place == at)
             .map(|spent| spent.why.clone())
+    }
+
+    /// The Session goes on with `next`: whether for the first time from there.
+    fn moves_on(&mut self, from: &Place, to: &Place, next: &Credential) -> bool {
+        let provider = &to.0;
+        self.left.retain(|left| left != to);
+        let used = self
+            .in_use(provider)
+            .and_then(|used| used.account_id.as_ref());
+        let moved = used.map_or(from != to, |used| *used != to.1);
+        if moved {
+            self.moves.push((provider.to_owned(), next.clone()));
+            self.trials.retain(|(trial, _)| trial != to);
+            self.trials.push((to.clone(), Vec::new()));
+        }
+        self.uses(provider, Some(next));
+        let first = from != to && !self.left.contains(from);
+        self.left.extend(first.then(|| from.clone()));
+        first
+    }
+
+    /// `model` alone goes on with `next`, and the Session stays: whether for the first time from
+    /// there.
+    fn lend(
+        &mut self,
+        from: &Place,
+        to: &Place,
+        model: &str,
+        key: &Credential,
+        next: &Credential,
+    ) -> bool {
+        // What the Session uses then is where the Model went on from first.
+        if self.in_use(&from.0).is_none() {
+            self.uses(&from.0, Some(key));
+        }
+        if !self.trials.iter().any(|(trial, _)| trial == to) {
+            self.trials.push((to.clone(), Vec::new()));
+        }
+        let at = (self.lent.iter()).position(|lent| lent.provider == from.0 && lent.model == model);
+        let mut left = at.map_or_else(Vec::new, |at| self.lent.swap_remove(at).left);
+        left.retain(|left| left != to);
+        let first = from != to && !left.contains(from);
+        left.extend(first.then(|| from.clone()));
+        self.lent.push(Lent {
+            provider: from.0.clone(),
+            model: model.to_owned(),
+            left,
+            to: next.clone(),
+        });
+        first
     }
 
     /// Until when the account serves no request to `model`, as far as its own refusals say:
@@ -412,6 +499,28 @@ impl Accounts {
         }
     }
 
+    /// The account that serves `model` in the place of that of `key`, which refused it alone, while
+    /// it is still saved.
+    fn lent(
+        &self,
+        saved: &dyn SavedAccounts,
+        provider: &str,
+        key: &Credential,
+        model: &str,
+    ) -> Option<Credential> {
+        let from = place(provider, key)?;
+        let to = {
+            let state = self.state();
+            let lent = state.lent(provider, model)?;
+            lent.left.contains(&from).then(|| lent.to.clone())?
+        };
+        let look = self.look(saved, provider, model, true);
+        let mut there = look.accounts.iter().map(|one| &one.key);
+        there
+            .any(|one| one.account_id == to.account_id && one.revision == to.revision)
+            .then_some(to)
+    }
+
     /// Sends the request `ask` that holds `key` with `attempt`, and again on the next account after
     /// a refusal at the account's own limit before any content, or once one is usable.
     pub(super) fn send(
@@ -444,6 +553,9 @@ impl Accounts {
             return attempt(key, false, &content);
         };
         let mut key = self.current(id, key);
+        if let Some(lent) = self.lent(saved, id, &key, model) {
+            key = lent;
+        }
         // What ends the request when no account is left: the last limit, or that an account was not
         // reached, and not that one which was to take over does not serve it.
         let mut limit = self.joins(id, model);
@@ -532,7 +644,7 @@ impl Accounts {
         extra: bool,
     ) -> Credential {
         let next = next.track_rotation(&self.0.mask);
-        let line = self.goes_on(&mut state, ask.provider.id(), key, &next, why, extra);
+        let line = self.goes_on(&mut state, ask, key, &next, why, extra);
         drop(state);
         if let (Some(line), Some(tell)) = (line, self.0.tell.get()) {
             tell(&line);
@@ -641,12 +753,7 @@ impl Accounts {
         let Some(at) = place(provider, key) else {
             return;
         };
-        let one = match why {
-            Why::Limit(reached) => reached.family().is_some(),
-            Why::Lacks => true,
-            Why::SignedOut | Why::Unready => false,
-        };
-        let one = one.then_some(model);
+        let one = why.of_model().then_some(model);
         let now = saved.now();
         let mut state = self.state();
         state.chosen.retain(|chosen| *chosen != at);
@@ -772,9 +879,9 @@ impl Accounts {
         }
     }
 
-    /// Which account of `look` serves `model` next: the one the Session uses when that is another than
-    /// the refused account of `key`, then the list from the one after that on, itself last. One on
-    /// extra usage does only when none is free.
+    /// Which account of `look` serves `model` next: the one lent to it, or the one the Session uses,
+    /// when that is another than the refused account of `key`, then the list from the one after that
+    /// on, itself last. One on extra usage does only when none is free.
     fn next(state: &State, look: &Look, key: &Credential, model: &str, now: u64) -> Next {
         let (provider, accounts) = (look.provider.as_str(), &look.accounts);
         let of_model = look.models.iter().position(|one| one == model);
@@ -782,14 +889,16 @@ impl Accounts {
             .iter()
             .position(|one| one.key.account_id == key.account_id);
         let (before, from) = accounts.split_at(refused.map_or(0, |at| at + 1));
-        let used = state.in_use(provider).and_then(|used| {
+        let lent = state.lent(provider, model).map(|lent| &lent.to);
+        let used = lent.into_iter().chain(state.in_use(provider));
+        let used = used.filter_map(|used| {
             let mut others = accounts
                 .iter()
                 .filter(|_| used.account_id != key.account_id);
             others.find(|one| one.key.account_id == used.account_id)
         });
         let (mut first, mut on_extra) = (None, None);
-        for candidate in used.into_iter().chain(from).chain(before) {
+        for candidate in used.chain(from).chain(before) {
             let (one, limits) = (&candidate.key, &candidate.limits);
             let Some(at) = place(provider, one) else {
                 continue;
@@ -825,34 +934,27 @@ impl Accounts {
         }
     }
 
-    /// The Session goes on with `next` in the place of the account of `key`: the line of the move,
-    /// the first time it goes on from there.
+    /// The Session goes on with `next` in the place of the account of `key`, or the Model of `ask`
+    /// alone does ([`State::lends`]): the line of the move, the first time it goes on from there.
     fn goes_on(
         &self,
         state: &mut State,
-        provider: &str,
+        ask: &Ask<'_>,
         key: &Credential,
         next: &Credential,
         why: Option<Why>,
         extra: bool,
     ) -> Option<String> {
+        let provider = ask.provider.id();
         let (from, to) = (place(provider, key)?, place(provider, next)?);
-        state.left.retain(|left| *left != to);
-        let used = state
-            .in_use(provider)
-            .and_then(|used| used.account_id.as_ref());
-        let moved = used.map_or(from != to, |used| *used != to.1);
-        if moved {
-            state.moves.push((provider.to_owned(), next.clone()));
-            state.trials.retain(|(trial, _)| *trial != to);
-            state.trials.push((to.clone(), Vec::new()));
-        }
-        state.uses(provider, Some(next));
         self.0.mask.include(provider, next);
-        if from == to || state.left.contains(&from) {
+        let first = match state.lends(&from, ask.model, why.as_ref()) {
+            true => state.lend(&from, &to, ask.model, key, next),
+            false => state.moves_on(&from, &to, next),
+        };
+        if !first {
             return None;
         }
-        state.left.push(from);
         let (from, to) = (name_of(key), account_limit::goes_on(name_of(next), extra));
         let to = to.as_str();
         let line = match why {
@@ -893,6 +995,9 @@ impl Accounts {
         state.uses(provider, key);
         if let Some(at) = key.and_then(|key| place(provider, key)) {
             state.left.retain(|left| *left != at);
+            for lent in &mut state.lent {
+                lent.left.retain(|left| *left != at);
+            }
             state.spent.retain(|spent| spent.place != at);
             state.trials.retain(|(trial, _)| *trial != at);
             state.chosen.push(at);
@@ -903,6 +1008,7 @@ impl Accounts {
     pub(super) fn lost(&self, provider: &str) {
         let mut state = self.state();
         state.uses(provider, None);
+        state.lent.retain(|lent| lent.provider != provider);
         state.moves.retain(|(id, _)| id != provider);
     }
 

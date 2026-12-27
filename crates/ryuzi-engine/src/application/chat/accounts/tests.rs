@@ -1148,6 +1148,179 @@ fn an_account_without_the_model_is_passed_over_for_that_model_alone() {
     }
 }
 
+/// A Provider that refuses by account and Model, and counts how often.
+struct PerModel {
+    home: Arc<Recording>,
+    refuses: Mutex<Vec<(&'static str, &'static str, TurnError)>>,
+    refused: std::sync::atomic::AtomicUsize,
+}
+
+impl Provider for PerModel {
+    fn id(&self) -> &str {
+        self.home.id()
+    }
+    fn name(&self) -> &str {
+        self.home.name()
+    }
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        self.home.connect(key)
+    }
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let label = key.account_label.as_deref();
+        let refuses = self.refuses.lock().unwrap().clone();
+        let mut refuses = refuses.into_iter();
+        if let Some((_, _, error)) =
+            refuses.find(|(at, model, _)| label == Some(*at) && request.model == *model)
+        {
+            self.refused.fetch_add(1, SeqCst);
+            return Err(error);
+        }
+        self.home.stream(request, key, delta, event, interrupt)
+    }
+}
+
+/// A Session on `accounts` whose conversation runs on `main` and an agent on `small`.
+struct TwoModels {
+    chat: Chat,
+    provider: Arc<PerModel>,
+    wallet: Arc<Wallet>,
+}
+
+impl TwoModels {
+    fn on(accounts: &[&str], refuses: Vec<(&'static str, &'static str, TurnError)>) -> Self {
+        let home = Recording::new("home", "Home", &["main", "small"], Some("main")).shared();
+        let provider = Arc::new(PerModel {
+            home,
+            refuses: Mutex::new(refuses),
+            refused: Default::default(),
+        });
+        let wallet = Wallet::new("home", accounts);
+        let store = Memory::default()
+            .with("home", Wallet::account(accounts[0]))
+            .beside(Some(wallet.clone()));
+        let mut chat = Chat::new(vec![provider.clone()], Box::new(store));
+        chat.login("home").unwrap();
+        chat.accounts().wait_at_limits();
+        Self {
+            chat,
+            provider,
+            wallet,
+        }
+    }
+
+    /// One request of the conversation and one of the agent, and the lines they gave.
+    fn round(&mut self) -> Vec<String> {
+        let outgoing = self.chat.submit("Go").unwrap();
+        let stop = Interrupt::default();
+        let reply = outgoing.run(&mut |_| {}, &stop).unwrap();
+        let small = AgentTurn::chosen("small".into(), Some("small".into()), None);
+        let agent = outgoing.isolated(task(), Some(&small), &mut |_| {}, &stop);
+        assert!(agent.is_ok(), "{agent:?}");
+        self.chat.finish(&reply.text);
+        let lines = self.chat.follow_moves().into_iter();
+        lines.map(|(_, line)| line).collect()
+    }
+
+    /// The accounts that answered `model` since the last look.
+    fn answered(&self, model: &str) -> Vec<String> {
+        let home = &self.provider.home;
+        let sent = home.requests().into_iter().zip(home.keys());
+        sent.filter(|(request, _)| request.model == model)
+            .map(|(_, key)| key.trim_start_matches("secret-").to_owned())
+            .collect()
+    }
+}
+
+/// A refusal that is one Model's alone lends that Model another account: the Session stays where it
+/// is, each Model goes on on its own account without asking the one that refuses it, and one line
+/// tells of it.
+#[test]
+fn a_refusal_of_one_model_lends_it_an_account_and_moves_no_session() {
+    let of = |window| limited(Some(window), Some(Wallet::START + 70 * HOUR), "limited");
+    let sonnet = || ("work", "small", of("weekly Sonnet"));
+    for (refuses, extra) in [
+        (vec![sonnet()], true),
+        (vec![sonnet(), ("spare", "main", of("weekly Opus"))], false),
+        (vec![sonnet(), ("spare", "main", answered(403))], false),
+        (vec![("work", "small", of("weekly Sonnet"))], false),
+    ] {
+        let mut it = TwoModels::on(&["work", "spare"], refuses);
+        if extra {
+            let reached = Reached {
+                window: Some("five-hour"),
+                reset: Some(Wallet::START + 5 * HOUR),
+                at: Some("at 16:20".into()),
+            };
+            let one = ("spare".to_owned(), reached, true);
+            it.wallet.extra.lock().unwrap().push(one);
+        }
+        let lines: Vec<String> = (0..10).flat_map(|_| it.round()).collect();
+        let on = if extra { ", on extra usage" } else { "" };
+        let line = "work reached its weekly Sonnet limit, which resets 30 Dec 09:20.";
+        assert_eq!(lines, [format!("{line} Going on with spare{on}.")]);
+        assert_eq!(it.provider.refused.load(SeqCst), 1);
+        assert_eq!(it.answered("main"), ["work"; 10]);
+        assert_eq!(it.answered("small"), ["spare"; 10]);
+        assert_eq!(it.chat.selected_label("home"), None);
+    }
+}
+
+/// The account lent to a Model is left at its own limit for the next one, by every request that was
+/// refused there, and the Session still stays. Once the Session leaves its account, the Model goes
+/// with it; an account that is gone is lent no more.
+#[test]
+fn a_lent_account_is_left_at_its_limit_without_the_session() {
+    let sonnet = limited(
+        Some("weekly Sonnet"),
+        Some(Wallet::START + 70 * HOUR),
+        "limited",
+    );
+    let mut it = TwoModels::on(
+        &["work", "spare", "third", "fourth"],
+        vec![("work", "small", sonnet)],
+    );
+    assert_eq!(it.round().len(), 1);
+    let refuse = |it: &TwoModels, label, models: &[&'static str], hours| {
+        let refuses = models.iter().map(|model| (label, *model, weekly(hours)));
+        it.provider.refuses.lock().unwrap().extend(refuses);
+    };
+    refuse(&it, "spare", &["main", "small"], 60);
+    let outgoing = it.chat.submit("Go").unwrap();
+    thread::scope(|scope| {
+        for n in 0..4 {
+            let outgoing = &outgoing;
+            scope.spawn(move || {
+                let agent = AgentTurn::chosen(format!("a{n}"), Some("small".into()), None);
+                let stop = Interrupt::default();
+                let reply = outgoing.isolated(task(), Some(&agent), &mut |_| {}, &stop);
+                assert!(reply.is_ok(), "{reply:?}");
+            });
+        }
+    });
+    it.chat.fail();
+    let line = "spare reached its weekly limit, which resets 29 Dec 23:20. Going on with third.";
+    assert_eq!(it.round(), [line]);
+    assert_eq!(it.answered("main"), ["work", "work"]);
+    assert_eq!(it.answered("small")[1..], ["third"; 5]);
+    // The one lent is signed out: the Model is lent the next one, which the line told already.
+    it.wallet.accounts.lock().unwrap().remove(2);
+    assert!(it.round().is_empty());
+    assert_eq!(it.answered("small")[6..], ["fourth"]);
+    // The Session's own account is used up: all goes on together.
+    refuse(&it, "work", &["main"], 50);
+    assert_eq!(it.round().len(), 1);
+    assert_eq!(it.chat.selected_label("home"), Some("fourth"));
+    assert_eq!(it.answered("main")[3..], ["fourth"]);
+    assert_eq!(it.answered("small")[7..], ["fourth"]);
+}
+
 /// Without a person nothing waits: the run ends with the error.
 #[test]
 fn without_a_person_the_request_ends_when_all_accounts_are_used_up() {
