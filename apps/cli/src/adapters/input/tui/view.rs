@@ -31,6 +31,7 @@ use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::application::tools::team::Part;
+use crate::domain::cross_session;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
@@ -1563,23 +1564,13 @@ pub(super) enum LiveCall {
 /// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
 const PEER_PREVIEW: usize = 120;
 
-/// The Session called `name` in a received message's row: each run of characters that are no
-/// letter, digit, dot, underscore or hyphen as one hyphen, at most 20 characters
+/// The Session called `name` in a received message's row: its handle, at most 20 characters
 /// (chunk-sgwgm3b0.js `jPe`).
 fn peer_handle(name: &str) -> String {
-    let mut handle = String::new();
-    for c in name.chars() {
-        if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
-            handle.push(c);
-        } else if !handle.ends_with('-') {
-            handle.push('-');
-        }
-    }
-    let handle = handle.trim_matches(['.', '_', '-']);
+    let handle = cross_session::handle(name).unwrap_or_else(|| "peer".into());
     match handle.char_indices().nth(20) {
-        _ if handle.is_empty() => "peer".into(),
         Some((end, _)) => format!("{}…", &handle[..end]),
-        None => handle.into(),
+        None => handle,
     }
 }
 

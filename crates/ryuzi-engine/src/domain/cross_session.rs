@@ -193,6 +193,25 @@ pub fn called(name: &str) -> String {
     }
 }
 
+/// `name` as a row shows it after an at sign: each run of characters that are no letter, digit,
+/// dot, underscore or hyphen as one hyphen. None for a name without a letter or a digit
+/// (chunk-sgwgm3b0.js `jPe`).
+pub fn handle(name: &str) -> Option<String> {
+    let mut handle = String::new();
+    let mut replaced = false;
+    for c in called(name).chars() {
+        let kept = c.is_alphanumeric() || matches!(c, '.' | '_' | '-');
+        match kept {
+            true => handle.push(c),
+            false if !replaced => handle.push('-'),
+            false => {}
+        }
+        replaced = !kept;
+    }
+    let handle = handle.trim_matches(['.', '_', '-']);
+    (handle.contains(char::is_alphanumeric)).then(|| handle.to_owned())
+}
+
 /// `text` on one line, without the characters that draw nothing.
 fn visible(text: &str) -> String {
     let spaced: String = (text.chars())

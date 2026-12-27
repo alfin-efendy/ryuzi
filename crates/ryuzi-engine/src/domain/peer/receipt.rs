@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 
 use serde_json::{json, Value};
 
+use super::super::cross_session;
 use super::guard::DropReason;
 use super::{
     address, canonical, for_session, is_address, is_message_id, pipe_name, reply_target, Delivery,
@@ -403,20 +404,31 @@ pub fn said(told: &[Told]) -> Vec<(String, String)> {
     said
 }
 
-/// Whom `told` were sent to, as the row names them: by name, else by address (chunk-5xd2qzrg.js
-/// `g`), at most three.
+/// Whom `told` were sent to, as the row names them, each once and at most three: by name, with
+/// the address where two have one name, or by the address alone (chunk-5xd2qzrg.js `g`).
 fn recipients(told: &[&Told]) -> String {
-    let mut names: Vec<String> = Vec::new();
+    let mut known: Vec<(String, Option<String>)> = Vec::new();
     for told in told {
-        let label = &told.message.label;
-        let name = match is_address(label) || pipe_name(label).is_some() {
-            true => label.clone(),
-            false => format!("@{label}"),
-        };
-        if !names.contains(&name) {
-            names.push(name);
+        let Message { label, path, .. } = &told.message;
+        let named = !(is_address(label) || pipe_name(label).is_some());
+        let handle = named.then(|| cross_session::handle(label)).flatten();
+        let address = address(path);
+        match known.iter_mut().find(|(at, _)| *at == address) {
+            Some((_, earlier)) => *earlier = earlier.take().or(handle),
+            None => known.push((address, handle)),
         }
     }
+    let same = |name: &str| {
+        let handles = known.iter().filter_map(|(_, handle)| handle.as_deref());
+        handles.filter(|handle| *handle == name).count()
+    };
+    let names: Vec<String> = (known.iter())
+        .map(|(address, handle)| match handle {
+            Some(handle) if same(handle) > 1 => format!("@{handle} at {address}"),
+            Some(handle) => format!("@{handle}"),
+            None => address.clone(),
+        })
+        .collect();
     let noun = if names.len() == 1 {
         "recipient"
     } else {
@@ -916,12 +928,14 @@ mod tests {
                  to resend right away.",
             ]
         );
-        let address = address(&pipe(90));
+        let address = address(&pipe(91));
+        let mut unnamed = told(Status::Denied, 3, &address);
+        unnamed.message.path = pipe(91);
         assert_eq!(
             rows(&[
                 told(Status::Denied, 1, "beta"),
                 told(Status::Denied, 2, "beta"),
-                told(Status::Denied, 3, &address),
+                unnamed,
             ]),
             [format!(
                 "Cross-session messages (3) denied (recipients: @beta, {address}). The \
@@ -954,6 +968,39 @@ mod tests {
                  @beta) and not delivered. Ryuzi was told not to resend right away."
             ]
         );
+    }
+
+    /// chunk-5xd2qzrg.js `g` and chunk-cappy2yf.js `Ze`: each recipient once, two of one name
+    /// with their addresses, a name as the handle other rows show, and one without letters or
+    /// digits by its address.
+    #[test]
+    fn the_recipients_of_a_row_are_told_apart() {
+        let to = |inbox: usize, label: &str| Told {
+            status: Status::Denied,
+            message: Message {
+                path: pipe(inbox),
+                ..message(1, label)
+            },
+        };
+        let at = |inbox: usize| address(&pipe(inbox));
+        for (told, named) in [
+            (
+                vec![to(1, "beta"), to(2, "beta"), to(1, "beta")],
+                format!("recipients: @beta at {}, @beta at {}", at(1), at(2)),
+            ),
+            (
+                vec![to(1, &at(1)), to(1, "beta")],
+                "recipient: @beta".into(),
+            ),
+            (
+                vec![to(1, "Fix the (old) login.")],
+                "recipient: @Fix-the-old-login".into(),
+            ),
+            (vec![to(1, "—")], format!("recipient: {}", at(1))),
+        ] {
+            let (row, _) = said(&told).remove(0);
+            assert!(row.contains(&format!(" ({named}). ")), "{named}: {row}");
+        }
     }
 
     /// The facts the Model needs of each: which message, that it was not delivered, and what not
