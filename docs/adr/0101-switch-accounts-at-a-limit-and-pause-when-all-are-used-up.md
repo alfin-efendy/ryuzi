@@ -107,7 +107,10 @@ This amends ADR 0009, whose retries stay with one destination: under the switch 
 - The reference's `autoContinueAtUsageLimit` (f04/R54) stays unmeasured. When it is built it takes the same wait.
 - A weekly limit of every account can mean a pause of days. The row says until when, and the person decides.
 - An account's remembered limit is trusted until its reset, as in a Combo (ADR 0062), or until the account gives a good reply. A reset credit that lifts it earlier is taken up by choosing the account in `/connect`.
-- Open, from ADR 0062: a Claude account that takes over within a tool round gets the round without a reasoning block, which a Model with reasoning on may refuse. There it is the rare case and here the usual one, for a limit is mostly met by a tool's follow-up. Not checked, not tried live.
+- A Claude account that takes over within a tool round gets the round without the other account's reasoning blocks (ADR 0062). There that is the rare case and here the usual one, for a limit is mostly met by a tool's follow-up. By Anthropic's documentation (platform.claude.com, read 2026-12-27) it is the safe way: with adaptive thinking the last assistant turn may start with any block (`build-with-claude/extended-thinking/migration`, "Handle responses with no thinking"), and a turn whose thinking blocks were all dropped loses that reasoning, for which the page on thinking with tool use names no error, while dropping some blocks of a run is a 400. The blocks of one reply have one origin, so they go or stay together.
+- That documentation says on preserved thinking that continuing a conversation from another organization can get a 403 "in Claude Code and the Claude Agent SDK", and not what triggers it. A 403 of an account that a limit just moved the request to passes it over for that Model, so the request goes on elsewhere or waits. Once that account has answered the Model in this run, or where the person chose it, a 403 ends the request.
+- Results of the hosted web search are refused when another organization replays them. Ryuzi keeps only their titles, links and text, in the tool's result, so none is replayed.
+- Open: none of these three was tried live.
 - Open: whether Claude or ChatGPT ever sends the proof of a limit on a mere burst. ADR 0062 says that Claude does not; no live 429 was looked at.
 
 ## Evidence
