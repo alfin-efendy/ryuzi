@@ -492,6 +492,22 @@ impl<P: Protect> Protected<P> {
             .collect()
     }
 
+    /// The credentials of the accounts of `provider` in the list's order, all from one look at the
+    /// file: without one that cannot be read itself. An error is about the file.
+    pub(super) fn credentials(&self, provider: &str) -> Result<Vec<Credential>, StoreError> {
+        let Some(data) = self.read(provider)? else {
+            return Ok(Vec::new());
+        };
+        let entries = match data.get("accounts") {
+            Some(entries) => entries.as_array().ok_or_else(invalid)?.as_slice(),
+            None => std::slice::from_ref(&data),
+        };
+        let entries = entries.iter();
+        Ok(entries
+            .filter_map(|entry| self.decode(provider, entry).ok())
+            .collect())
+    }
+
     fn decode(&self, provider: &str, entry: &Value) -> Result<Credential, StoreError> {
         let fail = |why: &str| {
             Self::failed(
