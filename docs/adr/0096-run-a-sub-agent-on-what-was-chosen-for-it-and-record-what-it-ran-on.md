@@ -4,7 +4,7 @@
 - Date: 2026-12-26
 - Decided by: under owner delegation (dogfood finding: the shell's agents ran on the Session's Model and effort whatever their calls named, and nothing told which)
 - Kind: parity and deliberate difference, given per part below (agent's call)
-- Deviates from reference: yes: a sub-agent's metadata names the effort its requests carry also when nothing asked for one, the `/tasks` rows name the effort beside the Model, and a resumed sub-agent keeps the effort level it started on
+- Deviates from reference: yes: a sub-agent's metadata names the effort its requests carry also when nothing asked for one, the `/tasks` rows name the effort beside the Model, a resumed sub-agent keeps the effort level it started on, and a failed sub-agent's notification names the worktree kept for it
 - Spec: f12-background-and-delegated-work/R12; f12-background-and-delegated-work/R13; f12-background-and-delegated-work/R61
 - Amends: 0066
 - Amended by: none
@@ -31,14 +31,14 @@ The shell read the agent files once, at its launch. Print mode kept nothing of a
 
 **The effort on the wire.** A chosen level goes out on every Provider that sends levels, where the Model has it; otherwise the level in force does. Each adapter tells which level a request carries (`Provider::effort_sent`, ADR 0097) by the rule it sends by, and one function, `Outgoing::agent_route`, decides a sub-agent's Model and level both for its requests and for whoever tells of it, so what is told and what is sent cannot differ.
 
-**A sub-agent keeps what it started on.** The Model and the level it starts on, or that it has none, stay its own for its whole run and for the runs a message resumes, whatever the Session changes to. They are settled when it is first told of, at its launch, so its row and its metadata say what its first request carries, although the Session can change while its worktree is made. On another Provider, whose Models are others, it takes the Model of the Turn that resumes it. A workflow's agent keeps both from its start on, when its metadata is written (ADR 0097).
+**A sub-agent keeps what it started on.** The Model and the level it starts on, or that it has none, stay its own for its whole run and for the runs a message resumes, whatever the Session changes to. They are settled when it is first told of, at its launch, so its row and its metadata say what its first request carries, although the Session can change while its worktree is made. A level that no request can ask for by name, as the last resort of a Claude subscription (ADR 0034) where the settings list levels without it, is carried all the same. On another Provider, whose Models are others, it takes the Model and the level of the Turn that resumes it, and its metadata says so from the end of that run on; back on the first Provider it goes on as it was there. A workflow's agent keeps both from its start on, when its metadata is written (ADR 0097).
 
 **The metadata.** `agent-<id>.meta.json` holds:
 
 | Member | Value |
 |---|---|
-| `model` | The Model as the call named it, else the Model ID the requests name (`subagent-scope-print.json`; the same as for a workflow's agent) |
-| `modelNotNamed` | `true` when the call named no Model |
+| `model` | The Model as the call named it, while the requests go to that Model or to one of that family, else the Model ID they name (`subagent-scope-print.json`; the same as for a workflow's agent) |
+| `modelNotNamed` | `true` when `model` is not the call's word: it named no Model, or a family that the Provider has no Model of (ADR 0099) |
 | `effort` | The level the requests carry; left out when they carry none |
 | `launchedWithDefaults` | `true` for a background sub-agent for which nothing chose a Model, an effort or an isolation |
 | `worktreePath` | The folder of its own worktree while it has one |
@@ -50,7 +50,11 @@ The reference writes `effort` only when the call named one (`subagent-scope-prin
 
 **Print mode keeps its sub-agents.** With a persistent Session, print mode writes each Agent tool's sub-agent, foreground or background, to `subagents/agent-<id>.jsonl` and `.meta.json` beside the Session's transcript, as the shell does and as recorded (`subagent-error-print.json`, entriesAfterExit).
 
-**Agent files while the shell runs.** Each prompt reads the user's and the project's agent files again, through the function the launch reads them with and for the Workspace that was trusted at the launch, so nothing is read that a restart would not read. The Agent tool's list of types, its calls, a workflow's agent types and the `@` list take the change up. Sub-agents that run keep their types. A plugin's agents and `--agents` definitions stay as launched.
+**Agent files while the shell runs.** Each prompt reads the user's and the project's agent files again, through the function the launch reads them with. The project's folders are those of the Workspace as it was trusted at the launch, found once: a repository that appears above it later adds none, where a restart would ask whether to trust it. What appears in those folders is read. The Agent tool's list of types, its calls, a workflow's agent types and the `@` list take the change up. Sub-agents that run keep their types. A plugin's agents and `--agents` definitions stay as launched.
+
+**A stopped sub-agent's worktree.** Making one may fetch origin's default branch, for up to ten minutes the first time. Stopping the sub-agent, or its workflow's run, ends the fetch, and nothing is made then, so that leaving the shell does not wait for an origin that never answers.
+
+**A failed sub-agent's worktree.** Its notification names the worktree and the branch kept for it, as a completed one's does (`subagent-worktree-print.json`, bg-write). The recordings have no failed one.
 
 ## Options not chosen
 
@@ -69,4 +73,8 @@ A row recorded for `/tasks` differs from Ryuzi's by the effort where a request c
 - Recordings: `tests/fixtures/background/subagent-model-print.json`, `tests/fixtures/background/subagent-scope-print.json`, `tests/fixtures/background/subagent-error-print.json`, `tests/fixtures/background/subagent-worktree-print.json`, `tests/fixtures/background/subagent-tasks-120x40.json`.
 - Requests and metadata: `apps/cli/tests/terminal_agent_choices.rs`, `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`, `print_mode_keeps_what_a_sub_agent_ran_on` in `apps/cli/tests/tool_loop/agent_model.rs`, and, for each adapter, `a_sub_agents_request_carries_the_level_it_asks_for` (ADR 0097).
 - What a sub-agent keeps: `a_sub_agent_keeps_the_model_and_effort_it_started_on` and `a_sub_agents_requests_carry_the_level_told_as_it_starts` in `crates/ryuzi-engine/src/application/chat/tests.rs`, and `an_agent_runs_at_the_effort_told_when_it_started` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`.
+- Another Provider, and a family it lacks: `a_resumed_agents_metadata_names_what_it_went_on_with` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`, and `the_metadata_names_the_model_that_ran_for_a_family_the_provider_lacks` in `apps/cli/tests/tool_loop/agent_model.rs`.
+- The last resort: `a_sub_agent_keeps_the_last_resort_it_was_told` in `crates/ryuzi-engine/src/adapters/output/anthropic/client.rs`.
+- The trusted folders: `a_repository_that_appears_above_the_trusted_folder_adds_no_agent` in `apps/cli/tests/terminal_agent_choices.rs`.
+- A stop while a worktree is made: `the_shell_is_left_while_a_worktree_waits_for_an_origin_that_never_answers` in `apps/cli/tests/terminal_agent_choices.rs`, `a_stopped_agents_first_fetch_is_ended_and_no_worktree_is_made` in `crates/ryuzi-engine/src/adapters/output/git/worktree.rs`, and `stopping_the_run_ends_the_making_of_a_worktree` in `crates/ryuzi-engine/src/application/tools/workflow/agents/tests/isolation.rs`.
 - Not recorded: isolation in the reference's shell, and an agent file's `model`, `effort` and `isolation` there.
