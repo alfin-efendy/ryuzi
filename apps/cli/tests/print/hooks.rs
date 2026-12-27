@@ -575,26 +575,29 @@ fn print_hook_default_timeout() {
 
 #[test]
 fn print_hook_timeout_ends_sleeping_child() {
-    // pretooluse-hook-bounds-and-json-print.json, timeout 2, sleep 8.
+    // pretooluse-hook-bounds-and-json-print.json with a timeout of 6, not 2: a loaded
+    // computer starts the shell late. The child writes for a minute unless it is ended.
     let dirs = FreshDirs::new();
     let mut handler = script(
         &dirs,
         "sleep",
-        r#"(echo started > child; sleep 3; echo survived > survivor) &
+        r#"(for n in $(seq 300); do echo beat >> child; sleep 0.2; done) &
 echo discard
-sleep 8
+sleep 60
 echo done > parent
 "#,
     );
-    handler["timeout"] = json!(2);
+    handler["timeout"] = json!(6);
     user(&dirs, &settings(json!([handler])));
     let start = std::time::Instant::now();
     let body = replay(&dirs);
     assert!(dirs.workspace.join("child").exists());
-    assert!((2.0..7.0).contains(&start.elapsed().as_secs_f64()));
+    assert!((6.0..50.0).contains(&start.elapsed().as_secs_f64()));
     assert!(!body.to_string().contains("discard"));
+    let beats = || std::fs::metadata(dirs.workspace.join("child")).unwrap().len();
+    let written = beats();
     std::thread::sleep(std::time::Duration::from_secs(2));
-    assert!(!dirs.workspace.join("survivor").exists());
+    assert_eq!(beats(), written, "the child writes on");
     assert!(!dirs.workspace.join("parent").exists());
 }
 

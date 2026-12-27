@@ -1450,7 +1450,7 @@ fn crash_and_restart(bench: &mut Bench, short: &str) {
 
 /// Attaches to `short`, sends `prompt` and returns the screen it opened with and the request the
 /// Turn made.
-fn asked(bench: &Bench, short: &str, prompt: &str) -> (Json, Value) {
+fn asked(bench: &mut Bench, short: &str, prompt: &str) -> (Json, Value) {
     let mut steps = vec![wait_for("attached", "plan mode on")];
     steps.extend(slash("again", prompt));
     steps.push(keys("detach", &["Ctrl+Z"]));
@@ -1503,14 +1503,14 @@ fn a_restarted_handed_over_session_takes_the_shells_options_again() {
         assert!(!tools.contains(&"Bash"), "{tools:?}");
     };
     crash_and_restart(&mut bench, &short);
-    let (screen, request) = asked(&bench, &short, "After the crash.");
+    let (screen, request) = asked(&mut bench, &short, "After the crash.");
     taken(&screen, &request);
 
     assert!(bench.piped(&["stop", &short]).status.success());
     let answer = bench.control(json!({"op": "wake", "short": short, "cols": 120, "rows": 40}));
     assert_eq!(answer["ok"], true, "{answer}");
     crash_and_restart(&mut bench, &short);
-    let (screen, request) = asked(&bench, &short, "After the wake.");
+    let (screen, request) = asked(&mut bench, &short, "After the wake.");
     taken(&screen, &request);
     bench.owned.end();
 }
