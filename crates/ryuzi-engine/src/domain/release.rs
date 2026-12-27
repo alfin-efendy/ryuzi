@@ -9,12 +9,13 @@ use super::model::ModelRef;
 use super::permission::Mode;
 
 /// A Model of another Provider that a sub-agent is to run on: the Provider's name, and what the
-/// call is told where nobody can be asked.
+/// call is told where nobody can be asked and where there is no access to the Provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Destination {
     pub model: ModelRef,
     pub name: String,
     pub unanswered: String,
+    pub unconnected: String,
 }
 
 /// The Model a selection names for a sub-agent: the ID its requests name and, unless the

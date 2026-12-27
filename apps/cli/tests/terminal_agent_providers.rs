@@ -666,6 +666,42 @@ fn a_logout_ends_the_yes() {
     assert!(left.first_got().contains("Run /login openai"));
 }
 
+/// A workflow that goes on after the logout asks nothing, as no yes could let its agents go: each
+/// is refused at once, and its run is told how to log in again.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_workflow_asks_nothing_after_the_logout() {
+    let script = "export const meta = { name: 'three', description: 'Three reviewers' };\n\
+                  const told = [];\n\
+                  for (let n = 1; n <= 3; n++) {\n\
+                  try { await agent('REVIEW_' + n, { model: 'openai::gpt-mock' }); }\n\
+                  catch (why) { told.push(String(why)); }\n\
+                  if (n == 1) await new Promise((done) => setTimeout(done, 6000));\n\
+                  }\n\
+                  return { told };\n";
+    let mut run = Run::new();
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("WORKFLOW_LAUNCHED");
+    run.says("WORKFLOW_NOTED");
+    let left = run.launch(&["FINDINGS"], &[], |_| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("yes", &["Up", "Enter"]),
+            sleep("running", 1_000),
+            text("type-logout", "/logout openai"),
+            sleep("typed-logout", 300),
+            keys("logout", &["Enter"]),
+            wait_for("logged-out", "logged out from your OpenAI account"),
+            wait_for_within("noted", "WORKFLOW_NOTED", 20_000),
+        ])
+    });
+    assert_eq!(left.sent_elsewhere().len(), 1);
+    let got = left.first_got();
+    assert_eq!(got.matches("Run /login openai").count(), 2, "{got}");
+    assert!(!got.contains("The user chose not to send"), "{got}");
+}
+
 /// What a run left whose reviewer waited to be sent again after a 429 while `end` was typed, which
 /// answers with `over`: OpenAI got the one request before it and none in the time after, in which
 /// the wait would have been over.

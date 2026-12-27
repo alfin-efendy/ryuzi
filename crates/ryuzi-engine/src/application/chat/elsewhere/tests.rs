@@ -564,6 +564,65 @@ fn a_request_there_is_not_sent_again_after_the_yes_ended() {
     }
 }
 
+/// Without access to a Provider nothing is asked about it, however often a workflow that goes on
+/// after its logout comes back: each agent is refused at once with how to log in again, and so is
+/// one that waited for the answer at the logout. After a login it is asked about again.
+#[test]
+fn nothing_is_asked_about_a_provider_without_access() {
+    let mut two = two(true);
+    let to = two.to("away::far");
+    let run = Some("toolu_run");
+    let waits = two.wait_in(&to, "waits", run);
+    two.asked();
+    two.chat.logout("away").unwrap();
+    let mut told = vec![refusal(waits.recv().unwrap())];
+    for _ in 0..3 {
+        let answered = two.wait_in(&to, "later", run);
+        let answered = answered.recv_timeout(Duration::from_secs(5));
+        told.push(refusal(answered.unwrap()));
+        assert_eq!(two.chat.elsewhere().question(), None);
+    }
+    for why in told {
+        assert!(why.starts_with("UNRESOLVED NotConnected"), "{why}");
+        assert!(why.contains("far") && why.contains("away"), "{why}");
+    }
+    // The conversation's own Provider is no other once its key is gone.
+    let home = (two.chat.elsewhere().models_on(&to.model).unwrap())("home::main");
+    two.chat.logout("home").unwrap();
+    let answered = two.wait_in(&home.unwrap().to.unwrap(), "back", run);
+    let why = refusal(answered.recv().unwrap());
+    assert!(why.starts_with("UNRESOLVED NotConnected"), "{why}");
+
+    two.chat
+        .store
+        .save("home", &Credential::api_key(HOME_KEY))
+        .unwrap();
+    two.chat
+        .store
+        .save("away", &Credential::api_key(AWAY_KEY))
+        .unwrap();
+    two.chat.login("home").unwrap();
+    two.chat.login("away").unwrap();
+    two.models = two.chat.agent_models(&two.outgoing, wording, true);
+    two.allow();
+}
+
+/// A yes that opens no way there, for the key is gone meanwhile, is not told as the user's no but
+/// with how to log in, and asks no more.
+#[test]
+fn a_yes_without_access_is_not_told_as_a_no() {
+    let mut two = two(true);
+    let to = two.to("away::far");
+    let waiting = two.wait(&to, "first");
+    let asked = two.asked();
+    two.chat.store.remove("away").unwrap();
+    two.chat.answer_elsewhere(&asked, true);
+    let why = refusal(waiting.recv().unwrap());
+    assert!(why.starts_with("UNRESOLVED NotConnected"), "{why}");
+    let answered = two.wait(&to, "later").recv_timeout(Duration::from_secs(5));
+    assert_eq!(refusal(answered.unwrap()), why);
+}
+
 /// What goes on into the next Session, as a workflow does through /clear, asks there again.
 #[test]
 fn a_workflow_that_outlives_its_session_asks_again() {

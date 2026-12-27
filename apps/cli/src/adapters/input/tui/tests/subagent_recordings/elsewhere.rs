@@ -268,6 +268,46 @@ fn a_nested_sub_agent_sends_nothing_after_the_yes_ended() {
     }
 }
 
+/// A message to a sub-agent whose Provider was logged out of meanwhile asks nothing, and says how
+/// to log in again instead of that the user refused it.
+#[test]
+fn a_message_after_the_logout_says_how_to_log_in() {
+    let call = json!({"id": "toolu_away", "name": "Agent", "input": {
+        "description": "Review it", "prompt": "REVIEW", "subagent_type": "reviewer",
+        "name": "rev"}});
+    let find = json!({"id": "toolu_find", "name": "ToolSearch", "input": {
+        "query": "select:SendMessage"}});
+    let more = json!({"id": "toolu_send", "name": "SendMessage", "input": {
+        "to": "rev", "message": "More."}});
+    let turns = vec![
+        queued(&call),
+        text("Answered."),
+        text("Told."),
+        queued(&find),
+        queued(&more),
+        text("Sent none."),
+    ];
+    let second = Recording::new("openai", "OpenAI", &["far"], None).replying(&["Found."]);
+    let mut boot = Boot::default();
+    let (mut shell, record, second) = providers_of(&mut boot, turns, second);
+    shell.enter("Start it.");
+    shell.wait(|shell| shell.conversation.asking());
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|shell| record.provider.requests().len() == 3 && !shell.conversation.busy());
+    shell.enter("/logout openai");
+    shell.enter("Send it on.");
+    shell.wait(|shell| {
+        assert!(!shell.conversation.asking(), "asked");
+        !shell.conversation.busy()
+    });
+    let requests = record.provider.requests();
+    let told = result(follow_up(&requests, "toolu_send"), "toolu_send");
+    assert!(told.contains("Run /login openai"), "{told}");
+    assert!(!told.contains("the user did not"), "{told}");
+    assert_eq!(second.requests().len(), 1);
+}
+
 /// One Ctrl+C on the question is a no. The Turn goes on, and what it calls next under that no is
 /// refused at once, in the same words, until the person's next prompt.
 #[test]

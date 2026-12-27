@@ -88,6 +88,10 @@ pub(super) fn released_again<E: Effects>(
             child.turn = child.turn.again_on(route);
             Ok(())
         }
+        Err(Denial::Refused(why)) if why == to.unconnected => Err(format!(
+            "its conversation ran on {} and goes on nowhere else. {why}",
+            to.name
+        )),
         Err(Denial::Refused(_)) => Err(format!(
             "its conversation ran on {} and the user did not let it go on there. Start a new agent \
              with what it needs to know instead",

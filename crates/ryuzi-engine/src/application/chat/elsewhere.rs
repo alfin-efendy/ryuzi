@@ -3,8 +3,10 @@
 //! its call runs on, and its client draws the question and answers it. The answers live in memory
 //! alone. A yes ends with the Session, and with a logout or another account of its Provider; what
 //! still runs on it then sends nothing more. A no holds for the workflow run whose agents it
-//! refused, and for the calls outside one until the person's next prompt.
+//! refused, and for the calls outside one until the person's next prompt. Nothing is asked about a
+//! Provider without access.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, MutexGuard, PoisonError, Weak};
 
@@ -139,8 +141,13 @@ impl Offers {
             model: model.clone(),
             name: name.clone(),
         };
+        let unconnected = Refused::Unresolved(Unresolved::NotConnected(Unconnected {
+            id: model.id.clone(),
+            providers: vec![model.provider.clone()],
+        }));
         Arc::new(Destination {
             unanswered: wording(&refused),
+            unconnected: wording(&unconnected),
             model,
             name,
         })
@@ -179,6 +186,8 @@ struct State {
     allowed: Vec<Route>,
     /// A person's noes that still hold.
     noes: Vec<No>,
+    /// The Providers the user has no access to any longer, until a login.
+    lost: BTreeSet<String>,
     /// The questions, each kept by the sub-agents that wait for its answer.
     questions: Vec<Weak<Question>>,
     asked: u64,
@@ -206,8 +215,16 @@ struct Question {
     release: Release,
     /// The run of each sub-agent that waits for the answer, none for one outside a workflow.
     waiting: Mutex<Vec<Option<String>>>,
-    /// The route a yes opened, or none.
-    answer: OnceLock<Option<Route>>,
+    answer: OnceLock<Answer>,
+}
+
+/// What a question came to: the route a yes opened, a no, or that there is no access to the
+/// Provider, which no yes gives.
+#[derive(Clone)]
+enum Answer {
+    Yes(Route),
+    No,
+    Lost,
 }
 
 impl Question {
@@ -272,7 +289,7 @@ impl Elsewhere {
     /// The route to `to` for the sub-agent `agent` in `mode`, once a person allowed that Provider:
     /// asks when nobody did yet and waits for the answer until `stopped`. Sub-agents that wait
     /// for the same Provider share one question. One under a no that still holds is refused at
-    /// once.
+    /// once, and so is one to a Provider without access, with how to log in.
     pub(in crate::application) fn reach(
         &self,
         to: &Arc<Destination>,
@@ -282,6 +299,9 @@ impl Elsewhere {
     ) -> Result<Route, Denial> {
         let provider = to.model.provider.as_str();
         let mut state = self.state();
+        if state.lost.contains(provider) {
+            return Err(Denial::Refused(to.unconnected.clone()));
+        }
         let turn = state.turn.as_ref();
         let own = turn.filter(|turn| turn.own.provider.id() == provider);
         let allowed = (state.allowed.iter()).find(|route| route.provider.id() == provider);
@@ -319,8 +339,11 @@ impl Elsewhere {
         });
         question.waiting().push(run.clone());
         loop {
-            if let Some(answer) = question.answer.get() {
-                return (answer.clone()).ok_or_else(|| Denial::Refused(declined(to)));
+            match question.answer.get() {
+                None => {}
+                Some(Answer::Yes(route)) => return Ok(route.clone()),
+                Some(Answer::No) => return Err(Denial::Refused(declined(to))),
+                Some(Answer::Lost) => return Err(Denial::Refused(to.unconnected.clone())),
             }
             if stopped() {
                 question.leave(run.as_ref());
@@ -355,31 +378,53 @@ impl Elsewhere {
         self.state().noes.retain(|no| no.run.is_some());
     }
 
-    /// Answers the question `id`: with a yes, whose `route` holds for its Provider until the
+    /// Answers the question `id`: with a yes, whose route holds for its Provider until the
     /// Session ends, or a no, which holds for the runs that wait and, until the person's next
-    /// prompt, for the calls outside one. A yes without a route allows nothing and keeps nothing.
-    fn answer(&self, id: u64, yes: bool, route: Option<Route>) {
+    /// prompt, for the calls outside one. A Provider found without access is asked about no more
+    /// until a login.
+    fn answer(&self, id: u64, answer: Answer) {
         let mut state = self.state();
         let Some(asked) = state.open().find(|question| question.release.id == id) else {
             return;
         };
-        let _ = asked.answer.set(route.clone());
-        state.allowed.extend(route);
-        if !yes {
-            for run in asked.waiting().drain(..) {
-                let provider = asked.release.to.model.provider.clone();
-                let no = No { provider, run };
-                if !state.noes.contains(&no) {
-                    state.noes.push(no);
+        let _ = asked.answer.set(answer.clone());
+        let provider = &asked.release.to.model.provider;
+        match answer {
+            Answer::Yes(route) => state.allowed.push(route),
+            Answer::No => {
+                for run in asked.waiting().drain(..) {
+                    let provider = provider.clone();
+                    let no = No { provider, run };
+                    if !state.noes.contains(&no) {
+                        state.noes.push(no);
+                    }
                 }
+            }
+            Answer::Lost => {
+                state.lost.insert(provider.clone());
             }
         }
         self.0.answered.notify_all();
     }
 
+    /// The user has access to `provider`, maybe again.
+    pub(super) fn connected(&self, provider: &str) {
+        self.state().lost.remove(provider);
+    }
+
+    /// Ends the yes for `provider`, to which the user has no access any longer.
+    pub(super) fn lose(&self, provider: &str) {
+        self.state().lost.insert(provider.to_owned());
+        self.close(Some(provider), &Answer::Lost);
+    }
+
     /// Ends the yes for `provider`, or for every one without: a question about it is closed as a
     /// no.
-    fn end(&self, provider: Option<&str>) {
+    pub(super) fn end(&self, provider: Option<&str>) {
+        self.close(provider, &Answer::No);
+    }
+
+    fn close(&self, provider: Option<&str>, answer: &Answer) {
         let mut state = self.state();
         let of = |id: &str| provider.is_none_or(|provider| provider == id);
         state.allowed.retain(|route| {
@@ -393,7 +438,7 @@ impl Elsewhere {
         (state.turn).take_if(|turn| provider == Some(turn.own.provider.id()));
         for question in state.open() {
             if of(&question.release.to.model.provider) {
-                let _ = question.answer.set(None);
+                let _ = question.answer.set(answer.clone());
             }
         }
         self.0.answered.notify_all();
@@ -435,17 +480,16 @@ impl Chat {
 
     /// The person's answer to the question `id`: a yes lets this Session's sub-agents go to its
     /// Provider, on the account in use there now, until the Session ends. Without access to it
-    /// any longer nothing is allowed. The conversation itself is not (ADR 0010).
+    /// any longer nothing is allowed, and that is told, not a no. The conversation itself is not
+    /// let go there (ADR 0010).
     pub fn answer_elsewhere(&self, release: &Release, yes: bool) {
-        let provider = &release.to.model.provider;
-        let route = (yes.then(|| self.route(provider).ok()).flatten())
-            .map(|(provider, credential)| Route::new(provider, credential));
-        self.elsewhere.answer(release.id, yes, route);
-    }
-
-    /// Ends what a person allowed for the sub-agents, on `provider` or on every Provider.
-    pub(super) fn end_elsewhere(&self, provider: Option<&str>) {
-        self.elsewhere.end(provider);
+        let route = yes.then(|| self.route(&release.to.model.provider));
+        let answer = match route {
+            Some(Ok((provider, credential))) => Answer::Yes(Route::new(provider, credential)),
+            Some(Err(_)) => Answer::Lost,
+            None => Answer::No,
+        };
+        self.elsewhere.answer(release.id, answer);
     }
 }
 

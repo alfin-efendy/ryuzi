@@ -205,8 +205,7 @@ impl Chat {
             self.credential_mask
                 .include(destination.provider.id(), &destination.key);
         }
-        self.access.retain(|(p, _)| *p != model.provider);
-        self.access.push((model.provider.clone(), catalog));
+        self.gain_access(&model.provider, catalog);
         self.session.choose(model.clone());
         self.combo = Some(ComboRun::new(
             combo,

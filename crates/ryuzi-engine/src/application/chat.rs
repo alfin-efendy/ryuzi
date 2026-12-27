@@ -1946,7 +1946,7 @@ impl Chat {
 
     pub fn set_session_id(&mut self, id: &str) {
         if self.session_id.as_deref() != Some(id) {
-            self.end_elsewhere(None);
+            self.elsewhere.end(None);
         }
         self.session_id = Some(id.to_owned());
     }
@@ -2304,9 +2304,14 @@ impl Chat {
             self.defaults.retain(|(p, _)| p != provider);
             self.defaults.push((provider.to_owned(), credential));
         }
+        self.gain_access(provider, catalog);
+        Ok(LoggedIn { name, login })
+    }
+
+    fn gain_access(&mut self, provider: &str, catalog: Catalog) {
         self.access.retain(|(id, _)| id != provider);
         self.access.push((provider.to_owned(), catalog));
-        Ok(LoggedIn { name, login })
+        self.elsewhere.connected(provider);
     }
 
     /// Logs in to every Provider that has a credential, as a launch does, and returns the logins
@@ -2387,7 +2392,7 @@ impl Chat {
 
     /// Revocation keeps the account pinned for local logout. Do not pick a different default.
     pub fn lose_access(&mut self, provider: &str) {
-        self.end_elsewhere(Some(provider));
+        self.elsewhere.lose(provider);
         self.subscriptions.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
@@ -2447,7 +2452,7 @@ impl Chat {
             }
         }
         if active || participating {
-            self.end_elsewhere(Some(provider));
+            self.elsewhere.lose(provider);
             self.selected_accounts.retain(|(p, _, _)| p != provider);
             self.access.retain(|(p, _)| p != provider);
             self.session.lose(provider);
@@ -2508,7 +2513,7 @@ impl Chat {
             self.selected_accounts = prior;
         } else {
             // A yes for the sub-agents was for the account in use then.
-            self.end_elsewhere(Some(provider));
+            self.elsewhere.end(Some(provider));
             if changes_recipient {
                 self.session.protect_transfer();
             }
