@@ -5,6 +5,7 @@
 
 use super::super::background_panel::model_name;
 use super::super::glyphs::glyphs;
+use super::super::printable;
 use super::workflow_review::one_line;
 use super::*;
 use crate::application::tools::workflow::{records, Seen, SeenAgent, Standing, State};
@@ -257,13 +258,18 @@ impl Browser {
         };
         // chunk-7efwbsvy.js `jF`.
         let waiting = match self.waiting {
-            0 => return panel,
-            1 => "Background update".to_owned(),
-            count => format!("{count} background updates"),
+            0 => None,
+            1 => Some("Background update".to_owned()),
+            count => Some(format!("{count} background updates")),
         };
-        let mut rows = vec![format!("{waiting} waiting while this panel is open")];
-        rows.extend(panel);
-        rows
+        let waiting = waiting.map(|what| format!("{what} waiting while this panel is open"));
+        let rows = waiting.into_iter().chain(panel);
+        // The classic renderer would go on with a wider row on the next one of the terminal.
+        rows.map(|mut row| {
+            printable::visible(&mut row);
+            view::cut(&row, width)
+        })
+        .collect()
     }
 }
 
@@ -317,7 +323,8 @@ fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<S
         rows.push(view::cut(&row, width.saturating_sub(2)));
     }
     rows.push(String::new());
-    rows.push("  ↑/↓ to navigate · Enter to view · Esc to close".into());
+    let keys = vec!["↑/↓ to navigate", "Enter to view", "Esc to close"];
+    rows.push(hint(keys, width));
     rows
 }
 
@@ -499,13 +506,22 @@ fn view_rows(
         lower(first, body, group.agents.len(), right)
     ));
     rows.push(String::new());
+    let mut keys = vec!["↑/↓ to navigate", close];
     // A phase that ran no agent yet has none to view.
-    let view = match group.agents.is_empty() {
-        true => "",
-        false => "Enter to view · ",
-    };
-    rows.push(format!("  ↑/↓ to navigate · {view}{close}"));
+    if !group.agents.is_empty() {
+        keys.insert(1, "Enter to view");
+    }
+    rows.push(hint(keys, width));
     rows
+}
+
+/// The row that names `keys`, the last of them how to leave. Where `width` cells do not hold them
+/// all, those before the last are left out from the end.
+fn hint(mut keys: Vec<&str>, width: usize) -> String {
+    while keys.len() > 1 && wrap::cells(&keys.join(" · ")) + 2 > width {
+        keys.remove(keys.len() - 2);
+    }
+    format!("  {}", keys.join(" · "))
 }
 
 /// The pointer at a `chosen` row, or the cell it takes.

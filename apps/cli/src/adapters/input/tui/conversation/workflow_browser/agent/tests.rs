@@ -141,7 +141,7 @@ impl Opening {
     /// Every row of the conversation as the open view has laid it out for 120 columns.
     fn laid(&mut self) -> Vec<String> {
         let opened = self.panel().opened.as_ref().unwrap();
-        opened.laid(120, false).clone()
+        opened.laid(120).rows.clone()
     }
 
     /// The rows between the details and the hint, without the blank ones at their end.
@@ -229,10 +229,13 @@ fn an_agent_without_a_conversation_says_so() {
     assert_eq!(rows[36], "  Esc to go back");
 
     let refused = SeenAgent {
+        model: Some(MODEL.into()),
         error: Some("the schema is no schema".into()),
         ..bare(Standing::Failed)
     };
     let view = Opening::of("run-agent-refused", refused);
+    // The type it named may be what was refused, and its row does not tell it.
+    assert_eq!(view.at(120, 40)[2], "  failed · Opus 5.5");
     let never = "It never started, so there is no conversation.";
     let why = "● the schema is no schema";
     assert_eq!(view.shown(), ["❯ Read the…", "", never, "", why]);
@@ -247,10 +250,12 @@ fn an_agent_without_a_conversation_says_so() {
 }
 
 /// A call given a result an earlier run saved shows the conversation of the agent that gave it,
-/// with the type and the effort that agent's metadata names; the run's own row tells neither.
+/// with the type, the Model and the effort that agent's metadata names. The run's own row tells
+/// neither the type nor the effort, and the Model of the Session that took the run up again.
 #[test]
 fn a_cached_agent_opens_the_conversation_its_result_came_from() {
     let cached = SeenAgent {
+        model: Some("claude-sonnet-5-5".into()),
         effort: None,
         tokens: None,
         time: None,
@@ -258,10 +263,11 @@ fn a_cached_agent_opens_the_conversation_its_result_came_from() {
         ..agent(Standing::Done)
     };
     let mut view = Opening::of("run-agent-cached", cached.clone());
-    assert_eq!(view.at(120, 40)[2], "  done · cached · Opus 5.5");
+    assert_eq!(view.at(120, 40)[2], "  done · cached · claude-sonnet-5-5");
     view.asked("Read the notes.");
     let meta = records::metadata(&view.folder(), "a1");
-    let told = json!({"agentType": "Explore", "effort": "low"});
+    let told = json!({"agentType": "Explore", "model": MODEL, "modelNotNamed": true,
+        "effort": "low"});
     std::fs::write(meta, told.to_string()).unwrap();
     view.replied(vec![text("Read.")]);
     assert_eq!(
@@ -442,6 +448,229 @@ fn a_structured_answer_shows_as_the_last_reply() {
         assert_eq!(rows[rows.len() - 8..], reply, "{rows:#?}");
         assert!(!rows.iter().any(|row| row.contains("WRONG")), "{rows:#?}");
         view.key(Key::CtrlO);
+    }
+}
+
+/// What is read and laid out as the conversation goes on is what a view opened then shows, folded
+/// and in full: also calls that join the group before them, and those answered late.
+#[test]
+fn a_followed_conversation_reads_as_one_opened_anew() {
+    let mut view = Opening::of("run-agent-grown", agent(Standing::Running));
+    view.asked("Go on.");
+    let read = |id: &str| used(id, "Read", json!({"file_path": format!("{id}.txt")}));
+    let messages = [
+        Message::AssistantBlocks(vec![text("I look."), read("r1")]),
+        result("r1", "1\tone"),
+        Message::AssistantBlocks(vec![read("r2"), call("b1", "make")]),
+        result("r2", "1\ttwo"),
+        result("b1", "made"),
+        Message::AssistantBlocks(vec![call("b2", "make all")]),
+        result("b2", "made\nall"),
+        Message::User("A note between.".into()),
+        Message::AssistantBlocks(vec![used(
+            "w1",
+            "Write",
+            json!({"file_path": "a.txt", "content": "A\n"}),
+        )]),
+        result("w1", "Written."),
+        Message::AssistantBlocks(vec![call("b3", "make one")]),
+        Message::AssistantBlocks(vec![call("b4", "make two")]),
+        result("b4", "two"),
+        Message::AssistantBlocks(vec![text("Nearly.")]),
+        result("b3", "one"),
+        Message::AssistantBlocks(vec![text("Done.")]),
+    ];
+    let anew = |view: &mut Opening| {
+        let opened = view.panel().opened.take().unwrap();
+        let expanded = opened.expanded;
+        view.panel().opened = Some(Box::default());
+        view.panel().opened.as_mut().unwrap().expanded = expanded;
+        view.conversation.follow_workflows();
+        let rows = (view.laid(), view.at(120, 40));
+        view.panel().opened = Some(opened);
+        rows
+    };
+    for expanded in [false, true] {
+        if expanded {
+            view.key(Key::CtrlO);
+        }
+        for (at, message) in messages.iter().enumerate() {
+            view.said(message.clone());
+            let followed = (view.laid(), view.at(120, 40));
+            assert_eq!(followed, anew(&mut view), "message {at}, {expanded}");
+        }
+    }
+    view.stands(agent(Standing::Done));
+    let followed = (view.laid(), view.at(120, 40));
+    assert_eq!(followed, anew(&mut view));
+}
+
+/// One more message of a long conversation lays out the entries it changed and leaves the others
+/// as they were.
+#[test]
+fn one_more_message_lays_out_only_what_it_changed() {
+    let mut view = Opening::of("run-agent-long", agent(Standing::Running));
+    view.asked("Go on.");
+    for n in 0..40 {
+        let id = format!("t{n}");
+        view.replied(vec![text(&format!("Step {n}.")), call(&id, "make")]);
+        view.said(result(&id, "made"));
+    }
+    view.at(120, 40);
+    for expanded in [false, true] {
+        if expanded {
+            view.key(Key::CtrlO);
+            view.at(120, 40);
+        }
+        for message in [
+            Message::AssistantBlocks(vec![text("One more."), call("last", "make")]),
+            result("last", "made"),
+        ] {
+            let before = view::LAYOUTS.get();
+            view.said(message);
+            view.at(120, 40);
+            let laid = view::LAYOUTS.get() - before;
+            assert_eq!(laid, 1, "entries laid out");
+        }
+    }
+}
+
+/// Ctrl+O leaves the entry at the top of the view where it is, and so does the way back and
+/// another width.
+#[test]
+fn ctrl_o_and_a_new_width_keep_the_place() {
+    let mut view = Opening::of("run-agent-place", agent(Standing::Done));
+    view.asked("Go on.");
+    let output = "made\n".repeat(9);
+    for n in 0..60 {
+        let id = format!("t{n}");
+        let step = format!("Step {n}. {}", "word ".repeat(20));
+        view.replied(vec![text(&step), call(&id, &format!("make {n}"))]);
+        view.said(result(&id, &output));
+    }
+    view.at(120, 40);
+    for _ in 0..3 {
+        view.key(Key::PageUp);
+    }
+    // Onto a reply's row, whichever the pages ended on.
+    while !view.at(120, 40)[4].starts_with("● Step ") {
+        view.key(Key::Up);
+    }
+    let folded = view.shown();
+    let step = folded[0].split_once('.').unwrap().0.to_owned();
+    let number = step.rsplit(' ').next().unwrap().to_owned();
+    view.key(Key::CtrlO);
+    let expanded = view.shown();
+    assert!(expanded[0].starts_with(&step), "{expanded:#?}");
+    let made = format!("● Bash(make {number})");
+    assert!(expanded.contains(&made), "{expanded:#?}");
+    let narrow = view.at(60, 40);
+    assert!(narrow[5].starts_with(&step), "{narrow:#?}");
+    view.key(Key::CtrlO);
+    assert_eq!(view.shown(), folded);
+}
+
+/// A view scrolled up on a small screen has no rows past the conversation's end on a large one.
+#[test]
+fn a_scrolled_view_stays_inside_the_conversation_on_a_larger_screen() {
+    let mut view = Opening::of("run-agent-enlarged", agent(Standing::Done));
+    view.asked("Count.");
+    let lines: Vec<String> = (1..=60).map(|n| format!("- L{n}")).collect();
+    view.replied(vec![text(&lines.join("\n"))]);
+    view.at(48, 14);
+    view.key(Key::Up);
+    let rows = view.at(120, 40);
+    assert_eq!(rows[34], "  - L60", "{rows:#?}");
+    assert!(rows[4].contains("L30"), "{rows:#?}");
+}
+
+/// A conversation that is there but cannot be read says so, with why, and shows as soon as it can
+/// be read, though nothing was written to it.
+#[test]
+fn a_conversation_that_cannot_be_read_says_so_and_is_tried_again() {
+    let mut view = Opening::of("run-agent-unreadable", agent(Standing::Done));
+    view.asked("Read the notes.");
+    view.key(Key::Esc);
+    let file = records::conversation(&view.folder(), "a1");
+    let kept = file.with_extension("kept");
+    std::fs::rename(&file, &kept).unwrap();
+    // A folder in its place cannot be read as a file.
+    std::fs::create_dir(&file).unwrap();
+    view.key(Key::Enter);
+    let rows = view.shown();
+    let why = "The conversation of this agent could not be read: ";
+    assert_eq!(rows[0], "❯ Read the…");
+    assert!(
+        rows[2].starts_with(why) && rows[2].len() > why.len(),
+        "{rows:#?}"
+    );
+    assert!(!view.conversation.follow_workflows(), "it is told once");
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(&kept, &file).unwrap();
+    assert!(view.conversation.follow_workflows());
+    assert_eq!(view.shown(), ["❯ Read the notes."]);
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        view.key(Key::Esc);
+        let mut held = std::fs::OpenOptions::new();
+        let held = held.read(true).share_mode(0).open(&file).unwrap();
+        view.key(Key::Enter);
+        assert!(view.shown()[2].starts_with(why), "{:#?}", view.shown());
+        drop(held);
+        assert!(view.conversation.follow_workflows());
+        assert_eq!(view.shown(), ["❯ Read the notes."]);
+    }
+
+    std::fs::write(&file, "no journal\n").unwrap();
+    view.key(Key::Esc);
+    view.key(Key::Enter);
+    let rows = view.shown();
+    assert_eq!(rows[2], "The conversation of this agent could not be read.");
+}
+
+/// No row of the panel is wider than the screen, in none of its views: a wider one would take a
+/// further row in the classic renderer, which the panel does not count.
+#[test]
+fn no_row_is_wider_than_the_screen() {
+    let mut view = Opening::of("run-agent-narrow", agent(Standing::Stopped));
+    view.asked("Go on.");
+    let long = "word ".repeat(30);
+    let write = json!({"file_path": "note.txt", "content": long});
+    let edit = json!({"file_path": "note.txt", "old_string": "a", "new_string": long});
+    for (id, tool, input) in [("w", "Write", write), ("e", "Edit", edit)] {
+        view.replied(vec![used(id, tool, input)]);
+        view.said(result(id, "It worked."));
+    }
+    view.replied(vec![call("cut", "sleep 9")]);
+    view.panel().waiting = 2;
+    let mut other = view.panel().recorded[0].clone();
+    other.id = "wf_2".into();
+    view.panel().recorded.push(other);
+    // The conversation, folded and in full, the agents, the phases and the runs.
+    for level in 0..5 {
+        for width in [120, 60, 52, 50, 48, 40, 30, 20] {
+            for row in view.at(width, 40) {
+                assert!(wrap::cells(&row) <= width, "{level} at {width}: {row:?}");
+            }
+        }
+        match level {
+            0 => {
+                let rows = view.at(40, 40);
+                // What does not fit on a row goes on on the next.
+                let told = rows.iter().position(|row| row.contains("Interrupted · "));
+                assert_eq!(rows[told.unwrap() + 1], "     instead?", "{rows:#?}");
+                view.key(Key::CtrlO);
+            }
+            1 => view.key(Key::Esc),
+            2 | 3 => {
+                let hint = view.at(48, 14).pop().unwrap();
+                assert_eq!(hint, "  ↑/↓ to navigate · Esc to go back");
+                view.key(Key::Esc);
+            }
+            _ => assert_eq!(view.at(120, 40)[2], "  Dynamic workflows"),
+        }
     }
 }
 

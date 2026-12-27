@@ -3469,16 +3469,16 @@ impl Frame<'_> {
     }
 }
 
-/// The rows of a conversation's `entries` as the transcript draws them, the first without the
-/// blank row above it; `detailed`, as the detailed transcript does.
-pub(super) fn conversation_rows(entries: &[Entry], width: usize, detailed: bool) -> Vec<String> {
+/// The rows of a conversation's `entry` as the transcript draws it among others, the blank row
+/// above it included; `detailed`, as the detailed transcript does.
+pub(super) fn entry_rows(entry: &Entry, width: usize, detailed: bool) -> Vec<String> {
     let frame = Frame {
-        transcript: entries,
+        transcript: std::slice::from_ref(entry),
         detailed,
         ..Frame::default()
     };
-    // The header between its two blank rows, and the first entry's.
-    let above = header(width, frame.workspace, None).len() + 3;
+    // The header between its two blank rows.
+    let above = header(width, frame.workspace, None).len() + 2;
     let rows = frame.above_with(width, false, false).rows;
     rows.into_iter().skip(above).collect()
 }

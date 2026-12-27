@@ -158,15 +158,22 @@ pub(super) struct Viewed {
 }
 
 impl Viewed {
-    /// A conversation that is kept elsewhere: its `entries` and its calls with no result yet,
-    /// which run since `since`.
-    pub(super) fn kept(entries: Vec<Entry>, running: Vec<Call>, since: Instant) -> Viewed {
-        Viewed {
-            entries,
-            running,
-            since: Some(since),
-            ..Viewed::default()
-        }
+    /// Goes on with `entries` in place of those from the one at `from` on, and with the calls with
+    /// no result yet, which run since `since`: for a conversation that is kept elsewhere. Gives how
+    /// many entries stay as they were.
+    pub(super) fn go_on(
+        &mut self,
+        from: usize,
+        entries: Vec<Entry>,
+        running: Vec<Call>,
+        since: Instant,
+    ) -> usize {
+        let before = self.entries[from..].iter().zip(&entries);
+        let same = before.take_while(|(old, new)| old == new).count();
+        self.entries.truncate(from + same);
+        self.entries.extend(entries.into_iter().skip(same));
+        (self.running, self.since) = (running, Some(since));
+        from + same
     }
 
     /// The entries, without the last where the running call's rows count it.

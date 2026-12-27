@@ -395,6 +395,58 @@ fn the_keys_go_to_an_agent_and_back_one_level_at_a_time() {
     assert!(panel.key(Key::CtrlC, &runs), "Ctrl+C closes from any level");
 }
 
+/// Esc goes back from an agent though its run is the only one, and to the phase the agent stands in
+/// now, where a phase that came up since stands before it.
+#[test]
+fn an_agent_is_left_for_the_phase_it_stands_in() {
+    let ran = |label: &str, phase: Option<&str>| SeenAgent {
+        phase: phase.map(str::to_owned),
+        ..agent(label, Standing::Running)
+    };
+    let undeclared = |title: &str| SeenPhase {
+        title: title.into(),
+        declared: false,
+    };
+    let mut one = run("one", State::Running, 5, vec![ran("late", Some("Late"))]);
+    one.phases = vec![undeclared("Late")];
+    let runs = [one.clone()];
+    let mut panel = Browser::open(&runs, None);
+    assert!(!panel.goes_back(&runs), "Esc closes the only run's view");
+    panel.key(Key::Enter, &runs);
+    assert!(panel.goes_back(&runs));
+
+    // Agents outside every phase have the first one.
+    one.agents.push(ran("loose", None));
+    let runs = [one];
+    panel.follow(&runs, 0);
+    assert!(!panel.key(Key::Esc, &runs));
+    let rows = panel.rows(&runs, "claude-opus-5-5", 120, 40);
+    assert!(rows[5].starts_with("  │   1 Phase 0 "), "{}", rows[5]);
+    assert!(rows[6].starts_with("  │ ❯ 2 Late "), "{}", rows[6]);
+}
+
+/// A run that starts over closes the view of an agent it has not called again yet.
+#[test]
+fn a_run_that_starts_over_closes_an_agent_it_no_longer_has() {
+    let ran = |label: &str| agent(label, Standing::Done);
+    let before = [run("one", State::Failed, 5, vec![ran("a"), ran("b")])];
+    let mut panel = Browser::open(&before, None);
+    for key in [Key::Enter, Key::Down, Key::Enter] {
+        panel.key(key, &before);
+    }
+    let shown = |panel: &Browser, runs: &[Seen]| panel.rows(runs, "claude-opus-5-5", 120, 40);
+    assert_eq!(shown(&panel, &before)[1], "  b");
+    let mut again = run("one", State::Running, 0, vec![ran("a")]);
+    assert!(panel.follow(&[again.clone()], 0));
+    // It stays closed once the run calls the agent again.
+    again.agents.push(agent("b", Standing::Running));
+    let again = [again];
+    assert!(!panel.follow(&again, 0));
+    let rows = shown(&panel, &again);
+    assert_eq!(rows[1], "  one");
+    assert!(rows[5].starts_with("  │ ❯ 1 Fan "), "{}", rows[5]);
+}
+
 /// A phase that ran no agent yet has none to move to, and its hint names no Enter.
 #[test]
 fn a_phase_without_an_agent_has_none_to_view() {
