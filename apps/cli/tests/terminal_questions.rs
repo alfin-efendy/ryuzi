@@ -10,8 +10,9 @@ mod option_hover;
 mod prompt_clicks;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    clipboard_stand_in, exit_by_ctrl_c_twice, inverse_cells, inverse_runs, keys, keys_apart, raw,
-    row, sleep, text, wait_for, wait_for_rows, wait_gone, Probe, LOGO, PRODUCT, VERSION,
+    clipboard_stand_in, exit_by_ctrl_c_twice, exit_when_idle, inverse_cells, inverse_runs, keys,
+    keys_apart, raw, row, sleep, text, wait_for, wait_for_rows, wait_for_title_change, wait_gone,
+    Probe, LOGO, PRODUCT, VERSION,
 };
 use common::waits::{cell_waits, push_waits};
 use serde_json::Value;
@@ -1358,6 +1359,7 @@ fn replay_dialog(data: &Value, name: &str) {
     ];
     let mut steps = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
     let mut inverse = Vec::new();
+    let mut page = None;
     for step in steps_of {
         let label = step["label"].as_str().unwrap();
         for (i, input) in step["input"].as_array().unwrap().iter().enumerate() {
@@ -1387,9 +1389,17 @@ fn replay_dialog(data: &Value, name: &str) {
             waits.push(Box::new(move |label| wait_for_rows(label, &rows, 40)));
             push_waits(&mut steps, label, waits);
             inverse = runs;
+            // Below the rule and the tabs, a blank row and the page's question. A key that comes
+            // before the shell counts a new page as drawn goes to the draft or is dropped.
+            let question = dialog.values().nth(3);
+            if question != page {
+                steps.push(wait_for_title_change(&format!("{label} taken")));
+                page = question;
+            }
             continue;
         }
         inverse.clear();
+        page = None;
         let target = if let Some(rows) = step["transcript"].as_array() {
             let rows: Vec<&str> = rows.iter().filter_map(Value::as_str).collect();
             let declined = rows.iter().any(|row| row.starts_with("● Declined"));
@@ -1417,7 +1427,8 @@ fn replay_dialog(data: &Value, name: &str) {
             wait_for("left", "Declined to answer"),
         ]);
     }
-    steps.extend(exit_by_ctrl_c_twice());
+    // The Turn goes on with the answers, and a Ctrl+C would only stop it.
+    steps.extend(exit_when_idle());
     let capture = probe.launch_with(&[], &ws, (120, 40), &steps, &env);
     for step in steps_of {
         let label = step["label"].as_str().unwrap();
@@ -1782,13 +1793,14 @@ fn pointed(name: &str) {
         text("prompt-text", "Ask me."),
         keys("prompt-enter", &["Enter"]),
         wait_for("question", "Chat about this"),
+        wait_for_title_change("question taken"),
         // A prompt takes no click in its first 300 ms.
         sleep("settle", 400),
     ];
     steps.extend(option_hover::gestures(name));
     steps.push(keys("esc", &["Esc"]));
     steps.push(wait_gone("gone", "Chat about this"));
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(exit_when_idle());
     let args = ["--permission-mode", "default"];
     let capture = match name.ends_with("-mono") {
         true => probe.launch_with(&args, &ws, (120, 40), &steps, &env),

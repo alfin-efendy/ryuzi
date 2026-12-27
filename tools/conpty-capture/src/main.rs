@@ -192,7 +192,7 @@ struct Runner {
 const AFTER_EXIT_QUIET_MS: u64 = 50;
 
 /// The step actions, as `timing.jsonl` names a step's kind.
-const ACTIONS: [&str; 16] = [
+const ACTIONS: [&str; 17] = [
     "keys",
     "text",
     "paste",
@@ -204,6 +204,7 @@ const ACTIONS: [&str; 16] = [
     "waitForInverse",
     "waitForNotInverse",
     "waitForBackground",
+    "waitForTitleChange",
     "waitForGone",
     "waitExit",
     "terminate",
@@ -552,6 +553,10 @@ impl Runner {
                     .is_some_and(|cell| cell.attrs.bg.describe() == colour)
             })?;
             outcome.insert("matched".into(), json!(found));
+        } else if step.get("waitForTitleChange").is_some() {
+            let title = self.screen.title.clone();
+            let changed = self.wait_until(timeout, |r| r.screen.title != title)?;
+            outcome.insert("matched".into(), json!(changed));
         } else if let Some(gone) = str_field(step, "waitForGone") {
             let gone = gone.to_string();
             let cleared = self.wait_until(timeout, |r| !r.screen_text().contains(gone.as_str()))?;
@@ -1083,6 +1088,25 @@ mod tests {
         // The redraw comes 1.5 s after the first draw, so the wait did not match at once.
         let (drawn, marked) = (&records[0]["atMs"], &records[2]["atMs"]);
         assert!(marked.as_u64().unwrap() - drawn.as_u64().unwrap() >= 1000);
+    }
+
+    #[test]
+    fn wait_for_title_change_waits_for_a_title_written_after_it_starts() {
+        // The second write sets the title, and then draws a cell that nothing waits for.
+        let records = redrawn_cell(
+            "title",
+            ["0", "1;1H'+$e+']0;later'+[char]7+$e+'[0"],
+            serde_json::json!([
+                { "label": "drawn", "waitFor": "X", "timeoutMs": 20000, "required": true, "settle": false },
+                { "label": "changed", "waitForTitleChange": true, "timeoutMs": 20000, "required": true },
+                { "label": "same", "waitForTitleChange": true, "timeoutMs": 300 }
+            ]),
+        );
+        let matched: Vec<&serde_json::Value> = (records.iter().take(3))
+            .map(|record| &record["outcome"]["matched"])
+            .collect();
+        assert_eq!(matched, [true, true, false], "{records:?}");
+        assert_eq!(records[1]["screen"]["title"], "later");
     }
 
     #[test]

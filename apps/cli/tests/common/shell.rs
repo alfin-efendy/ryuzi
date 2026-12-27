@@ -105,6 +105,16 @@ pub fn wait_for_background(label: &str, row: usize, column: usize, colour: &str)
     ))
 }
 
+/// Waits until the terminal's title changes. While a Turn runs the shell writes the next frame of
+/// its title every 960 ms, after it has drawn what is due and counted it as drawn: only then does
+/// a new dialog, or a new page of one, take keys.
+pub fn wait_for_title_change(label: &str) -> Step {
+    quick(Step(format!(
+        r#"{{"label": {}, "waitForTitleChange": true, "timeoutMs": 20000, "required": true}}"#,
+        quote(label)
+    )))
+}
+
 /// Observe the cursor through the multi-click window before sending another
 /// independent click in a neighbouring cell (chunk-jejvrp4j.js GJt).
 pub fn wait_for_single_click(label: &str, row: usize, column: usize) -> Step {
