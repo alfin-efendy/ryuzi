@@ -299,12 +299,15 @@ mod tests {
         vec![Content::ToolUse(call)]
     }
 
+    /// The tools and the messages of a request.
+    type Sent = (Vec<&'static str>, Vec<Message>);
+
     /// Runs a Turn with `replies` in a Session that starts every sub-agent within its call: the
     /// tools and the messages of each sub-agent's request, and the messages of the Turn.
     fn turn(
         actions: &mut Actions<&mut Memory>,
         replies: Vec<Vec<Content>>,
-    ) -> (Vec<(Vec<&'static str>, Vec<Message>)>, Vec<Message>) {
+    ) -> (Vec<Sent>, Vec<Message>) {
         let mut replies = replies.into_iter();
         let mut requests = Vec::new();
         let turn = run_turn(

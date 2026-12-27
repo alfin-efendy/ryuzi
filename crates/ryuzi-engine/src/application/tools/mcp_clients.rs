@@ -140,13 +140,16 @@ impl Clients {
     }
 }
 
+/// The client of a server, while a sub-agent has it, under its name and declaration.
+type Running = (String, Weak<Client>);
+
 /// The servers of the Session's definitions that run now. Sub-agents of one type that run at the
 /// same time share one process, and a later one gets a new one (inline-parallel and
 /// inline-resume there).
 #[derive(Clone)]
 pub(super) struct OwnServers {
     start: StartServer,
-    running: Arc<Mutex<Vec<(String, Weak<Client>)>>>,
+    running: Arc<Mutex<Vec<Running>>>,
 }
 
 impl OwnServers {
