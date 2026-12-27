@@ -4,7 +4,7 @@ use std::thread;
 
 use super::super::{keys::Key, wrap};
 use crate::adapters::output::credentials::{label_ok, Account, Change, Protect, Protected};
-use crate::adapters::output::{catalog, enrollment};
+use crate::adapters::output::{catalog, enrollment, opencode::OpenCodeGo};
 use crate::application::chat::{Chat, Credential, Source};
 use crate::application::retry::Interrupt;
 
@@ -472,8 +472,10 @@ impl Panel {
              accounts, one after the other, and wait when all are used up.",
             self.name
         );
-        if self.saved.iter().any(|account| account.method == "api_key") {
-            text.push_str(" An API key is billed by use.");
+        // A personal key of OpenCode Go belongs to a subscription.
+        let keys = self.provider != OpenCodeGo::ID;
+        if keys && self.saved.iter().any(|account| account.method == "api_key") {
+            text.push_str(" An API key is billed by use and is passed over.");
         }
         let lines = wrap::words(&text, width.saturating_sub(4));
         let mut help: Vec<String> = lines.iter().map(|line| format!("  {line}")).collect();

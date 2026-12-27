@@ -250,10 +250,13 @@ impl Accounts {
     }
 
     /// What lets a limit move a request that holds `key`: none for a Combo's target, for a key
-    /// that is no saved account's and where the user did not turn it on.
+    /// that is no saved account's or is billed by use, and where the user did not turn it on.
     fn lets(&self, provider: &str, key: &Credential) -> Option<&dyn SavedAccounts> {
         let saved = self.0.saved.as_deref()?;
-        let one = !key.combo && key.account_id.is_some() && key.revision.is_some();
+        let one = !key.combo
+            && key.account_id.is_some()
+            && key.revision.is_some()
+            && !key.billed_by_use(provider);
         (one && saved.switches(provider)).then_some(saved)
     }
 
@@ -504,7 +507,9 @@ impl Accounts {
             if !saved.switches(provider.id()) {
                 return Err(error.clone());
             }
-            let accounts = saved.accounts(provider.id());
+            // Never one that costs money for each request: the switch is no consent to that.
+            let mut accounts = saved.accounts(provider.id());
+            accounts.retain(|account| !account.billed_by_use(provider.id()));
             let mut state = self.state();
             match Self::next(&state, saved, provider.id(), &accounts, key, model) {
                 Next::Goes(next) => {

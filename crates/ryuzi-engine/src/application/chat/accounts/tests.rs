@@ -259,11 +259,6 @@ fn a_limit_after_content_ends_the_request() {
 fn the_known_levels_prove_the_limit_of_a_subscriptions_429() {
     for full in [false, true] {
         let mut it = session(&["work", "spare"]);
-        let grant = serde_json::json!({"plan_provider": "home", "access_token": "token"});
-        let mut plan = Credential::oauth(grant, Some("id-work".into())).unwrap();
-        plan.revision = Some("rev".into());
-        plan.account_label = Some("work".into());
-        it.chat.select_account("home", "work", plan).unwrap();
         if full {
             let level = ("id-work".to_owned(), None, Wallet::START + HOUR);
             it.wallet.limits.lock().unwrap().push(level);
@@ -273,6 +268,53 @@ fn the_known_levels_prove_the_limit_of_a_subscriptions_429() {
         let lines = it.lines();
         let line = "work reached its limit, which resets at 12:20. Going on with spare.";
         assert_eq!(lines, if full { vec![line] } else { Vec::new() });
+    }
+}
+
+/// An API key is billed by use: a limit never moves the Session to one, whatever else is left, and
+/// one that the person put it on keeps its errors.
+#[test]
+fn an_api_key_is_never_moved_to_nor_from() {
+    let with = |labels: &[&str]| {
+        let it = session(labels);
+        let mut accounts = it.wallet.accounts.lock().unwrap();
+        let at = labels.iter().position(|label| *label == "key").unwrap();
+        accounts[at] = Wallet::key("key");
+        drop(accounts);
+        it
+    };
+    let mut it = with(&["work", "key", "third"]);
+    it.home.refuse("work", Some(weekly(70)));
+    assert!(it.turn("One").is_ok());
+    assert_eq!(it.went(), ["work", "third"]);
+    let lines = it.lines();
+    assert!(lines.len() == 1 && lines[0].ends_with("Going on with third."));
+    // Without another subscription nothing is left.
+    let mut it = with(&["work", "key"]);
+    it.home.refuse("work", Some(weekly(70)));
+    assert_eq!(it.turn("One").unwrap_err(), weekly(70));
+    assert_eq!(it.went(), ["work"]);
+    for refusal in [weekly(70), answered(429), answered(402)] {
+        let mut it = with(&["key", "work"]);
+        it.chat.accounts().wait_at_limits();
+        it.chat
+            .select_account("home", "key", Wallet::key("key"))
+            .unwrap();
+        it.home.refuse("key", Some(refusal.clone()));
+        assert_eq!(it.turn("One").unwrap_err(), refusal);
+        assert_eq!(it.went(), ["key"]);
+        assert!(it.lines().is_empty());
+    }
+}
+
+/// A personal key of OpenCode Go belongs to a subscription, so it takes part.
+#[test]
+fn only_what_is_billed_by_use_is_left_out() {
+    let plan = Wallet::account("work");
+    for provider in ["anthropic", "openai", "antigravity", "opencode-go"] {
+        assert!(!plan.billed_by_use(provider), "{provider}");
+        let key = Wallet::key("key").billed_by_use(provider);
+        assert_eq!(key, provider != "opencode-go", "{provider}");
     }
 }
 

@@ -427,7 +427,7 @@ mod account_actions {
             "  ❯ 3. When an account reaches its limit › Off",
             "On: this conversation, and the sub-agents' own, go on with the other saved OpenAI \
              accounts, one after the other, and wait when all are used up. An API key is billed by \
-             use.",
+             use and is passed over.",
             "Enter to switch",
         ] {
             let shown = rows(&view).replace("\n  wait", " wait");

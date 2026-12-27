@@ -510,6 +510,16 @@ impl Credential {
         }
     }
 
+    /// Whether each request on it costs money of its own, as one on an API key does. A personal
+    /// key of OpenCode Go belongs to a subscription.
+    pub(crate) fn billed_by_use(&self, provider: &str) -> bool {
+        match self.plan_billing(provider) {
+            Billing::ApiUsage => true,
+            Billing::OpenCodeGo => false,
+            _ => !self.is_plan(),
+        }
+    }
+
     fn saved_source(&self) -> Source {
         match &self.authorization {
             Some(data) => Source::OAuth(self.method(), data["expires_at"].as_u64()),

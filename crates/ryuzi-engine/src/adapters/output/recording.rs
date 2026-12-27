@@ -28,10 +28,21 @@ impl Wallet {
     /// 2026-12-27 04:20 UTC, where the clock starts.
     pub const START: u64 = 1_798_345_200;
 
-    /// The account of `provider` saved as `label`: its identifier is `id-<label>` and its secret
+    /// The subscription saved as `label`: its identifier is `id-<label>` and its secret
     /// `secret-<label>`.
     pub fn account(label: &str) -> Credential {
-        let mut key = Credential::api_key(format!("secret-{label}"));
+        let secret = format!("secret-{label}");
+        let grant = serde_json::json!({"plan_provider": "home", "access_token": secret});
+        let key = Credential::oauth(grant, None).unwrap();
+        Self::saved(label, key.with_access_token(secret))
+    }
+
+    /// The API key saved as `label`, with the same identifier and secret.
+    pub fn key(label: &str) -> Credential {
+        Self::saved(label, Credential::api_key(format!("secret-{label}")))
+    }
+
+    fn saved(label: &str, mut key: Credential) -> Credential {
         key.account_id = Some(format!("id-{label}"));
         key.account_label = Some(label.to_owned());
         key.revision = Some("rev".to_owned());
