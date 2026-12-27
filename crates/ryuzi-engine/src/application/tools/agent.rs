@@ -1992,7 +1992,8 @@ pub(super) fn launch_record(
 /// (fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json, the plugin's agent,
 /// notificationPrompt). The summary and the final message are written with entities
 /// ([`monitor::escape`]; chunk-60gqakxs.js, `gno`). A failed one's `advice` is a note of its
-/// own. With it, the summary as it reads.
+/// own. Either names last the worktree `kept` for it, a failed one's by Ryuzi's own choice (ADR
+/// 0096). With it, the summary as it reads.
 fn notice(
     id: &str,
     call: &str,
@@ -2004,6 +2005,14 @@ fn notice(
 ) -> (String, String) {
     let note = if resumable { NOTE } else { NOTE_ENDED };
     let note = format!("<note>{note}</note>");
+    // The worktree kept for the sub-agent (subagent-worktree-print.json, bg-write).
+    let worktree = kept.map(|(path, branch)| {
+        format!(
+            "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
+            monitor::escape(&path.display().to_string()),
+            monitor::escape(branch)
+        )
+    });
     let (status, summary, after) = match end {
         Ok(report) => {
             let result = (!report.text.is_empty())
@@ -2013,14 +2022,6 @@ fn notice(
                  <duration_ms>{}</duration_ms></usage>",
                 report.tokens, report.tool_uses, report.duration_ms
             );
-            // The worktree kept for the sub-agent (subagent-worktree-print.json, bg-write).
-            let worktree = kept.map(|(path, branch)| {
-                format!(
-                    "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
-                    monitor::escape(&path.display().to_string()),
-                    monitor::escape(branch)
-                )
-            });
             let after: Vec<String> = [Some(note), result, Some(usage), worktree]
                 .into_iter()
                 .flatten()
@@ -2037,7 +2038,10 @@ fn notice(
             (
                 "failed",
                 format!("Agent \"{description}\" failed: {reason}"),
-                std::iter::once(note).chain(advice).collect(),
+                [Some(note), advice, worktree]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             )
         }
     };
@@ -4103,6 +4107,27 @@ mod tests {
                  </status>\n<summary>{summary}</summary>\n<note>{NOTE}</note>\n\
                  </task-notification>"
             )
+        );
+    }
+
+    /// The work a failed sub-agent left is found by its notification, last as in a completed one's.
+    #[test]
+    fn a_notice_names_the_worktree_kept_for_a_failed_sub_agent() {
+        let end = Err("Error: Reached max turns (2)".to_owned());
+        let kept = (
+            PathBuf::from(r"D:\w\.ryuzi\worktrees\agent-a1"),
+            "worktree-agent-a1".to_owned(),
+        );
+        let file = Path::new(r"D:\t\a1.output");
+        let end = (&end, " Try again.");
+        let (told, _) = notice("a1", "toolu_1", file, "Say it", end, Some(&kept), true);
+        assert!(
+            told.ends_with(
+                "<note>Try again.</note>\n<worktree><worktreePath>D:\\w\\.ryuzi\\worktrees\\\
+                 agent-a1</worktreePath><worktreeBranch>worktree-agent-a1</worktreeBranch>\
+                 </worktree>\n</task-notification>"
+            ),
+            "{told}"
         );
     }
 
