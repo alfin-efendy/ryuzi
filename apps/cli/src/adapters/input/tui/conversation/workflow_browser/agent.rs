@@ -374,7 +374,11 @@ impl Conversation {
         }
         let found = written.and_then(|written| match file.filter(|_| written.is_some()) {
             Some(file) => (opened.journal.read(&file)).map_err(|why| why.to_string()),
-            None => Ok(Found::All(Vec::new())),
+            // One that comes back is read from its start.
+            None => {
+                opened.journal = Follow::default();
+                Ok(Found::All(Vec::new()))
+            }
         });
         // A file that could not be read is tried again, and tells so once.
         let unread = found.as_ref().err().cloned();

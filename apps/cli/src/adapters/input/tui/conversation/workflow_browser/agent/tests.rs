@@ -747,7 +747,25 @@ fn another_conversation(folder: &Path) {
     std::fs::write(folder.join("agent-other.meta.json"), meta).unwrap();
 }
 
-/// Nor does the ID of a live run's agent, which a run that is resumed takes from its journal.
+/// A conversation whose file was gone for a look shows again once it is back as it was.
+#[test]
+fn a_conversation_whose_file_comes_back_shows_again() {
+    let mut view = Opening::of("run-agent-back", agent(Standing::Done));
+    view.asked("Read the notes.");
+    view.replied(vec![text("All read.")]);
+    let before = view.shown();
+    let file = records::conversation(&view.folder(), "a1").unwrap();
+    let kept = file.with_extension("kept");
+    std::fs::rename(&file, &kept).unwrap();
+    view.conversation.follow_workflows();
+    assert_ne!(view.shown(), before);
+    std::fs::rename(&kept, &file).unwrap();
+    view.conversation.follow_workflows();
+    assert_eq!(view.shown(), before);
+}
+
+/// The ID of a live run's agent, which a run that is resumed takes from its journal, leads out of
+/// the run's folder no more than one of a snapshot does.
 #[test]
 fn an_id_of_a_live_run_cannot_lead_out_of_the_runs_folder() {
     let outside = SeenAgent {
