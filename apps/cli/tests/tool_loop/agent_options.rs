@@ -926,11 +926,16 @@ fn with_servers(value: &Value, root: &Path) -> Value {
     }
 }
 
+/// The prompt of a run of [`serve`]: the main conversation's requests alone hold it.
+const TASK: &str = "Do the work.";
+/// What the requests of the sub-agent of an [`agent_call`] hold.
+const CHILD_TASK: &str = "Review CHILD_TASK.";
+
 /// The Agent call of the recording's main conversation.
 fn agent_call(id: &str, agent: &str, background: bool) -> String {
     let input = json!({
         "description": "Review it",
-        "prompt": "Review CHILD_TASK.",
+        "prompt": CHILD_TASK,
         "subagent_type": agent,
         "run_in_background": background,
     });
@@ -939,6 +944,16 @@ fn agent_call(id: &str, agent: &str, background: bool) -> String {
 
 fn call(id: &str, tool: &str, input: Value) -> String {
     tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
+}
+
+/// `script` for a request of the sub-agent whose `prompt` it holds, or for one of the main
+/// conversation: two of them can arrive in either order.
+fn of_agent(prompt: &str, script: &str) -> String {
+    format!("@unless {TASK}\n@match {prompt}\n\n{script}")
+}
+
+fn of_main(script: &str) -> String {
+    format!("@match {TASK}\n\n{script}")
 }
 
 /// The calls that gave the results a case records of its sub-agent.
@@ -975,7 +990,7 @@ fn serve(case: &Value, trusted: bool, scripts: &[String]) -> ToolRun {
     ToolRun::new_with_argv(
         |root| {
             let agents = with_servers(&given["agents"], root).to_string();
-            let mut argv = ["-p", "Do the work.", "--model", MODEL, "--agents", &agents]
+            let mut argv = ["-p", TASK, "--model", MODEL, "--agents", &agents]
                 .map(str::to_owned)
                 .to_vec();
             argv.extend(["--output-format", "stream-json", "--verbose"].map(str::to_owned));
@@ -1051,35 +1066,42 @@ fn without_advice(result: &str) -> &str {
 }
 
 /// Runs a recorded case and compares every request of its sub-agent: the tools it offers, those
-/// it names as deferred, and the results of its calls. The Agent call of `agent` waits for it.
+/// it names as deferred, what its servers say of their tools, and the results of its calls. The
+/// Agent call of `agent` waits for it, except in the cases named background.
 fn assert_served(name: &str, agent: &str) -> ToolRun {
     let case = server_case(name);
-    let mut scripts = vec![agent_call("toolu_main", agent, false)];
-    scripts.extend(recorded_calls(&case));
-    scripts.extend(["CHILD_DONE", "MAIN_DONE"].map(|text| text_script("msg_done", text)));
+    let background = name.contains("background");
+    let mut scripts = vec![of_main(&agent_call("toolu_main", agent, background))];
+    let own = recorded_calls(&case).into_iter();
+    let own = own.chain([text_script("msg_child", "CHILD_DONE")]);
+    scripts.extend(own.map(|script| of_agent(CHILD_TASK, &script)));
+    scripts.push(of_main(&text_script("msg_done", "MAIN_DONE")));
     let run = serve(&case, true, &scripts);
     assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
     assert_eq!(run.stderr(), "", "{name}");
+    let requests = (0..run.requests.len()).map(|n| body(&run, n));
+    let requests: Vec<Value> = requests
+        .filter(|request| !request.to_string().contains(TASK))
+        .collect();
     let child = &case["sub-agent"];
     let results = child["results"].as_array().unwrap();
-    assert_eq!(run.requests.len(), results.len() + 3, "{name}");
+    assert_eq!(requests.len(), results.len() + 1, "{name}");
     assert_eq!(
-        offers(&body(&run, 1)),
+        offers(&requests[0]),
         recorded_offer(&child["first"]),
         "{name}"
     );
     if let Some(last) = child.get("last") {
-        let request = body(&run, results.len() + 1);
-        assert_eq!(offers(&request), recorded_offer(last), "{name}");
+        let request = requests.last().unwrap();
+        assert_eq!(offers(request), recorded_offer(last), "{name}");
     }
-    for (index, result) in results.iter().enumerate() {
-        let request = body(&run, index + 2);
+    for (result, request) in results.iter().zip(&requests[1..]) {
         if result.get("text").is_some() {
-            let given = last_result(&request);
+            let given = last_result(request);
             assert_eq!(without_advice(&given), recorded_result(result), "{name}");
         }
         assert_eq!(
-            last_result_flag(&request),
+            last_result_flag(request),
             result["isError"] == true,
             "{name}"
         );
@@ -1469,16 +1491,6 @@ fn a_definitions_server_needs_the_trust_of_a_given_one() {
         .contains("Ignoring 1 MCP server from .mcp.json"));
 }
 
-/// `script` for the requests of a sub-agent whose instructions open with `prompt`, or for those
-/// of any other conversation.
-fn of_agent(prompt: &str, script: &str) -> String {
-    format!("@match \"text\":\"{prompt}\n\n{script}")
-}
-
-fn of_main(script: &str) -> String {
-    format!("@unless \"text\":\"REVIEWER_PROMPT\n\n{script}")
-}
-
 /// Ticket 77 (inline-nested): a sub-agent that one with a server of its own starts has that
 /// server too, by the same process.
 #[test]
@@ -1519,76 +1531,44 @@ fn an_inner_sub_agent_has_the_outer_ones_server() {
 }
 
 /// Ticket 77 (inline-parallel): two sub-agents of a type that run at the same time share one
-/// process of its server. Neither ends before both had their answer.
+/// process of its server. Each calls it, and neither ends before both had their answer.
 #[test]
 fn sub_agents_of_a_type_at_the_same_time_share_its_server() {
     let case = server_case("inline-parallel");
-    let echo = |id: &str| {
-        let echo = call(id, "mcp__probe__echo", json!({"text": "hello"}));
-        of_agent("REVIEWER_PROMPT", &echo)
-    };
-    let done = format!("@hold {{gates}}/both\n{}", {
-        of_agent("REVIEWER_PROMPT", &text_script("msg_child", "CHILD_DONE"))
-    });
+    let agents = [("toolu_a", "Review one."), ("toolu_b", "Review two.")];
     let input = |prompt: &str| {
         json!({"description": "Review it", "prompt": prompt, "subagent_type": "reviewer",
             "run_in_background": true})
         .to_string()
     };
-    let launches = common::mock::tool_uses_script(
-        "msg_main",
-        &[
-            ("toolu_a", "Agent", &input("Review one.")),
-            ("toolu_b", "Agent", &input("Review two.")),
-        ],
-    );
-    let run = serve(
-        &case,
-        true,
-        &[
-            of_main(&launches),
-            echo("toolu_ea"),
-            echo("toolu_eb"),
-            done.clone(),
-            done,
-            of_main(&text_script("msg_done", "MAIN_DONE")),
-        ],
-    );
+    let inputs = agents.map(|(id, prompt)| (id, input(prompt)));
+    let launches: Vec<_> = (inputs.iter())
+        .map(|(id, input)| (*id, "Agent", input.as_str()))
+        .collect();
+    let mut scripts = vec![of_main(&common::mock::tool_uses_script(
+        "msg_main", &launches,
+    ))];
+    for (id, prompt) in agents {
+        let echo = json!({"text": "hello"});
+        let echo = call(&format!("{id}_echo"), "mcp__probe__echo", echo);
+        let done = of_agent(prompt, &text_script("msg_child", "CHILD_DONE"));
+        scripts.push(of_agent(prompt, &echo));
+        scripts.push(format!("@hold {{gates}}/both\n{done}"));
+    }
+    scripts.push(of_main(&text_script("msg_done", "MAIN_DONE")));
+    let run = serve(&case, true, &scripts);
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    let sent = received(&run, "PROBE").unwrap();
-    assert_eq!(sent.len(), 1, "one process");
-    let calls = sent[0].iter().filter(|method| *method == "tools/call");
-    assert_eq!(calls.count(), 2);
     assert_received(&case, &run);
 }
 
-/// Ticket 77 (inline-background, inline-background-zero): a launch in the background answers at
-/// once, the sub-agent's side starts the servers, and one that is left without a tool ends as a
-/// failed task with the refusal.
+/// Ticket 77 (the cases named background): a launch in the background answers at once, the
+/// sub-agent's side starts its own servers and waits for them, or calls the Session's, and one
+/// that is left without a tool ends as a failed task with the refusal.
 #[test]
-fn a_sub_agent_in_the_background_starts_its_servers_itself() {
-    let case = server_case("inline-background");
-    let echo = call("toolu_e", "mcp__probe__echo", json!({"text": "hello"}));
-    let run = serve(
-        &case,
-        true,
-        &[
-            of_main(&agent_call("toolu_main", "reviewer", true)),
-            of_agent("REVIEWER_PROMPT", &echo),
-            of_agent("REVIEWER_PROMPT", &text_script("msg_child", "CHILD_DONE")),
-            of_main(&text_script("msg_done", "MAIN_DONE")),
-        ],
-    );
-    assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    let bodies: Vec<Value> = (0..run.requests.len()).map(|n| body(&run, n)).collect();
-    let mut own = bodies.iter().filter(|request| {
-        let opening = request["system"][2]["text"].as_str().unwrap_or_default();
-        opening.starts_with("REVIEWER_PROMPT")
-    });
-    let first = own.next().expect("a request of the sub-agent");
-    assert_eq!(offers(first), recorded_offer(&case["sub-agent"]["first"]));
-    assert_eq!(last_result(own.next().unwrap()), "echo: hello");
-    assert_received(&case, &run);
+fn a_sub_agent_in_the_background_has_its_servers_too() {
+    assert_served("inline-background", "reviewer");
+    assert_served("inline-background-slow", "reviewer");
+    assert_served("session-background", "general-purpose");
 
     let case = server_case("inline-background-zero");
     let run = serve(
