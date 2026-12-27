@@ -764,6 +764,43 @@ fn a_pause_ends_at_the_earliest_reset() {
     assert_eq!(it.lines().len(), 1);
 }
 
+/// However many requests wait, for whatever Models, one of them looks at what is saved at a time.
+/// While it reads, the state of the pause is there for a frame of the shell.
+#[test]
+fn one_look_serves_all_that_wait() {
+    let mut it = session(&["work"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let stop = Interrupt::default();
+    let agents: Vec<_> = (0..10)
+        .map(|n| {
+            let model = if n % 2 == 0 { "main" } else { "small" };
+            let agent = AgentTurn::chosen(format!("a{n}"), Some(model.into()), None);
+            it.sends(&outgoing, Some(&agent), &stop)
+        })
+        .collect();
+    while it.chat.accounts().state().waiting.len() < 10 {
+        thread::yield_now();
+    }
+    let read = || u128::from(it.wallet.read.load(SeqCst));
+    let (before, began) = (read(), Instant::now());
+    thread::sleep(Duration::from_millis(400));
+    let looks = read() - before;
+    let most = began.elapsed().as_millis() / LOOK.as_millis() + 1;
+    assert!((1..=most).contains(&looks), "{looks} looks, at most {most}");
+    let reading = it.wallet.limits.lock().unwrap();
+    thread::sleep(Duration::from_millis(100));
+    let (accounts, (tell, told)) = (it.chat.accounts().clone(), mpsc::channel());
+    thread::spawn(move || tell.send(accounts.pause(None).is_some()));
+    assert_eq!(told.recv_timeout(PROMPT), Ok(true));
+    drop(reading);
+    stop.set();
+    for agent in agents {
+        assert!(agent.recv_timeout(PROMPT).unwrap().is_err());
+    }
+}
+
 /// With one account alone the switch gives the pause.
 #[test]
 fn one_account_alone_waits_for_its_own_reset() {

@@ -24,6 +24,8 @@ pub struct Wallet {
     pub limits: Mutex<Vec<(String, Option<String>, Known)>>,
     /// The levels that a reading finds: the account's label, and until when it is used up.
     pub levels: Mutex<Vec<(String, u64)>>,
+    /// How often the accounts were read.
+    pub read: AtomicU64,
 }
 
 impl Wallet {
@@ -59,6 +61,7 @@ impl Wallet {
             clock: AtomicU64::new(Self::START),
             limits: Mutex::default(),
             levels: Mutex::default(),
+            read: AtomicU64::new(0),
         })
     }
 
@@ -87,6 +90,7 @@ impl SavedAccounts for Wallet {
     }
 
     fn accounts(&self, provider: &str) -> Vec<Credential> {
+        self.read.fetch_add(1, Ordering::SeqCst);
         match provider == self.provider {
             true => self.accounts.lock().unwrap().clone(),
             false => Vec::new(),

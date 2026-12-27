@@ -12,7 +12,8 @@ use std::time::Instant;
 use super::*;
 use crate::domain::account_limit::{self, Reached, Refusals, MARGIN};
 
-/// How often a request that waits looks whether an account is usable again.
+/// How often the requests that wait look whether an account is usable again: one of them reads what
+/// is saved, and the others take what it found.
 const LOOK: Duration = match cfg!(test) {
     true => Duration::from_millis(5),
     false => Duration::from_secs(1),
@@ -76,7 +77,27 @@ struct Shared {
     waits: AtomicBool,
     waited: AtomicU64,
     tell: OnceLock<Tell>,
+    /// Whoever has it may take the state, never the other way round: nothing is read from a file
+    /// while the state is held, which the shell takes for each frame.
+    looks: Mutex<Vec<Arc<Look>>>,
     state: Mutex<State>,
+}
+
+/// What stood in the saved accounts of a Provider at `at`.
+struct Look {
+    at: Instant,
+    provider: String,
+    /// Whether the user lets a limit move requests between them.
+    on: bool,
+    /// The Models it looked for.
+    models: Vec<String>,
+    accounts: Vec<Candidate>,
+}
+
+/// An account that may take over, with the limits kept of it for each Model of the look.
+struct Candidate {
+    key: Credential,
+    limits: Vec<Vec<Known>>,
 }
 
 /// A Provider's ID and the identifier of one of its accounts.
@@ -252,22 +273,65 @@ impl Accounts {
     /// The pause that a request on `turn`, a running Turn's interrupt, waits in, or without one
     /// the pause of any request that ends first.
     pub fn pause(&self, turn: Option<&Interrupt>) -> Option<Pause> {
-        let state = self.state();
-        if state.waiting.is_empty() {
-            return None;
-        }
         let saved = self.0.saved.as_ref()?;
-        let waiting = (state.waiting.iter())
+        let (provider, until, alone) = (self.state().waiting.iter())
             .filter(|waiting| turn.is_none_or(|turn| turn.is_same(&waiting.interrupt)))
-            .min_by_key(|waiting| waiting.until)?;
+            .min_by_key(|waiting| waiting.until)
+            .map(|waiting| (waiting.name.clone(), waiting.until, waiting.alone))?;
         // The margin past the reset is no news to a person.
-        let until = waiting.until.saturating_sub(MARGIN);
+        let until = until.saturating_sub(MARGIN);
         Some(Pause {
-            provider: waiting.name.clone(),
+            provider,
             at: saved.when(until),
             left: until.saturating_sub(saved.now()),
-            alone: waiting.alone,
+            alone,
         })
+    }
+
+    /// The saved accounts of `provider` for a request to `model`: read now when `fresh`, else as
+    /// some request found them within the last [`LOOK`].
+    fn look(
+        &self,
+        saved: &dyn SavedAccounts,
+        provider: &str,
+        model: &str,
+        fresh: bool,
+    ) -> Arc<Look> {
+        let mut looks = (self.0.looks.lock()).unwrap_or_else(PoisonError::into_inner);
+        let last = looks.iter().find(|look| look.provider == provider);
+        let last = last.filter(|look| look.models.iter().any(|one| one == model));
+        if let Some(last) = last.filter(|look| !fresh && look.at.elapsed() < LOOK) {
+            return last.clone();
+        }
+        let mut models: Vec<String> = (self.state().waiting.iter())
+            .filter(|waiting| waiting.provider == provider)
+            .map(|waiting| waiting.model.clone())
+            .chain([model.to_owned()])
+            .collect();
+        models.sort_unstable();
+        models.dedup();
+        let at = Instant::now();
+        let on = saved.switches(provider);
+        // Never an account that costs money for each request: the switch is no consent to that.
+        let accounts = (on.then(|| saved.accounts(provider)).into_iter().flatten())
+            .filter(|key| !key.billed_by_use(provider))
+            .map(|key| Candidate {
+                limits: (models.iter())
+                    .map(|model| saved.limits(provider, &key, model))
+                    .collect(),
+                key,
+            })
+            .collect();
+        let look = Arc::new(Look {
+            at,
+            provider: provider.to_owned(),
+            on,
+            models,
+            accounts,
+        });
+        looks.retain(|look| look.provider != provider);
+        looks.push(look.clone());
+        look
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -550,16 +614,21 @@ impl Accounts {
         } = *ask;
         let waits = ask.waits && self.0.waits.load(Ordering::Relaxed);
         let seat = Seat(self, self.0.waited.fetch_add(1, Ordering::Relaxed));
+        let mut fresh = true;
         loop {
             interrupt.goes()?;
-            if !saved.switches(provider.id()) {
+            let look = self.look(saved, provider.id(), model, fresh);
+            if !look.on {
                 return Err(error.clone());
             }
-            // Never one that costs money for each request: the switch is no consent to that.
-            let mut accounts = saved.accounts(provider.id());
-            accounts.retain(|account| !account.billed_by_use(provider.id()));
+            let now = saved.now();
             let mut state = self.state();
-            match Self::next(&state, saved, provider.id(), &accounts, key, model) {
+            match Self::next(&state, &look, key, model, now) {
+                // What another request found may be over: the switch, before all.
+                Next::Goes(_) if !fresh => {
+                    fresh = true;
+                    continue;
+                }
                 Next::Goes(next) => {
                     let next = next.track_rotation(&self.0.mask);
                     let line = self.goes_on(&mut state, provider.id(), model, key, &next);
@@ -577,7 +646,7 @@ impl Accounts {
                         name: provider.name().to_owned(),
                         model: model.to_owned(),
                         until,
-                        alone: accounts.len() == 1,
+                        alone: look.accounts.len() == 1,
                         interrupt: interrupt.clone(),
                         error: error.clone(),
                     });
@@ -585,6 +654,7 @@ impl Accounts {
                 Next::Waits(_) | Next::Nobody => return Err(error.clone()),
             }
             drop(state);
+            fresh = false;
             interrupt.alive();
             if interrupt.sleep_until(Instant::now() + LOOK) {
                 return Err(interrupt.goes().err().unwrap_or(TurnError::Interrupted));
@@ -592,38 +662,34 @@ impl Accounts {
         }
     }
 
-    /// Which of `accounts` serves `model` next: the one the Session uses when that is another than
+    /// Which account of `look` serves `model` next: the one the Session uses when that is another than
     /// the refused account of `key`, then the list from the one after that on, itself last.
-    fn next(
-        state: &State,
-        saved: &dyn SavedAccounts,
-        provider: &str,
-        accounts: &[Credential],
-        key: &Credential,
-        model: &str,
-    ) -> Next {
-        let now = saved.now();
+    fn next(state: &State, look: &Look, key: &Credential, model: &str, now: u64) -> Next {
+        let (provider, accounts) = (look.provider.as_str(), &look.accounts);
+        let of_model = look.models.iter().position(|one| one == model);
         let refused = accounts
             .iter()
-            .position(|one| one.account_id == key.account_id);
+            .position(|one| one.key.account_id == key.account_id);
         let (before, from) = accounts.split_at(refused.map_or(0, |at| at + 1));
         let used = state.in_use(provider).and_then(|used| {
             let mut others = accounts
                 .iter()
                 .filter(|_| used.account_id != key.account_id);
-            others.find(|one| one.account_id == used.account_id)
+            others.find(|one| one.key.account_id == used.account_id)
         });
         let mut first = None;
-        for one in used.into_iter().chain(from).chain(before) {
+        for Candidate { key: one, limits } in used.into_iter().chain(from).chain(before) {
             let Some(at) = place(provider, one) else {
                 continue;
             };
             let chosen = state.chosen.contains(&at);
-            let known = saved.limits(provider, one, model).into_iter();
-            let known = known
-                .filter(|known| known.until > now && state.holds(&at, model, known))
-                .map(|known| known.until)
-                .max();
+            let known = (of_model
+                .and_then(|of_model| limits.get(of_model))
+                .into_iter()
+                .flatten())
+            .filter(|known| known.until > now && state.holds(&at, model, known))
+            .map(|known| known.until)
+            .max();
             let until = (state.refuses(&at, one, model, now))
                 .max(known.map(|until| until.saturating_add(MARGIN)))
                 .filter(|_| !chosen);
