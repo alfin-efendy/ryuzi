@@ -57,6 +57,7 @@ struct Run {
     mode: &'static str,
     /// The variables it runs with besides the Providers'.
     vars: Vec<(&'static str, String)>,
+    size: (usize, usize),
 }
 
 /// What a run left: its screens, what each Provider got, and the sub-agents' metadata.
@@ -87,6 +88,7 @@ impl Run {
             queue: Vec::new(),
             mode: "default",
             vars: Vec::new(),
+            size: (120, 40),
         }
     }
 
@@ -145,7 +147,7 @@ impl Run {
         let mut all = vec!["--model", "anthropic::claude-opus-5-5"];
         all.extend(["--permission-mode", self.mode]);
         all.extend(args);
-        let capture = (self.probe).launch_with(&all, &self.ws, (120, 40), &steps, &env);
+        let capture = (self.probe).launch_with(&all, &self.ws, self.size, &steps, &env);
         assert_eq!(capture.exit_code(), 0);
         let root = self.probe.profile.join("projects");
         let metadata = (tree(&root).iter())
@@ -269,6 +271,38 @@ fn a_sub_agent_goes_to_another_provider_after_a_yes() {
     for meta in &left.metadata {
         assert_eq!(meta["model"], "openai::gpt-mock", "{meta}");
         assert_eq!(meta["pickedEffortModel"], MODEL);
+    }
+}
+
+/// The question takes a yes on a narrow screen too, where the row with the sub-agent and the Model
+/// wraps when their names are long.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_long_name_is_answered_on_a_narrow_screen() {
+    let kind = "silent-failure-and-regression-reviewer";
+    let model = "openai::gpt-mock-with-a-longer-name";
+    for size in [(80, 30), (60, 30)] {
+        let mut run = Run::new();
+        run.size = size;
+        let file = format!(
+            "---\nname: {kind}\ndescription: Reviews a change\nmodel: {model}\n---\nBODY\n"
+        );
+        fs::write(run.ws.join(".ryuzi/agents/long.md"), file).unwrap();
+        let input = json!({"description": "Review the change", "prompt": "REVIEW_ONE",
+                           "subagent_type": kind});
+        run.calls("toolu_one", "Agent", input);
+        run.says("LONG_LAUNCHED");
+        run.says("LONG_NOTED");
+        let left = run.launch(&["FINDINGS"], &[], |_| {
+            asked(vec![
+                wait_for_within("asked", YES, 60_000),
+                sleep("asked-settled", 500),
+                keys("yes", &["Up", "Enter"]),
+                wait_for_within("noted", "LONG_NOTED", 60_000),
+            ])
+        });
+        left.assert_shows("asked", &format!("asks to run on {model}"));
+        assert_eq!(left.sent_elsewhere().len(), 1, "{size:?}");
     }
 }
 

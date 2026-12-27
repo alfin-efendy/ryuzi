@@ -825,9 +825,14 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// The sub-agent that asks for another Provider and the Model it is to run on, on one row of at
-/// most `room` cells. A call's words are the Model's, so they are cut before the Model's name is.
-fn leaving(release: &Release, room: usize) -> String {
+/// The fewest cells of a call's words for which the row that names its sub-agent and the Model
+/// stays one.
+const FEW_WORDS: usize = 24;
+
+/// The sub-agent that asks for another Provider and the Model it is to run on, in rows of at most
+/// `room` cells, the Model's name in full. A call's words are the Model's: they stay on the first
+/// row, cut to what the rest leaves of it, or where that is little, to what the type does.
+fn leaving(release: &Release, room: usize) -> Vec<String> {
     let agent = &release.agent;
     let kind = match agent.run {
         Some(_) => "workflow".to_owned(),
@@ -837,10 +842,13 @@ fn leaving(release: &Release, room: usize) -> String {
         true => "asks to go on with its conversation on",
         false => "asks to run on",
     };
-    let model = background::decoration(&release.to.model.qualified(), 60);
-    let taken = [&kind, asks, &model].map(wrap::cells).iter().sum::<usize>() + 11;
-    let said = background::decoration(&agent.description, room.saturating_sub(taken).max(1));
-    format!("{kind} agent \"{said}\" {asks} {model}")
+    let model = background::decoration(&release.to.model.qualified(), usize::MAX);
+    let words = background::decoration(&agent.description, usize::MAX);
+    let first = room.saturating_sub(wrap::cells(&kind) + " agent \"\"".len());
+    let one = first.saturating_sub(wrap::cells(asks) + wrap::cells(&model) + 2);
+    let whole = one >= wrap::cells(&words).min(FEW_WORDS);
+    let said = background::decoration(&words, if whole { one } else { first }.max(1));
+    wrap::words(&format!("{kind} agent \"{said}\" {asks} {model}"), room)
 }
 
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
@@ -863,9 +871,10 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             "No, go back",
         ),
     };
+    let room = width.saturating_sub(4).max(1);
     let (subtitle, explanation) = match &panel.reason {
         SwitchReason::SubAgents(release) => (
-            format!("  {}", leaving(release, width.saturating_sub(4))),
+            leaving(release, room),
             format!(
                 "{0} gets each sub-agent's own conversation: its task and instructions, the \
                  messages sent to it, and whatever it reads and gets back from its tools. This \
@@ -875,11 +884,11 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             ),
         ),
         SwitchReason::Cache => (
-            "  Your next response will be slower and use more tokens".to_owned(),
+            vec!["Your next response will be slower and use more tokens".to_owned()],
             format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
         ),
         SwitchReason::Transfer { name, messages } => (
-            format!("  {name} receives this conversation with your next prompt"),
+            vec![format!("{name} receives this conversation with your next prompt")],
             format!("Switching to {} on {name} sends it the {messages} messages of this conversation with your next \
                 prompt. Nothing is sent until then.", target.id),
         ),
@@ -893,17 +902,11 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             false => format!("  {marker} {words}"),
         }
     };
-    let mut rows = vec![
-        "▔".repeat(width),
-        format!("  {title}"),
-        subtitle,
-        String::new(),
-    ];
-    rows.extend(
-        wrap::words(&explanation, width.saturating_sub(4).max(1))
-            .into_iter()
-            .map(|row| format!("  {row}")),
-    );
+    let indented = |row| format!("  {row}");
+    let mut rows = vec!["▔".repeat(width), indented(title)];
+    rows.extend(subtitle.into_iter().map(indented));
+    rows.push(String::new());
+    rows.extend(wrap::words(&explanation, room).into_iter().map(indented));
     rows.push(String::new());
     options.draw(&mut rows, choice(0, &yes), width, 2, 0);
     options.draw(&mut rows, choice(1, no), width, 2, 1);

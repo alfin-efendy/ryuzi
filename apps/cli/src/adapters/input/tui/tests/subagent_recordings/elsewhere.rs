@@ -30,6 +30,16 @@ fn providers_of(
     turns: Vec<Vec<Content>>,
     second: Recording,
 ) -> (Shell<'_>, ToolRecord, Arc<Recording>) {
+    typed_of(boot, ("reviewer", "openai::far"), turns, second)
+}
+
+/// As [`providers_of`], with the name of the type and the Model it names.
+fn typed_of<'a>(
+    boot: &'a mut Boot,
+    (kind, model): (&str, &str),
+    turns: Vec<Vec<Content>>,
+    second: Recording,
+) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
     let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST)).turns(turns);
     let (first, second) = (first.shared(), second.shared());
     let files = Files::default();
@@ -48,14 +58,14 @@ fn providers_of(
     let mut actions = Actions::new(Policy::default(), read_places(), effects())
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     let reviewer = Agent {
-        name: "reviewer".into(),
+        name: kind.into(),
         description: "Reviews".into(),
         instructions: String::new(),
         tools: Tools::All,
         disallowed_tools: Vec::new(),
         source: Source::User,
         definition: Box::new(Definition {
-            model: Some("openai::far".into()),
+            model: Some(model.into()),
             ..Definition::default()
         }),
     };
@@ -107,6 +117,72 @@ fn the_question_holds_a_calls_words_on_one_row() {
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
     assert!(!shell.conversation.asking() && second.requests().is_empty());
+}
+
+/// The question fits a screen of 60 columns with long names, so that it takes an answer there, and
+/// names the Model in full: a new sub-agent's, and that of one that goes on with its conversation.
+#[test]
+fn the_question_fits_narrow_screens_with_long_names() {
+    const LONG: &str = "a-model-of-another-provider-whose-id-takes-more-cells-than-a-row-of-60";
+    for (kind, id) in [
+        ("reviewer", "far"),
+        ("general-reviewer", "gpt-5.5"),
+        ("pr-review-toolkit:silent-failure-hunter", "gpt-5.5"),
+        ("feature-dev:code-reviewer", "gpt-5.5-codex-mini-high"),
+        ("pr-review-toolkit:silent-failure-hunter", LONG),
+    ] {
+        let model = format!("openai::{id}");
+        let shows = |shell: &Shell, words: &str| {
+            for width in [60, 80, 100, 120] {
+                let rows = shell.conversation.panel(width).unwrap();
+                let told = format!("{kind} at {width}: {rows:#?}");
+                assert!(
+                    super::super::super::dialogs::history_fits(&rows, width, 23),
+                    "{told}"
+                );
+                let blank = rows.iter().position(String::is_empty).unwrap();
+                let joined: String = rows[2..blank].iter().map(|row| row.trim()).collect();
+                assert!(joined.contains(kind) && joined.contains(&model), "{told}");
+                let spaced = rows[2..blank].join(" ");
+                let spaced: Vec<&str> = spaced.split_whitespace().collect();
+                assert!(spaced.join(" ").contains(words), "{told}");
+            }
+        };
+        let call = json!({"id": "toolu_away", "name": "Agent", "input": {
+            "description": "Review it", "prompt": "REVIEW", "subagent_type": kind,
+            "name": "rev"}});
+        let find = json!({"id": "toolu_find", "name": "ToolSearch", "input": {
+            "query": "select:SendMessage"}});
+        let more = json!({"id": "toolu_send", "name": "SendMessage", "input": {
+            "to": "rev", "message": "More."}});
+        let turns = vec![
+            queued(&call),
+            text("Answered."),
+            text("Told."),
+            queued(&find),
+            queued(&more),
+            text("Sent none."),
+        ];
+        let second = Recording::new("openai", "OpenAI", &[id], None).replying(&["Found."]);
+        let mut boot = Boot::default();
+        let (mut shell, record, second) = typed_of(&mut boot, (kind, &model), turns, second);
+        shell.enter("Start it.");
+        shell.wait(|shell| shell.conversation.asking());
+        shows(&shell, "asks to run on");
+        shell.key(Key::Up);
+        shell.key(Key::Enter);
+        shell.wait(|shell| record.provider.requests().len() == 3 && !shell.conversation.busy());
+        assert_eq!(second.requests().len(), 1);
+
+        // Which ends the yes.
+        shell.conversation.set_session_id("another-session");
+        shell.enter("Send it on.");
+        shell.wait(|shell| shell.conversation.asking());
+        shows(&shell, "asks to go on with its conversation on");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(second.requests().len(), 1);
+    }
 }
 
 /// The question does not open over a prompt the person writes, but once the composer had no key
