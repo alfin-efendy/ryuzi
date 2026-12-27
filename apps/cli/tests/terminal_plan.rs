@@ -1632,8 +1632,11 @@ fn plan_tables_fit_the_dialog_and_the_transcript() {
         text("prompt", "Plan it."),
         keys("submit", &["Enter"]),
         wait_for("tall", "Would you like to proceed?"),
-        keys("down", &["PageDown"]),
-        keys("end", &["PageDown"]),
+        // Each wait names a table that only the page after the key shows.
+        keys("page-down", &["PageDown"]),
+        wait_for("down", "│ s4   │"),
+        keys("page-end", &["PageDown"]),
+        wait_for("end", "│ s6   │"),
         keys("reject", &["Escape"]),
         wait_for("rejected", "plan mode on"),
         text("again", "Plan it again."),
