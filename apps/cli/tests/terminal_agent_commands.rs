@@ -1935,7 +1935,7 @@ impl Resumed {
         let root = self.probe.profile.join("projects");
         let files = tree(&root);
         let of = |end: &str| {
-            let found = (files.iter()).find(|p| p.contains("subagents") && p.ends_with(end));
+            let found = (files.iter()).find(|p| p.contains("/subagents/") && p.ends_with(end));
             let path = found.unwrap_or_else(|| panic!("no {end} in {files:?}"));
             fs::read_to_string(root.join(path)).unwrap()
         };
