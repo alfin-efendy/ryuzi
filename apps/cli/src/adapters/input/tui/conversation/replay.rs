@@ -142,17 +142,6 @@ pub(super) fn last_compaction(records: &[Record]) -> Option<usize> {
     records.iter().rposition(summary)
 }
 
-/// Whether `records` end with the results of a round of calls, whose Turn goes on: a compaction
-/// there draws nothing in the fullscreen renderer, and the group its reads are in goes on
-/// (fixtures/context/compact-reopen-edges-120x40.json, fullscreen-rounds).
-fn ends_a_round(records: &[Record]) -> bool {
-    let Some(Record::Message(Message::UserBlocks(blocks))) = records.last() else {
-        return false;
-    };
-    blocks.iter().any(|b| matches!(b, Content::ToolResult(_)))
-        && !(blocks.iter()).any(|b| matches!(b, Content::Text(text) if text == USER_INTERRUPT))
-}
-
 /// The `/compact` command that left the summary `records` hold `at` that place: its checkpoint is
 /// the summary's. An automatic compaction's summary is no point: the prompt after it has its own.
 fn compact_command(records: &[Record], at: usize) -> Option<&Record> {
@@ -221,8 +210,10 @@ impl<'a> Replay<'a> {
             if let Record::Message(Message::Summary(summary)) = record {
                 if starts_at == Some(at) {
                     self.starts_compacted(at, summary, command.and(self.checkpoint), points);
-                } else if recorder.is_none() || !ends_a_round(&records[..at]) {
+                } else if recorder.is_none() {
                     self.push(Entry::Summary(summary.clone()));
+                } else {
+                    self.compacted(at, summary, points);
                 }
             }
             if let Some((index, _)) = checkpoint {
@@ -286,6 +277,18 @@ impl<'a> Replay<'a> {
         // The Turn that a compaction between its rounds belongs to goes on.
         if let Some((from, _)) = &mut self.turn {
             *from = (*from).max(start) - start + super::super::rewind::COMPACTED_HEAD;
+        }
+    }
+
+    /// The fullscreen renderer keeps every entry, and the `summary` that is the record `at` that
+    /// place goes above what the compaction kept, as it did live.
+    fn compacted(&mut self, at: usize, summary: &str, points: &mut [Point]) {
+        let history = journal::history(&self.source.records[..at]);
+        let reply = journal::shown_reply(&history);
+        let summary = summary.to_owned();
+        let place = (self.calls).compacted(summary, reply, &mut self.entries, points);
+        if let (Some(place), Some((from, _))) = (place, &mut self.turn) {
+            *from += usize::from(*from >= place);
         }
     }
 
@@ -358,10 +361,15 @@ impl<'a> Replay<'a> {
             Record::TurnError { text, status, .. } => {
                 show_error(&mut self.entries, *status, text.clone());
             }
-            // Under the rows of the calls before it, as it showed live.
+            // A sub-agent's message or an observer's report that joined the Turn, under the rows
+            // of the calls before it, as it showed live. An agent's view shows no message, which
+            // may be one of the conversation it was forked from.
             Record::Message(Message::System(text)) => {
-                if let Some(report) = observers::replayed(text, true) {
-                    self.push(report);
+                let shown = matches!(self.source.of, Of::Session { .. });
+                let messages = shown.then(|| peers::replayed(text)).flatten();
+                let report = observers::replayed(text, true);
+                for entry in messages.into_iter().flatten().chain(report) {
+                    self.push(entry);
                 }
             }
             Record::RewindSummary(_)

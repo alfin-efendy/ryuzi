@@ -302,11 +302,13 @@ fn entry_lines(
     let entry = printable::entry(entry, printable::Place::Read);
     let entry = entry.as_ref();
     match entry {
-        Entry::Summary(summary) if detailed => std::iter::once("Compact summary")
-            .chain(summary.lines().map(str::trim_end))
-            .map(str::to_owned)
-            .collect(),
-        Entry::Summary(_) => Vec::new(),
+        Entry::Summary(summary) | Entry::Summarized(summary) if detailed => {
+            std::iter::once("Compact summary")
+                .chain(summary.lines().map(str::trim_end))
+                .map(str::to_owned)
+                .collect()
+        }
+        Entry::Summary(_) | Entry::Summarized(_) => Vec::new(),
         // The banner without its mark, and the saved-file line wrapped at the screen's edge with
         // no indent (compact-classic-120x40.json, the reader launches).
         Entry::Compacted { path, .. } => {
@@ -459,6 +461,11 @@ fn entry_lines(
             lines.extend(message_lines(body, width, code));
             lines
         }
+        Entry::AgentMessage { name, body } if detailed => {
+            let mut lines = at_edge(&format!("Message from {name}"), width);
+            lines.extend(message_lines(body, width, code));
+            lines
+        }
         Entry::ObserverReport { .. } if detailed => entry
             .laid_held(width, true, false, view::Alone::Commands)
             .rows
@@ -496,6 +503,7 @@ fn entry_lines(
         | Entry::Framed { .. }
         | Entry::Event { .. }
         | Entry::PeerMessage { .. }
+        | Entry::AgentMessage { .. }
         | Entry::ObserverReport { .. }
         | Entry::AgentPrompt { .. }
         | Entry::Rows(_)

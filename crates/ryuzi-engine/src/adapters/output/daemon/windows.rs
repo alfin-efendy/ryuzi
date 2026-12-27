@@ -3,9 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Seek, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -20,12 +19,13 @@ use serde_json::{json, Value};
 use super::pipe::{self, Connection, Listener};
 use super::terminal::{Frames, Terminal, INPUT, RESIZE};
 use super::{
-    fault, read_record, write_json, Accepted, Failure, Holder, Keys, Log, Profile, Unrestarted,
-    ACKNOWLEDGEMENT_WAIT, COLD_WAIT, JOB_VARIABLE, REGISTRATION_LIMIT, REGISTRATION_WAIT,
+    fault, keep_carried, read_record, write_json, Accepted, Failure, Holder, Keys, Log, Profile,
+    Unrestarted, ACKNOWLEDGEMENT_WAIT, COLD_WAIT, JOB_VARIABLE, REGISTRATION_LIMIT,
+    REGISTRATION_WAIT,
 };
 use crate::adapters::output::{journal, process};
 use crate::application::session::is_uuid;
-use crate::domain::background::{self, After, Ended, Ending, Launch, Respawn, Restarting};
+use crate::domain::background::{self, After, Carried, Ended, Ending, Launch, Respawn, Restarting};
 use crate::identity::VERSION;
 
 /// A worker has no console of its own and so no window: the pseudo-console it makes is the only
@@ -35,8 +35,13 @@ const FILE_SHARE_READ: u32 = 0x0000_0001;
 const ERROR_SHARING_VIOLATION: i32 = 32;
 /// How long either end waits for the other's line on a control connection.
 const LINE_WAIT: Duration = Duration::from_secs(5);
+/// How long the service waits until a shell has left the Session it hands over: the shell gives its
+/// Turn five seconds to stop, and its commands five more.
+const LEAVING_WAIT: Duration = Duration::from_secs(15);
 /// A request for a Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";
+/// A launch that is longer than the service reads.
+const TOO_LARGE: &str = "what goes along with it is larger than the background service takes";
 /// A job whose record names another Session than its conversation or its worker (ADR 0089).
 const OTHER_SESSION: &str = "the job and its conversation name different Sessions";
 /// How long the service stays without a Session once it has had one (chunk-ff125bag.js `Gt`).
@@ -96,9 +101,9 @@ fn ask(
 pub fn start(profile: &Profile, workspace: &Path, origin: &str) -> Result<(), Failure> {
     #[cfg(feature = "testing")]
     let _sentinel = if fault("handle") {
-        use std::os::windows::io::AsRawHandle;
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
         use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
-        let file = OpenOptions::new()
+        let file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .share_mode(0)
@@ -166,6 +171,9 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
         Err(error) if error.kind() == io::ErrorKind::TimedOut => {
             return Err(Failure::NoAcknowledgement)
         }
+        Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+            return Err(Failure::Refused(TOO_LARGE.into()))
+        }
         Err(error) => return Err(Failure::Unreachable(error)),
     };
     // Model a Client descheduled after closing the pipe but before printing its block.
@@ -176,8 +184,18 @@ pub fn dispatch(profile: &Profile, launch: &Launch) -> Result<Accepted, Failure>
     let worker = accepted(launch, &answer)?;
     Ok(Accepted {
         worker,
-        _held: connection,
+        held: connection,
     })
+}
+
+impl Accepted {
+    /// Lets the Session start that this shell handed over and has left, with `carried`, what goes
+    /// along with it now. Where that does not reach the service, what the launch said goes along.
+    pub fn leave(mut self, carried: &Carried) {
+        let left = format!("{}\n", json!({"carried": carried.to_json()}));
+        let deadline = Instant::now() + LINE_WAIT;
+        let _ = (self.held).write_while(left.as_bytes(), || Instant::now() < deadline);
+    }
 }
 
 /// The process id of the worker of `launch`, when `answer` acknowledges it.
@@ -405,20 +423,8 @@ pub fn supervise(origin: &str, spawned_by: &str) -> u8 {
 /// Opens `path` as the service's lock: for writing, with other processes allowed only to read it.
 /// `None` when another process holds it so.
 fn hold(path: &Path) -> io::Result<Option<File>> {
-    use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
-    const WRITE_DAC: u32 = 0x0004_0000;
-    let opened = OpenOptions::new()
-        .write(true)
-        .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
-        .create(true)
-        .truncate(false)
-        .share_mode(FILE_SHARE_READ)
-        .open(path);
-    match opened {
-        Ok(file) => {
-            super::private::protect_lock(&file)?;
-            Ok(Some(file))
-        }
+    match super::private::open(path, FILE_SHARE_READ) {
+        Ok(file) => Ok(Some(file)),
         Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
         Err(error) => Err(error),
     }
@@ -773,6 +779,15 @@ impl Service {
                 return refuse(&mut connection, "ETAKEN", &error);
             }
         }
+        // What the person set in the shell is kept nowhere else: not in the job's record, the
+        // roster, the log or the arguments of a process.
+        let kept =
+            (launch.carried.as_ref()).map(|carried| keep_carried(&self.profile, &short, carried));
+        if let Some(Err(error)) = kept {
+            self.give_up_job(&short, earlier.as_ref());
+            let error = format!("its job could not be written: {error}");
+            return refuse(&mut connection, "EJOB", &error);
+        }
         let arguments = launch.arguments();
         let arguments = match &earlier {
             Some(record) => background::with_kept_options(arguments, record),
@@ -860,6 +875,13 @@ impl Service {
             return;
         }
         self.activity().had_client = true;
+        if launch.source.hands_over() {
+            if let Err(error) = self.left(&mut connection, &short) {
+                self.log.line(&format!(
+                    "bg {short} starts with what its launch said: {error}"
+                ));
+            }
+        }
         // A `--bg` Client closes the pipe before it prints the block. Wait for its actual exit
         // unless a stop has already ended the suspended worker; the agent view stays open.
         if let (Ok(client), true) = (client, launch.waits_for_client()) {
@@ -874,15 +896,20 @@ impl Service {
                 )
             };
         }
-        // A shell that becomes the agent view does not exit: it closes the pipe once its Turn
-        // writes no more to the conversation the Session takes.
-        if launch.source == background::Source::Left {
-            let _ = connection.receive(Instant::now() + LINE_WAIT);
-        }
         drop(connection);
         #[cfg(feature = "testing")]
         self.hold_back(&short, &mut child);
         self.run(&launch, child);
+    }
+
+    /// Waits until the shell that hands the Session of the job `short` over has left it, and so
+    /// writes no more to the conversation the Session takes. What the shell then says goes along,
+    /// in place of what its launch said: its Turn went on until then.
+    fn left(&self, connection: &mut Connection, short: &str) -> io::Result<()> {
+        let left = connection.receive(Instant::now() + LEAVING_WAIT)?;
+        let left: Value = serde_json::from_str(&left)?;
+        let carried = Carried::from_json(&left["carried"]).ok_or(io::ErrorKind::InvalidData)?;
+        keep_carried(&self.profile, short, &carried)
     }
 
     /// A test keeps the Session's process suspended while `hold-<short>` exists, its worker runs
@@ -2167,6 +2194,7 @@ mod tests {
             source: crate::domain::background::Source::Shell,
             resumed: None,
             handed: None,
+            carried: None,
         }
     }
 
@@ -2439,6 +2467,28 @@ mod tests {
         launch.options.remove(0);
         let result = requested_launch(&launch.to_json());
         assert!(result.is_err_and(|reason| reason.contains("options")));
+    }
+
+    /// The service would close the connection on a launch it does not read to its end, and the
+    /// shell could only say that the pipe broke.
+    #[test]
+    fn a_launch_longer_than_the_service_reads_says_so() {
+        let scratch = Scratch::new("long-launch");
+        let profile = Profile {
+            root: scratch.0.clone(),
+        };
+        let keys = Keys::load(&profile).unwrap();
+        let _service = Listener::bind(&keys.pipe("control")).unwrap();
+        let pid = std::process::id();
+        let holder = json!({"pid": pid, "procStartFt": process::started(pid)});
+        write_json(&profile.lock(), &holder).unwrap();
+        let mut launch = launch();
+        launch.prompt = Some("a".repeat(8 << 20));
+        let refused = dispatch(&profile, &launch).err();
+        assert!(
+            matches!(&refused, Some(Failure::Refused(why)) if why == TOO_LARGE),
+            "{refused:?}"
+        );
     }
 
     #[test]

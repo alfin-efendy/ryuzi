@@ -616,6 +616,7 @@ pub fn summary_of(prompt: &str) -> Option<&str> {
         super::agent::NOTICE,
         super::workflow::NOTICE,
         super::mcp_task::NOTICE,
+        super::left_behind::NOTICE,
     ]
     .into_iter()
     .find_map(|sentence| rest.strip_prefix(sentence))?

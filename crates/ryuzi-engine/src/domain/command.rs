@@ -680,6 +680,26 @@ impl Catalog {
         }
     }
 
+    /// The skill that a definition of the agent type `kind` names `name`, among those the Model
+    /// can load: the one of that name, else that of the type's own plugin, else the first of any
+    /// plugin (chunk-4zpg8dzx.js, `Ji`, read from source).
+    pub fn preloaded(&self, name: &str, kind: &str) -> Option<&Command> {
+        let loads = |command: &&Command| {
+            let file = command.file.as_ref();
+            file.is_some_and(|file| file.model_invocable)
+        };
+        let named = |name: &str| self.all.iter().filter(loads).find(|c| c.name == name);
+        let own = kind
+            .split_once(':')
+            .filter(|(plugin, _)| !plugin.is_empty());
+        named(name)
+            .or_else(|| named(&format!("{}:{name}", own?.0)))
+            .or_else(|| {
+                let end = format!(":{name}");
+                (self.all.iter().filter(loads)).find(|command| command.name.ends_with(&end))
+            })
+    }
+
     pub fn skill_listing(&self) -> String {
         let mut listing = String::new();
         for command in &self.all {
@@ -1066,6 +1086,51 @@ mod tests {
         assert_eq!(catalog.model_prompt("twin"), Ok(&profile));
         assert_eq!(catalog.model_prompt("help"), Err(SkillError::Unknown));
         assert_eq!(catalog.model_prompt("/twin"), Err(SkillError::Unknown));
+    }
+
+    /// A definition finds a skill by its whole name first, then in the plugin of its own type,
+    /// then in any plugin, and only among those the Model can load.
+    #[test]
+    fn a_definition_finds_a_skill_by_its_name_then_in_a_plugin() {
+        let skill = |name: &str, model_invocable: bool| {
+            let mut skill = user(name, "Described");
+            skill.file = Some(PromptFile {
+                path: format!("{name}/SKILL.md").into(),
+                skill: true,
+                user_invocable: true,
+                model_invocable,
+                workflow: None,
+            });
+            skill
+        };
+        let known = vec![
+            skill("other:check", true),
+            skill("own:check", true),
+            skill("own:plain", true),
+            skill("plain", true),
+            skill("own:manual", true),
+            skill("manual", false),
+            skill("person", false),
+        ];
+        let catalog = Catalog::new(known, Vec::new(), false);
+        let found = |name: &str, kind: &str| {
+            let found = catalog.preloaded(name, kind);
+            found.map(|command| command.name.clone())
+        };
+        for (name, kind, skill) in [
+            ("plain", "own:type", Some("plain")),
+            ("check", "own:type", Some("own:check")),
+            ("check", "type", Some("other:check")),
+            ("check", "third:type", Some("other:check")),
+            ("own:check", "type", Some("own:check")),
+            ("manual", "type", Some("own:manual")),
+            ("person", "type", None),
+            ("eck", "type", None),
+            ("help", "type", None),
+            ("", "type", None),
+        ] {
+            assert_eq!(found(name, kind).as_deref(), skill, "{name} for {kind}");
+        }
     }
 
     #[test]

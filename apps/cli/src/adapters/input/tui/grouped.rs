@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use super::view::{expanded_call, thought_rows, Alone, Laid};
+use super::view::{compact_summary, expanded_call, thought_rows, Alone, Laid, COMPACT_LABEL};
 use crate::domain::turn::duration;
 
 /// What starts the row under a call.
@@ -19,8 +19,10 @@ const LOADED: &str = "Loaded ";
 /// What a member of a group counts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Thinking with text, and how long the Model came to it.
-    Thought(Duration),
+    /// Thinking with text, and how long the Model came to it. None once it starts what a compaction
+    /// keeps, where the reference counts its time from the summary on
+    /// (tests/fixtures/context/compact-detail-thinking-120x40.json, the paced launches).
+    Thought(Option<Duration>),
     Search,
     Read,
     List,
@@ -35,6 +37,10 @@ pub enum Kind {
     /// A Task call that ran: the group counts and draws nothing of it, but the classic renderer's
     /// detailed transcript names it (fixtures/terminal/grouped-other-tools-120x40.json).
     Unshown,
+    /// No call: the summary of a compaction between the rounds whose calls the group holds. Only
+    /// the fullscreen renderer's detailed transcript draws it
+    /// (fixtures/context/compact-detail-edges-120x40.json).
+    Compacted,
 }
 
 /// Whether `tool` is a Task call, which leaves no row of its own.
@@ -47,6 +53,12 @@ pub fn silent(members: &[Folded]) -> bool {
     members.iter().all(|m| m.kind == Kind::Unshown)
 }
 
+/// Whether a group holds thinking and no call yet.
+pub fn thoughts(members: &[Folded]) -> bool {
+    let compacted = |member: &Folded| member.kind == Kind::Compacted;
+    (members.iter()).all(|member| member.is_thought() || compacted(member))
+}
+
 /// Whether the group of `members` takes no more: a call that did not run ended its rows.
 pub fn closed(members: &[Folded]) -> bool {
     members.last().is_some_and(|last| last.kind == Kind::NotRun)
@@ -55,7 +67,7 @@ pub fn closed(members: &[Folded]) -> bool {
 /// One call of a group, or one thinking.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folded {
-    /// The call's ID; empty for thinking.
+    /// The call's ID; empty for what is no call.
     pub id: String,
     pub kind: Kind,
     /// The file a Read call read: once one is named, the group counts its files by name and no
@@ -72,17 +84,18 @@ impl Folded {
     pub fn thought(text: String, took: Duration) -> Folded {
         Folded {
             id: String::new(),
-            kind: Kind::Thought(took),
+            kind: Kind::Thought(Some(took)),
             path: None,
             failed: false,
             detail: Some((text, Vec::new())),
         }
     }
 
-    /// A call that did not run and left `rows`, `opened` its row in the detailed transcript, over
-    /// the last of them.
-    pub fn not_run(rows: Vec<String>, opened: Option<String>) -> Folded {
+    /// The call `id`, which did not run and left `rows`, `opened` its row in the detailed
+    /// transcript, over the last of them.
+    pub fn not_run(id: &str, rows: Vec<String>, opened: Option<String>) -> Folded {
         Folded {
+            id: id.to_owned(),
             kind: Kind::NotRun,
             detail: Some((opened.unwrap_or_default(), rows)),
             ..Folded::thought(String::new(), Duration::ZERO)
@@ -100,6 +113,16 @@ impl Folded {
 
     pub fn is_thought(&self) -> bool {
         matches!(self.kind, Kind::Thought(_))
+    }
+
+    /// The `summary` of a compaction, between the members of the rounds before and after it.
+    pub fn compacted(summary: &str) -> Folded {
+        let lines = summary.lines().map(str::to_owned).collect();
+        Folded {
+            kind: Kind::Compacted,
+            detail: Some((COMPACT_LABEL.to_owned(), lines)),
+            ..Folded::thought(String::new(), Duration::ZERO)
+        }
     }
 }
 
@@ -135,6 +158,8 @@ pub fn summary(members: &[Folded]) -> String {
 pub struct Counts {
     /// How long the Model came to the thinking among the calls, if it says anything.
     thought: Option<Duration>,
+    /// Thinking whose time is not known is among them.
+    untimed: bool,
     pub edits: usize,
     /// The lines the file changes' inputs add and remove.
     pub added: usize,
@@ -166,8 +191,10 @@ impl Counts {
         self.lists += count(Kind::List);
         self.commands += count(Kind::Command);
         for member in calls.clone() {
-            if let Kind::Thought(took) = member.kind {
-                self.think(took);
+            match member.kind {
+                Kind::Thought(Some(took)) => self.think(took),
+                Kind::Thought(None) => self.untimed = true,
+                _ => {}
             }
         }
         self.failed += calls.filter(|m| m.failed).count();
@@ -175,7 +202,7 @@ impl Counts {
 
     /// Whether thinking is among them.
     pub fn thinks(&self) -> bool {
-        self.thought.is_some()
+        self.thought.is_some() || self.untimed
     }
 
     /// Adds `took` to the time of the thinking.
@@ -185,14 +212,11 @@ impl Counts {
 
     /// The counts in words, of calls that still run when `active`, in the order of
     /// chunk-d6s07s7y.js `dR`. The thinking's time is a second at least
-    /// (thinking-with-calls-120x40.json, main-short).
+    /// (thinking-with-calls-120x40.json, main-short). Thinking of no known time is named only
+    /// where nothing else is counted (compact-detail-thinking-120x40.json, fullscreen-first and
+    /// fullscreen-turn-alone).
     pub fn words(&self, active: bool) -> String {
         let mut parts = Vec::new();
-        if let Some(took) = self.thought {
-            let verb = if active { "thinking" } else { "thought" };
-            let took = duration(took.max(Duration::from_secs(1)));
-            parts.push(format!("{verb} for {took}"));
-        }
         let mut part = |(done, running): (&str, &str), n: usize, one: &str, many: &str| {
             if n > 0 {
                 let verb = if active { running } else { done };
@@ -223,6 +247,12 @@ impl Counts {
         part(("called", "calling"), self.others, "tool", "tools");
         let ran = ("ran", "running");
         part(ran, self.commands, "shell command", "shell commands");
+        let alone = (self.untimed && parts.is_empty()).then_some(Duration::ZERO);
+        if let Some(took) = self.thought.or(alone) {
+            let verb = if active { "thinking" } else { "thought" };
+            let took = duration(took.max(Duration::from_secs(1)));
+            parts.insert(0, format!("{verb} for {took}"));
+        }
         let text = parts.join(", ");
         let mut chars = text.chars();
         match chars.next() {
@@ -265,13 +295,14 @@ pub fn loaded<'a>(members: impl IntoIterator<Item = &'a Folded>) -> Vec<String> 
 
 /// `members` as the classic renderer and the screen reader take them, whose groups a plain command
 /// ends: the files attached come last in each (reopened-call-kinds-120x100.json, loaded-classic and
-/// loaded-reader).
+/// loaded-reader). Neither draws a compaction among them: their screen starts at it.
 pub fn runs(members: &[Folded]) -> Vec<Folded> {
     let mut taken = Vec::new();
     let mut files = Vec::new();
     for member in members {
         match member.kind {
             Kind::Loaded => files.push(member.clone()),
+            Kind::Compacted => {}
             kind => {
                 if kind == Kind::Command {
                     taken.append(&mut files);
@@ -343,7 +374,14 @@ pub(super) fn laid(
         let mut rows = vec![summary(members)];
         if let Some((_, mut left)) = members.last().and_then(refused) {
             let title = left.remove(0);
-            rows[0].push_str(&format!(", {}", lowered(title.trim_start())));
+            // compact-detail-thinking-120x40.json, fullscreen-refused.
+            match members
+                .iter()
+                .any(|m| matches!(m.kind, Kind::Thought(Some(_))))
+            {
+                true => rows[0].push_str(&format!(", {}", lowered(title.trim_start()))),
+                false => rows[0] = title,
+            }
             rows.append(&mut left);
         }
         rows.extend(loaded(members));
@@ -386,6 +424,13 @@ pub(super) fn laid(
             if let Some((title, _)) = member.detail.as_ref().filter(|_| verbose && classic) {
                 flush(&mut run, &mut parts);
                 parts.push(vec![title.clone()].into());
+            }
+            continue;
+        }
+        if member.kind == Kind::Compacted {
+            if let Some((_, lines)) = member.detail.as_ref().filter(|_| alone == Alone::Every) {
+                flush(&mut run, &mut parts);
+                parts.push(compact_summary(lines, width));
             }
             continue;
         }

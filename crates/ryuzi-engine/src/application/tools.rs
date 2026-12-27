@@ -20,6 +20,7 @@ pub use effects::{FilePause, ToolStep};
 mod judgement;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
+pub mod left_behind;
 pub mod mcp;
 pub mod mcp_result;
 pub mod mcp_task;
@@ -3631,7 +3632,7 @@ mod tests {
         pub(super) during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
-        files: HashMap<PathBuf, Vec<u8>>,
+        pub(super) files: HashMap<PathBuf, Vec<u8>>,
         pub(super) folders: Vec<PathBuf>,
         pub(super) commands: Vec<String>,
         pub(super) links: Vec<(PathBuf, PathBuf)>,
@@ -4650,6 +4651,7 @@ mod tests {
                     | Step::AgentAnswered(..)
                     | Step::AgentPart(_)
                     | Step::AgentReply(..)
+                    | Step::Messaged(..)
                     | Step::AgentSpent(_) => unreachable!("no sub-agent"),
                     Step::Stopped(_) => "stopped".to_owned(),
                     Step::Began(_) => "began".to_owned(),

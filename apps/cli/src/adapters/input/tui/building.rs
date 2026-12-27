@@ -33,12 +33,12 @@ use crate::application::chat::{Chat, Provider};
 use crate::application::client::ClientCapabilities;
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::{judged, workflow, Effects, SharedJudgement};
+use crate::application::tools::{judged, left_behind, workflow, Effects, SharedJudgement};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Places, Rule, Source};
 use crate::domain::renderer::Renderer;
-use crate::domain::session::Entrypoint;
+use crate::domain::session::{Entrypoint, Message};
 use crate::domain::workspace::{Decision, ProjectValues};
 
 /// Only the user's own file records consent. Even a disabled --allow launch asks,
@@ -370,7 +370,17 @@ pub(super) fn session<P: Profile>(
     // (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]).
     let mut added = Vec::new();
     let mut left_out = Vec::new();
-    for folder in requested_folders(&workspace, home.as_deref(), &launch.permissions) {
+    let carried = hosted.as_ref().and_then(|hosted| hosted.carried());
+    let requested = match &carried {
+        // The person was asked in the shell that handed the Session over.
+        Some(carried) => {
+            let folders = carried.folders.iter().map(PathBuf::from);
+            added.extend(folders.filter(|folder| folder.is_dir()));
+            Vec::new()
+        }
+        None => requested_folders(&workspace, home.as_deref(), &launch.permissions),
+    };
+    for folder in requested {
         // The agent view's `--add-dir` is the answer (agent-view-options-120x40.json, `add-dir`).
         if hosted.as_ref().is_some_and(|hosted| hosted.from_view) {
             added.push(folder);
@@ -600,8 +610,9 @@ pub(super) fn session<P: Profile>(
             return Ok(quit(1));
         }
     };
-    // The level the agent view's `--effort` names, for the Model the Session starts with
-    // (agent-view-options-120x40.json, `effort`); a Model without it keeps its own.
+    // The level the agent view's `--effort` names, or a shell handed over, for the Model the
+    // Session starts with (agent-view-options-120x40.json, `effort`;
+    // slash-background-state-120x40.json, `effort`); a Model without it keeps its own.
     if let Some(level) = hosted.as_ref().and_then(|hosted| hosted.effort.as_deref()) {
         if let Some(model) = chat.active() {
             let _ = launch
@@ -635,6 +646,22 @@ pub(super) fn session<P: Profile>(
     }
     conversation.job = hosted.as_ref().map(|hosted| hosted.job.clone());
     conversation.relaunch = launch.relaunch;
+    {
+        let mut judged = judged(&judgement);
+        let folders = judged.places.additional().iter();
+        conversation.settings_folders = (folders.filter(|folder| !added.contains(folder)))
+            .cloned()
+            .collect();
+        conversation.launch_rules = judged.policy.given_by(Source::CliArg);
+        if let Some(carried) = &carried {
+            for (kind, rule) in &carried.rules {
+                judged.policy.add(*kind, rule.clone(), Source::Session);
+            }
+            for (kind, rule) in &carried.dropped {
+                judged.policy.remove(*kind, rule, Source::CliArg);
+            }
+        }
+    }
     // A Session a shell handed over answers the Turn that shell left unanswered.
     let mut opened = opened;
     let mut unanswered = None;
@@ -671,6 +698,25 @@ pub(super) fn session<P: Profile>(
         if unanswered.is_some() {
             opened.recorder.resume_unanswered();
         }
+    }
+    if let Some(mut carried) = carried {
+        // Used once: the Session keeps its own tasks and conversation from now on.
+        let tasks = std::mem::take(&mut carried.tasks);
+        if !tasks.is_empty() {
+            // One that cannot be saved is the Session's while it runs.
+            let _ = opened.recorder.keep_tasks(&tasks);
+            opened.reopened.tasks = tasks;
+        }
+        let words = carried.words.take();
+        if let (Some((_, context)), Some(words)) = (&mut unanswered, words) {
+            context.push(Message::System(left_behind::go_on(&words)));
+        }
+        // A first start copies the shell's conversation, which holds none of these notices.
+        let history: &[Message] = match &launch.reopen {
+            cli::Reopen::Fork { .. } => &[],
+            _ => &opened.reopened.history,
+        };
+        conversation.take_along(carried, history);
     }
     conversation.preferences = settings::transcript::load(&workspace);
     conversation
@@ -812,6 +858,7 @@ pub(super) fn session<P: Profile>(
         first_composer: true,
         announcement_layout: None,
         printed_errors: 0,
+        detailed_rows: 0,
         session_data: profile::data_dir(),
         plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),

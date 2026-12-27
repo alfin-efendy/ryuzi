@@ -182,9 +182,11 @@ impl<E: Effects> Actions<E> {
                 // A message to this sub-agent may move the command to the background while it
                 // runs (interactive shell, send-message-delivery-120x40.json, t-ping), unless it
                 // is one that is never moved on its own (t-busy).
+                let background = (self.agent_owner.as_ref()).is_some_and(|own| !own.foreground);
                 let inbox = (self.inbox())
                     .filter(|_| {
-                        shell.interactive.is_some()
+                        background
+                            && shell.interactive.is_some()
                             && !self.judged().no_background
                             && bash::moves_at_timeout(command)
                     })
@@ -524,7 +526,7 @@ impl<E: Effects> Actions<E> {
                     None => board::Kind::Command,
                 };
                 self.tasks.push(Started {
-                    _posted: self.board.post(kind, description, started),
+                    _posted: self.board.post(kind, &task.id, description, started),
                     shell: RunningShell {
                         id: task.id.clone(),
                         description: description.to_owned(),

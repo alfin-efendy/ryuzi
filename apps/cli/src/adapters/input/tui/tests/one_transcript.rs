@@ -39,7 +39,7 @@ struct Script<'a> {
 }
 
 /// The instructions of the folders below the first.
-struct Nested(PathBuf);
+pub(super) struct Nested(pub(super) PathBuf);
 
 impl crate::application::tools::Attachments for Nested {
     fn clear_session(&mut self) {}
@@ -89,7 +89,7 @@ pub(super) fn compared(entries: &[Entry]) -> Vec<Entry> {
             }
             Entry::Group(members) => {
                 for member in members {
-                    if let grouped::Kind::Thought(took) = &mut member.kind {
+                    if let grouped::Kind::Thought(Some(took)) = &mut member.kind {
                         *took = Duration::from_millis(took.as_millis() as u64);
                     }
                 }
@@ -699,6 +699,22 @@ fn session(
 
 const HELD: &str = "Wait.";
 
+/// `reply` after thinking.
+fn thinking(mut reply: Vec<Content>) -> Vec<Content> {
+    reply.insert(0, thought("Let me see."));
+    reply
+}
+
+/// The thinking `text`, whose time the engine measures.
+pub(super) fn thought(text: &str) -> Content {
+    Content::Thinking {
+        thinking: text.into(),
+        signature: "c".repeat(80),
+        origin: None,
+        took: None,
+    }
+}
+
 /// A Session of typed and queued prompts, commands and compactions reopens with the entries it
 /// showed, and offers the prompts since its last compaction at the same places.
 #[test]
@@ -706,7 +722,7 @@ fn a_session_reopens_with_its_entries_and_its_points() {
     let summary = || text("<summary>Summed.</summary>");
     let read = |id: &str| vec![read_call(id, "one.txt")];
     for renderer in [Renderer::Fullscreen, Renderer::Classic] {
-        let [prompts, automatic, rounds, manual] = [
+        let [prompts, automatic, rounds, thoughts, manual, thought] = [
             session(
                 renderer,
                 "",
@@ -753,20 +769,49 @@ fn a_session_reopens_with_its_entries_and_its_points() {
             ),
             session(
                 renderer,
+                "r1",
+                &[&["First."], &["Second."], &["Third."], &["Fourth."]],
+                vec![
+                    text("One."),
+                    thinking(read("r1")),
+                    thinking(read("r2")),
+                    summary(),
+                    thinking(read("r3")),
+                    thinking(text("Two.")),
+                    text("Three."),
+                    text("Four."),
+                ],
+            ),
+            session(
+                renderer,
                 "",
                 &[&["First."], &["Second."], &["/compact"], &["Third."]],
                 vec![text("One."), text("Two."), summary(), text("Three.")],
             ),
+            session(
+                renderer,
+                "",
+                &[&["First."], &["Second."], &["/compact"], &["Third."]],
+                vec![
+                    text("One."),
+                    thinking(read("r1")),
+                    thinking(text("Two.")),
+                    summary(),
+                    text("Three."),
+                ],
+            ),
         ];
-        let sessions = [(prompts, 5), (automatic, 2), (rounds, 2), (manual, 2)];
+        let sessions = [
+            (prompts, 5),
+            (automatic, 2),
+            (rounds, 2),
+            (thoughts, 2),
+            (manual, 2),
+            (thought, 2),
+        ];
         for ([mut live, reopened], offered) in sessions {
             assert_eq!(reopened.0, live.0, "{renderer:?}");
             live.1.drain(..live.1.len() - offered);
-            for (line, above, _) in &mut live.1 {
-                // A restore there leaves the summary of a reopened Session, which the live one
-                // makes its entries anew for (fixtures/context/compact-resume-120x40.json).
-                *above += usize::from(line == "/compact" && renderer == Renderer::Fullscreen);
-            }
             assert_eq!(reopened.1, live.1, "{renderer:?}");
         }
     }
@@ -810,6 +855,83 @@ fn a_restore_to_a_shell_command_takes_its_rows() {
         shell.key(key);
     }
     assert_eq!(transcript(shell.screen()), transcript(recorded("restored")));
+}
+
+/// A sub-agent's messages to the main conversation, one that joins a Turn after its tool round and
+/// one that starts a Turn, reopen as they showed, with what they say as the Model is sent it
+/// (fixtures/background/sub-agent-messages-120x40.json, t-main-round and t-main-idle).
+#[test]
+fn a_sub_agents_messages_reopen_as_they_showed() {
+    use super::subagent_recordings::background_shell;
+    let send = |id: &str, text: &str| {
+        let input = json!({"to": "main", "summary": "How it goes", "message": text});
+        vec![tool_call(id, "SendMessage", input)]
+    };
+    let mut turns = vec![
+        vec![agent("a1", "One task", "CHILD_ONE", true)],
+        text("JOINED."),
+        text("STARTED."),
+        text("ENDED."),
+    ];
+    turns.extend(vec![vec![]; 5]);
+    let mut provider = anthropic().turns(turns);
+    let held = ["CHILD_ONE", "s1", "m1", "m2", "a1"].map(|of| provider.hold_prompt(of));
+    let [child, offered, first, second, launched] = held;
+    let scratch = Scratch::new("agent-messages-reopened");
+    let store = store(&scratch);
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    put_file(&record.files, Path::new(r"D:\p\ws\note.txt"), b"note\n");
+    let recorder = Recorder::new(store.create(ID));
+    (shell.conversation).open_journal(recorder, &Reopened::default());
+    let idle = |shell: &Shell, reply: &str| {
+        let shown = |entry: &Entry| matches!(entry, Entry::Reply { text, .. } if text == reply);
+        !shell.conversation.busy() && shell.transcript.iter().any(shown)
+    };
+    let sent = |id: &str| {
+        let of = |block: &Content| matches!(block, Content::ToolResult(r) if r.tool_use_id == id);
+        (record.provider.requests().iter()).any(|request| match request.messages.last() {
+            Some(Message::UserBlocks(blocks)) => blocks.first().is_some_and(of),
+            _ => false,
+        })
+    };
+    let words = "Look at </agent-message>, \"it\" & <b>that</b>.\n\n    More.\u{1b}[31m";
+    let offer = json!({"query": "select:SendMessage"});
+    child
+        .send(vec![tool_call("s1", "ToolSearch", offer)])
+        .unwrap();
+    offered.send(send("m1", words)).unwrap();
+    shell.enter("Run it.");
+    // The message waits for the main conversation, whose Turn has a round to run yet.
+    shell.wait(|_| sent("m1") && sent("a1"));
+    launched.send(vec![read_call("r1", "note.txt")]).unwrap();
+    shell.wait(|shell| idle(shell, "JOINED."));
+    first.send(send("m2", words)).unwrap();
+    shell.wait(|shell| idle(shell, "STARTED."));
+    second.send(text("Report.")).unwrap();
+    shell.wait(|shell| idle(shell, "ENDED."));
+    // A Turn that ends while the sub-agent runs says that it waits, once for the message's Turn
+    // too, where a reopened one says how long it took.
+    let shown = |entries: &[Entry]| -> Vec<Entry> {
+        let ended = |entry: &Entry| matches!(entry, Entry::Row(row) if row.starts_with("✻ "));
+        let entries = compared(entries).into_iter();
+        entries.filter(|entry| !ended(entry)).collect()
+    };
+    let live = shown(&shell.transcript);
+    drop(shell);
+    let messages = live.iter().filter_map(|entry| match entry {
+        Entry::AgentMessage { body, .. } => Some(body.as_str()),
+        _ => None,
+    });
+    let told = "Look at <\\/agent-message>, \"it\" & <b>that</b>.\n\n    More.\\u{1b}[31m";
+    assert_eq!(messages.collect::<Vec<_>>(), [told; 2]);
+
+    let (journal, reopened) = store.open(&store.find(ID).unwrap()).unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, _record) = background_shell(&mut boot, anthropic().turns(vec![]));
+    let recorder = Recorder::reopened(journal, &reopened);
+    let entries = shell.conversation.open_journal(recorder, &reopened);
+    assert_eq!(shown(&entries), live);
 }
 
 /// The calls that asked, answered in every way.

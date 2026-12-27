@@ -5,10 +5,11 @@
 use super::super::structured_output;
 use super::super::workflow::agents::{Requested, BINDS_NOTHING, LEFT_OUT, NAME};
 use super::super::TOOLS;
+use super::defined::unsupported;
 use super::denied::{denied, settings_name, without_tools, Denied};
 use super::{
-    attribution_reminder, left, restrict, task_id, types, unsupported, Agent, Context, Instant,
-    Kind, Scope, Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW, WORKFLOW_SCHEMA,
+    attribution_reminder, left, restrict, task_id, types, Agent, Context, Instant, Kind, Scope,
+    Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW, WORKFLOW_SCHEMA,
 };
 use crate::domain::permission::{parsed_entry, Policy};
 

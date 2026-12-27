@@ -352,6 +352,7 @@ macro_rules! strings {
     ($entry:expr, $each:ident, $again:ident) => {
         match $entry {
             Entry::Summary(text)
+            | Entry::Summarized(text)
             | Entry::Refusal(text)
             | Entry::Pasted(text)
             | Entry::Notice(text)
@@ -400,6 +401,10 @@ macro_rules! strings {
                 if let Some(summary) = summary {
                     $each(summary, Source::Output);
                 }
+                $each(body, Source::Markdown);
+            }
+            Entry::AgentMessage { name, body } => {
+                $each(name, Source::Output);
                 $each(body, Source::Markdown);
             }
             Entry::Group(members) => {
