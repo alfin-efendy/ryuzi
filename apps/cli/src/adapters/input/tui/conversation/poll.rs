@@ -47,6 +47,7 @@ impl Conversation {
         let brought = self.receive_peers(transcript);
         let mut took = self.poll_user_shell(now, transcript) || brought;
         took |= self.poll_catalogs();
+        took |= self.follow_account_moves(transcript);
         if self.chat.provider_billing("opencode-go")
             == crate::application::chat::Billing::OpenCodeGo
             && !self.warned_billing.contains(&accounts::GO_WARNING)

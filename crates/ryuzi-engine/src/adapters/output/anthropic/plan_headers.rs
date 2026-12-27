@@ -24,10 +24,7 @@ pub(super) const PLAN_LIMIT_HEADERS: [&str; 2] = [
 ];
 
 pub(super) fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    super::super::process::unix_now()
 }
 
 /// A header's finite number.
@@ -113,6 +110,7 @@ pub(crate) fn answered<'a>(
         retry_after: owned("retry-after"),
         should_retry: owned("x-should-retry"),
         limit,
+        reached: None,
         gateway,
         provider: None,
         pictures: Default::default(),

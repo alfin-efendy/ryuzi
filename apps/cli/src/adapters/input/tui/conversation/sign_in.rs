@@ -406,6 +406,55 @@ mod account_actions {
         (scratch, view)
     }
 
+    /// The accounts of one Provider have one more row, for the user's switch: Off at first, saved in
+    /// the user's settings alone, for this Provider alone (ADR 0101).
+    #[test]
+    fn the_switch_at_a_limit_is_a_row_of_the_providers_accounts() {
+        let (scratch, _, mut view) = pair("limit-switch");
+        let settings = || {
+            let file = scratch.0.join("settings.json");
+            std::fs::read(file).map_or(serde_json::Value::Null, |text| {
+                serde_json::from_slice(&text).unwrap()
+            })
+        };
+        open(&mut view);
+        let off = "    3. When an account reaches its limit › Off\n    4. Add account";
+        assert!(rows(&view).contains(off), "{}", rows(&view));
+        assert!(!rows(&view).contains("sub-agents"));
+        assert_eq!(settings(), serde_json::Value::Null);
+        keys(&mut view, &[Key::Down, Key::Down]);
+        for said in [
+            "  ❯ 3. When an account reaches its limit › Off",
+            "On: this conversation, and the sub-agents' own, go on with the other saved OpenAI \
+             accounts, one after the other, and wait when all are used up. An API key is billed by \
+             use and is passed over.",
+            "Enter to switch",
+        ] {
+            let shown = rows(&view).replace("\n  wait", " wait");
+            assert!(shown.contains(said), "{said}: {shown}");
+        }
+        // The keys of an account do nothing here.
+        keys(&mut view, &[Key::Char('d'), Key::Char('s'), Key::Enter]);
+        assert!(rows(&view).contains("❯ 3. When an account reaches its limit › On"));
+        let on = serde_json::json!({"switchAccountAtLimit": {"openai": true}});
+        assert_eq!(settings(), on);
+        assert!(view.sign_in_store().switches("openai"));
+        assert!(!view.sign_in_store().switches("anthropic"));
+        keys(&mut view, &[Key::Esc, Key::Esc]);
+        open(&mut view);
+        assert!(rows(&view).contains("3. When an account reaches its limit › On"));
+        keys(&mut view, &[Key::Down, Key::Down, Key::Enter]);
+        assert!(rows(&view).contains("❯ 3. When an account reaches its limit › Off"));
+        assert_eq!(settings(), serde_json::json!({}));
+        for width in [60, 80] {
+            let shown = view.panel(width).unwrap();
+            assert!(
+                shown.iter().all(|row| row.chars().count() <= width),
+                "{shown:?}"
+            );
+        }
+    }
+
     #[test]
     fn go_device_account_precedes_personal_key() {
         let (_scratch, mut view) = go_accounts("go-device-methods");
@@ -798,10 +847,11 @@ mod account_actions {
         assert!(list.contains("Environment key · OPENAI_API_KEY"));
         assert!(!list.contains("synthetic"));
         keys(&mut view, &[Key::Up]);
-        assert!(rows(&view).contains("❯ 4. Add account"));
+        assert!(rows(&view).contains("❯ 5. Add account"));
         keys(&mut view, &[Key::Down]);
         assert!(rows(&view).contains("❯ 1. home"));
-        keys(&mut view, &[Key::Up, Key::Up]);
+        // Over the switch, from the row that adds an account.
+        keys(&mut view, &[Key::Up, Key::Up, Key::Up]);
         let Some(Panel::Accounts(panel)) = &mut view.panel else {
             unreachable!()
         };
@@ -991,7 +1041,7 @@ mod account_actions {
         assert!(log.is_empty());
         assert!(rows(&view).contains("Sign in to OpenAI"));
         keys(&mut view, &[Key::Esc]);
-        assert!(rows(&view).contains("❯ 3. Add account"));
+        assert!(rows(&view).contains("❯ 4. Add account"));
         keys(&mut view, &[Key::Esc]);
         assert!(rows(&view).contains("❯ 1. OpenAI"));
         assert_eq!(provider.connections.lock().unwrap().len(), 1);

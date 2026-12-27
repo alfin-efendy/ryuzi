@@ -17,6 +17,8 @@ mod disabled;
 mod fence;
 #[path = "background/isolation.rs"]
 mod isolation;
+#[path = "background/limit.rs"]
+mod limit;
 #[path = "background/logs.rs"]
 mod logs;
 #[path = "background/messaging.rs"]

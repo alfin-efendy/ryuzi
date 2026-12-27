@@ -311,6 +311,15 @@ impl Provider for OpenCodeGo {
             .unwrap_or_default()
     }
 
+    fn takes_over(&self, key: &Credential, stop: &Interrupt) -> Result<(), TurnError> {
+        if !self.effort.go_lists(key) {
+            let models = (self.effort.discover_go_for(key, stop))
+                .map_err(|why| device::unusable(key, &why, TurnError::Invalid(why.clone())))?;
+            self.effort.refresh_go_for(key, models);
+        }
+        Ok(())
+    }
+
     fn stream(
         &self,
         request: &Request,
@@ -320,9 +329,9 @@ impl Provider for OpenCodeGo {
         stop: &Interrupt,
     ) -> Result<Reply, TurnError> {
         if device::reconnect(key) {
-            return Err(TurnError::Invalid(
-                device::RenewalError::Reconnect.message().into(),
-            ));
+            let why = device::RenewalError::Reconnect.message();
+            let error = TurnError::Invalid(why.into());
+            return Err(device::unusable(key, why, error));
         }
         let fresh;
         let key = if key.is_plan() {
@@ -332,10 +341,14 @@ impl Provider for OpenCodeGo {
                         device::RenewalError::Interrupted => TurnError::Interrupted,
                         // A failed renewal of a saved grant belongs to this Turn.
                         // The shell drops prompts only for invalid local settings.
-                        other if key.account_label.is_some() => {
-                            TurnError::Failed(other.message().into())
+                        other => {
+                            let why = other.message();
+                            let error = match key.account_label {
+                                Some(_) => TurnError::Failed(why.into()),
+                                None => TurnError::Invalid(why.into()),
+                            };
+                            device::unusable(key, why, error)
                         }
-                        other => TurnError::Invalid(other.message().into()),
                     },
                 )?;
             &fresh

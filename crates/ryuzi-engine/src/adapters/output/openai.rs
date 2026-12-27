@@ -431,7 +431,8 @@ fn recover_codex(
     if interrupt.is_set() {
         return Err(TurnError::Interrupted);
     }
-    let mut fresh = result.map_err(|error| super::credentials::grant_failure(key.combo, error))?;
+    let mut fresh =
+        result.map_err(|error| super::credentials::sign_in_failure(key.combo, error))?;
     super::enrollment::validate(
         OpenAi::PROVIDER,
         fresh.authorization.as_deref().ok_or_else(|| {

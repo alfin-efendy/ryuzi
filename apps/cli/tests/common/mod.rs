@@ -1,6 +1,8 @@
 // Each test crate uses its own part of these helpers.
 #![allow(dead_code)]
 
+#[cfg(windows)]
+pub mod accounts;
 pub mod fetch;
 pub mod help;
 pub mod json;

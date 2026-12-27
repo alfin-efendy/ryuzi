@@ -10,8 +10,9 @@ pub mod transcript;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value};
 
@@ -198,6 +199,43 @@ fn set_variable_in(file: &Path, name: &str, value: Option<&str>) -> io::Result<(
             None => {
                 env.remove(name);
             }
+        }
+        Ok(true)
+    })
+}
+
+/// The member of the user's settings file that lets a limit move requests between the saved
+/// accounts of each Provider it holds `true` for (ADR 0101).
+const SWITCH_ACCOUNTS: &str = "switchAccountAtLimit";
+
+/// Whether the user's settings file in the data directory `dir` turns that on for `provider`, or
+/// `None` when the file cannot be read or is no settings: a person may be in the middle of an edit.
+pub(super) fn switches_accounts_in(dir: &Path, provider: &str) -> Option<bool> {
+    let bytes = match fs::read(user_settings_file_in(dir)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(false),
+        read => read.ok()?,
+    };
+    let settings: Map<String, Value> = serde_json::from_slice(&bytes).ok()?;
+    let on = (settings.get(SWITCH_ACCOUNTS)).and_then(|providers| providers.get(provider));
+    Some(on == Some(&Value::Bool(true)))
+}
+
+/// Turns it on for `provider`, or takes the Provider out again.
+pub(super) fn switch_accounts_in(dir: &Path, provider: &str, on: bool) -> io::Result<()> {
+    change(&user_settings_file_in(dir), |settings| {
+        if read_through_schema(settings) {
+            *settings = in_schema_order(std::mem::take(settings));
+        }
+        let mut providers = match settings.remove(SWITCH_ACCOUNTS) {
+            Some(Value::Object(providers)) => providers,
+            _ => Map::new(),
+        };
+        match on {
+            true => providers.insert(provider.to_owned(), Value::Bool(true)),
+            false => providers.remove(provider),
+        };
+        if !providers.is_empty() {
+            settings.insert(SWITCH_ACCOUNTS.into(), Value::Object(providers));
         }
         Ok(true)
     })
@@ -791,11 +829,15 @@ fn invalid_values(settings: &Map<String, Value>) -> Option<Unloadable> {
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
 /// is no file, and writes the result when `edit` returns true. A file that is not a JSON object,
 /// or that `edit` refuses, is left as it is, and the error is of the kind `InvalidData`. A
-/// missing directory is made.
+/// missing directory is made. The new file takes the old one's place whole, so that whoever reads
+/// it meanwhile, as each request that waits at a limit does (ADR 0101), finds one of the two.
 pub fn change(
     file: &Path,
     edit: impl FnOnce(&mut Map<String, Value>) -> io::Result<bool>,
 ) -> io::Result<()> {
+    // One at a time in this process, so that none loses the edit of another.
+    static EDITS: Mutex<()> = Mutex::new(());
+    let _edits = EDITS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
@@ -817,7 +859,9 @@ pub fn change(
     if let Some(directory) = file.parent() {
         fs::create_dir_all(directory)?;
     }
-    fs::write(file, text)
+    // A file kept elsewhere behind a link stays there.
+    let kept = fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
+    profile::replace(&kept, |new| new.write_all(text.as_bytes()))
 }
 
 fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {

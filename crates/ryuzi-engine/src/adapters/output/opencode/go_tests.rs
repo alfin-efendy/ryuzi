@@ -746,7 +746,7 @@ fn an_unsaved_account_cannot_stream_and_loses_its_listing() {
         &Interrupt::default(),
     );
     assert_eq!(
-        result.map(|reply| reply.text),
+        result.map(|reply| reply.text).map_err(TurnError::told),
         Err(TurnError::Invalid(
             "Could not renew OpenCode Go access. Try again.".into()
         ))
@@ -1177,6 +1177,10 @@ fn usage_limit_keeps_the_window_and_reset_of_the_console_envelope() {
             panic!("{error:?}")
         };
         assert_eq!(answer.kind.as_deref(), Some("GoUsageLimitError"));
+        let reached = answer.reached.clone().unwrap();
+        let window = crate::domain::account_limit::window(name);
+        assert_eq!((reached.window, reached.reset), (window, expected));
+        assert!(window.is_some());
         assert_eq!(
             answer.limit,
             Some(Limit {

@@ -5,6 +5,7 @@
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
+mod account_switch;
 mod at_work;
 mod background;
 mod clicks;
@@ -1711,6 +1712,7 @@ impl Conversation {
         turns: Turns,
     ) -> Conversation {
         let go_lost = Self::launch_go_account(&chat);
+        chat.accounts().wait_at_limits();
         Conversation {
             hosted: false,
             job: None,

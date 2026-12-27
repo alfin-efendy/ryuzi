@@ -786,6 +786,10 @@ impl Shell<'_> {
             }
             match effect {
                 Effect::Exit if ctrl_c && self.ask_exit(None) => {}
+                // Another account ends the wait of a Turn whose Provider's are used up (ADR 0101).
+                Effect::Login { provider, line } if self.conversation.paused() => self
+                    .conversation
+                    .login(&provider, line, &mut self.transcript),
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
@@ -3461,6 +3465,9 @@ impl Shell<'_> {
         let mut agent_head = None;
         let mut spinner = self.conversation.spinner(now);
         let mut tip = self.conversation.tip();
+        if let Some((row, under)) = self.conversation.pause_rows(width) {
+            (spinner, tip) = (Some(row), under);
+        }
         if let Some(task) = agent {
             if let Some(child) = &task.launched {
                 let name = self.conversation.viewed_name().unwrap_or(&child.kind);

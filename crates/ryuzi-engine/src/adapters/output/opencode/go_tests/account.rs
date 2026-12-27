@@ -113,6 +113,51 @@ fn account_streams_all_four_routes_with_only_the_access_token() {
     );
 }
 
+/// The Models are listed for one account at a time. One that takes over at a limit has its own
+/// list read before its first request, and only then (ADR 0101).
+#[test]
+fn an_account_that_takes_over_has_its_models_listed_first() {
+    let (_dir, go, _, worker) = account(u64::MAX, json!({}), vec![listing(), sse(CHAT), sse(CHAT)]);
+    let personal = super::key();
+    assert!(send(&go, &personal, "m").is_err());
+    for _ in 0..2 {
+        go.takes_over(&personal, &Interrupt::default()).unwrap();
+        assert_eq!(send(&go, &personal, "m").unwrap().text, "Go!");
+    }
+    let lines: Vec<String> = (worker.join().unwrap()[3..].iter())
+        .map(|wire| wire.line.clone())
+        .collect();
+    assert!(
+        lines[0].starts_with("GET /inference/go/v1/models "),
+        "{lines:?}"
+    );
+    assert_eq!(lines.len(), 3);
+}
+
+/// A list that cannot be read for now does not rule the account out, and a refused one does (ADR
+/// 0101).
+#[test]
+fn only_a_refused_account_cannot_take_over() {
+    for (status, refuses) in [
+        ("500 Server Error", false),
+        ("429 Too Many Requests", false),
+        ("403 Forbidden", true),
+    ] {
+        let answer = (status, "application/json", "{}".into());
+        let (_dir, go, mut key, worker) = account(u64::MAX, json!({}), vec![answer]);
+        go.effort.forget_go(&key);
+        // As in [`account`]: a labelled one is read from the user's own store.
+        key.account_label = None;
+        let ended = go.takes_over(&key, &Interrupt::default()).unwrap_err();
+        let TurnError::SignIn { refused, error } = ended else {
+            panic!("{ended:?}")
+        };
+        assert_eq!(refused, refuses, "{status}: {error:?}");
+        assert!(matches!(*error, TurnError::Invalid(_)));
+        worker.join().unwrap();
+    }
+}
+
 fn rotation() -> Fixture {
     json_reply(
         json!({"access_token":"test-go-new","refresh_token":"test-go-new-refresh","expires_in":3600}),
@@ -177,7 +222,7 @@ fn renewed_grant_rechecks_workspace_even_when_access_token_is_unchanged() {
     let wires = worker.join().unwrap();
     assert_eq!(wires[4].line, "GET /zen/go/v1/usage HTTP/1.1\r\n");
     assert_eq!(
-        result.unwrap_err(),
+        result.unwrap_err().told(),
         TurnError::Invalid(device::NO_GO.into())
     );
     assert!(go.connect(&key).unwrap().models.unwrap().is_empty());

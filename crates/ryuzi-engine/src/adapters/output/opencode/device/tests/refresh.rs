@@ -289,6 +289,7 @@ fn go_refresh_new_org_requires_login_even_after_restart() {
                 &mut |_| panic!(),
                 &stop,
             );
+            let result = result.map_err(crate::domain::turn::TurnError::told);
             assert!(
                 matches!(result, Err(crate::domain::turn::TurnError::Invalid(message)) if message.contains("Reconnect"))
             );
@@ -686,6 +687,7 @@ fn go_refresh_timeout_stops_before_discovery() {
 
 #[test]
 fn go_refresh_failed_protection_keeps_the_saved_pair() {
+    #[derive(Clone)]
     struct ReadOnly;
     impl Protect for ReadOnly {
         fn protect(&self, _: &[u8], _: &str) -> Result<Vec<u8>, String> {

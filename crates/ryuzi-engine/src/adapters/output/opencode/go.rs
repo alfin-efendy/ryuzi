@@ -50,7 +50,7 @@ impl OpenCodeGo {
                         if interrupt.is_set() {
                             TurnError::Interrupted
                         } else {
-                            TurnError::Invalid(why)
+                            device::unusable(key, &why, TurnError::Invalid(why.clone()))
                         }
                     })?;
                 self.effort.refresh_go_for(key, rows);
@@ -287,7 +287,7 @@ pub(in crate::adapters::output) fn refusal(
         )
     });
     const REQUIRED: &str = "OpenCode Go subscription required.";
-    let mut limit = None;
+    let (mut limit, mut reached) = (None, None);
     let message = match status {
         401 if signed_in => {
             "OpenCode Go HTTP 401. Authentication refused. Use /connect.".to_owned()
@@ -298,7 +298,12 @@ pub(in crate::adapters::output) fn refusal(
         }
         403 => "OpenCode Go HTTP 403. Access refused.".to_owned(),
         429 => {
-            let (message, window) = limit_message(&json, kind == Some("GoUsageLimitError"), wait);
+            let usage = kind == Some("GoUsageLimitError");
+            let (message, window, reset) = limit_message(&json, usage, wait);
+            reached = usage.then(|| {
+                let name = window.as_ref().map_or("", |limit| limit.claim.as_str());
+                super::super::quota::reached(name, reset)
+            });
             limit = window;
             message
         }
@@ -320,6 +325,7 @@ pub(in crate::adapters::output) fn refusal(
         message,
         kind: kind.map(str::to_owned),
         limit,
+        reached,
         gateway: Some("OpenCode Go".into()),
         should_retry,
         retry_after,
@@ -327,7 +333,12 @@ pub(in crate::adapters::output) fn refusal(
     }
 }
 
-fn limit_message(json: &Value, usage: bool, wait: Option<u64>) -> (String, Option<Limit>) {
+/// What a 429 says, the usage window it names, and when that resets, in seconds since the epoch.
+fn limit_message(
+    json: &Value,
+    usage: bool,
+    wait: Option<u64>,
+) -> (String, Option<Limit>, Option<u64>) {
     // Console puts the window in top-level metadata. A reset is useful even when
     // the window is missing or unrecognized.
     let error = &json["error"];
@@ -365,5 +376,5 @@ fn limit_message(json: &Value, usage: bool, wait: Option<u64>) -> (String, Optio
     if let Some(ms) = wait {
         message += &format!(" Retry after {ms} ms.");
     }
-    (message, limit)
+    (message, limit, reset.map(|at| at.unix_timestamp() as u64))
 }

@@ -106,10 +106,20 @@ fn random() -> f64 {
 /// The user's interrupt of a running Turn, shared by whoever waits or reads for it: once set, it
 /// stays set, wakes every wait and closes the connection being read.
 #[derive(Clone, Default)]
-pub struct Interrupt(Arc<Shared>, Option<Arc<RequestTurn>>, Option<Open>);
+pub struct Interrupt(
+    Arc<Shared>,
+    Option<Arc<RequestTurn>>,
+    Option<Open>,
+    Option<Alive>,
+    /// Nothing needs the reply ([`Interrupt::unneeded`]).
+    bool,
+);
 
 /// Whether what a request goes out on is still open, and if not why.
 type Open = Arc<dyn Fn() -> Result<(), TurnError> + Send + Sync>;
+
+/// Tells who watches over a request's silence that it waits on purpose.
+type Alive = Arc<dyn Fn() + Send + Sync>;
 
 /// How often a request that waits to be sent again asks [`Interrupt::while_open`]'s question.
 const STEP: Duration = Duration::from_millis(50);
@@ -201,6 +211,11 @@ impl RequestTurn {
         }
     }
 
+    /// Whether it is a sub-agent's, a helper of one included ([`RequestTurn::child`]).
+    pub(crate) fn is_agents(&self) -> bool {
+        self.session_id.contains(":agent:")
+    }
+
     /// A change of account or Model starts a fresh turn at the new destination.
     pub fn for_account(
         &self,
@@ -247,7 +262,45 @@ struct State {
 
 impl Interrupt {
     pub fn for_turn(&self, turn: Option<Arc<RequestTurn>>) -> Self {
-        Self(self.0.clone(), turn, self.2.clone())
+        Self {
+            1: turn,
+            ..self.clone()
+        }
+    }
+
+    /// This interrupt for a request whose reply nothing needs, as a progress line's: it does not
+    /// wait while all accounts are used up (ADR 0101).
+    pub(crate) fn unneeded(&self) -> Self {
+        Self {
+            4: true,
+            ..self.clone()
+        }
+    }
+
+    /// Whether something needs the reply, so that the request may wait for an account.
+    pub(crate) fn is_needed(&self) -> bool {
+        !self.4 && self.bounds().is_none()
+    }
+
+    /// This interrupt for a request that somebody gives up once it is silent for long: `alive` is
+    /// called while it waits for an account.
+    pub(crate) fn watched_by(&self, alive: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            3: Some(Arc::new(alive)),
+            ..self.clone()
+        }
+    }
+
+    /// The request waits for an account, which is no silence of its reply.
+    pub(crate) fn alive(&self) {
+        if let Some(alive) = &self.3 {
+            alive();
+        }
+    }
+
+    /// Whether `other` interrupts the same Turn.
+    pub(crate) fn is_same(&self, other: &Interrupt) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// This interrupt for a request on something that can end under it, as a person's consent
@@ -257,7 +310,10 @@ impl Interrupt {
         &self,
         open: impl Fn() -> Result<(), TurnError> + Send + Sync + 'static,
     ) -> Self {
-        Self(self.0.clone(), self.1.clone(), Some(Arc::new(open)))
+        Self {
+            2: Some(Arc::new(open)),
+            ..self.clone()
+        }
     }
 
     /// Whether another attempt may go, or why not.

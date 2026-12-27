@@ -3,6 +3,8 @@
 //! print mode and tests drive the same use cases; only the Provider adapters and the credential
 //! store differ.
 
+pub mod accounts;
+use accounts::{Accounts, Ask, Known, SavedAccounts};
 pub mod elsewhere;
 use elsewhere::{Elsewhere, Offers, Route};
 mod inspection;
@@ -335,6 +337,12 @@ pub trait Provider: Send + Sync {
     fn unread(&self) -> Option<&[String]> {
         None
     }
+    /// Readies the Provider for requests on `key`, a saved account that takes over from another
+    /// one: a Provider that lists its Models for each account reads that list. A list that cannot
+    /// be read is a [`TurnError::SignIn`].
+    fn takes_over(&self, _key: &Credential, _stop: &Interrupt) -> Result<(), TurnError> {
+        Ok(())
+    }
     /// Sends `request`, with the retries ADR 0009 allows before response content, reports each
     /// part of the streamed reply, and each wait before a retry, to `delta` and the stream's
     /// events to `event` as they arrive, and returns the complete reply; `interrupt` ends it.
@@ -506,6 +514,16 @@ impl Credential {
         }
     }
 
+    /// Whether each request on it costs money of its own, as one on an API key does. A personal
+    /// key of OpenCode Go belongs to a subscription.
+    pub(crate) fn billed_by_use(&self, provider: &str) -> bool {
+        match self.plan_billing(provider) {
+            Billing::ApiUsage => true,
+            Billing::OpenCodeGo => false,
+            _ => !self.is_plan(),
+        }
+    }
+
     fn saved_source(&self) -> Source {
         match &self.authorization {
             Some(data) => Source::OAuth(self.method(), data["expires_at"].as_u64()),
@@ -534,13 +552,32 @@ impl fmt::Debug for Credential {
 /// A snapshot for planning and a locked writer for subsequent observations.
 pub trait ComboLimits: Send + Sync {
     fn blocked(&self, provider: &str, key: &Credential, model: &str) -> bool;
-    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64);
+    /// The remembered limits that keep `model` off this account, as every run knows them now.
+    /// Unlike [`ComboLimits::blocked`], one of a Model family keeps off that family alone.
+    fn known(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known>;
+    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64) {
+        self.remember_of(provider, key, model, None, reset);
+    }
+    /// [`ComboLimits::remember`] of a limit that is `family`'s alone, when given.
+    fn remember_of(
+        &self,
+        provider: &str,
+        key: &Credential,
+        model: Option<&str>,
+        family: Option<&str>,
+        reset: u64,
+    );
 }
 
 /// Where saved credentials are kept, one per Provider (ADR 0002). A credential that cannot be
 /// protected, read or removed is an error, never a fallback.
 pub trait CredentialStore: Send {
     fn combo_limits(&self) -> Option<Box<dyn ComboLimits>> {
+        None
+    }
+
+    /// The saved accounts, for a limit that moves requests between them (ADR 0101).
+    fn saved_accounts(&self) -> Option<Arc<dyn SavedAccounts>> {
         None
     }
 
@@ -898,6 +935,8 @@ pub struct Outgoing {
     anthropic_fetch_model: Option<String>,
     /// The Session's [`RemovedImages`], shared by every request about it.
     removed_images: RemovedImages,
+    /// What decides which saved account each request goes out on.
+    accounts: Accounts,
     /// The route a person's yes opened, for what a sub-agent on another Provider and all it starts
     /// go out on ([`Outgoing::for_agent`]).
     route: Option<Route>,
@@ -1213,8 +1252,58 @@ impl Outgoing {
     fn responding(&self) -> Option<(Arc<dyn Provider>, Credential, String)> {
         match &self.attempts {
             Some(attempts) => attempts.responding(),
-            None => Some(self.destination()),
+            None => {
+                let (provider, credential, model) = self.destination();
+                let credential = self.accounts.current(provider.id(), &credential);
+                Some((provider, credential, model))
+            }
         }
+    }
+
+    /// Sends `request` to `provider` on the account of `key`, or on the one that a limit moved the
+    /// Session to, and again on the next one when that reaches its limit ([`Accounts::send`]).
+    fn sends(
+        &self,
+        (provider, key): (&dyn Provider, &Credential),
+        request: &mut Request,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let model = request.model.clone();
+        let removed = &self.removed_images;
+        let ask = Ask {
+            provider,
+            model: &model,
+            interrupt,
+            waits: interrupt.is_needed(),
+        };
+        self.accounts.send(&ask, key, &mut |key, again, content| {
+            if !again {
+                return dispatch(provider, key, request, removed, delta, event, interrupt);
+            }
+            // Each account gets the conversation as it is, with its own reasoning alone.
+            let mut request = request.clone();
+            dispatch(
+                provider,
+                key,
+                &mut request,
+                removed,
+                &mut |part| {
+                    if !matches!(part, Delta::Retry(_) | Delta::Resent) {
+                        content.set(true);
+                    }
+                    delta(part);
+                },
+                &mut |part| {
+                    if !matches!(part, Event::Retry(_)) {
+                        content.set(true);
+                    }
+                    event(part);
+                },
+                interrupt,
+            )
+        })
     }
 
     /// Where the title request of this Turn's prompt goes ([`TitleRequests::ask_on`]).
@@ -1251,6 +1340,7 @@ impl Outgoing {
             own: self.own.clone(),
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            accounts: self.accounts.clone(),
             route: self.route.clone(),
             request: Request {
                 model,
@@ -1456,11 +1546,9 @@ impl Outgoing {
             }
             None => self.helper_turn("agent-web-fetch"),
         };
-        let mut reply = dispatch(
-            &*via.provider,
-            &via.credential,
+        let mut reply = self.sends(
+            (&*via.provider, &via.credential),
             &mut request,
-            &self.removed_images,
             delta,
             event,
             &via.guards(interrupt).for_turn(turn),
@@ -1502,11 +1590,9 @@ impl Outgoing {
             .as_ref()
             .map_or("", |turn| turn.session_id.as_str());
         let turn = RequestTurn::child(parent, "agent-summary").bounded(bounds);
-        dispatch(
-            &*via.provider,
-            &via.credential,
+        self.sends(
+            (&*via.provider, &via.credential),
             &mut request,
-            &self.removed_images,
             &mut |_| {},
             event,
             &via.guards(interrupt).for_turn(Some(Arc::new(turn))),
@@ -1515,7 +1601,11 @@ impl Outgoing {
 
     /// An approved helper request stays with the Provider already handling the Turn.
     pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
-        self.helper_for("web-fetch", prompt)
+        let helper = self.helper_for("web-fetch", prompt)?;
+        Some(Helper {
+            waits: true,
+            ..helper
+        })
     }
 
     pub fn helper_for<'a>(&'a self, role: &'static str, prompt: &'a str) -> Option<Helper<'a>> {
@@ -1531,6 +1621,8 @@ impl Outgoing {
             system: None,
             provider,
             credential,
+            accounts: &self.accounts,
+            waits: false,
             model: model.to_owned(),
         })
     }
@@ -1621,11 +1713,9 @@ impl Outgoing {
         compacting();
         Some(
             heartbeat(COMPACTING_STATUS_EVERY, &compacting, || {
-                dispatch(
-                    provider,
-                    credential,
+                self.sends(
+                    (provider, credential),
                     &mut request,
-                    &self.removed_images,
                     &mut |_| {},
                     &mut |_| {},
                     &interrupt.for_turn(self.helper_turn("compaction")),
@@ -1691,11 +1781,9 @@ impl Outgoing {
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(&request.model);
         }
-        dispatch(
-            &*self.provider,
-            &self.credential,
+        self.sends(
+            (&*self.provider, &self.credential),
             &mut request,
-            &self.removed_images,
             delta,
             event,
             interrupt,
@@ -1945,6 +2033,9 @@ pub struct Helper<'a> {
     system: Option<&'a str>,
     provider: &'a dyn Provider,
     credential: &'a Credential,
+    accounts: &'a Accounts,
+    /// Whether it waits while all accounts are used up, as one whose reply the Turn needs does.
+    waits: bool,
     pub model: String,
 }
 
@@ -1964,26 +2055,35 @@ impl<'a> Helper<'a> {
     }
 
     pub fn send(&self, interrupt: &Interrupt) -> Result<Reply, TurnError> {
-        self.provider.stream(
-            &Request {
-                model: self.model.clone(),
-                messages: vec![Message::User(self.prompt.to_owned())],
-                tools: Vec::new(),
-                context: Arc::new(Context {
-                    system: (self.system.iter())
-                        .map(|text| SystemBlock {
-                            text: (*text).to_owned(),
-                            cached: false,
-                        })
-                        .collect(),
-                    ..Context::default()
-                }),
-            },
-            self.credential,
-            &mut |_| {},
-            &mut |_| {},
-            &interrupt.for_turn(self.turn.clone()),
-        )
+        let request = Request {
+            model: self.model.clone(),
+            messages: vec![Message::User(self.prompt.to_owned())],
+            tools: Vec::new(),
+            context: Arc::new(Context {
+                system: (self.system.iter())
+                    .map(|text| SystemBlock {
+                        text: (*text).to_owned(),
+                        cached: false,
+                    })
+                    .collect(),
+                ..Context::default()
+            }),
+        };
+        let interrupt = &interrupt.for_turn(self.turn.clone());
+        let ask = Ask {
+            provider: self.provider,
+            model: &self.model,
+            interrupt,
+            waits: self.waits,
+        };
+        (self.accounts).send(&ask, self.credential, &mut |key, _, content| {
+            let mut event = |part: Event| {
+                if !matches!(part, Event::Retry(_)) {
+                    content.set(true);
+                }
+            };
+            (self.provider).stream(&request, key, &mut |_| {}, &mut event, interrupt)
+        })
     }
 }
 
@@ -2022,13 +2122,16 @@ pub struct Chat {
     removed_images: RemovedImages,
     /// The Session's sub-agents on other Providers; another Session starts with none.
     elsewhere: Elsewhere,
+    accounts: Accounts,
 }
 
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
+        let credential_mask = CredentialMask::default();
         Chat {
+            accounts: Accounts::new(store.saved_accounts(), credential_mask.clone()),
             anthropic_fetch_model: None,
-            credential_mask: Default::default(),
+            credential_mask,
             inspection_cache: Default::default(),
             subscriptions: Vec::new(),
             selected_accounts: Vec::new(),
@@ -2506,6 +2609,7 @@ impl Chat {
     /// Revocation keeps the account pinned for local logout. Do not pick a different default.
     pub fn lose_access(&mut self, provider: &str) {
         self.elsewhere.lose(provider);
+        self.accounts.lost(provider);
         self.subscriptions.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
@@ -2566,6 +2670,7 @@ impl Chat {
         }
         if active || participating {
             self.elsewhere.lose(provider);
+            self.accounts.lost(provider);
             self.selected_accounts.retain(|(p, _, _)| p != provider);
             self.access.retain(|(p, _)| p != provider);
             self.session.lose(provider);
@@ -2616,6 +2721,7 @@ impl Chat {
                             != saved.as_ref().and_then(|(_, key)| key.account_id.as_ref())
                     }));
         let prior = self.selected_accounts.clone();
+        let chosen = saved.as_ref().map(|(_, key)| key.clone());
         self.selected_accounts.retain(|(p, _, _)| p != provider);
         if let Some((label, key)) = saved {
             self.selected_accounts
@@ -2627,6 +2733,7 @@ impl Chat {
         } else {
             // A yes for the sub-agents was for the account in use then.
             self.elsewhere.end(Some(provider));
+            self.accounts.chose(provider, chosen.as_ref());
             if changes_recipient {
                 self.session.protect_transfer();
             }
@@ -2910,6 +3017,7 @@ impl Chat {
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            accounts: self.accounts.clone(),
             route: None,
             request: Request {
                 model,
@@ -2936,6 +3044,7 @@ impl Chat {
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
+            accounts: self.accounts.clone(),
             route: None,
             request: Request {
                 model: model.id,

@@ -532,8 +532,26 @@ pub enum TurnError {
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
+    /// The saved sign-in of the request's account could not be renewed, or its Models not be
+    /// listed, so nothing was sent: for good when `refused`, for the service no longer takes the
+    /// sign-in, and otherwise for now. Only what decides on the account that goes on sees this
+    /// ([`TurnError::told`], ADR 0101); it holds what the request ends with.
+    SignIn {
+        refused: bool,
+        error: Box<TurnError>,
+    },
     /// The user interrupted the Turn before its reply was complete.
     Interrupted,
+}
+
+impl TurnError {
+    /// What the request ends with where nothing follows a sign-in that could not be used.
+    pub fn told(self) -> TurnError {
+        match self {
+            TurnError::SignIn { error, .. } => *error,
+            error => error,
+        }
+    }
 }
 
 /// An error status a Provider answered a request with, and what its response said about it.
@@ -557,6 +575,9 @@ pub struct Answer {
     /// The rate limit a rejected request reached, as the `anthropic-ratelimit-unified-*` headers
     /// name it.
     pub limit: Option<Limit>,
+    /// The adapter confirmed that the request reached a limit of the account itself: waiting for
+    /// its reset or another account lifts it, and sending it again does not (ADR 0101).
+    pub reached: Option<super::account_limit::Reached>,
     /// The `host:port` of the server requests went to, when it is not the Provider's own.
     pub gateway: Option<String>,
     /// The name of the Provider that answered, when it is none of the conversation's: a

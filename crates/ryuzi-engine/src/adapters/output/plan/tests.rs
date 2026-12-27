@@ -966,6 +966,9 @@ fn an_answer_at_the_limit_is_not_an_exhaustion() {
             "{provider}"
         );
         assert_eq!(answered.session.unwrap().remaining, Some(1.0));
+        // The account is on extra usage until then, which the switch between accounts reads.
+        let claim = ["", "seven_day"][usize::from(provider == "anthropic")];
+        assert_eq!(extra_usage_at(&path, provider), Some((claim, week)));
         observe_at(&path, provider, false, None, Some(window(100.0, week)));
         let refused = read_snapshot(&path).unwrap();
         assert!(refused.exhausted, "{provider}");
@@ -973,6 +976,7 @@ fn an_answer_at_the_limit_is_not_an_exhaustion() {
             refused.overall.reset_at,
             Some(UNIX_EPOCH + Duration::from_secs(week))
         );
+        assert_eq!(extra_usage_at(&path, provider), None, "{provider}");
         // A window just below the limit is kept as carried, and is not an exhaustion.
         observe_at(&path, provider, true, None, Some(window(99.99, week)));
         assert_eq!(usage::load(&path).unwrap()["weekly"], window(99.99, week));

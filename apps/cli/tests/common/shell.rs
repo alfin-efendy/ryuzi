@@ -775,6 +775,33 @@ impl Probe {
         )
     }
 
+    /// Like launch_observed, on the profile's saved sign-ins alone: without the probe's key and
+    /// its endpoint in the environment.
+    pub fn launch_saved(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+        mut observe: impl FnMut(&Json),
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            (extra, &["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]),
+            Some(Control {
+                inherit: None,
+                proceed: &mut |record| {
+                    observe(record);
+                    true
+                },
+            }),
+        )
+    }
+
     pub fn launch_controlled(
         &self,
         args: &[&str],

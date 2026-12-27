@@ -602,6 +602,8 @@ fn launch() -> ExitCode {
                 actions.on_ignored_workflow_model(|line| debug::log(Level::Debug, line));
                 (assembled.chat).offer(&actions);
             }
+            // As a Combo's lines are, that of a move to another account goes to stderr.
+            assembled.chat.accounts().tell_moves(|line| cli::report(line));
             // A background sub-agent starts at its Agent call, beside the Turn, on Effects of its
             // own (ADR 0091).
             (assembled.turns).start_agents_at_launch(
@@ -1135,7 +1137,8 @@ fn headless_access(
     let store: Box<dyn CredentialStore> = if requested == Some("combo") {
         Box::new(enrollment::Revoking::new(saved))
     } else {
-        Box::new(store)
+        // A limit may move the run to the other accounts the profile holds (ADR 0101).
+        Box::new(store.beside(saved.saved_accounts()))
     };
     Ok(assembly::ProviderAccess {
         providers,
