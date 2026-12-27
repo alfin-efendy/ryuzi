@@ -2478,7 +2478,8 @@ fn ctrl_o_reads_a_wait_while_it_waits_and_after_it_ended() {
         workflow_call(script),
         lead_says("", "LAUNCHED-ONE"),
         lead_says("", "NOTIFIED-ONE"),
-        format!("@match {AGENT}\n@delay 15000\n\n{done}"),
+        // Long enough for Ctrl+O twice on a loaded computer, which took 16 s.
+        format!("@match {AGENT}\n@delay 25000\n\n{done}"),
     ];
     // The lead's Turn is over once the waiting row is read.
     let mut steps = vec![wait_for_within(
