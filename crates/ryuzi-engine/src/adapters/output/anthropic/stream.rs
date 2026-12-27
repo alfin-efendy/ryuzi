@@ -157,6 +157,9 @@ pub(super) struct Stream {
     in_block: bool,
     /// Whether a tool use stopped before its input was whole.
     cut_call: bool,
+    /// Whether the last block is a tool use that gave no input at all: one without input, or, in a
+    /// reply that the output limit stopped, one that was cut before any of it came.
+    bare_call: bool,
     stop_reason: Option<String>,
     /// Whether message_delta gave a stop reason after the last content event.
     stop_reason_last: bool,
@@ -225,6 +228,7 @@ impl Stream {
             tool_names: HashMap::new(),
             in_block: false,
             cut_call: false,
+            bare_call: false,
             stop_reason: None,
             stop_reason_last: false,
             usage: Usage::unreported(),
@@ -304,6 +308,7 @@ impl Stream {
             }
             Some("content_block_start") => {
                 self.in_block = true;
+                self.bare_call = false;
                 report(Event::BlockStart);
                 let block = &event["content_block"];
                 if let Some(results) = &mut self.search {
@@ -409,7 +414,10 @@ impl Stream {
                         Kind::Tool { id, name, input } => {
                             // The streamed input, or the start event's when none streamed.
                             let input = match block.text.trim() {
-                                "" => input,
+                                "" => {
+                                    self.bare_call = input.is_empty();
+                                    input
+                                }
                                 text => serde_json::from_str::<Map<String, Value>>(text)
                                     .unwrap_or_else(|_| {
                                         self.cut_call = true;
@@ -563,10 +571,14 @@ impl Stream {
             self.text = results.finish(self.text);
         }
         let open_call = |block: &OpenBlock| matches!(block.kind, Kind::Tool { .. });
+        let limited = self.stop_reason.as_deref() == Some("max_tokens");
+        let cut_call = self.cut_call
+            || self.block.as_ref().is_some_and(open_call)
+            || (limited && self.bare_call);
         Ok(Reply {
             model: model.to_owned(),
             text: self.text,
-            cut_call: self.cut_call || self.block.as_ref().is_some_and(open_call),
+            cut_call,
             refused: self.stop_reason.as_deref() == Some("refusal"),
             stop_reason: self.stop_reason,
             usage: self.usage,
@@ -665,6 +677,40 @@ mod tests {
             }
         );
         assert!(reply.timeline.first_text.is_some());
+    }
+
+    /// A call counts as cut when the output limit stopped the reply before any of its input came,
+    /// and only the last one can be: one without input is whole in any other reply (ADR 0039).
+    #[test]
+    fn a_call_without_any_input_is_cut_when_the_limit_stopped_the_reply_there() {
+        let call = |index: u32, input: Value, json: &str| {
+            [
+                json!({"type":"content_block_start","index":index,"content_block":{
+                    "type":"tool_use","id":format!("t{index}"),"name":"Read","input":input}}),
+                json!({"type":"content_block_delta","index":index,"delta":{
+                    "type":"input_json_delta","partial_json":json}}),
+                json!({"type":"content_block_stop","index":index}),
+            ]
+        };
+        let cut = |calls: &[[Value; 3]], stop: &str| {
+            let mut stream = Stream::new(Instant::now(), "m", None);
+            let ends = [
+                json!({"type":"message_delta","delta":{"stop_reason":stop}}),
+                json!({"type":"message_stop"}),
+            ];
+            let start = [json!({"type":"message_start","message":{}})];
+            for event in start.iter().chain(calls.iter().flatten()).chain(&ends) {
+                (stream.apply(&event.to_string(), &mut |_| {}, &mut |_| {})).unwrap();
+            }
+            stream.finish("m").unwrap().cut_call
+        };
+        let bare = |index| call(index, json!({}), "");
+        let whole = |index| call(index, json!({}), "{}");
+        assert!(cut(&[bare(0)], "max_tokens"));
+        assert!(cut(&[whole(0), bare(1)], "max_tokens"));
+        assert!(!cut(&[bare(0)], "tool_use"));
+        assert!(!cut(&[bare(0), whole(1)], "max_tokens"));
+        assert!(!cut(&[call(0, json!({"file_path":"a"}), "")], "max_tokens"));
     }
 
     /// fixtures/print/stream-json-usage-and-request-id.json, message-start-usage-with-extra-fields:

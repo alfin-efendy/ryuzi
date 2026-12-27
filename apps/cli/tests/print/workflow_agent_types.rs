@@ -614,6 +614,30 @@ fn an_agents_reply_at_the_output_limit_is_judged_by_what_it_holds() {
     assert_eq!(run.returned(), json!({"text": text, "called": "It read."}));
 }
 
+/// A structured output that the output limit cut before any of its input came is no answer, also
+/// under a schema that requires nothing, which `{}` would fit: the agent goes on to its answer.
+#[test]
+fn a_structured_output_cut_before_its_input_is_no_answer() {
+    let schema = "{ schema: { type: 'object', properties: { findings: { type: 'array', \
+                  items: { type: 'string' } } } } }";
+    let empty = json!({"findings": []});
+    let whole = calls("cut", None, "toolu_cut", "StructuredOutput", &empty);
+    let cut = whole
+        .replace(&empty.to_string().replace('"', "\\\""), "")
+        .replace(
+            "\"stop_reason\":\"tool_use\"",
+            "\"stop_reason\":\"max_tokens\"",
+        );
+    assert!(cut.contains("\"partial_json\":\"\""), "{cut}");
+    let answer = json!({"findings": ["one"]});
+    let agents = vec![
+        cut,
+        calls("cut", None, "toolu_whole", "StructuredOutput", &answer),
+    ];
+    let run = Scenario::unmeasured(&[("cut", schema)], &[], agents).run();
+    assert_eq!(run.returned()["cut"], answer);
+}
+
 /// A name no active type has exactly is refused with the types there are, and starts no agent:
 /// an unknown name, a wrongly cased one, the default type's own, `fork`, an empty one, a number
 /// and a padded one. Each refusal counts as an agent that failed.

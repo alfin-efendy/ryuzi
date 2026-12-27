@@ -58,9 +58,10 @@ The rest of the rule stays (ADR 0001): a family the conversation's own Model bel
 
 - A new Model of a family needs a change of the table, after the adapters know the Model.
 - The recorded cases of `sonnet` are compared with Sonnet 5.6 in the place of Sonnet 5.5 (`family_model` in `apps/cli/tests/common/mod.rs`).
-- On Opus 5.6 and Sonnet 5.6, as on Fable 5.2, the API refuses by default a request that sends a thinking block back after the system prompt, the tools or an earlier message changed ([Prefix checks on thinking blocks][prefix]). Ryuzi neither sends the beta header that turns the refusal off nor answers one. Two of its requests made such a change:
+- On Opus 5.6 and Sonnet 5.6, as on Fable 5.2, the API refuses by default a request that sends a thinking block back after the system prompt, the tools or an earlier message changed ([Prefix checks on thinking blocks][prefix]). Ryuzi neither sends the beta header that turns the refusal off nor answers one. Three of its requests make or made such a change:
   - **A tool that ToolSearch loaded** joins the request's `tools`. In a Session of the owner's of 2026-12-26 on `claude-opus-5-6` with a Claude subscription, ToolSearch loaded a tool twice, after 152 and after 211 thinking blocks; thinking was sent back afterwards, and no request was refused. So this is no known fault, whatever the documentation says. That Session does not show how a request with an API key fares, nor one on Sonnet 5.6.
   - **The follow-up's text after a tool round** (ADR 0039) was gone from the request after it, which sent back the thinking that came after that text. It stays in the history now, behind the results it was sent with, so that the next request starts with what the last one sent, also in a resumed Session. No transcript shows it.
+  - **The follow-up's text after a blank first reply** to a prompt still is in one request only: the next one starts with the prompt alone and sends back the thinking that came after that text. No refusal of it was seen.
 - Opus 5.6 needs an account with 30-day data retention or an exception from it ([What's new in Opus 5.6][opus-new]). Without either, the API refuses the requests of an agent whose call names `opus` in a Session on another family's Model; the full Model ID in an agent type or in `RYUZI_SUBAGENT_MODEL` names an older Opus.
 
 ## Evidence

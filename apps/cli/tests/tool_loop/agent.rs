@@ -827,13 +827,14 @@ fn a_sub_agents_whole_call_at_the_output_limit_runs() {
 
 /// A sub-agent's call that the output limit cut is followed up once, whatever text stands before
 /// it: the sub-agent goes on from there, or has failed at the limit when its next reply is cut in
-/// a call too. The Provider can stop the block of the call it cut, or leave it open.
+/// a call too. The Provider can stop the block of the call it cut, or leave it open, and can cut
+/// it before any of its input came.
 #[test]
 fn a_sub_agents_call_cut_at_the_output_limit_is_followed_up() {
-    for stops in [true, false] {
+    for (input, stops) in [(&WRITE[..40], true), (&WRITE[..40], false), ("", true)] {
         let blocks = [
             ("text", "I write the report now.", true),
-            ("Write", &WRITE[..40], stops),
+            ("Write", input, stops),
         ];
         let cut = |id: &str| stopped_script(id, &blocks, "max_tokens");
         let child = [cut("cut"), text_script("msg_end", "In smaller pieces.")];

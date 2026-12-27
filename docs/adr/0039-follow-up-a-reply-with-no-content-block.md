@@ -36,7 +36,7 @@ The Anthropic-stream ticket's wave 7 cycle observed a case outside any fixture (
 | neither text nor a call | The same follow-up and the same failure, as above. |
 | text alone | The text is the agent's result, with a line of Ryuzi's own behind it: `[This reply was cut at the output limit.]` |
 
-Before, each of the first two ended the agent as completed, with a file it had announced never written, and text cut in the middle was handed back without a word. A call counts as cut when the Provider ended it before its input was whole JSON; the adapters of the Responses API and of Gemini, which take up no call of a cut reply, count any call as cut. One that owes a structured output is reminded of it as before.
+Before, each of the first two ended the agent as completed, with a file it had announced never written, and text cut in the middle was handed back without a word. A call counts as cut when the Provider ended it before its input was whole JSON, or, as the last block of such a reply, before any of it came; the adapters of the Responses API and of Gemini, which take up no call of a cut reply, count any call as cut. One that owes a structured output is reminded of it as before.
 
 Rationale: an answered request with no visible output leaves the user with nothing. The comparator's follow-up turns that into a reply, and a script sees the same bytes and status from both programs. The text is a short instruction to the model, not prose that ADR 0025 has Ryuzi write itself. Bounding the follow-ups keeps F05's rule against duplicate chargeable requests until the repeated case is measured.
 
