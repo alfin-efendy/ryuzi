@@ -133,7 +133,11 @@ impl Opening {
 
     /// As [`Self::said`], with what the record keeps of the call beside its result.
     fn kept(&mut self, message: Message, detail: ToolRecord<'_>) {
-        self.journal.as_mut().unwrap().tool(&message, detail).unwrap();
+        self.journal
+            .as_mut()
+            .unwrap()
+            .tool(&message, detail)
+            .unwrap();
         self.conversation.follow_workflows();
     }
 
