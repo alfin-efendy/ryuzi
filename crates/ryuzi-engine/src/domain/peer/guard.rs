@@ -136,7 +136,7 @@ impl Sender {
         }
         let earned = now.saturating_sub(self.counted);
         self.credit = (self.credit + earned).min(BURST * REFILL_MS);
-        self.counted = now;
+        self.counted = self.counted.max(now);
         self.credit = (self.credit)
             .checked_sub(REFILL_MS)
             .ok_or(DropReason::RateLimited)?;
@@ -325,6 +325,19 @@ mod tests {
             Err(DropReason::RateLimited)
         );
         assert_eq!(guard.admit(&from("loud", "forgotten"), 0), Ok(()));
+    }
+
+    /// A held message is counted when it is released, and one that came before that after it.
+    #[test]
+    fn a_message_counted_late_gives_no_time_back_twice() {
+        let mut guard = Guard::default();
+        burst(&mut guard, "a", 30, 10_000);
+        for now in [4_000, 10_000] {
+            assert_eq!(
+                guard.admit(&from("a", "more"), now),
+                Err(DropReason::RateLimited)
+            );
+        }
     }
 
     #[test]

@@ -332,10 +332,11 @@ impl Conversation {
             return false;
         }
         let class = self.class();
-        let mut changed = self.admit_messages(class, transcript);
+        // What a setting releases goes before what comes with it (chunk-cktbc012.js `C`).
+        let mut changed = self.judge_held(class, transcript);
+        changed |= self.admit_messages(class, transcript);
         changed |= self.admit_notices(class, transcript);
         changed |= self.admit_receipts(transcript);
-        changed |= self.judge_held(class, transcript);
         changed |= self.open_review();
         if let Some(desk) = &mut self.peers {
             desk.class = class;

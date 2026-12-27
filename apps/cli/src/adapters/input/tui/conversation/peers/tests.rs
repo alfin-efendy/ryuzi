@@ -351,6 +351,28 @@ fn the_end_of_a_held_message_is_told_whatever_else_was_dropped() {
     assert_eq!(receiver.receipts(), [(full, 3)]);
 }
 
+/// chunk-cktbc012.js `C`: what the setting releases goes before a message that comes with it, and
+/// takes its place among the thirty first.
+#[test]
+fn a_held_message_goes_before_one_that_comes_with_its_release() {
+    let mut receiver = Receiver::new("peers-order");
+    receiver.set(Some("hold"));
+    receiver.post("prompting", "EARLIER");
+    receiver.set(Some("accept"));
+    let (arrived, arrival) = std::sync::mpsc::channel();
+    receiver.inbox.on_arrival(move || {
+        let _ = arrived.send(());
+    });
+    receiver.send("prompting", "LATER", 1);
+    arrival.recv_timeout(Duration::from_secs(20)).unwrap();
+    receiver.poll();
+    let desk = receiver.view.peers.as_ref().unwrap();
+    let first: Vec<bool> = (desk.messages.iter())
+        .map(|content| content.contains("EARLIER"))
+        .collect();
+    assert_eq!(first, [true, false]);
+}
+
 /// chunk-5xd2qzrg.js `d2i`: the Session that sent the message shows a row and tells its Model
 /// once it is idle, and a reopened transcript draws no second row for that.
 #[test]
