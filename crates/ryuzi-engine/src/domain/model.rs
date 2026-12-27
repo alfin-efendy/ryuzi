@@ -61,12 +61,14 @@ pub enum Unresolved {
     NotConnected(Unconnected),
 }
 
-/// The Model families the Agent tool offers a sub-agent, each with the Model ID the comparator's
-/// alias table gives it on its own API (fixtures/background/subagent-model-print.json, summary;
-/// chunk-gx03qqms.js, `provider_alias_targets`).
+/// The Model families the Agent tool offers a sub-agent, each with its newest Model on Anthropic's
+/// own API (ADR 0099). The comparator's alias table still names the 5.5 Models for sonnet and opus
+/// (fixtures/background/subagent-model-print.json, summary; chunk-gx03qqms.js,
+/// `provider_alias_targets`). A new Model goes in here once its limits, thinking, effort levels and
+/// name are known to the adapters.
 const FAMILIES: [(&str, &str); 4] = [
-    ("sonnet", "claude-sonnet-5-5"),
-    ("opus", "claude-opus-5-5"),
+    ("sonnet", "claude-sonnet-5-6"),
+    ("opus", "claude-opus-5-6"),
     ("haiku", "claude-haiku-5-5"),
     ("fable", "claude-fable-5-2"),
 ];
@@ -97,7 +99,7 @@ impl ModelRef {
     /// The Model a sub-agent's chosen `family` names while its conversation runs on this Model,
     /// whose Provider lists `models` (`None`: every ID, as the Anthropic Provider), as the
     /// comparator chooses it (chunk-apeq4vjx.js, `sHo`): this Model when its ID holds the
-    /// family's word (`awa`), else the family's ID in the comparator's table where the Provider
+    /// family's word (`awa`), else the family's ID in the table ([`FAMILIES`]) where the Provider
     /// lists it, else the newest of the Provider's Models whose ID holds the word. None when
     /// `family` is not one of the four or the Provider lists no Model of it.
     pub fn family_member(&self, family: &str, models: Option<&[String]>) -> Option<ModelRef> {
@@ -513,14 +515,13 @@ mod tests {
     }
 
     /// Spec f12 R12, on the Anthropic Provider, which takes any ID: each family the Agent tool
-    /// offers names the comparator's ID of it (subagent-model-print.json, summary), whatever case
-    /// it is written in.
+    /// offers names its newest Model (ADR 0099), whatever case it is written in.
     #[test]
-    fn a_family_names_the_comparators_id_on_a_provider_that_takes_any_id() {
+    fn a_family_names_its_newest_model_on_a_provider_that_takes_any_id() {
         let main = ("anthropic", "claude-haiku-5-5");
         for (family, id) in [
-            ("sonnet", "claude-sonnet-5-5"),
-            ("opus", "claude-opus-5-5"),
+            ("sonnet", "claude-sonnet-5-6"),
+            ("opus", "claude-opus-5-6"),
             (" Fable ", "claude-fable-5-2"),
         ] {
             assert_eq!(
@@ -557,16 +558,20 @@ mod tests {
         );
     }
 
-    /// A Provider with a catalog: the comparator's ID where it lists it among the family's
+    /// A Provider with a catalog: the table's ID where it lists it among the family's
     /// members, else the newest member, the first in the catalog's order among equals; none where
     /// it lists no member.
     #[test]
     fn a_family_names_the_tables_id_or_else_the_newest_member_a_catalog_lists() {
         let main = ("antigravity", "gemini-3-pro");
-        let listed = ["claude-sonnet-4-6", "claude-sonnet-5-5", "gemini-3-pro"];
+        let listed = ["claude-sonnet-5-6", "claude-sonnet-5-5", "gemini-3-pro"];
         let pick = |family, listed: &[&str]| member(main, family, Some(listed));
         assert_eq!(
             pick("sonnet", &listed),
+            on("antigravity", "claude-sonnet-5-6").ok()
+        );
+        assert_eq!(
+            pick("sonnet", &["claude-sonnet-4-6", "claude-sonnet-5-5"]),
             on("antigravity", "claude-sonnet-5-5").ok()
         );
         let listed = [

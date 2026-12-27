@@ -173,7 +173,7 @@ fn an_agents_model_and_effort_are_on_its_request() {
     };
     let sent = [
         ("Named", ["claude-haiku-5-5", "low"]),
-        ("Typed", ["claude-sonnet-5-5", "high"]),
+        ("Typed", ["claude-sonnet-5-6", "high"]),
         ("Plain", [MODEL, "medium"]),
     ];
     shell.enter("/tasks");
@@ -185,6 +185,7 @@ fn an_agents_model_and_effort_are_on_its_request() {
         let told = [&task.model, &task.effort].map(|told| told.as_deref().unwrap());
         assert_eq!(told, on);
         let shown = on[0].replace(MODEL, "Opus 5.5");
+        let shown = shown.replace("claude-sonnet-5-6", "Sonnet 5.6");
         let row = format!("◯ {name}   running · {shown} · {} effort", on[1]);
         assert!(
             screen.iter().any(|drawn| drawn.contains(&row)),

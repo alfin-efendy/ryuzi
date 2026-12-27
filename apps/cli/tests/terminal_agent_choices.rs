@@ -318,7 +318,7 @@ fn an_agent_runs_on_what_its_call_or_its_type_names() {
     );
     assert!(left.capture.waited("ended"));
     assert_eq!(left.sent("AGENT_NAMED"), ["claude-haiku-5-5", "low"]);
-    assert_eq!(left.sent("AGENT_TYPED"), ["claude-sonnet-5-5", "high"]);
+    assert_eq!(left.sent("AGENT_TYPED"), ["claude-sonnet-5-6", "high"]);
     assert_eq!(left.sent("AGENT_PLAIN"), [MODEL, "medium"]);
     assert_eq!(
         left.metadata("toolu_named"),
@@ -326,7 +326,7 @@ fn an_agent_runs_on_what_its_call_or_its_type_names() {
     );
     assert_eq!(
         left.metadata("toolu_typed"),
-        json!({"model": "claude-sonnet-5-5", "modelNotNamed": true, "effort": "high",
+        json!({"model": "claude-sonnet-5-6", "modelNotNamed": true, "effort": "high",
                "pickedEffortModel": MODEL, "finished": true})
     );
     assert_eq!(
@@ -337,7 +337,7 @@ fn an_agent_runs_on_what_its_call_or_its_type_names() {
     let rows = left.rows("tasks");
     for row in [
         "Named agent   running · claude-haiku-5-5 · low effort",
-        "Typed agent   running · claude-sonnet-5-5 · high effort",
+        "Typed agent   running · Sonnet 5.6 · high effort",
         "Plain agent   running · Opus 5.5 · medium effort",
     ] {
         assert!(rows.iter().any(|drawn| drawn.contains(row)), "{rows:#?}");

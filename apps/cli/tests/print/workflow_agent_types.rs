@@ -18,7 +18,7 @@ use super::monitor::{provider, workspace};
 use super::workflow_journal::{comparable, without_effort, Left};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};
-use crate::common::{FreshDirs, ALL_BUT_READ, OFFERED};
+use crate::common::{family_model, FreshDirs, ALL_BUT_READ, OFFERED};
 use serde_json::{json, Value};
 
 fn recorded() -> Value {
@@ -308,7 +308,10 @@ impl Finished {
         let recorded = cases.iter().find(|case| case["case"] == name).unwrap();
         let lines = |entries: &Value| -> Vec<String> {
             let entries = entries.as_array().unwrap().iter();
-            entries.map(Value::to_string).collect()
+            // The type of typed-model names a family.
+            let sonnet = "claude-sonnet-5-5";
+            let line = |entry: &Value| entry.to_string().replace(sonnet, family_model(sonnet));
+            entries.map(line).collect()
         };
         let left = Left::from(self.records.clone());
         let journal: Vec<String> = left.journal.iter().map(|line| left.named(line)).collect();
@@ -531,7 +534,7 @@ fn a_named_type_runs_with_its_instructions_the_workflow_note_and_its_tools() {
 }
 
 /// A definition's Model and effort are its agent's. The recorded `sonnet` is a family name,
-/// which a sub-agent resolves as the comparator does (R12, `ModelRef::family_member`).
+/// which goes out as its newest Model (R12, `ModelRef::family_member`; ADR 0099).
 #[test]
 fn a_type_that_names_a_model_and_an_effort_runs_on_them() {
     let case = case("typed-model");
@@ -541,7 +544,8 @@ fn a_type_that_names_a_model_and_an_effort_runs_on_them() {
     let run = scenario.run();
     let body = run.agent("modeled");
     let recorded = &recorded_agents(&case)[0];
-    assert_eq!(body["model"], recorded["model"]);
+    let model = recorded["model"].as_str().unwrap();
+    assert_eq!(body["model"], family_model(model));
     assert_eq!(body["output_config"]["effort"], recorded["effort"]);
     assert_eq!(run.returned(), case["expect"]["notification"]["result"]);
     run.assert_records("typed-model");

@@ -2528,11 +2528,11 @@ fn a_background_sub_agents_unresolvable_model_is_refused_at_its_call() {
 }
 
 /// Dogfood finding 2026-12-23 02:01 (spec f12-background-and-delegated-work R12): in the shell, as
-/// in print mode, a background sub-agent whose call names a Model family runs on the comparator's
-/// Model ID of it, not on the family's name, which the Anthropic API refuses with 404.
+/// in print mode, a background sub-agent whose call names a Model family runs on the ID of its
+/// newest Model (ADR 0099), not on the family's name, which the Anthropic API refuses with 404.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn a_background_sub_agents_family_goes_out_as_the_comparators_model_id() {
+fn a_background_sub_agents_family_goes_out_as_its_newest_model_id() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
@@ -2590,5 +2590,5 @@ fn a_background_sub_agents_family_goes_out_as_the_comparators_model_id() {
         .filter(|body| body.to_string().contains(CHILD))
         .map(|body| &body["model"])
         .collect();
-    assert_eq!(sent, [&json!("claude-sonnet-5-5")]);
+    assert_eq!(sent, [&json!("claude-sonnet-5-6")]);
 }
