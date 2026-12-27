@@ -318,9 +318,9 @@ impl Judgement {
     pub(super) fn withheld_by_agent(&self, name: &str) -> bool {
         (self.agent_tools.as_ref()).is_some_and(|tools| !tools.contains(&name))
             || self.agent_exclusions.contains(&name)
-            || self.mcp_server(name).is_some_and(|server| {
-                let mut rules = self.server_exclusions.iter();
-                rules.any(|rule| rule.covers(name, Some(server), permission::Kind::Deny))
+            || self.server_exclusions.iter().any(|rule| {
+                let server = self.mcp_server(name);
+                server.is_some() && rule.covers(name, server, permission::Kind::Deny)
             })
     }
 
@@ -388,7 +388,7 @@ impl Judgement {
             // A deny rule takes a tool of the Session's servers away, but not one of a
             // definition's own, whose call it denies (agent-mcp-servers-print.json, session-deny
             // and inline-deny).
-            || (!self.owned_by_definition(name) && self.policy.disables(name, server))
+            || (self.policy.disables(name, server) && !self.owned_by_definition(name))
     }
 
     /// Whether `name` is a tool of a server that the definition of a sub-agent has of its own.
