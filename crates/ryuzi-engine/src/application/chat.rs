@@ -1452,26 +1452,27 @@ impl Outgoing {
                 Arc::make_mut(&mut request.context).compacting = true;
             }
         }
+        let parent = self
+            .turn
+            .as_ref()
+            .map_or("", |turn| turn.session_id.as_str());
         let turn = match own {
             Some(agent) => {
-                let parent = self
-                    .turn
-                    .as_ref()
-                    .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
-                    let turn = RequestTurn::child(parent, &format!("agent:{}", agent.id));
+                    let turn = RequestTurn::of_agent(parent, &format!("agent:{}", agent.id));
                     Arc::new(agent.carrying(turn))
                 });
-                Some(turn.clone())
+                turn.clone()
             }
-            None => self.helper_turn("agent-web-fetch"),
+            // The conversation's own page goes out by [`Outgoing::helper`].
+            None => Arc::new(RequestTurn::of_agent(parent, "agent-web-fetch")),
         };
         let mut reply = self.sends(
             (&*via.provider, &via.credential),
             &mut request,
             delta,
             event,
-            &via.guards(interrupt).for_turn(turn),
+            &via.guards(interrupt).for_turn(Some(turn)),
         );
         if let Err(TurnError::Answered(answer)) = &mut reply {
             let own = self.own.iter().any(|own| own == via.provider.id());
@@ -1509,7 +1510,7 @@ impl Outgoing {
             .turn
             .as_ref()
             .map_or("", |turn| turn.session_id.as_str());
-        let turn = RequestTurn::child(parent, "agent-summary").bounded(bounds);
+        let turn = RequestTurn::of_agent(parent, "agent-summary").bounded(bounds);
         self.sends(
             (&*via.provider, &via.credential),
             &mut request,

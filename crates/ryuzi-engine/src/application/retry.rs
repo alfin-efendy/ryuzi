@@ -130,6 +130,8 @@ pub struct RequestTurn {
     pub session_id: String,
     pub(crate) parent_session_id: Option<String>,
     pub(crate) helper: bool,
+    /// A sub-agent makes its requests ([`RequestTurn::of_agent`]).
+    agents: bool,
     /// Its requests ask for their replies whole, not streamed, where the Provider can.
     pub(crate) whole: bool,
     pub started: std::time::SystemTime,
@@ -167,6 +169,7 @@ impl RequestTurn {
             session_id,
             parent_session_id: None,
             helper: false,
+            agents: false,
             whole: false,
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
@@ -211,9 +214,18 @@ impl RequestTurn {
         }
     }
 
-    /// Whether it is a sub-agent's, a helper of one included ([`RequestTurn::child`]).
+    /// As [`RequestTurn::child`], for requests that a sub-agent makes: its conversation's and each
+    /// short one, such as a page's that it reads. It is said here, for no ID tells it.
+    pub(crate) fn of_agent(parent: &str, role: &str) -> Self {
+        Self {
+            agents: true,
+            ..Self::child(parent, role)
+        }
+    }
+
+    /// Whether a sub-agent makes its requests ([`RequestTurn::of_agent`]).
     pub(crate) fn is_agents(&self) -> bool {
-        self.session_id.contains(":agent:")
+        self.agents
     }
 
     /// A change of account or Model starts a fresh turn at the new destination.

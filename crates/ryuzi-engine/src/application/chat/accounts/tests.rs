@@ -114,6 +114,18 @@ impl Fixture {
         reply
     }
 
+    /// Once `count` requests wait for an account.
+    fn waiting(&self, count: usize) {
+        let waiting = || self.chat.accounts().state().waiting.len();
+        for _ in 0..1000 {
+            if waiting() == count {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("{} wait, not {count}", waiting());
+    }
+
     fn paused(&self) -> Pause {
         for _ in 0..1000 {
             if let Some(pause) = self.chat.accounts().pause(None) {
@@ -417,6 +429,63 @@ fn a_key_chosen_during_a_pause_takes_up_the_conversation_alone() {
     let ended = it.sends(&outgoing, None, &stop);
     let ended = ended.recv_timeout(PROMPT).unwrap();
     assert_eq!(ended.unwrap_err(), answered(401));
+}
+
+/// Two subscriptions at their limits, and a saved API key beside them.
+fn used_up_beside_a_key() -> Fixture {
+    let it = session(&["work", "spare", "key"]);
+    it.wallet.accounts.lock().unwrap()[2] = Wallet::key("key");
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    it.home.refuse("spare", Some(weekly(2)));
+    it
+}
+
+/// A page that an agent in the background reads goes out on the agent's own interrupt and is a
+/// request of the agent's, whatever its session ID says: a key chosen while it waits takes up
+/// neither the page nor the agent. One that the conversation reads goes on with the Turn's key.
+#[test]
+fn a_key_chosen_while_an_agent_reads_a_page_is_not_for_the_agent() {
+    type Reads = Box<dyn FnOnce(&Outgoing) -> Result<Reply, TurnError> + Send>;
+    for session_id in [Some("first"), None] {
+        let mut it = used_up_beside_a_key();
+        it.chat.session_id = session_id.map(str::to_owned);
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let read = |reads: Reads| {
+            let (outgoing, (send, reply)) = (outgoing.clone(), mpsc::channel());
+            thread::spawn(move || {
+                let _ = send.send(reads(&outgoing));
+            });
+            reply
+        };
+        let turn = Interrupt::default();
+        let stop = turn.clone();
+        let own = read(Box::new(move |outgoing| {
+            outgoing.helper("PAGE").unwrap().send(&stop)
+        }));
+        it.waiting(1);
+        let agents = Interrupt::default();
+        let stop = agents.clone();
+        let page = read(Box::new(move |outgoing| {
+            outgoing.isolated(task(), None, &mut |_| {}, &stop)
+        }));
+        it.waiting(2);
+        let key = Wallet::key("key");
+        it.chat.select_account("home", "key", key).unwrap();
+        assert!(own.recv_timeout(PROMPT).unwrap().is_ok());
+        let main = it.sends(&outgoing, None, &turn);
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went(), ["work", "spare", "key", "key"]);
+        // The agent's conversation waits as its page does.
+        let agent = AgentTurn::new("a".into());
+        let agent = it.sends(&outgoing, Some(&agent), &agents);
+        it.waiting(2);
+        for waits in [page, agent] {
+            assert!(waits.recv_timeout(Duration::from_millis(50)).is_err());
+        }
+        assert_eq!(it.went().len(), 4);
+        agents.set();
+    }
 }
 
 /// A personal key of OpenCode Go belongs to a subscription, so it takes part.
