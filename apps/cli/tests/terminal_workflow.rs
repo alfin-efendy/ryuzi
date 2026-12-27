@@ -2512,7 +2512,7 @@ fn x_in_the_list_stops_the_chosen_run() {
     ]);
     let capture = case.launch(steps, |_| {});
     case.assert_panel(&capture, "list");
-    for (label, ..) in pressed {
+    for (label, ..) in presses {
         case.assert_panel(&capture, label);
     }
     // The recording took longer than the 30 s after which the first run's row leaves.
