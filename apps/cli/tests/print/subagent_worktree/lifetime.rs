@@ -574,6 +574,114 @@ fn a_stopped_foreground_agent_names_the_worktree_it_left() {
     });
 }
 
+/// A foreground sub-agent stopped while its worktree is made never started: its call is rejected as
+/// one stopped later is, and is no failure of making the worktree.
+#[test]
+fn a_foreground_agent_stopped_before_its_worktree_is_made_is_rejected() {
+    let test = "a_foreground_agent_stopped_before_its_worktree_is_made_is_rejected";
+    checkout(test, |root, parent| {
+        let mut calls = vec![agent("a", false)];
+        let cancel = Cancel::default();
+        let turned = tools::run_with_hooks(
+            parent,
+            &[Message::User("Check".into())],
+            &mut |request| match request {
+                TurnRequest::Isolated(..) => panic!("the sub-agent sent a request"),
+                _ => Ok(reply(std::mem::take(&mut calls))),
+            },
+            &mut |_, _| Answer::Yes,
+            &mut |step, _| {
+                if matches!(step, tools::Step::Running("a")) {
+                    cancel.stop();
+                }
+            },
+            &cancel,
+            &mut |_, _| Ok(()),
+            &mut |_, _, _| None,
+            &mut 0,
+        )
+        .unwrap();
+        assert!(turned.stopped);
+        let told = result_of(&turned.messages, "a");
+        assert_eq!(told, ToolResult::not_run("a", tools::REJECTED));
+        assert_eq!(parent.agents.stats.failed, 0);
+        assert!(!root.join(".ryuzi/worktrees").exists());
+    });
+}
+
+/// Nor is a background one: nothing is told of it, as of one stopped later.
+#[test]
+fn a_background_agent_stopped_before_its_worktree_is_made_is_not_told_as_failed() {
+    let test = "a_background_agent_stopped_before_its_worktree_is_made_is_not_told_as_failed";
+    checkout(test, |root, parent| {
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        let mut calls = vec![agent("a", true)];
+        turn(parent, &Cancel::default(), |_| {
+            Ok(reply(std::mem::take(&mut calls)))
+        })
+        .unwrap();
+        let (mut worker, cancel) = parent.next_agent(local).unwrap();
+        cancel.stop();
+        let note = worker.run_agent(
+            &cancel,
+            &mut |_, _, _| panic!("the sub-agent sent a request"),
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::Yes,
+            &mut |_, _, _| None,
+        );
+        assert!(note.is_none(), "{note:?}");
+        assert_eq!(worker.agents.stats.failed, 0);
+        assert!(!root.join(".ryuzi/worktrees").exists());
+    });
+}
+
+/// A sub-agent that is stopped while its last reply comes was stopped, also when that reply was cut
+/// at the output limit: it has not failed there.
+#[test]
+fn a_stopped_agent_whose_reply_was_cut_is_not_told_as_failed() {
+    let test = "a_stopped_agent_whose_reply_was_cut_is_not_told_as_failed";
+    checkout(test, |_, parent| {
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        let cut = || Reply {
+            text: String::new(),
+            content: Vec::new(),
+            stop_reason: Some("max_tokens".into()),
+            ..reply(Vec::new())
+        };
+        let cancel = Cancel::default();
+        let mut calls = vec![agent("a", false)];
+        let turned = turn(parent, &cancel, |request| match request {
+            TurnRequest::Isolated(..) => {
+                cancel.stop();
+                Ok(cut())
+            }
+            _ => Ok(reply(std::mem::take(&mut calls))),
+        })
+        .unwrap();
+        let told = result_of(&turned.messages, "a");
+        assert_eq!(told, ToolResult::not_run("a", tools::REJECTED));
+
+        let mut calls = vec![agent("b", true)];
+        turn(parent, &Cancel::default(), |_| {
+            Ok(reply(std::mem::take(&mut calls)))
+        })
+        .unwrap();
+        let (mut worker, cancel) = parent.next_agent(local).unwrap();
+        let note = worker.run_agent(
+            &cancel,
+            &mut |_, _, _| {
+                cancel.stop();
+                Ok(cut())
+            },
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::Yes,
+            &mut |_, _, _| None,
+        );
+        assert!(note.is_none(), "{note:?}");
+        assert_eq!(parent.agents.stats.failed + worker.agents.stats.failed, 0);
+    });
+}
+
 /// The result of the call `id` in `messages`.
 fn result_of(messages: &[Message], id: &str) -> ToolResult {
     let blocks = messages.iter().filter_map(|message| match message {
