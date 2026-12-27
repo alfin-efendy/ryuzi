@@ -1107,7 +1107,12 @@ fn a_sender_is_told_that_its_repeated_message_was_dropped() {
     );
     shows(&a, "HEARD_DROPPED");
     let bodies = requests(&mock_a, 5);
-    assert_notice(&bodies[4], &answer(&bodies[3]), &name, "dropped");
+    // Two connections may be read in either order.
+    let notice = last_block(&bodies[4]);
+    let sent = [answer(&bodies[2]), answer(&bodies[3])];
+    let about = |sent: &&Value| notice.contains(sent["msg_id"].as_str().unwrap());
+    let repeated = sent.iter().find(about).expect("one of the messages");
+    assert_notice(&bodies[4], repeated, &name, "dropped");
     shows(&b, "BETA_READ");
     settle();
     let read = main_requests(&mock_b);

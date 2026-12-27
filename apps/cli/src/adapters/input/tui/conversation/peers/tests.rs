@@ -214,17 +214,38 @@ fn a_held_message_that_gives_way_to_a_newer_one_has_expired() {
 fn a_message_the_guard_drops_is_told_to_its_sender_alone() {
     let mut receiver = Receiver::new("peers-dropped");
     receiver.send("prompting", "SAME", 1);
+    let until = Instant::now() + Duration::from_secs(20);
+    while receiver.waiting() == 0 {
+        assert!(Instant::now() < until, "the message was lost");
+        std::thread::sleep(Duration::from_millis(10));
+        receiver.poll();
+    }
     receiver.send("prompting", "SAME", 2);
     let repeated = Status::Dropped(Some(DropReason::Duplicate));
     assert_eq!(receiver.receipts(), [(repeated, 2)]);
     assert_eq!(receiver.waiting(), 1);
-    for n in 3..=31 {
-        receiver.send("prompting", &format!("MORE_{n}"), n);
+
+    // The sender's burst is used up an hour from now, so however long the next message takes,
+    // it comes too fast.
+    let later = process::now_ms() + 3_600_000;
+    let from = peer::address(receiver.sender.path());
+    let desk = receiver.view.peers.as_mut().unwrap();
+    for n in 0..30 {
+        let message = Delivery {
+            content: format!("MORE_{n}"),
+            from: from.clone(),
+            msg_id: None,
+            identity: Identity::Peer,
+            priority: "next".into(),
+            pid: None,
+            at: later,
+        };
+        desk.passes(&message, later).unwrap();
     }
-    receiver.send("prompting", "TOO_MANY", 32);
+    receiver.send("prompting", "TOO_MANY", 3);
     let fast = Status::Dropped(Some(DropReason::RateLimited));
-    assert_eq!(receiver.receipts(), [(fast, 32)]);
-    assert_eq!(receiver.waiting(), 30);
+    assert_eq!(receiver.receipts(), [(fast, 3)]);
+    assert_eq!(receiver.waiting(), 1);
     assert!(receiver.notices().is_empty(), "{:?}", receiver.notices());
 }
 
