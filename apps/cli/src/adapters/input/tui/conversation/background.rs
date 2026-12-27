@@ -1031,9 +1031,9 @@ impl Conversation {
     /// Before a Turn on `outgoing`: each sub-agent it launches has its chosen Model resolved as
     /// print mode's is, among the Session's Providers, on the Provider of the Turn's Model (spec
     /// f12-background-and-delegated-work R12). A Model of another Provider waits for the person's
-    /// answer (ADR 0100), which a background Session has nobody to give. Without it the Model went out as named, and a
-    /// Provider that does not serve it failed the sub-agent's first request (dogfood finding
-    /// 2026-12-22 22:30: `sonnet` on OpenCode Go). No Turn holds the Actions here.
+    /// answer (ADR 0100), which a background Session has nobody to give. Without it the Model went
+    /// out as named, and a Provider that does not serve it failed the sub-agent's first request
+    /// (dogfood finding 2026-12-22 22:30: `sonnet` on OpenCode Go). No Turn holds the Actions here.
     pub(super) fn resolve_agent_models(&self, outgoing: &Outgoing) {
         let Some((shared, _)) = &self.actions else {
             return;
