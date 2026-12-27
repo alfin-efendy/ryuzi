@@ -378,6 +378,13 @@ impl Elsewhere {
         self.state().noes.retain(|no| no.run.is_some());
     }
 
+    /// Drops the noes to the workflow runs that have ended: keeps one while `goes_on` holds for the
+    /// call that launched its run.
+    pub fn keep_runs(&self, goes_on: impl Fn(&str) -> bool) {
+        let mut state = self.state();
+        (state.noes).retain(|no| no.run.as_deref().is_none_or(&goes_on));
+    }
+
     /// Answers the question `id`: with a yes, whose route holds for its Provider until the
     /// Session ends, or a no, which holds for the runs that wait and, until the person's next
     /// prompt, for the calls outside one. A Provider found without access is asked about no more

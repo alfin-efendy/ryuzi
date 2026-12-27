@@ -246,6 +246,12 @@ impl Workflows {
         (runs.filter(|watch| watch.launched_by(call))).find_map(Watch::stop_by_person)
     }
 
+    /// Whether the run that the Workflow call `call` launched, or an agent of it, still runs.
+    pub(super) fn goes_on(&self, call: &str) -> bool {
+        let mut runs = self.runs.iter().map(|run| &run.watch);
+        runs.any(|watch| watch.launched_by(call) && !watch.exited())
+    }
+
     /// A row for each run on a screen `width` columns wide: the pointer on the selected one, its
     /// name, padded so that the bars align, then what [`progress`] shows of it, with a warning
     /// while a running run is large for a Session of `model`.

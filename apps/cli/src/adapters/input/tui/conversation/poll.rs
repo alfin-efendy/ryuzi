@@ -61,6 +61,8 @@ impl Conversation {
         }
         took |= self.poll_agents(transcript);
         took |= self.workflows.refresh(now, transcript);
+        let elsewhere = self.chat.elsewhere();
+        elsewhere.keep_runs(|call| self.workflows.goes_on(call));
         // A background agent runs from the call that launched it, beside the Turn.
         took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {

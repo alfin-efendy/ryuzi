@@ -378,7 +378,8 @@ fn a_no_sends_nothing_and_holds_until_the_next_prompt() {
 }
 
 /// A no to a workflow's agent holds for all of its run, whose later agents ask nothing, and not
-/// for the next run.
+/// for the next run, whose call has the first one's ID here, as a server gives it that numbers the
+/// calls of each reply anew.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_no_to_a_workflow_holds_until_its_run_ends() {
@@ -392,7 +393,7 @@ fn a_no_to_a_workflow_holds_until_its_run_ends() {
     run.calls("toolu_wf", "Workflow", json!({"script": script}));
     run.says("WORKFLOW_LAUNCHED");
     run.says("WORKFLOW_NOTED");
-    run.calls("toolu_next", "Workflow", json!({"script": script}));
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
     run.says("NEXT_LAUNCHED");
     run.says("NEXT_NOTED");
     let left = run.launch(&[], &[], |_| {

@@ -290,6 +290,28 @@ fn a_no_holds_until_the_next_prompt_or_for_its_workflow_run() {
     assert!(answered.recv().unwrap().is_ok());
 }
 
+/// A no to a workflow run is dropped once the run has ended, so that a later one whose call has the
+/// same ID asks for itself. Those of the runs that go on stay, and so does one outside a run.
+#[test]
+fn a_no_to_a_run_is_dropped_as_the_run_ends() {
+    let two = two(true);
+    let to = two.to("away::far");
+    let (ends, goes_on) = (Some("toolu_run"), Some("toolu_other"));
+    for run in [None, ends, goes_on] {
+        let waiting = two.wait_in(&to, "first", run);
+        two.chat.answer_elsewhere(&two.asked(), false);
+        refusal(waiting.recv().unwrap());
+    }
+    two.chat.elsewhere().keep_runs(|call| Some(call) == goes_on);
+    for run in [None, goes_on] {
+        let answered = two.wait_in(&to, "later", run);
+        refusal(answered.recv_timeout(Duration::from_secs(5)).unwrap());
+    }
+    let asks = two.wait_in(&to, "again", ends);
+    two.chat.answer_elsewhere(&two.asked(), true);
+    assert!(asks.recv().unwrap().is_ok());
+}
+
 /// A question tells which workflow runs wait for its answer, each once, whoever led to it, and
 /// not one whose agents were stopped.
 #[test]
