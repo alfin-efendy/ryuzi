@@ -67,18 +67,17 @@ impl ContextAnchor {
     }
 }
 
-/// A replacement is one prompt record with separate text blocks. Only its
-/// immediately preceding plain prompt needs the separator (q-escape,
-/// s-esc-two and s-send-now). Use the same rule on dispatch and replay.
+/// A replacement is one prompt record with separate text blocks, as a command's
+/// is. Only its immediately preceding plain prompt needs the separator (q-escape,
+/// s-esc-two and s-send-now; background/batch-command-120x40.json, busy-send).
+/// Use the same rule on dispatch and replay.
 pub fn push_prompt(history: &mut Vec<Message>, prompt: Message) {
-    if let Message::UserBlocks(blocks) = prompt {
+    if let Message::UserBlocks(_) | Message::ExpandedPrompt { .. } = prompt {
         if let Some(Message::User(line)) = history.last_mut() {
             line.push('\n');
         }
-        history.push(Message::UserBlocks(blocks));
-    } else {
-        history.push(prompt);
     }
+    history.push(prompt);
 }
 
 /// Why a request carrying Session content may not be sent.

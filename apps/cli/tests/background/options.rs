@@ -8,10 +8,8 @@
 //! not the recorded ones; what the Session does with them is compared.
 
 use super::restart::idle_session;
+use super::slash::mcp_peer;
 use super::*;
-
-#[path = "../common/mcp_peer.rs"]
-mod mcp_peer;
 
 const OPTIONS: &str =
     include_str!("../../../../tests/fixtures/background/bg-launch-options-piped.json");

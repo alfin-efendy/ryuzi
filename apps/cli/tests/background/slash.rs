@@ -19,7 +19,7 @@ use ryuzi_engine::adapters::output::daemon::{self, Profile};
 use ryuzi_engine::domain::background::Notices;
 
 #[path = "../common/mcp_peer.rs"]
-mod mcp_peer;
+pub(super) mod mcp_peer;
 
 const OPEN: &str =
     include_str!("../../../../tests/fixtures/background/agent-view-open-120x40.json");

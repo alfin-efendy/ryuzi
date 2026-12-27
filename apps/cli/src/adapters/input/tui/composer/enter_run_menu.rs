@@ -222,11 +222,23 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
-            _ if command.file.is_some() || matches!(command.name.as_str(), "debug" | "loop") => {
+            _ if command.file.is_some()
+                || matches!(command.name.as_str(), "batch" | "debug" | "loop") =>
+            {
+                // The Model reads the arguments, so they hold a pasted text itself, not the
+                // placeholder that stands for it here.
+                let draft = self.draft.unfolded();
+                let args = match draft.trim().split_once(char::is_whitespace) {
+                    Some((_, whole)) if !args.is_empty() => whole.trim(),
+                    _ => args,
+                };
                 Effect::SubmitCommand(Invocation {
                     command: command.clone(),
                     args: args.to_owned(),
-                    line: line.clone(),
+                    line: match args {
+                        "" => format!("/{typed}"),
+                        _ => format!("/{typed} {args}"),
+                    },
                 })
             }
             ("memory", _) => Effect::Memory,
