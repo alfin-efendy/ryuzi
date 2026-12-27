@@ -3238,6 +3238,15 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
 mod tests {
     use super::permission_rows::{command_rows, permission_rows};
     use super::*;
+
+    /// The order terminal_spinner.rs cannot see whole on a machine that draws frames late.
+    #[test]
+    fn the_spinner_goes_forward_and_back() {
+        let at = |frame: u32| spinner_frame(SPIN * frame, false);
+        let shown: String = (0..13).map(at).collect();
+        assert_eq!(shown, "·✢*✶✻✽✽✻✶*✢··");
+        assert_eq!(spinner_frame(SPIN - Duration::from_millis(1), false), '·');
+    }
     use crate::adapters::input::accounts::subscriptions;
     use crate::adapters::output::credentials::{Account, Memory};
     use crate::adapters::output::plan::render_account_usage;
