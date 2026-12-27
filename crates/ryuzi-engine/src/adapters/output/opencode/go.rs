@@ -50,7 +50,7 @@ impl OpenCodeGo {
                         if interrupt.is_set() {
                             TurnError::Interrupted
                         } else {
-                            TurnError::Invalid(why)
+                            device::unusable(key, &why, TurnError::Invalid(why.clone()))
                         }
                     })?;
                 self.effort.refresh_go_for(key, rows);
@@ -58,16 +58,15 @@ impl OpenCodeGo {
             }
         }
         let mut model = model.ok_or_else(|| {
-            TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into())
+            TurnError::Invalid(crate::domain::account_limit::GO_LACKS_MODEL.into())
         })?;
-        // A bounded helper request asks for a level and an output limit of its own.
-        let bounds = interrupt.bounds();
-        if let Some(bounds) = bounds {
+        // A bounded helper request has an output limit of its own.
+        if let Some(bounds) = interrupt.bounds() {
             model.limits.max_output_tokens = Some(bounds.max_output);
         }
         let effort = self
             .effort
-            .level_asked(Self::ID, &model.id, bounds.map(|bounds| bounds.effort))
+            .level_asked(Self::ID, &model.id, interrupt.effort())
             .map_err(TurnError::Invalid)?;
         let effort = effort.as_deref();
         let limited;
@@ -88,11 +87,8 @@ impl OpenCodeGo {
         };
         let reply = self.attempts(&call, None, delta, event, interrupt)?;
         // ADR 0039: a reply with no visible output is followed up once, as on every other route.
-        if reply
-            .content
-            .iter()
-            .any(|block| matches!(block, Content::ToolUse(_)))
-        {
+        let cut = reply.cut_call && interrupt.of_child();
+        if !cut && (reply.content.iter()).any(|block| matches!(block, Content::ToolUse(_))) {
             return Ok(reply);
         }
         let Some(follow_up) = interrupt.follow_up_of(&reply) else {
@@ -100,7 +96,7 @@ impl OpenCodeGo {
         };
         event(Event::FollowUp(follow_up));
         let next = self.attempts(&call, Some(follow_up), delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     fn attempts(
@@ -291,7 +287,7 @@ pub(in crate::adapters::output) fn refusal(
         )
     });
     const REQUIRED: &str = "OpenCode Go subscription required.";
-    let mut limit = None;
+    let (mut limit, mut reached) = (None, None);
     let message = match status {
         401 if signed_in => {
             "OpenCode Go HTTP 401. Authentication refused. Use /connect.".to_owned()
@@ -302,7 +298,12 @@ pub(in crate::adapters::output) fn refusal(
         }
         403 => "OpenCode Go HTTP 403. Access refused.".to_owned(),
         429 => {
-            let (message, window) = limit_message(&json, kind == Some("GoUsageLimitError"), wait);
+            let usage = kind == Some("GoUsageLimitError");
+            let (message, window, reset) = limit_message(&json, usage, wait);
+            reached = usage.then(|| {
+                let name = window.as_ref().map_or("", |limit| limit.claim.as_str());
+                super::super::quota::reached(name, reset)
+            });
             limit = window;
             message
         }
@@ -324,6 +325,7 @@ pub(in crate::adapters::output) fn refusal(
         message,
         kind: kind.map(str::to_owned),
         limit,
+        reached,
         gateway: Some("OpenCode Go".into()),
         should_retry,
         retry_after,
@@ -331,7 +333,12 @@ pub(in crate::adapters::output) fn refusal(
     }
 }
 
-fn limit_message(json: &Value, usage: bool, wait: Option<u64>) -> (String, Option<Limit>) {
+/// What a 429 says, the usage window it names, and when that resets, in seconds since the epoch.
+fn limit_message(
+    json: &Value,
+    usage: bool,
+    wait: Option<u64>,
+) -> (String, Option<Limit>, Option<u64>) {
     // Console puts the window in top-level metadata. A reset is useful even when
     // the window is missing or unrecognized.
     let error = &json["error"];
@@ -369,5 +376,5 @@ fn limit_message(json: &Value, usage: bool, wait: Option<u64>) -> (String, Optio
     if let Some(ms) = wait {
         message += &format!(" Retry after {ms} ms.");
     }
-    (message, limit)
+    (message, limit, reset.map(|at| at.unix_timestamp() as u64))
 }

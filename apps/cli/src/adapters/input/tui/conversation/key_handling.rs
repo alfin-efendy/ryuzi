@@ -7,7 +7,7 @@ impl Conversation {
     pub fn key(
         &mut self,
         key: Key,
-        _read: Instant,
+        read: Instant,
         size: (usize, usize),
         transcript: &mut Vec<Entry>,
         queue: &mut super::super::shell::Queue,
@@ -147,6 +147,8 @@ impl Conversation {
                     let mut failure = None;
                     let mut restored = None;
                     let mut branch = None;
+                    // What the next prompt tells still of the runs that did not finish.
+                    let mut notice = None;
                     // Nothing may follow the command: the history then stands as it is.
                     let mut stands = false;
                     if let Some(journal) = &self.journal {
@@ -162,6 +164,7 @@ impl Conversation {
                                 && at + 1 == self.points.len()
                                 && journal.checkpoints().len() <= index;
                             branch = journal.rewind(index);
+                            notice = journal.unfinished_notice().cloned();
                         }
                     }
                     // If the journal cannot supply an earlier turn, the successful
@@ -195,6 +198,9 @@ impl Conversation {
                             );
                             if let Some(branch) = &branch {
                                 self.chat.remember_context(branch.context_anchor);
+                            }
+                            if let Some(notice) = &notice {
+                                self.chat.append_local(notice.clone());
                             }
                         } else if let Some(branch) = &branch {
                             self.chat.restore_journal(branch);
@@ -269,6 +275,7 @@ impl Conversation {
                                 }
                             }
                         }
+                        transcript.extend(notice.iter().flat_map(background::told_rows));
                         self.placeholder = None;
                     }
                     if let Some(count) = failure {
@@ -437,7 +444,11 @@ impl Conversation {
                 None => {}
             },
             Some(Panel::Collect(dialog)) => {
-                if dialog.key(key, size, transcript) {
+                let press = Press {
+                    read,
+                    more: composer.typing(),
+                };
+                if dialog.press(key, press, size, transcript) {
                     composer.pasted_up_to(dialog.numbered());
                     self.panel = None;
                 }
@@ -645,6 +656,21 @@ impl Conversation {
                 }
                 _ => {}
             },
+            // The question of a sub-agent opens by itself, over what the person writes: no
+            // character answers it. Ctrl+C is a no that also stops the workflow runs that wait,
+            // so that the next presses leave the shell (ADR 0100).
+            Some(Panel::Switch(Switch {
+                reason: SwitchReason::SubAgents(release),
+                ..
+            })) if matches!(key, Key::Char(_) | Key::CtrlC) => {
+                if key == Key::CtrlC {
+                    for call in self.chat.elsewhere().waiting_runs(release.id) {
+                        let stopped = self.workflows.stop_launched_by(&call);
+                        self.tell_stopped(stopped);
+                    }
+                    self.refuse(transcript);
+                }
+            }
             Some(Panel::Switch(switch)) => match key.folded_digit() {
                 Key::Up | Key::Down | Key::CtrlN | Key::CtrlP => switch.focus = 1 - switch.focus,
                 Key::Char('1') => self.accept(transcript),

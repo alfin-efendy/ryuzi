@@ -85,17 +85,8 @@ fn pair(agents: &[(&str, Standing)]) -> Seen {
     )
 }
 
-/// A row without how long its run or its agent took or was silent, and a footer among the agents
-/// without the view of one, which is not built: its room goes to the first hint, which the
-/// recording has no room for beside the longest filter.
+/// A row without how long its run or its agent took or was silent.
 fn plain(row: &str) -> String {
-    const VIEW: &str = "Enter to view · ";
-    const FIRST: &str = "  ↑/↓ to navigate · ";
-    if row.ends_with("Esc to go back") && row.contains("f to filter") && row.contains(VIEW) {
-        let row = row.replace(VIEW, "");
-        let rest = row.strip_prefix(FIRST).unwrap_or(row.trim_start());
-        return format!("{FIRST}{rest}");
-    }
     let idle = Regex::new(r" · idle \d+s( *\d+s │)$").unwrap();
     let row = idle.replace(row, "$1").into_owned();
     let status = Regex::new(r" +(\d+/\d+ agents? · )\d+s").unwrap();
@@ -130,7 +121,12 @@ impl Replay {
         let screen = self.screens.iter().find(|s| s["label"] == label);
         let rows = &screen.unwrap_or_else(|| panic!("no screen {label}"))["rows"];
         let rows = (3..40).map(|row| rows[row.to_string()].as_str().unwrap_or_default());
-        let want: Vec<String> = rows.map(plain).collect();
+        let mut want: Vec<String> = rows.map(plain).collect();
+        // A phase that ran no agent yet has none to view, which the recorded footer offers.
+        if want.iter().any(|row| row.contains("│ Not started yet ")) {
+            let footer = want.last_mut().unwrap();
+            *footer = footer.replace("Enter to view · ", "");
+        }
         let got: Vec<String> = self.rows().iter().map(|row| plain(row)).collect();
         assert_eq!(got, want, "{label}");
     }
@@ -422,4 +418,30 @@ fn a_narrow_footer_among_the_agents_leaves_keys_out() {
     }
     let rows = panel.rows(&runs, MODEL, 35, 40);
     assert_eq!(rows.last().unwrap(), "  x to stop · Esc to go back");
+}
+
+/// Under a filter the chosen agent stays the chosen one while another before it leaves, and the one
+/// after it is chosen once it leaves itself (Ryuzi's own; not recorded).
+#[test]
+fn the_choice_under_a_filter_follows_its_agent() {
+    let held = |standings: [Standing; 3]| {
+        let agents = ["a", "b", "c"].into_iter().zip(standings);
+        vec![pair(&agents.collect::<Vec<_>>())]
+    };
+    let mut runs = held([Running, Running, Running]);
+    let mut panel = Browser::open(&runs, None);
+    for key in [Key::Right, F, Key::Down] {
+        panel.key(key, &runs);
+    }
+    let skip = |label: &str| Act::Skip(runs[0].id.clone(), format!("id-of-{label}"));
+    let (b, c) = (skip("b"), skip("c"));
+    assert_eq!(panel.key(X, &runs), b);
+    for (standings, chosen) in [([Done, Running, Running], b), ([Done, Done, Running], c)] {
+        runs = held(standings);
+        panel.follow(&runs, 0);
+        assert_eq!(panel.key(X, &runs), chosen);
+    }
+    // Enter opens the view of the one that is pointed at.
+    panel.key(Key::Enter, &runs);
+    assert_eq!(panel.rows(&runs, MODEL, 120, 40)[1], "  c");
 }

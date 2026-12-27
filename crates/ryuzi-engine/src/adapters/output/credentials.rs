@@ -12,20 +12,23 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
 use super::enrollment::GrantError;
 use crate::adapters::output::profile;
+use crate::application::chat::accounts::SavedAccounts;
 use crate::application::chat::Delta;
 use crate::application::chat::{Credential, CredentialStore, StoreError};
 use crate::application::retry::Interrupt;
 use crate::domain::turn::{Answer, Event, Reply, TurnError};
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Memory {
     limits: super::quota::Deadlines,
     credentials: Vec<(String, Credential)>,
+    saved: Option<Arc<dyn SavedAccounts>>,
 }
 
 impl Memory {
@@ -35,9 +38,20 @@ impl Memory {
         self.credentials.push((provider.to_owned(), credential));
         self
     }
+
+    /// The store of a run that keeps one credential for each Provider, and goes on at a limit with
+    /// the accounts of `saved`.
+    pub fn beside(mut self, saved: Option<Arc<dyn SavedAccounts>>) -> Memory {
+        self.saved = saved;
+        self
+    }
 }
 
 impl CredentialStore for Memory {
+    fn saved_accounts(&self) -> Option<Arc<dyn SavedAccounts>> {
+        self.saved.clone()
+    }
+
     fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
         Some(Box::new(self.limits.clone()))
     }
@@ -83,13 +97,14 @@ pub const FILE: &str = "credentials.json";
 
 /// What protects a secret on disk, bound to `scope`, so that a secret protected for one Provider
 /// does not unprotect for another.
-pub trait Protect: Send {
+pub trait Protect: Clone + Send + Sync + 'static {
     fn protect(&self, secret: &[u8], scope: &str) -> Result<Vec<u8>, String>;
     fn unprotect(&self, blob: &[u8], scope: &str) -> Result<Vec<u8>, String>;
 }
 
 /// Current-user DPAPI (ADR 0002): `CryptProtectData` with the scope as its entropy and no UI.
 /// Off Windows nothing can be protected, so every save fails.
+#[derive(Clone)]
 pub struct Dpapi;
 
 impl Protect for Dpapi {
@@ -103,6 +118,7 @@ impl Protect for Dpapi {
 }
 
 /// The credentials saved in `file`, one entry per Provider, each protected by `protector`.
+#[derive(Clone)]
 pub struct Protected<P: Protect = Dpapi> {
     file: Option<PathBuf>,
     protector: P,
@@ -132,7 +148,9 @@ pub(super) fn refused(status: u16, kind: Option<&str>, code: Option<&str>) -> bo
 pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
     let (status, message) = match error {
         GrantError::Interrupted => return TurnError::Interrupted,
-        GrantError::Invalid(message) => return TurnError::Invalid(message),
+        GrantError::Invalid(message) | GrantError::Unanswered(message) => {
+            return TurnError::Invalid(message)
+        }
         GrantError::Forbidden(message) => (403, message),
         GrantError::Refused(status, message) => (status, message),
     };
@@ -146,6 +164,24 @@ pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
         should_retry: Some("false".into()),
         ..Default::default()
     }))
+}
+
+/// [`grant_failure`] of the sign-in that a request goes out on: outside a Combo it says whether the
+/// sign-in itself was refused, by its service or as one that lacks what requests need, changed or is
+/// gone, for the switch between the accounts (ADR 0101).
+pub(super) fn sign_in_failure(combo: bool, error: GrantError) -> TurnError {
+    let refused = match &error {
+        GrantError::Refused(..) | GrantError::Forbidden(_) | GrantError::Invalid(_) => true,
+        GrantError::Unanswered(_) => false,
+        GrantError::Interrupted => return grant_failure(combo, error),
+    };
+    match (combo, grant_failure(combo, error)) {
+        (true, error) => error,
+        (false, error) => TurnError::SignIn {
+            refused,
+            error: Box::new(error),
+        },
+    }
 }
 
 /// A subscription's 401 that remains after its token was refreshed refuses the account, whatever
@@ -169,7 +205,7 @@ pub(super) fn send_authorized<T>(
     event: &mut dyn FnMut(Event),
     stop: &Interrupt,
 ) -> Result<T, TurnError> {
-    let failure = |error| grant_failure(combo, error);
+    let failure = |error| sign_in_failure(combo, error);
     let (mut key, mut refreshed) = load(None).map_err(failure)?;
     loop {
         if stop.is_set() {
@@ -239,7 +275,7 @@ impl Protected<Dpapi> {
     ) -> Result<Credential, TurnError> {
         self.load_plan(provider, credential, stop, None)
             .map(|(key, _)| key)
-            .map_err(|error| grant_failure(credential.combo, error))
+            .map_err(|error| sign_in_failure(credential.combo, error))
     }
 
     pub fn plan_key(
@@ -305,9 +341,12 @@ impl<P: Protect> Protected<P> {
     }
 
     pub fn catalog_cache(&self) -> Option<super::catalog::cache::Cache> {
-        Some(super::catalog::cache::Cache::new(
-            self.file.as_ref()?.parent()?,
-        ))
+        Some(super::catalog::cache::Cache::new(self.dir()?))
+    }
+
+    /// The data directory it is kept in.
+    pub(super) fn dir(&self) -> Option<&Path> {
+        self.file.as_ref()?.parent()
     }
 
     /// What a failure with the file at `path` reads as, naming the file.
@@ -452,6 +491,22 @@ impl<P: Protect> Protected<P> {
                 })
             })
             .collect()
+    }
+
+    /// The credentials of the accounts of `provider` in the list's order, all from one look at the
+    /// file: without one that cannot be read itself. An error is about the file.
+    pub(super) fn credentials(&self, provider: &str) -> Result<Vec<Credential>, StoreError> {
+        let Some(data) = self.read(provider)? else {
+            return Ok(Vec::new());
+        };
+        let entries = match data.get("accounts") {
+            Some(entries) => entries.as_array().ok_or_else(invalid)?.as_slice(),
+            None => std::slice::from_ref(&data),
+        };
+        let entries = entries.iter();
+        Ok(entries
+            .filter_map(|entry| self.decode(provider, entry).ok())
+            .collect())
     }
 
     fn decode(&self, provider: &str, entry: &Value) -> Result<Credential, StoreError> {
@@ -678,7 +733,7 @@ impl<P: Protect> Protected<P> {
             .create(true)
             .truncate(false)
             .open(path.with_file_name(format!("refresh-{id}.lock")))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| GrantError::Unanswered(error.to_string()))?;
         loop {
             if stop.is_set() {
                 return Err(GrantError::Interrupted);
@@ -688,10 +743,15 @@ impl<P: Protect> Protected<P> {
                 Err(fs::TryLockError::WouldBlock) => {
                     std::thread::sleep(std::time::Duration::from_millis(25));
                 }
-                Err(fs::TryLockError::Error(error)) => return Err(error.to_string().into()),
+                Err(fs::TryLockError::Error(error)) => {
+                    return Err(GrantError::Unanswered(error.to_string()))
+                }
             }
         }
 
+        // Saved accounts that cannot be read just then say nothing against this one.
+        self.read(provider)
+            .map_err(|error| GrantError::Unanswered(error.0))?;
         let codex = provider == "openai" && expected["plan_provider"] == "openai";
         // Only a known ChatGPT account can establish continuity across sign-ins.
         let mut saved = if codex
@@ -780,7 +840,7 @@ impl<P: Protect> Protected<P> {
                 }
             }
         })
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| GrantError::Unanswered(error.to_string()))?;
         if !stored {
             return Err("The saved subscription account changed or was removed during refresh. Select the account again.".into());
         }
@@ -1050,8 +1110,12 @@ impl<P: Protect> Protected<P> {
 }
 
 impl<P: Protect> CredentialStore for Protected<P> {
+    fn saved_accounts(&self) -> Option<Arc<dyn SavedAccounts>> {
+        Some(Arc::new(super::saved_accounts::Saved::new(self.clone())?))
+    }
+
     fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
-        super::quota::combo_limits(self.file.as_ref()?.parent()?.to_owned())
+        super::quota::combo_limits(self.dir()?.to_owned())
     }
 
     fn quota(
@@ -1621,6 +1685,63 @@ pub mod tests {
         );
     }
 
+    /// A sign-in that lacks what requests need is refused by Ryuzi itself, before anything is sent:
+    /// the switch between the accounts passes it over as one that its service refuses. What the
+    /// request ends with without the switch, and in a Combo, is the same as ever (ADR 0101).
+    #[test]
+    fn a_sign_in_that_lacks_what_it_needs_is_refused() {
+        let scratch = Scratch::new("lacking-plan");
+        let store = Protected::at(Some(scratch.0.join(FILE)), Dpapi);
+        for provider in ["anthropic", "openai"] {
+            let mut grant = authorization(KEY, OTHER, u64::MAX);
+            grant["plan_provider"] = json!(provider);
+            grant["client_id"] = json!("old");
+            let mut key = Credential::oauth(grant, None).unwrap();
+            key.account_id = Some("one".into());
+            let ended = |key: &Credential| {
+                let ended = store.subscription_key(provider, key, &Interrupt::default());
+                ended.err().unwrap()
+            };
+            let TurnError::SignIn { refused, error } = ended(&key) else {
+                panic!("no word of the sign-in")
+            };
+            assert!(refused && matches!(*error, TurnError::Invalid(_)));
+            key.combo = true;
+            assert_eq!(ended(&key), *error);
+        }
+    }
+
+    /// Saved accounts that cannot be read for a moment, as while another program holds the file, say
+    /// nothing against a sign-in, while one that changed or is gone is refused (ADR 0101).
+    #[test]
+    fn accounts_that_cannot_be_read_refuse_no_sign_in() {
+        let scratch = Scratch::new("unread-plan");
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        let mut grant = authorization(KEY, OTHER, u64::MAX);
+        grant["plan_provider"] = json!("anthropic");
+        let key = Credential::oauth(grant, None).unwrap();
+        store
+            .change("anthropic", Change::Add("one", &key, false))
+            .unwrap();
+        let saved = store.named("anthropic", "one").unwrap();
+        let ended = |text: &str| {
+            fs::write(&file, text).unwrap();
+            let stop = Interrupt::default();
+            let ended = store.oauth_key_with("anthropic", &saved, None, &stop, |_| unreachable!());
+            sign_in_failure(false, ended.unwrap_err())
+        };
+        let TurnError::SignIn { refused, error } = ended("{") else {
+            panic!("no word of the sign-in")
+        };
+        assert!(!refused && matches!(*error, TurnError::Invalid(_)));
+        let TurnError::SignIn { refused, error } = ended("{}") else {
+            panic!("no word of the sign-in")
+        };
+        let gone = |why: &str| why.contains("changed or was removed");
+        assert!(refused && matches!(*error, TurnError::Invalid(why) if gone(&why)));
+    }
+
     #[test]
     fn plan_accounts_keep_their_own_provider() {
         for (provider, other) in [
@@ -1806,6 +1927,7 @@ pub mod tests {
 
     /// A protector that refuses, as DPAPI does when it cannot protect.
     #[cfg(test)]
+    #[derive(Clone)]
     pub(crate) struct Refusing;
 
     #[cfg(test)]
@@ -1821,6 +1943,7 @@ pub mod tests {
 
     /// A reversible stand-in for DPAPI on any platform: each byte XORed with the scope's length
     /// and 0x5a, behind the scope itself.
+    #[derive(Clone)]
     pub struct Scrambling;
 
     impl Protect for Scrambling {

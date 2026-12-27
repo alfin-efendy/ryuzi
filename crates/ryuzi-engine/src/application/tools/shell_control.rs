@@ -543,12 +543,10 @@ impl<E: Effects> Actions<E> {
                 shell: None,
                 change: None,
             };
-            let text = serde_json::json!({
-                "message": format!("Successfully stopped task: {id} ({})", task.shell.description),
-                "task_id": id,
-                "task_type": "local_agent",
-            })
-            .to_string();
+            // Its files are there still, which nothing else tells the Model.
+            let own = task.launched.as_ref().map(|agent| &agent.choices.worktree);
+            let left = own.and_then(|own| own.left(agent::WINDING_DOWN));
+            let text = stopped_agent(id, &task.shell.description, left);
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
         }
         // A call print mode moved to the background (chunk-g4xd0wj3.js `Z$o`; read from the
@@ -904,6 +902,7 @@ impl<E: Effects> Actions<E> {
             };
             agents.keep_records(keeping.clone(), place);
         }
+        let shell = self.judged().entrypoint == Entrypoint::Shell;
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
@@ -920,13 +919,18 @@ impl<E: Effects> Actions<E> {
             output,
             reviewed,
         ) {
-            Ok(launch) => (
-                ToolResult::ran(&call.id, launch.text, Some(launch.error)),
-                Report::Workflow {
-                    grant,
-                    record: launch.record,
-                },
-            ),
+            Ok(mut launch) => {
+                if shell && !launch.error {
+                    launch.text.push_str(workflow::PANEL);
+                }
+                (
+                    ToolResult::ran(&call.id, launch.text, Some(launch.error)),
+                    Report::Workflow {
+                        grant,
+                        record: launch.record,
+                    },
+                )
+            }
             Err(text) => refused(text),
         }
     }
@@ -1007,7 +1011,8 @@ impl<E: Effects> Actions<E> {
     /// workflow-names-print.json, n-repo-trusted). A workflow that one of `calls` launched is
     /// told later, however soon it ended: no recorded request carries both a launch's result and
     /// its run's end. The interactive shell gets none: it notifies once the Turn has ended
-    /// (interactive.json, narrowed.interactiveNotificationTurn). A sub-agent gets the ends of the
+    /// (interactive.json, narrowed.interactiveNotificationTurn). A teammate gets those of its own
+    /// background commands. A sub-agent gets the ends of the
     /// runs its messages started (sub-agent-messages-print.json, p-ended-round), a foreground one
     /// those that arrived on these Actions since (sub-agent-senders-print.json, p-sender-fg).
     pub(super) fn ended_within_turn(&mut self, calls: &[ToolUse]) -> Vec<Notification> {
@@ -1016,12 +1021,36 @@ impl<E: Effects> Actions<E> {
                 return Vec::new();
             }
             self.take_up_agents();
-            return self.own_ends();
+            let mut ends = self.own_ends();
+            ends.extend(self.ends_of_a_teammate());
+            return ends;
         }
         let (kept, within): (Vec<_>, Vec<_>) = (self.taken.drain(..))
             .partition(|told| told.workflow && calls.iter().any(|call| call.id == told.ended.call));
         self.taken.extend(kept);
         within
+    }
+
+    /// The ends of the background commands the teammate whose own Turn runs here started, each once:
+    /// nobody else is told of them. One that ended while the teammate waited wakes nobody, and
+    /// comes with the results of the next Turn's first tool round
+    /// (fixtures/background/team-lifecycle-120x40.json, t-command-idle, t-command-next and
+    /// t-command-busy).
+    fn ends_of_a_teammate(&mut self) -> Vec<Notification> {
+        let teammate = self.judged().teammate.clone();
+        let Some((name, own)) = teammate.zip(self.agent_owner.clone()) else {
+            return Vec::new();
+        };
+        if !self.agents.team.is(&own.id, &name) {
+            return Vec::new();
+        }
+        self.take_up_ends();
+        let its = |told: &Notification| {
+            told.ended.launched.is_none() && told.ended.owner.as_ref() == Some(&own.id)
+        };
+        let (its, others) = self.taken.drain(..).partition(its);
+        self.taken = others;
+        Vec::from(its)
     }
 
     /// Takes up the ends of the background commands that ended by now, as the Turn does between
@@ -1135,12 +1164,50 @@ fn workflow_task(task: String, file: PathBuf, call: String, description: String)
     }
 }
 
+/// What answers the TaskStop call that stopped the sub-agent `id`, whose task `about` describes and
+/// which `left` this worktree.
+fn stopped_agent(id: &str, about: &str, left: Option<agent::LeftWorktree>) -> String {
+    let may_go = match &left {
+        Some(left) if !left.stays => "; its worktree is kept only if it holds changes",
+        _ => "",
+    };
+    let mut text = serde_json::json!({
+        "message": format!("Successfully stopped task: {id} ({about}){may_go}"),
+        "task_id": id,
+        "task_type": "local_agent",
+    });
+    if let Some((folder, branch)) = left.map(|left| left.place) {
+        text["worktreePath"] = folder.display().to_string().into();
+        text["worktreeBranch"] = branch.into();
+    }
+    text.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{
         exited, monitor, notifications, places, start_monitor, wrote, Memory,
     };
     use super::*;
+
+    /// The answer to a TaskStop names the worktree the sub-agent left, and says of one whose run goes
+    /// on after the wait that it stays only if it holds changes.
+    #[test]
+    fn the_answer_to_a_stop_says_of_a_worktree_that_may_go_that_it_may() {
+        let answer = |stays| {
+            let place = (r"D:\w\a1".into(), "worktree-a1".into());
+            let left = agent::LeftWorktree { place, stays };
+            let answer = stopped_agent("a1", "Say it", Some(left));
+            let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+            assert_eq!(answer["worktreePath"], r"D:\w\a1");
+            assert_eq!(answer["worktreeBranch"], "worktree-a1");
+            answer["message"].as_str().unwrap().to_owned()
+        };
+        let stopped = "Successfully stopped task: a1 (Say it)";
+        assert_eq!(answer(true), stopped);
+        let may_go = format!("{stopped}; its worktree is kept only if it holds changes");
+        assert_eq!(answer(false), may_go);
+    }
 
     /// A monitor's start registers its command as a background command with the call's
     /// description; each line it wrote is an event, in order, while it is held as running, and

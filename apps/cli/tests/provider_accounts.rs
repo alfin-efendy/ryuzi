@@ -1,7 +1,7 @@
 //! Named accounts and Combos through the packaged binary and loopback mock.
 #![cfg(windows)]
 mod common;
-use common::{mock::MockProvider, FreshDirs};
+use common::{accounts::seed_plan_accounts, mock::MockProvider, FreshDirs};
 use std::io::Write;
 use std::process::Stdio;
 
@@ -10,6 +10,11 @@ fn wiring_binary_has_no_retired_slash_commands() {
     let bytes = std::fs::read(env!("CARGO_BIN_EXE_ryuzi")).unwrap();
     let mut hits = Vec::new();
     for (i, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'/') {
+        // `combo::` begins a Combo's Model ID, and the linker can put it right after a text that
+        // ends in a slash, as git's `origin/`.
+        if bytes[i..].starts_with(b"/combo::") {
+            continue;
+        }
         for name in ["/setup", "/account ", "/combo", "/test "] {
             if bytes[i..].starts_with(name.as_bytes()) {
                 hits.push((name, i));
@@ -1582,92 +1587,6 @@ fn claude_no_browser_sign_in_uses_the_code_page_and_reads_code_and_state() {
         assert!(!written.contains("not-this-state"), "{written}");
     }
     assert!(!profile.join("credentials.json").exists());
-}
-
-/// Seeds saved plan accounts of one Provider, each a label, an ID and a
-/// grant, into an isolated profile, protecting every grant with DPAPI under
-/// the store's own entropy binding. The first account is the default.
-fn seed_plan_accounts(
-    profile: &std::path::Path,
-    provider: &str,
-    accounts: &[(&str, &str, serde_json::Value)],
-) {
-    use std::ptr;
-    #[repr(C)]
-    struct Blob {
-        size: u32,
-        data: *mut u8,
-    }
-    #[link(name = "crypt32")]
-    extern "system" {
-        fn CryptProtectData(
-            data_in: *const Blob,
-            description: *const u16,
-            entropy: *const Blob,
-            reserved: *mut std::ffi::c_void,
-            prompt: *const std::ffi::c_void,
-            flags: u32,
-            data_out: *mut Blob,
-        ) -> i32;
-    }
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn LocalFree(memory: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
-    }
-    let rows: Vec<_> = accounts
-        .iter()
-        .enumerate()
-        .map(|(at, (label, id, grant))| {
-            let bytes = serde_json::to_vec(grant).unwrap();
-            let binding = format!("ryuzi credential: {provider}:{id}:plan");
-            let input = Blob {
-                size: bytes.len() as u32,
-                data: bytes.as_ptr().cast_mut(),
-            };
-            let entropy = Blob {
-                size: binding.len() as u32,
-                data: binding.as_ptr().cast_mut(),
-            };
-            let mut output = Blob {
-                size: 0,
-                data: ptr::null_mut(),
-            };
-            let done = unsafe {
-                CryptProtectData(
-                    &input,
-                    ptr::null(),
-                    &entropy,
-                    ptr::null_mut(),
-                    ptr::null(),
-                    0x1,
-                    &mut output,
-                )
-            };
-            assert_ne!(done, 0, "CryptProtectData failed");
-            let blob =
-                unsafe { std::slice::from_raw_parts(output.data, output.size as usize) }.to_vec();
-            unsafe { LocalFree(output.data.cast()) };
-            let hex: String = blob.iter().map(|byte| format!("{byte:02x}")).collect();
-            serde_json::json!({
-                "id": id,
-                "label": label,
-                "method": "plan",
-                "dpapi": hex,
-                "revision": format!("rev-seeded-{}", at + 1),
-            })
-        })
-        .collect();
-    std::fs::create_dir_all(profile).unwrap();
-    let mut file = serde_json::Map::new();
-    file.insert(
-        provider.to_owned(),
-        serde_json::json!({"default": accounts[0].1, "accounts": rows}),
-    );
-    std::fs::write(
-        profile.join("credentials.json"),
-        serde_json::to_string(&file).unwrap(),
-    )
-    .unwrap();
 }
 
 fn mock_claude(profile: &std::path::Path, mock: &MockProvider) {

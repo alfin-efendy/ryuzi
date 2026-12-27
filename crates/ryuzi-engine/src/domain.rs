@@ -11,8 +11,10 @@
 //! Session's git worktree, of launching a background Session and of what it may write, of what
 //! `/batch` and `/loop` ask for, of when a dynamic loop wakes, of a Session's inbox for local
 //! peers, of the messages between the Sessions of a machine, and of the pictures a request carries
-//! after a Provider refused one for its size.
+//! after a Provider refused one for its size, of when a sub-agent may go to another Provider, and of
+//! an account's own limit and the words for it.
 
+pub mod account_limit;
 pub mod action;
 pub mod agent;
 pub mod agent_message;
@@ -40,6 +42,7 @@ pub mod peer;
 pub mod permission;
 pub mod plugin;
 pub mod proactivity;
+pub mod release;
 pub mod removal;
 pub mod renderer;
 pub mod retry;

@@ -36,6 +36,8 @@ pub(super) struct JobReports {
     /// and when a change of it may be tried again.
     carried: Option<Carried>,
     carried_again: Option<Instant>,
+    /// The accounts the Session was put on, as they were last looked at.
+    accounts: Vec<(String, String)>,
     /// What tells the Model, with the next prompt, of a wake-up whose time passed before this
     /// process took the Session over.
     pub(super) passed: Option<String>,
@@ -213,11 +215,13 @@ impl Conversation {
     }
 
     /// Keeps in the job's folder, for the process that takes the Session over, what is left of what
-    /// its shell sent along ([`Conversation::carried`]). Until the Session has its conversation on
+    /// its shell sent along ([`Conversation::carried`]), and the account that a limit moved the
+    /// Session to since, in a job of any kind. Until the Session has its conversation on
     /// disk that process starts as this one did, and needs all of it; until the conversation holds
     /// what a Turn tells of ended work, that process is to tell it.
     pub(in super::super) fn note_carried(&mut self, now: Instant) {
         self.drop_what_was_taken_back();
+        self.note_accounts();
         let untold = (self.running.as_ref()).is_some_and(|running| running.untold);
         let kept = self.session_kept() && !untold;
         let (Some(job), Some(carried)) = (&self.job, &self.carried) else {
@@ -237,6 +241,26 @@ impl Conversation {
                 let message = format!("[job] {job} still keeps what its shell sent: {error}");
                 debug::log(Level::Warn, &message);
                 reports.carried_again = Some(now + AGAIN);
+            }
+        }
+    }
+
+    /// Looks at the accounts of a background Session again, when it was put on another one.
+    fn note_accounts(&mut self) {
+        let selected = self.chat.selected_ids();
+        if self.job.is_none() || selected == self.job_reports.accounts {
+            return;
+        }
+        self.job_reports.accounts = selected;
+        let accounts = self.chat.accounts_in_use();
+        match &mut self.carried {
+            Some(carried) => carried.accounts = accounts,
+            None if accounts.is_empty() => {}
+            None => {
+                self.carried = Some(Carried {
+                    accounts,
+                    ..Carried::default()
+                });
             }
         }
     }

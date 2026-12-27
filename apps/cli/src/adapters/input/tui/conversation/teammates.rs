@@ -53,10 +53,16 @@ impl Mates {
 
     /// Reads the roster again: whether what the screen shows of it changed.
     pub(super) fn refresh(&mut self, now: Instant) -> bool {
-        let members = self.team.members();
+        self.show(self.team.members(), now)
+    }
+
+    /// Takes `members` for the roster: whether what the screen shows of it changed.
+    fn show(&mut self, members: Vec<Teammate>, now: Instant) -> bool {
+        // One that a message started again has a new Task ID, and counts again
+        // (team-in-process-120x40.json, t-stop).
         let new = members
             .iter()
-            .filter(|member| !self.shown.iter().any(|seen| seen.id == member.id))
+            .filter(|member| !self.shown.iter().any(|seen| seen.task == member.task))
             .count();
         if new > 0 {
             if self.notice_over(now) {
@@ -66,7 +72,8 @@ impl Mates {
             self.shown_since.set(None);
         }
         let stopped = self.stopped.len();
-        self.stopped.retain(|_, row| now < row.until);
+        let back = |id: &String| members.iter().any(|member| member.id == *id);
+        (self.stopped).retain(|id, row| now < row.until && !back(id));
         if members == self.shown && stopped == self.stopped.len() {
             return false;
         }
@@ -227,7 +234,7 @@ pub(super) fn mail_entries(prompt: &str) -> Option<Vec<Entry>> {
 
 /// What the prompt of a teammate's Turn draws in its view: the messages it brought, under a blank
 /// row more than an entry has, or the line the person typed (teammate-view-tools-120x40.json,
-/// mate-turns-run-1).
+/// mate-turns-run-1), or a due job's prompt as such a line.
 pub(super) fn received(prompt: &str) -> Vec<Entry> {
     match team::received(prompt) {
         Some(told) => {
@@ -236,7 +243,7 @@ pub(super) fn received(prompt: &str) -> Vec<Entry> {
             std::iter::once(gap).chain(messages).collect()
         }
         None => {
-            let line = web_permission_text(prompt, true).into_owned();
+            let line = web_permission_text(team::typed(prompt), true).into_owned();
             vec![Entry::prompt(line, Vec::new())]
         }
     }
@@ -267,5 +274,48 @@ fn entry(told: team::Told) -> Entry {
                 })
                 .collect(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The teammate alpha under the Task ID `task`.
+    fn alpha(task: &str, now: Instant) -> Teammate {
+        Teammate {
+            name: "alpha".into(),
+            id: "aalpha-0123456789abcdef".into(),
+            task: task.into(),
+            kind: String::new(),
+            description: "Worker Alpha".into(),
+            prompt: "report ready.".into(),
+            colour: "blue",
+            call: "toolu_a".into(),
+            started: now,
+            idle: false,
+            turn_started: now,
+        }
+    }
+
+    /// team-in-process-120x40.json, t-stop: a teammate that a message started again counts in the
+    /// notice of started teammates while that shows, also when the shell never saw it gone. Once
+    /// the notice is over it is counted anew.
+    #[test]
+    fn a_teammate_started_again_counts_in_the_notice_that_still_shows() {
+        let launched = Instant::now();
+        let last = NOTICE - Duration::from_millis(1);
+        for (passed, told) in [
+            (last, "2 teammates started"),
+            (NOTICE, "1 teammate started"),
+        ] {
+            let mut mates = Mates::default();
+            mates.show(vec![alpha("t1", launched)], launched);
+            let notice = mates.notice(launched);
+            assert_eq!(notice.as_deref(), Some("1 teammate started"));
+            let again = launched + passed;
+            mates.show(vec![alpha("t2", again)], again);
+            assert_eq!(mates.notice(again).as_deref(), Some(told));
+        }
     }
 }

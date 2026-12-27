@@ -77,6 +77,12 @@ impl Cancel {
         self.dispatch().stopping
     }
 
+    /// Whether an agent in the background started the run that this stops
+    /// ([`retry::Interrupt::is_by_background`]).
+    pub(in crate::application) fn is_by_background(&self) -> bool {
+        self.interrupt.is_by_background()
+    }
+
     pub(super) fn start(&self, worker: Worker) -> bool {
         let mut dispatch = self.dispatch();
         if dispatch.stopping {
@@ -365,6 +371,14 @@ pub trait Effects {
     fn workflows(&self, _cwd: &Path, _print: bool) -> crate::application::workflow::lookup::Found {
         Default::default()
     }
+    /// The workflows of the plugins the launch loaded, each given by its name and its folder: none
+    /// without a file system.
+    fn plugin_workflows(
+        &self,
+        _plugins: &[(String, PathBuf)],
+    ) -> Vec<crate::application::workflow::lookup::Definition> {
+        Vec::new()
+    }
     /// The files a Workflow call's `scriptPath` names and its launches save (F12 R66, ticket
     /// 46): none without a file system.
     fn script_files(&self) -> Option<Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {
@@ -586,7 +600,7 @@ pub trait Effects {
     /// Makes the worktree `name` an Agent call with isolation "worktree" asks for, in the
     /// repository that holds `working`, with the `worktree` settings of `working`'s project, and
     /// locks it for the sub-agent (F12 R61; ADR 0087). Once `cancel` stops the sub-agent, it waits
-    /// for no answer of origin and makes none.
+    /// for no answer of origin, and none is made unless git makes it already.
     fn make_agent_worktree(
         &mut self,
         _working: &Path,
@@ -768,6 +782,28 @@ impl Change {
             })),
         })
     }
+
+    /// A successful Write or Edit as its input alone tells it, where nothing was kept of the file:
+    /// the whole text a Write wrote, or the text an Edit took out as `before` and the one it put
+    /// in, which do not tell where in the file they stand.
+    pub fn told(call: &ToolUse, path: PathBuf) -> Option<Self> {
+        let old = call.text("old_string").unwrap_or_default();
+        if call.name != "Edit" || old.is_empty() {
+            return Self::recorded(call, path, None);
+        }
+        let new = call.text("new_string")?;
+        // Two texts that both stop within a line are compared as if that line ended there.
+        let end = match old.ends_with('\n') || new.ends_with('\n') {
+            true => "",
+            false => "\n",
+        };
+        Some(Self {
+            path,
+            before: Some(format!("{old}{end}").into_bytes()),
+            after: format!("{new}{end}").into_bytes(),
+            cell: None,
+        })
+    }
 }
 
 /// What a prompt's second choice does besides running the call
@@ -860,6 +896,13 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn workflows(&self, cwd: &Path, print: bool) -> crate::application::workflow::lookup::Found {
         (**self).workflows(cwd, print)
+    }
+
+    fn plugin_workflows(
+        &self,
+        plugins: &[(String, PathBuf)],
+    ) -> Vec<crate::application::workflow::lookup::Definition> {
+        (**self).plugin_workflows(plugins)
     }
 
     fn script_files(&self) -> Option<Arc<dyn crate::application::workflow::scripts::ScriptFiles>> {

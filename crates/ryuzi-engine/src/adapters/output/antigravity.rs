@@ -118,8 +118,9 @@ impl Provider for Antigravity {
             interrupt,
             |key, delta, event| {
                 let project = request_project(key, interrupt).map_err(|error| match error {
-                    TurnError::Answered(a) if !key.combo && a.status == 403 => {
-                        TurnError::Invalid("loadCodeAssist failed (HTTP 403).".into())
+                    error if key.combo => error.told(),
+                    TurnError::Answered(a) if a.status == 403 => {
+                        no_project(true, "loadCodeAssist failed (HTTP 403).")
                     }
                     other => other,
                 })?;
@@ -173,7 +174,7 @@ fn send(
     };
     event(Event::FollowUp(follow_up));
     let next = attempts(call, Some(follow_up), &mut first, delta, event, interrupt)?;
-    Ok(reply.followed_by(next))
+    Ok(reply.followed_up(follow_up, next))
 }
 
 fn attempts(
@@ -1332,7 +1333,8 @@ impl Stream {
                 },
             );
         };
-        if stop_reason != "end_turn" {
+        let cut_call = stop_reason != "end_turn" && !self.calls.is_empty();
+        if cut_call {
             self.calls.clear();
         }
         for call in std::mem::take(&mut self.calls) {
@@ -1361,6 +1363,8 @@ impl Stream {
                 finished: Instant::now(),
             },
             requests: 1,
+            after: None,
+            cut_call,
             content: self.content,
         })
     }
@@ -1399,6 +1403,15 @@ fn default_tier(data: &Value) -> String {
     "legacy-tier".into()
 }
 
+/// What a request ends with that did not go out because the account has no project, for `why`: for
+/// good when the account is `refused`, else for now, as when the service is not reached (ADR 0101).
+fn no_project(refused: bool, why: impl Into<String>) -> TurnError {
+    TurnError::SignIn {
+        refused,
+        error: Box::new(TurnError::Invalid(why.into())),
+    }
+}
+
 /// `loadCodeAssist`: the project and default tier for this token. An empty
 /// project in an `Ok` is the server's answer, not a transport failure.
 fn load_project(token: &str, interrupt: Option<&Interrupt>) -> Result<(String, String), TurnError> {
@@ -1421,7 +1434,7 @@ fn load_project_at(
         body.as_bytes(),
         interrupt,
     )
-    .map_err(|error| TurnError::Invalid(format!("{error:?}")))?;
+    .map_err(|error| no_project(false, format!("{error:?}")))?;
     let status = response.status;
     if status != 200 {
         if matches!(status, 401 | 403) {
@@ -1430,11 +1443,14 @@ fn load_project_at(
                 return Err(error);
             }
         }
-        return Err(TurnError::Invalid(format!(
-            "loadCodeAssist failed (HTTP {status})."
-        )));
+        let why = format!("loadCodeAssist failed (HTTP {status}).");
+        return Err(match status {
+            403 => no_project(true, why),
+            408 | 429 | 500.. => no_project(false, why),
+            _ => TurnError::Invalid(why),
+        });
     }
-    let invalid = || TurnError::Invalid("Invalid loadCodeAssist reply.".into());
+    let invalid = || no_project(false, "Invalid loadCodeAssist reply.");
     let mut text = String::new();
     response
         .body()
@@ -1543,7 +1559,7 @@ pub(super) fn bootstrap(grant: &mut Value, stop: &Interrupt) -> Result<(), Strin
 /// recovered project against that same grant so a replacement account cannot
 /// inherit a process-local lookup from another revision.
 pub(super) fn project_for(key: &Credential, stop: &Interrupt) -> Result<String, String> {
-    request_project(key, stop).map_err(|error| match error {
+    request_project(key, stop).map_err(|error| match error.told() {
         TurnError::Answered(a) => format!("loadCodeAssist failed (HTTP {}).", a.status),
         TurnError::Invalid(message) => message,
         _ => "Cancelled.".into(),
@@ -1574,13 +1590,13 @@ fn request_project(key: &Credential, stop: &Interrupt) -> Result<String, TurnErr
         return Err(TurnError::Interrupted);
     }
     if project.is_empty() {
-        return Err(TurnError::Invalid("Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh.".into()));
+        return Err(no_project(true, "Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh."));
     }
     Protected::open()
         .update_authorization(Antigravity::ID, key, |grant| {
             grant.insert("project_id".into(), json!(project));
         })
-        .map_err(|e| TurnError::Invalid(e.0))?;
+        .map_err(|error| no_project(false, error.0))?;
     Ok(project)
 }
 
@@ -2142,7 +2158,9 @@ BETWEEN",
                 "{reason}"
             );
             if reason == "MAX_TOKENS" {
-                assert_eq!(result.unwrap().stop_reason.as_deref(), Some("max_tokens"));
+                let reply = result.unwrap();
+                assert_eq!(reply.stop_reason.as_deref(), Some("max_tokens"));
+                assert!(reply.cut_call);
             } else {
                 assert!(result.is_err(), "{reason}");
             }
@@ -2413,6 +2431,40 @@ BETWEEN",
         let calls = worker.join().unwrap();
         assert!(calls[0].head.contains("Bearer old"));
         assert!(calls[1].head.contains("Bearer fresh"));
+    }
+
+    /// A project that cannot be looked up for now does not rule the account out, and a refused look-up
+    /// does. The request ends with the words it always had (ADR 0101).
+    #[test]
+    fn only_a_refused_project_rules_an_account_out() {
+        let look = |endpoint: &Endpoint| {
+            let ended = load_project_at(endpoint, "token", None).unwrap_err();
+            let TurnError::SignIn { refused, error } = ended else {
+                panic!("{ended:?}")
+            };
+            let TurnError::Invalid(why) = *error else {
+                panic!("{error:?}")
+            };
+            (refused, why)
+        };
+        let (refused, _) = look(&Endpoint::parse("http://127.0.0.1:1").unwrap());
+        assert!(!refused);
+        for (status, body, refuses, told) in [
+            ("503 Unavailable", "{}", false, "failed (HTTP 503)."),
+            ("429 Too Many Requests", "{}", false, "failed (HTTP 429)."),
+            ("403 Forbidden", "{}", true, "failed (HTTP 403)."),
+            ("200 OK", "<html>", false, "reply."),
+        ] {
+            let answer = (status, "application/json", body.to_owned());
+            let (endpoint, worker) = super::super::catalog::tests::serve(vec![answer]);
+            let (refused, why) = look(&endpoint);
+            assert_eq!(refused, refuses, "{status}");
+            assert!(
+                why.contains("loadCodeAssist") && why.ends_with(told),
+                "{why}"
+            );
+            worker.join().unwrap();
+        }
     }
 
     #[test]

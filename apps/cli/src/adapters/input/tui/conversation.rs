@@ -5,6 +5,7 @@
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
+mod account_switch;
 mod at_work;
 mod background;
 mod clicks;
@@ -66,6 +67,7 @@ use super::theme::{read_customs, Colours, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry, Laid};
 use super::wrap;
+use super::yes_no::{self, Press};
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::catalog::{codex_account, go::Model as GoModel, Effort};
@@ -86,11 +88,13 @@ use crate::application::hooks::Hook;
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder};
+use crate::application::tools::workflow::unfinished;
 use crate::application::tools::{
     self, bash, messaging, Actions, Answer, Cancel, Effects, Offer, Question, Report, INTERRUPTED,
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::agent::Agent;
 use crate::domain::background::{Carried, Rules};
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary, SavedMode};
@@ -98,6 +102,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
+use crate::domain::release::Release;
 use crate::domain::session::{Choice, Denied, Entrypoint, Message};
 use crate::domain::turn::counting::{self, Counting, Following, Note, Shown};
 pub use crate::domain::turn::duration;
@@ -106,18 +111,19 @@ use at_work::{AtWork, Whose, Working};
 use panels::{status_account_kind, PanelHost};
 use permission_rows::{
     changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
-    preview_hunks, prompt_cursor, quoted, search_summary, written_rows, CHOICE_INDENT,
+    preview_hunks, prompt_cursor, quoted, search_summary, unnumbered_rows, written_rows,
+    CHOICE_INDENT,
 };
 pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT};
 #[cfg(test)]
 pub(super) use replay::preview;
 pub(super) use replay::previewed;
-use replay::{last_compaction, transcript, Of, Source as Replayed};
+use replay::{last_compaction, transcript, Changes, Of, Source as Replayed};
 use running::{
     leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
-    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, INTERRUPTION, STILL_RUNNING,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, STILL_RUNNING,
 };
-pub(super) use running::{MOVE_CHORD_HINT, MOVE_HINT};
+pub(super) use running::{INTERRUPTION, MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +147,9 @@ fn transcript_path(journal: &SharedRecorder) -> Option<std::path::PathBuf> {
         .unwrap_or_else(|p| p.into_inner())
         .transcript_path()
 }
+
+/// Reads the agents the Agent tool and the @ list offer, as their files are now.
+pub(super) type AgentFiles = Box<dyn Fn() -> Vec<Agent>>;
 
 /// The entry the classic renderer's screen starts with after a compaction: it names the journal's
 /// file, `path`, when there is one, and the /rewind point of the `/compact` `command`.
@@ -171,6 +180,9 @@ pub(super) const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
+/// How long the shell has had no key when the person is taken to write no prompt and to answer no
+/// panel, so that a question may open in the composer's place: Ryuzi's own (ADR 0100).
+const COMPOSING: Duration = Duration::from_millis(1_500);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
 /// How often a running group's first cells blink: Ryuzi's own period, as the fixture does not
@@ -257,6 +269,9 @@ pub struct Conversation {
     effort: Effort,
     picker: picker::State,
     operation: Option<Operation>,
+    /// The sign-in through a browser or a device's code. Over a pause it goes on beside the
+    /// conversation's own operation, each with its own end (ADR 0101).
+    sign_in: Option<Operation<SignedIn>>,
     #[cfg(test)]
     sign_in_file: Option<std::path::PathBuf>,
     #[cfg(test)]
@@ -275,10 +290,14 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
+    /// When the last key was read, whatever it went to.
+    pub(super) last_key: Option<Instant>,
     /// When the frame that first showed the open prompt was published.
     prompt_appeared: Option<Instant>,
     /// The command's dialog with options to click, and when a frame first showed it.
     dialog_shown: Option<(clicks::Dialogue, Instant)>,
+    /// The question about another Provider that is open, and when a frame first showed it.
+    release_shown: Option<(u64, Instant)>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -374,6 +393,10 @@ pub struct Conversation {
     journal: Option<SharedRecorder>,
     /// Reads what a submitted prompt's mentions attach; none attaches nothing.
     attach: Option<Attach>,
+    /// Reads the agent files as they are now.
+    agent_files: Option<AgentFiles>,
+    /// The agents a prompt took up, until the @ list has them.
+    fresh_agents: Option<Vec<Agent>>,
     /// The footer's mode and the policy shared with the running Turn. The Turn
     /// holds the Actions lock while waiting for replies, but not this one.
     judgement: tools::SharedJudgement,
@@ -387,14 +410,51 @@ pub struct Conversation {
 }
 
 /// Background provider work that can be dismissed without saving a late result.
-struct Operation {
+struct Operation<T = OperationResult> {
     worker: thread::JoinHandle<()>,
     started: Instant,
     line: String,
     status: String,
     interrupt: Interrupt,
-    result: Receiver<Result<OperationResult, String>>,
+    result: Receiver<Result<T, String>>,
     automatic: Option<Waiting>,
+}
+
+/// What a sign-in gave: the Provider, the account's label and credential, and the Models that
+/// OpenCode Go listed for it.
+type SignedIn = (String, String, Credential, Option<Vec<GoModel>>);
+
+impl<T: Send + 'static> Operation<T> {
+    fn start(
+        line: String,
+        status: String,
+        work: impl FnOnce(Interrupt) -> Result<T, String> + Send + 'static,
+    ) -> Self {
+        let (tx, result) = mpsc::channel();
+        let interrupt = Interrupt::default();
+        let cancel = interrupt.clone();
+        let worker = thread::spawn(move || {
+            let _ = tx.send(work(cancel));
+        });
+        Operation {
+            worker,
+            started: Instant::now(),
+            line,
+            status,
+            interrupt,
+            result,
+            automatic: None,
+        }
+    }
+
+    /// What it came to, once it has ended.
+    fn response(&self) -> Option<Result<T, String>> {
+        match self.result.try_recv() {
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("Operation stopped.".into())),
+            Ok(response) => Some(response),
+        }
+    }
 }
 
 /// What an automatic compaction goes before.
@@ -421,7 +481,6 @@ enum OperationResult {
         skills: usize,
         all: bool,
     },
-    Login(String, String, Credential, Option<Vec<GoModel>>),
 }
 
 fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder) {
@@ -495,6 +554,9 @@ enum Event {
     Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
+    /// A call of the sub-agent that runs within a call was answered: its lines
+    /// ([`reader::child_lines`]).
+    AgentAnswered(Vec<String>),
     /// This message of a sub-agent joined the Turn, as the Model is sent it.
     Messaged(String),
     /// The sub-agent that ran within a call completed: its row's result.
@@ -552,7 +614,6 @@ impl Event {
             | driver::Event::Part(_)
             | driver::Event::AgentStarted(_)
             | driver::Event::AgentPart(_)
-            | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
             | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
@@ -573,6 +634,9 @@ impl Event {
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),
             ),
+            driver::Event::AgentAnswered(called, report) => {
+                Event::AgentAnswered(Call::agent_answered(&called.call, &called.result, &report)?)
+            }
             driver::Event::Ask(call, question, reply) => Event::Ask(call, question, reply),
             driver::Event::Collect(items, reply) => Event::Collect(Dialog::new(&items, reply)),
             driver::Event::Plan(approval, reply) => Event::Plan(approval, reply),
@@ -1090,7 +1154,12 @@ enum Panel {
 
 enum SwitchReason {
     Cache,
-    Transfer { name: String, messages: usize },
+    Transfer {
+        name: String,
+        messages: usize,
+    },
+    /// Sub-agents are to go to another Provider than the conversation's (ADR 0100).
+    SubAgents(Release),
 }
 
 struct Switch {
@@ -1104,7 +1173,7 @@ struct Switch {
 
 impl Conversation {
     pub fn operation_pending(&self) -> bool {
-        self.operation.is_some()
+        self.operation.is_some() || self.signing_in()
     }
 
     pub fn command_at(&mut self, position: usize) {
@@ -1259,21 +1328,7 @@ impl Conversation {
         status: String,
         work: impl FnOnce(Interrupt) -> Result<OperationResult, String> + Send + 'static,
     ) {
-        let (tx, result) = mpsc::channel();
-        let interrupt = Interrupt::default();
-        let cancel = interrupt.clone();
-        let worker = thread::spawn(move || {
-            let _ = tx.send(work(cancel));
-        });
-        self.operation = Some(Operation {
-            worker,
-            started: Instant::now(),
-            line,
-            status,
-            interrupt,
-            result,
-            automatic: None,
-        });
+        self.operation = Some(Operation::start(line, status, work));
     }
 
     fn operation_failure(&self, line: &str, reason: &str) -> String {
@@ -1303,10 +1358,8 @@ impl Conversation {
         let Some(op) = self.operation.as_ref() else {
             return;
         };
-        let response = match op.result.try_recv() {
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("Operation stopped.".into()),
-            Ok(response) => response,
+        let Some(response) = op.response() else {
+            return;
         };
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
@@ -1405,11 +1458,6 @@ impl Conversation {
                         return;
                     }
                 }
-                if let Some(Panel::Connect(panel)) = &mut self.panel {
-                    panel.browser_failed(error);
-                    self.operation = None;
-                    return;
-                }
                 self.operation_failure(&op.line, &error)
             }
             Ok(OperationResult::Context {
@@ -1497,14 +1545,6 @@ impl Conversation {
                 }
                 self.omitted.clear();
                 result.join("\n")
-            }
-            Ok(OperationResult::Login(provider, label, key, go_models)) => {
-                let line = self.operation.take().unwrap().line;
-                if matches!(self.panel, Some(Panel::Connect(_))) {
-                    self.panel = None;
-                }
-                self.complete_sign_in(&provider, &label, key, go_models, line, transcript);
-                return;
             }
         };
         let line = self.operation.take().unwrap().line;
@@ -1691,6 +1731,7 @@ impl Conversation {
         turns: Turns,
     ) -> Conversation {
         let go_lost = Self::launch_go_account(&chat);
+        chat.accounts().wait_at_limits();
         Conversation {
             hosted: false,
             job: None,
@@ -1709,6 +1750,7 @@ impl Conversation {
             effort: Effort::default(),
             picker: Default::default(),
             operation: None,
+            sign_in: None,
             #[cfg(test)]
             sign_in_file: None,
             #[cfg(test)]
@@ -1722,8 +1764,10 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
+            last_key: None,
             prompt_appeared: None,
             dialog_shown: None,
+            release_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),
@@ -1784,6 +1828,8 @@ impl Conversation {
             title_from_rename: true,
             wheel: Default::default(),
             attach: None,
+            agent_files: None,
+            fresh_agents: None,
             judgement: Default::default(),
             policy: None,
             picked_tip: None,
@@ -1865,6 +1911,29 @@ impl Conversation {
         self
     }
 
+    /// Each prompt takes up the agent files as `read` gives them then.
+    pub(super) fn with_agent_files(mut self, read: AgentFiles) -> Conversation {
+        self.agent_files = Some(read);
+        self
+    }
+
+    /// The agents the last prompt took up, when they changed.
+    pub(super) fn take_fresh_agents(&mut self) -> Option<Vec<Agent>> {
+        self.fresh_agents.take()
+    }
+
+    /// Before a prompt goes out: the Agent tool lists and starts the agents whose files are there
+    /// now. A replaced Turn can still hold the Actions, so this goes through their judgement.
+    fn take_up_agent_files(&mut self) {
+        let Some(read) = &self.agent_files else {
+            return;
+        };
+        let agents = read();
+        if tools::judged(&self.judgement).refresh_agents(&agents) {
+            self.fresh_agents = Some(agents);
+        }
+    }
+
     pub(super) fn recipient(&self, persist: bool) -> Option<String> {
         let active = self.chat.active()?;
         super::sessions::recipient(
@@ -1903,11 +1972,6 @@ impl Conversation {
             return Some(provider);
         }
         let active = self.chat.active()?;
-        let changed_provider = reopened
-            .route
-            .as_deref()
-            .and_then(|route| route.split_once("::"))
-            .is_some_and(|(provider, _)| provider != active.provider);
         // Mixed or legacy history has no common binding. A matching Provider name
         // alone is insufficient to identify an account and endpoint.
         let changed_account = !crate::adapters::output::journal::matches_recipient(
@@ -1915,7 +1979,17 @@ impl Conversation {
             self.recipient(false).as_deref(),
             true,
         );
-        (changed_provider || changed_account).then_some(active.provider.as_str())
+        (self.changes_provider(reopened) || changed_account).then_some(active.provider.as_str())
+    }
+
+    /// Whether the journal last went to another Provider than the Active Model's.
+    fn changes_provider(&self, reopened: &Reopened) -> bool {
+        let route = reopened.route.as_deref();
+        let route = route.and_then(|route| route.split_once("::"));
+        let active = self.chat.active();
+        route
+            .zip(active)
+            .is_some_and(|((provider, _), active)| provider != active.provider)
     }
 
     /// Like print mode a launch only runs startup for a new Session. An interactive
@@ -1976,7 +2050,10 @@ impl Conversation {
             self.flat,
             self.classic,
         );
-        let (rows, _) = transcript(records, &mut points);
+        let (mut rows, _) = transcript(records, &mut points);
+        // The Model is told with the next prompt; the row stands at once.
+        let notice = unfinished::owed(&reopened.repairs);
+        rows.extend(notice.into_iter().flat_map(background::told_rows));
         resolve_points(&mut points, reopened, &recorder);
         let checkpoints = recorder.checkpoints();
         let prompts = checkpoints.len();
@@ -2411,7 +2488,7 @@ impl Conversation {
 
     /// Whether a Turn is running.
     pub fn busy(&self) -> bool {
-        self.running.is_some() || self.operation.is_some() || self.user_shell.is_some()
+        self.running.is_some() || self.operation_pending() || self.user_shell.is_some()
     }
 
     /// A finished task stays in Actions until its notification starts a Turn, also when its
@@ -2464,6 +2541,10 @@ impl Conversation {
         use super::cancellation::Dismiss::*;
         match self.panel.as_ref()? {
             Panel::Offer(_) | Panel::Effort(_) | Panel::PeerReview(_) => Some(Cancel),
+            Panel::Switch(super::conversation::Switch {
+                reason: SwitchReason::SubAgents(_),
+                ..
+            }) => Some(Question),
             Panel::Switch(_) => Some(Switch),
             Panel::Theme(picker) if picker.on_list() => Some(Cancel),
             Panel::Rewind(picker) if !picker.exit_on_interrupt() => Some(Cancel),
@@ -2541,10 +2622,13 @@ impl Conversation {
         true
     }
 
-    /// Whether a call's permission prompt is open, or its answer is not Yes and the Turn has not
+    /// Whether a call's permission prompt or a sub-agent's question about another Provider is
+    /// open, or its answer is not Yes and the Turn has not
     /// taken it yet.
     pub fn asking(&self) -> bool {
         matches!(self.panel, Some(Panel::Permission(_)))
+            || matches!(&self.panel, Some(Panel::Switch(switch))
+                if matches!(switch.reason, SwitchReason::SubAgents(_)))
             || self
                 .running
                 .as_ref()
@@ -2557,9 +2641,7 @@ impl Conversation {
     }
 
     /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
-    /// above its question the screen-reader mode quotes, or the plan and exit dialogs. The
-    /// fullscreen offer is no such panel: the reference reads it as a y/n question
-    /// (chunk-yvcsrpsf.js `U4i`), which Ryuzi lacks.
+    /// above its question the screen-reader mode quotes, or the plan and exit dialogs.
     pub fn numbered_panel(&self) -> Option<bool> {
         match &self.panel {
             Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
@@ -2567,6 +2649,49 @@ impl Conversation {
             }
             Some(Panel::Plan(_) | Panel::BackgroundExit(_) | Panel::WorktreeExit(_)) => Some(false),
             _ => None,
+        }
+    }
+
+    /// The question of two answers that the open panel asks, which the screen-reader mode reads as
+    /// `y.` and `n.` (fixtures/terminal/screen-reader-yes-no-120x40.json). Ryuzi's own transfer
+    /// consent, which the model switch draws too, stays a numbered prompt.
+    pub fn yes_no(&self) -> Option<yes_no::Question> {
+        use yes_no::{Question, TRUST_WINDOW, WINDOW};
+        let question = |yes, window| Question {
+            yes,
+            window,
+            permission: false,
+        };
+        // The question that trusts a directory puts its No first.
+        let trust = Question {
+            permission: true,
+            ..question(1, TRUST_WINDOW)
+        };
+        Some(match self.panel.as_ref()? {
+            Panel::Switch(Switch {
+                reason: SwitchReason::Cache,
+                ..
+            }) => question(0, WINDOW),
+            // It opened with the launch, so its time is over once the startup quiet ends.
+            Panel::Offer(_) => question(0, Duration::ZERO),
+            Panel::AddDir { dialog, .. } if dialog.trusting() => trust,
+            Panel::Permissions { panel, .. } if panel.trusting() => trust,
+            Panel::Permissions { panel, .. } if panel.confirming() => question(0, WINDOW),
+            _ => return None,
+        })
+    }
+
+    /// Gives the option that says yes to [`Self::yes_no`] the focus: Enter is to choose it.
+    pub fn focus_on_yes(&mut self) {
+        let Some(yes_no::Question { yes, .. }) = self.yes_no() else {
+            return;
+        };
+        match &mut self.panel {
+            Some(Panel::Switch(switch)) => switch.focus = yes,
+            Some(Panel::Offer(offer)) => offer.focus_on(yes),
+            Some(Panel::AddDir { dialog, .. }) => dialog.focus_on(yes),
+            Some(Panel::Permissions { panel, .. }) => panel.focus_on(yes),
+            _ => {}
         }
     }
 
@@ -2631,6 +2756,10 @@ impl Conversation {
         if let Some(call) = call {
             let state = match call.phase {
                 _ if call.own.is_some() => Some(String::new()),
+                Phase::Running if call.tool == "Agent" => {
+                    waiting = true;
+                    Some(call.agent_state())
+                }
                 Phase::Running => {
                     let time = call.progress(now, &running.cancel);
                     let time = time.map(|(time, count)| format!("  ({time}{count})"));
@@ -2659,14 +2788,24 @@ impl Conversation {
         live
     }
 
-    /// The flat lines of an open question in the screen-reader mode and the caret's column on
-    /// the last; the dialog then takes its keys as the mode reads them.
-    pub fn reader_question(&self) -> Option<(Vec<String>, usize)> {
+    /// The flat lines of an open question in the screen-reader mode and the caret's line and
+    /// column among them; the dialog then takes its keys as the mode reads them.
+    pub fn reader_question(&self) -> Option<(Vec<String>, (usize, usize))> {
         match &self.panel {
             Some(Panel::Collect(dialog)) => {
                 dialog.reader.set(true);
-                Some(dialog.reader_lines())
+                let (lines, column) = dialog.reader_lines();
+                let last = lines.len() - 1;
+                Some((lines, (last, column)))
             }
+            _ => None,
+        }
+    }
+
+    /// The plan the open dialog asks about, for the screen-reader mode.
+    pub fn reader_plan(&self) -> Option<String> {
+        match &self.panel {
+            Some(Panel::Plan(dialog)) => dialog.read(),
             _ => None,
         }
     }
@@ -2805,7 +2944,7 @@ impl Conversation {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
             Some(Panel::PeerReview(review)) => review.drawn = true,
-            Some(Panel::Collect(dialog)) => dialog.drawn = true,
+            Some(Panel::Collect(dialog)) => dialog.drawn_at(now),
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
                 dialog.covered = false;
@@ -2814,6 +2953,7 @@ impl Conversation {
             Some(Panel::Status { first_frame, .. }) => {
                 first_frame.get_or_insert(frame);
             }
+            Some(Panel::Switch(switch)) => switch.drawn = PromptFrame::Visible,
             _ => {}
         }
     }
@@ -2874,6 +3014,8 @@ impl Conversation {
             || self.job_reports.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
+            // What a stopped agent leaves is known once its run has ended.
+            || self.agents.leaving()
             // A teammate's row, its messages and its questions come from its own thread.
             || !self.agents.mates.is_empty()
             || self.agents.mates.deadline(now).is_some()
@@ -2988,8 +3130,10 @@ impl Conversation {
     /// [`Progress::standing`]). Before, the elapsed time alone once
     /// [`TIMER`] has passed or the Model thinks.
     pub fn spinner(&self, now: Instant) -> Option<String> {
-        if let Some(op) = &self.operation {
-            return Some(op.status.clone());
+        // A sign-in began last, and its row says how it is given up.
+        let sign_in = self.sign_in.as_ref().map(|sign_in| &sign_in.status);
+        if let Some(status) = sign_in.or(self.operation.as_ref().map(|op| &op.status)) {
+            return Some(status.clone());
         }
         let running = self.running.as_ref()?;
         #[cfg(test)]
@@ -3014,7 +3158,7 @@ impl Conversation {
     /// The tip row under the spinner row ([`at_work::Working::tip`]); none while a retry row takes
     /// the spinner's place.
     pub fn tip(&self) -> Option<String> {
-        if self.operation.is_some() {
+        if self.operation_pending() {
             return None;
         }
         let running = self
@@ -3243,6 +3387,15 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
 mod tests {
     use super::permission_rows::{command_rows, permission_rows};
     use super::*;
+
+    /// The order terminal_spinner.rs cannot see whole on a machine that draws frames late.
+    #[test]
+    fn the_spinner_goes_forward_and_back() {
+        let at = |frame: u32| spinner_frame(SPIN * frame, false);
+        let shown: String = (0..13).map(at).collect();
+        assert_eq!(shown, "·✢*✶✻✽✽✻✶*✢··");
+        assert_eq!(spinner_frame(SPIN - Duration::from_millis(1), false), '·');
+    }
     use crate::adapters::input::accounts::subscriptions;
     use crate::adapters::output::credentials::{Account, Memory};
     use crate::adapters::output::plan::render_account_usage;
@@ -3368,7 +3521,7 @@ mod tests {
             rows.iter().filter(summary).count()
         };
         let agent = Of::Agent {
-            changes: &Default::default(),
+            changes: Changes::Kept(&Default::default()),
             mate: false,
             works: false,
         };

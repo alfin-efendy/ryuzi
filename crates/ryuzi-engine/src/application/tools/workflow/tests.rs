@@ -71,7 +71,7 @@ fn found(definitions: Vec<Definition>) -> Found {
 
 /// The catalog of `definitions`, all in one project folder.
 fn named(definitions: Vec<Definition>) -> Catalog {
-    catalog(found(definitions), &QuickJs::default())
+    catalog(found(definitions), Vec::new(), &QuickJs::default())
 }
 
 /// The `<result>` of a notice.

@@ -34,7 +34,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 - The scope values, the ledger states, the proof forms, the reference evidence form, the surface item kinds and forms, and the citation forms are those of the root spec [product-parity](../../2026-12-17-product-parity/spec.md), unchanged.
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
-- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53 and R58 to R67.
+- The routing, access and consent rules of the root spec (product-parity, "Routing, access and consent") bind R46 to R53 and R58 to R68.
 - Live Provider proof starts on OpenCode Free with a Model chosen at run time (ADR 0080). Only the live terminal scenarios can replay on Go under R63 (ADR 0084). Separate subscription sign-in checks stop after login and one reply (ADR 0014, ADR 0017).
 
 ## Plan
@@ -66,6 +66,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 1 | 30 switchModelsOnFlag switches the Model when safeguards flag a message | story | none | M | low | review |
 | 1 | 31 Host credentials, gateway sign-in and the signed Model catalog | story | none | M | low | review |
 | 1 | 32 Connect and remove an OpenCode Go personal key | story | none | M | high | review |
+| 1 | 46 Go on with another saved account at a limit, and pause when all are used up | story | none | M | high | review |
 | 2 | 03 auth status names every key source as recorded | story | 02 | S | low | review |
 | 2 | 11 /setup-bedrock and /setup-vertex change the platform's settings | story | 10 | M | low | review |
 | 2 | 12 --enable-auth-status reports the sign-in progress of a programmatic run | story | 02, 10 | S | low | review |
@@ -87,7 +88,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 6 | 41 Ask for a new OpenCode login after revocation | story | 36, 44 | S | high | review |
 | 7 | 42 Show three Go usage windows for a signed-in account | story | 41, 45 | M | high | review |
 
-7 waves; at most 25 tickets to build at the same time.
+7 waves; at most 26 tickets to build at the same time.
 
 ## Coverage
 
@@ -156,12 +157,13 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | R65 | 35 |
 | R66 | 36 |
 | R67 | 41 |
+| R68 | 46 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
-- The set has 42 tickets to build, including draft 31. The owner caps how many run at once by how many changes they can review. Agent's call: start with the fixture-comparison tickets (07, 13, 14, 20), which need no new measuring.
+- The set has 43 tickets to build, including draft 31. The owner caps how many run at once by how many changes they can review. Agent's call: start with the fixture-comparison tickets (07, 13, 14, 20), which need no new measuring.
 - In the original set, 03 and 12 need 02's credential sources. Platform access in 10 precedes 11, 12, 18 and 19. The default Model and pricing changes share readers in pairs (15 before 16 and 25 before 26).
 - Start the Go work with 32. Discovery (33) supplies the Model list checked at device login (34). Renewal (35) supplies the current account for logout races (36) and streaming (37). The Google routes (38, 39) extend the same dispatcher. Refusals (40) feed session recovery (41) and live reporting (43). Usage (42) needs the signed-out guard.
 - Review the Go changes for credential isolation, billing and history consent. Prove them offline with synthetic data. Only the owner runs the separate live checks. Agent's call: split R60 across 37–39 and close it in 39. The terminal replay needs every route and has no dependency on the usage display.

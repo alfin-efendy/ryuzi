@@ -45,7 +45,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::super::agent::{Defaults, Models, Template, TERMINATED};
+use super::super::agent::{tell_model, Defaults, Models, Template, TERMINATED};
 use super::super::bash::{cut_middle, utf16_len};
 use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
@@ -62,6 +62,8 @@ use crate::application::workflow::journal::Entry;
 use crate::application::workflow::{Answer, Settlement};
 use crate::domain::action::ToolUse;
 use crate::domain::json_schema::{check_agent_schema, Fault, Patterns};
+use crate::domain::model::ModelRef;
+use crate::domain::release::Picked;
 use crate::domain::turn::Usage;
 
 pub use narrowing::{Narrowing, BINDS_NOTHING};
@@ -164,7 +166,7 @@ impl Choice {
     /// ignores ([`Choice::ignored`]) is written to the debug log, whatever it holds
     /// (chunk-dy1shxyf.js, `Workflow agent model`). Refuses a `model` that is no name, and a
     /// name the resolver refuses.
-    fn model(&self, options: Option<&Value>) -> Result<Option<String>, String> {
+    fn model(&self, options: Option<&Value>) -> Result<Option<Picked>, String> {
         let defaults = &self.defaults;
         let called = options.and_then(|options| options.get("model"));
         if let (Some(called), Some(why), Some(log)) = (called, self.ignored(), self.ignored) {
@@ -192,7 +194,7 @@ impl Choice {
         let name = name.filter(|name| !name.eq_ignore_ascii_case("inherit"));
         match (name, &self.models) {
             (Some(name), Some(models)) => models(name).map(Some),
-            (name, _) => Ok(name.map(str::to_owned)),
+            (name, _) => Ok(name.map(|name| Picked::from(name.to_owned()))),
         }
     }
 
@@ -289,7 +291,7 @@ pub struct Attempt {
     pub folder: Option<PathBuf>,
     pub prompt: String,
     pub label: String,
-    pub model: Option<String>,
+    pub model: Option<Picked>,
     pub effort: Option<String>,
     /// Which of the two a named type does not replace.
     pub pinned: Pinned,
@@ -311,7 +313,7 @@ pub struct Attempt {
 pub struct Requested {
     pub narrowing: Arc<Narrowing>,
     /// The Model ID and the effort its requests name when the call or the variables chose them.
-    pub model: Option<String>,
+    pub model: Option<Picked>,
     pub effort: Option<String>,
     /// Which of the two a named type does not replace.
     pub pinned: Pinned,
@@ -345,10 +347,15 @@ pub struct Began<'a> {
     /// Its type, and whether that is a built-in one.
     pub kind: &'a str,
     pub built_in: bool,
-    /// The Model it goes to.
+    /// The Model its requests go to, and how it is told: by its ID, or with its Provider when that
+    /// is another one than the conversation's.
+    pub sent: &'a ModelRef,
     pub model: &'a str,
     /// The Turn's Model.
     pub turn: &'a str,
+    /// The effort its requests carry as it starts, once its call, its type, the variables, the
+    /// Session and what its Model takes have been weighed; none when they carry none.
+    pub effort: Option<&'a str>,
 }
 
 /// Told of an attempt's agent before its first request: what records its conversation, if
@@ -398,7 +405,7 @@ pub struct Spawned {
 pub type Waiting = Box<dyn FnOnce() -> Spawned + Send>;
 
 /// The Model ID and the effort a call chose for its attempts' requests.
-type Chosen = (Option<String>, Option<String>);
+type Chosen = (Option<Picked>, Option<String>);
 
 /// Starts an attempt on the Session's shared child runner.
 pub type Start = Arc<dyn Fn(Attempt) -> Waiting + Send + Sync>;
@@ -421,8 +428,9 @@ pub trait Isolation {
     fn settle(self: Box<Self>);
 }
 
-/// Makes the worktree of this name for one agent() call, or gives why none can be made.
-pub type Isolate = Arc<dyn Fn(&str) -> Result<Box<dyn Isolation>, String> + Send + Sync>;
+/// Makes the worktree of this name for one agent() call, or gives why none can be made, also once
+/// the handle stopped the call before.
+pub type Isolate = Arc<dyn Fn(&str, &Cancel) -> Result<Box<dyn Isolation>, String> + Send + Sync>;
 
 /// Why no agent of a narrowing starts, when that is known before an agent would get its ID.
 /// The reference refuses those before it makes a call's worktree (chunk-dy1shxyf.js, the type,
@@ -778,6 +786,11 @@ impl Agents {
         self.0.kept.get().map(|kept| kept.book.journal())
     }
 
+    /// The folder of the agents' metadata and conversations, when the run's records are kept.
+    pub(super) fn folder(&self) -> Option<PathBuf> {
+        self.0.kept.get().map(|kept| kept.book.folder())
+    }
+
     /// Writes the snapshot of the run, which ended with `status` after `took`, with what it
     /// returned or why it did not.
     pub fn ended(
@@ -1029,7 +1042,10 @@ impl Crew {
         let crew = self.clone();
         let (key, label) = (key.to_owned(), label.to_owned());
         Box::new(move |agent| {
-            crew.tell(index, |told| told.model = Some(agent.model.to_owned()));
+            crew.tell(index, |told| {
+                told.model = Some(agent.model.to_owned());
+                told.effort = agent.effort.map(str::to_owned);
+            });
             let phase = crew.started(index, &key, &label, agent.id);
             let kept = crew.kept.get()?;
             let mut meta = json!({"agentType": agent.kind, "isBuiltIn": agent.built_in});
@@ -1048,11 +1064,11 @@ impl Crew {
             ] {
                 meta[name] = value;
             }
-            // A Model the call named is told as it gave it; any other as the one the agent runs
-            // on, marked (workflow-journal-print.json, keys, the third call and the others).
-            meta["model"] = json!(named.as_deref().unwrap_or(agent.model));
-            if named.is_none() {
-                meta["modelNotNamed"] = true.into();
+            let elsewhere = (agent.model != agent.sent.id).then_some(agent.model);
+            tell_model(&mut meta, named.as_deref(), agent.sent, elsewhere);
+            // The comparator records none (keys, k4; ADR 0097).
+            if let Some(effort) = agent.effort {
+                meta["effort"] = effort.into();
             }
             // The Session's own, also for a type that names another (typed-model).
             meta["pickedEffortModel"] = agent.turn.into();
@@ -1193,14 +1209,20 @@ impl Crew {
 
     /// The worktree `<run>-<call>` of the call numbered `index` (chunk-dy1shxyf.js,
     /// ``s?`${s}-${P}`:`wf-${P}` ``), or why none can be made; nothing once the run stopped while
-    /// the call waited for the worktrees made before its own.
+    /// the call waited for the worktrees made before its own, or before git made this one: a stop
+    /// of the run ends the fetch of its base.
     fn worktree(&self, index: usize) -> Option<Result<Box<dyn Isolation>, String>> {
         let run = self.run.get().map_or("wf", String::as_str);
         let Some(isolate) = self.isolate.get() else {
             return Some(Err("no worktree can be made here".to_owned()));
         };
         let _one = lock(&self.making);
-        (!self.stopped()).then(|| isolate(&format!("{run}-{index}")))
+        let cancel = Cancel::default();
+        lock(&self.running).push((index, cancel.clone()));
+        // A stop before the handle's registration did not reach it.
+        let made = (!self.stopped()).then(|| isolate(&format!("{run}-{index}"), &cancel));
+        lock(&self.running).retain(|(running, _)| *running != index);
+        made.filter(|made| made.is_ok() || !self.stopped())
     }
 
     /// Runs the call numbered `index` to its end and answers it ([`Crew::attempts`]). The
@@ -1380,7 +1402,8 @@ impl Crew {
             let mut tally = lock(&self.tally);
             // An agent whose requests got no reply counts under no Model.
             if spawned.usage != Usage::default() {
-                let named = spawned.retyped.unwrap_or_else(|| chosen.0.clone());
+                let named =
+                    (spawned.retyped).unwrap_or_else(|| chosen.0.as_ref().map(Picked::name));
                 match tally.models.iter_mut().find(|(id, _)| *id == named) {
                     Some((_, used)) => *used = std::mem::take(used) + spawned.usage.clone(),
                     None => (tally.models).push((named, spawned.usage.clone())),
@@ -1642,7 +1665,7 @@ impl Callbacks for Agents {
                 prompt: records::preview(&call.prompt[head.as_ref().map_or(0, String::len)..]),
                 // Until its agent starts, the Model the call or a variable chose (`jo`).
                 model: (named.clone())
-                    .or_else(|| chosen.as_ref().ok().and_then(|(model, _)| model.clone()))
+                    .or_else(|| chosen.as_ref().ok()?.0.as_ref().map(Picked::name))
                     .or_else(|| crew.kept.get().and_then(|kept| kept.model.clone())),
                 queued,
                 changed: queued,
@@ -1916,6 +1939,17 @@ fn spaced(text: &str) -> String {
 pub fn framed(prompt: &str) -> String {
     let indented: Vec<String> = prompt.split('\n').map(|line| format!("  {line}")).collect();
     format!("{FRAME}{}", indented.join("\n"))
+}
+
+/// The prompt that a task [`framed`], and [`noted`] for a worktree, was made from; any other text
+/// as it is.
+pub fn unframed(task: &str) -> String {
+    let Some(indented) = task.strip_prefix(FRAME) else {
+        return task.to_owned();
+    };
+    let lines = indented.split('\n');
+    let lines: Vec<&str> = lines.map_while(|line| line.strip_prefix("  ")).collect();
+    lines.join("\n")
 }
 
 /// The framed `task` of an agent that works in a worktree of its own, followed after a line of

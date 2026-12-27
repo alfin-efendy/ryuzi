@@ -15,10 +15,10 @@
 use std::process::{Command, Stdio};
 
 use super::monitor::{provider, workspace};
-use super::workflow_journal::{comparable, Left};
+use super::workflow_journal::{comparable, without_effort, Left};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};
-use crate::common::{FreshDirs, ALL_BUT_READ, OFFERED};
+use crate::common::{family_model, FreshDirs, ALL_BUT_READ, OFFERED};
 use serde_json::{json, Value};
 
 fn recorded() -> Value {
@@ -308,14 +308,26 @@ impl Finished {
         let recorded = cases.iter().find(|case| case["case"] == name).unwrap();
         let lines = |entries: &Value| -> Vec<String> {
             let entries = entries.as_array().unwrap().iter();
-            entries.map(Value::to_string).collect()
+            // The type of typed-model names a family.
+            let sonnet = "claude-sonnet-5-5";
+            let line = |entry: &Value| entry.to_string().replace(sonnet, family_model(sonnet));
+            entries.map(line).collect()
         };
         let left = Left::from(self.records.clone());
         let journal: Vec<String> = left.journal.iter().map(|line| left.named(line)).collect();
         assert_eq!(journal, lines(&recorded["journal"]), "{name}");
+        // The level the requests of the case's agents carry, which the comparator records none of.
+        let effort = if name == "typed-model" {
+            "low"
+        } else {
+            "medium"
+        };
         let metadata: Vec<String> = (left.agents().iter())
             .map(|agent| left.folder().join(format!("agent-{agent}.meta.json")))
-            .map(|file| std::fs::read_to_string(file).unwrap_or("null".to_owned()))
+            .map(|file| match std::fs::read_to_string(file) {
+                Ok(text) => without_effort(&text, effort),
+                Err(_) => "null".to_owned(),
+            })
             .collect();
         assert_eq!(metadata, lines(&recorded["metadata"]), "{name}");
         let snapshot = left.snapshot();
@@ -522,7 +534,7 @@ fn a_named_type_runs_with_its_instructions_the_workflow_note_and_its_tools() {
 }
 
 /// A definition's Model and effort are its agent's. The recorded `sonnet` is a family name,
-/// which a sub-agent resolves as the comparator does (R12, `ModelRef::family_member`).
+/// which goes out as its newest Model (R12, `ModelRef::family_member`; ADR 0099).
 #[test]
 fn a_type_that_names_a_model_and_an_effort_runs_on_them() {
     let case = case("typed-model");
@@ -532,10 +544,98 @@ fn a_type_that_names_a_model_and_an_effort_runs_on_them() {
     let run = scenario.run();
     let body = run.agent("modeled");
     let recorded = &recorded_agents(&case)[0];
-    assert_eq!(body["model"], recorded["model"]);
+    let model = recorded["model"].as_str().unwrap();
+    assert_eq!(body["model"], family_model(model));
     assert_eq!(body["output_config"]["effort"], recorded["effort"]);
     assert_eq!(run.returned(), case["expect"]["notification"]["result"]);
     run.assert_records("typed-model");
+}
+
+/// An agent on a family's newest Model asks for that Model's whole output limit. One whose reply
+/// after a tool round stops at the limit with nothing to show is told so once; when the next one
+/// does too, the call gives null and counts as an error, as one whose request failed, and not as
+/// an agent done with an empty result (dogfood finding 2026-12-27).
+#[test]
+fn an_agent_cut_at_the_output_limit_failed() {
+    let cut = || ends("cut", Some("toolu_cut"), "CUT").replace("end_turn", "max_tokens");
+    let agents = vec![
+        calls(
+            "cut",
+            None,
+            "toolu_cut",
+            "Read",
+            &json!({"file_path": "none.txt"}),
+        ),
+        cut().replace("CUT", " "),
+        cut().replace("CUT", " "),
+        says("after", "ok"),
+    ];
+    let named = [("cut", "{ model: 'sonnet' }"), ("after", "{}")];
+    let run = Scenario::unmeasured(&named, &[], agents).run();
+    let requests: Vec<&Value> = (run.agents().into_iter())
+        .filter(|body| body["messages"][0].to_string().contains("Task cut:"))
+        .collect();
+    assert_eq!(requests.len(), 3);
+    for (at, body) in requests.iter().enumerate() {
+        assert_eq!(body["model"], "claude-sonnet-5-6");
+        assert_eq!(body["max_tokens"], 128_000);
+        let told = body.to_string().contains("Output token limit hit.");
+        assert_eq!(told, at == 2, "request {at}");
+    }
+    assert_eq!(run.returned(), json!({"cut": null, "after": "ok"}));
+    let usage = run.usage();
+    assert!(
+        usage.contains("<agents_done>1</agents_done><agents_error>1<"),
+        "{usage}"
+    );
+    assert!(usage.contains("<agents_empty_result>0<"), "{usage}");
+}
+
+/// The text of an agent's last reply that the output limit cut is what its call gives, with a
+/// line that says so; a whole call at the limit runs, and the agent goes on with its result.
+#[test]
+fn an_agents_reply_at_the_output_limit_is_judged_by_what_it_holds() {
+    let limited = |script: String| {
+        let limit = "\"stop_reason\":\"max_tokens\"";
+        let ended =
+            |script: String, stop| script.replace(&format!("\"stop_reason\":\"{stop}\""), limit);
+        ended(ended(script, "end_turn"), "tool_use")
+    };
+    let input = json!({"file_path": "none.txt"});
+    let called = calls("called", None, "toolu_limit", "Read", &input);
+    let agents = vec![
+        limited(says("text", "Half a report")),
+        limited(called),
+        ends("called", Some("toolu_limit"), "It read."),
+    ];
+    let named = [("text", "{}"), ("called", "{}")];
+    let run = Scenario::unmeasured(&named, &[], agents).run();
+    let text = "Half a report\n[This reply was cut at the output limit.]";
+    assert_eq!(run.returned(), json!({"text": text, "called": "It read."}));
+}
+
+/// A structured output that the output limit cut before any of its input came is no answer, also
+/// under a schema that requires nothing, which `{}` would fit: the agent goes on to its answer.
+#[test]
+fn a_structured_output_cut_before_its_input_is_no_answer() {
+    let schema = "{ schema: { type: 'object', properties: { findings: { type: 'array', \
+                  items: { type: 'string' } } } } }";
+    let empty = json!({"findings": []});
+    let whole = calls("cut", None, "toolu_cut", "StructuredOutput", &empty);
+    let cut = whole
+        .replace(&empty.to_string().replace('"', "\\\""), "")
+        .replace(
+            "\"stop_reason\":\"tool_use\"",
+            "\"stop_reason\":\"max_tokens\"",
+        );
+    assert!(cut.contains("\"partial_json\":\"\""), "{cut}");
+    let answer = json!({"findings": ["one"]});
+    let agents = vec![
+        cut,
+        calls("cut", None, "toolu_whole", "StructuredOutput", &answer),
+    ];
+    let run = Scenario::unmeasured(&[("cut", schema)], &[], agents).run();
+    assert_eq!(run.returned()["cut"], answer);
 }
 
 /// A name no active type has exactly is refused with the types there are, and starts no agent:
@@ -956,6 +1056,73 @@ fn neither_bypass_permissions_nor_an_allowing_hook_lifts_the_clamp() {
     clamp_as_recorded("clamp-hook", &[]);
 }
 
+/// The Workflow tool tells the Model of the three options in Ryuzi's words, with the facts the
+/// engine checks, and a script written with the forms it gives runs as it says (ticket 99 AC1).
+/// The comparator tells of them in a skill Ryuzi has not.
+#[test]
+fn the_workflow_tool_tells_the_model_of_the_options_that_narrow_an_agent() {
+    let taken = "['Write', 'Edit']";
+    let clamp = "['Bash(git diff *)']";
+    let options =
+        format!("{{ agentType: 'reviewer', disallowedTools: {taken}, bashCommandClamp: {clamp} }}");
+    let bash = |command: &str| json!({"command": command, "description": "Run"});
+    let same = "git diff --no-index one.txt one.txt";
+    let mut scenario = Scenario::unmeasured(
+        &[
+            ("told", &options),
+            ("misspelt", "{ agentType: 'Reviewer' }"),
+        ],
+        &["Bash"],
+        vec![
+            calls("told", None, "toolu_in99", "Bash", &bash(same)),
+            calls(
+                "told",
+                Some("toolu_in99"),
+                "toolu_out99",
+                "Bash",
+                &bash("echo OUTSIDE"),
+            ),
+            ends("told", Some("toolu_out99"), "TOLD-NINETY-NINE"),
+        ],
+    );
+    scenario.args = reviewer(json!({}));
+    scenario.files = vec![("one.txt", "one\n")];
+    let run = scenario.run();
+
+    let offers = run.requests[0]["tools"].as_array().unwrap();
+    let workflow = offers.iter().find(|tool| tool["name"] == "Workflow");
+    let description = workflow.unwrap()["description"].as_str().unwrap();
+    for fact in [
+        "`opts.agentType`",
+        "exact name",
+        "`opts.disallowedTools`",
+        taken,
+        "`opts.bashCommandClamp`",
+        clamp,
+        "every part",
+        "allows nothing",
+        "starts no agent",
+    ] {
+        assert!(description.contains(fact), "{fact:?} in {description}");
+    }
+
+    let agent = run.agent("told");
+    assert!(instructions(agent).contains("REVIEWER-PROMPT"));
+    let offered = tools(agent);
+    assert!(offered.contains(&"Bash".to_owned()), "{offered:?}");
+    for name in ["Write", "Edit"] {
+        assert!(!offered.contains(&name.to_owned()), "{offered:?}");
+    }
+    let (error, text) = run.result_of("toolu_in99");
+    assert!(!error, "{text}");
+    let (refused, text) = run.result_of("toolu_out99");
+    assert!(refused && text.contains("bashCommandClamp"), "{text}");
+    assert_eq!(run.returned()["told"], "TOLD-NINETY-NINE");
+    let misspelt = run.returned()["misspelt"].to_string();
+    assert!(misspelt.contains("Reviewer"), "{misspelt}");
+    assert_eq!(run.agents().len(), 3, "one agent's requests");
+}
+
 // agentType beside the other options of agent(): schema, model, effort and isolation. No case
 // records them together; they follow the reference's source (chunk-dy1shxyf.js, where the type
 // is built for the call, and chunk-apeq4vjx.js `Gjt` for the Model).
@@ -1078,6 +1245,42 @@ fn a_types_model_and_effort_stand_between_the_calls_and_the_variables() {
     for pinned in [&workflow[..], &force[..]] {
         let run = run(&[("own", typed)], pinned);
         assert_eq!(asked(&run, "own").0, "claude-haiku-5-5", "{pinned:?}");
+    }
+}
+
+/// The snapshot keeps the effort level each agent's requests carried (ADR 0098), whichever source
+/// chose it: the call, the agent's type or the level in force. An agent whose requests carry
+/// none, as with a number for `effort` or on a Model without levels, tells none.
+#[test]
+fn the_snapshot_keeps_the_effort_each_agents_requests_carry() {
+    let calls_of = [
+        ("plain", "{}"),
+        ("called", "{ effort: 'high' }"),
+        ("typed", "{ agentType: 'reviewer' }"),
+        ("both", "{ agentType: 'reviewer', effort: 'max' }"),
+        ("number", "{ effort: 3 }"),
+        ("levelless", "{ model: 'no-such-model' }"),
+    ];
+    let agents = calls_of.iter().map(|(name, _)| says(name, "ok")).collect();
+    let mut scenario = Scenario::unmeasured(&calls_of, &[], agents);
+    scenario.args = reviewer(json!({"effort": "low"}));
+    let run = scenario.run();
+    let snapshot = Left::from(run.records.clone()).snapshot();
+    let rows = snapshot["workflowProgress"].as_array().unwrap();
+    assert_eq!(rows.len(), calls_of.len());
+    let expected = [
+        Some("medium"),
+        Some("high"),
+        Some("low"),
+        Some("max"),
+        None,
+        None,
+    ];
+    for ((row, (name, _)), expected) in rows.iter().zip(calls_of).zip(expected) {
+        let carried = &run.agent(name)["output_config"]["effort"];
+        assert_eq!(carried.as_str(), expected, "{name}: the request");
+        assert_eq!(row["effort"].as_str(), expected, "{name}: {row}");
+        assert_eq!(row.get("effort").is_some(), expected.is_some(), "{name}");
     }
 }
 

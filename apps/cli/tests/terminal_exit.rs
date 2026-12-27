@@ -28,9 +28,10 @@ use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
     acting, assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header,
-    drawn_rows, exit_after_first_ctrl_c, exit_pair_failure, keys, keys_apart, post, quick, row,
-    sleep, substitute, terminate, terminate_when_raw, text, wait_exit, wait_for, wait_for_inverse,
-    wait_gone, Capture, Probe, Step, EXIT_FIRST, PRODUCT, VERSION,
+    drawn_rows, exit_after_first_ctrl_c, exit_by_ctrl_c_twice, exit_failure, exit_pair_failure,
+    keys, keys_apart, post, quick, row, sleep, substitute, terminate, terminate_when_raw, text,
+    wait_exit, wait_for, wait_for_inverse, wait_gone, Capture, Probe, Step, EXIT_FIRST, PRODUCT,
+    VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -470,6 +471,114 @@ fn pending(probe: &Probe) -> Vec<(String, Json)> {
 
 fn strikes(probe: &Probe) -> Option<Json> {
     probe.global_state().get("fullscreenBootStrikes").cloned()
+}
+
+/// The harness's records and inputs of a launch that `steps` end, whose n-th pair was written
+/// `pairs[n].0` ms apart and whose wait after it saw the exit, or not, as `pairs[n].1` says. The
+/// run stops with the last of `pairs`.
+fn exit_records(steps: &[Step], pairs: &[(i64, bool)]) -> (Vec<Json>, Vec<Json>) {
+    let (mut records, mut inputs) = (Vec::new(), Vec::new());
+    let mut at = 1_000;
+    for (index, step) in steps.iter().take(2 * pairs.len()).enumerate() {
+        let action = step.json();
+        let (gap, exited) = pairs[index / 2];
+        let outcome = match action.get("keys") {
+            Some(keys) => {
+                for press in 0..keys.array().len() {
+                    let at = at + gap * press as i64;
+                    inputs.push(Json::parse(&format!(
+                        r#"{{"atMs": {at}, "step": {index}, "origin": "key:Ctrl+C"}}"#
+                    )));
+                }
+                "{}".to_owned()
+            }
+            None => format!(r#"{{"matched": {exited}}}"#),
+        };
+        at += 15_000;
+        records.push(Json::parse(&format!(
+            r#"{{"index": {index}, "label": {}, "action": {}, "outcome": {outcome}}}"#,
+            action["label"].to_text(),
+            action.to_text(),
+        )));
+    }
+    (records, inputs)
+}
+
+/// A pair the harness wrote too far apart is written again, at most five in all, and does not
+/// count against the program.
+#[test]
+fn pairs_written_late_are_written_again() {
+    let steps = exit_by_ctrl_c_twice();
+    let kinds = |kind: &str| {
+        let steps = steps.iter().map(Step::json);
+        steps.filter(|step| step.get(kind).is_some()).count()
+    };
+    assert_eq!((kinds("keys"), kinds("waitExit")), (5, 5));
+    let required: Vec<usize> = (0..steps.len())
+        .filter(|&at| steps[at].json().get("required").is_some())
+        .collect();
+    assert_eq!(
+        required,
+        [9],
+        "only the wait after the last pair has to pass"
+    );
+
+    for late in 0..=4 {
+        let mut pairs = vec![(801, false); late];
+        pairs.push((300, true));
+        let (records, inputs) = exit_records(&steps, &pairs);
+        assert_eq!(exit_failure(&records, &inputs), None, "{late} late pairs");
+    }
+}
+
+/// A pair written within the window that did not end the program fails the launch, whichever pair
+/// it is and whatever came after it.
+#[test]
+fn a_pair_in_the_window_without_an_exit_fails_whatever_follows() {
+    let steps = exit_by_ctrl_c_twice();
+    for late in 0..=4 {
+        for after in [&[][..], &[(300, true)], &[(900, false), (300, true)]] {
+            let mut pairs = vec![(801, false); late];
+            pairs.push((800, false));
+            pairs.extend(after);
+            pairs.truncate(5);
+            let (records, inputs) = exit_records(&steps, &pairs);
+            let failure = exit_failure(&records, &inputs).unwrap_or_else(|| panic!("{pairs:?}"));
+            assert!(failure.contains("written 800 ms apart"), "{failure}");
+        }
+    }
+}
+
+/// The same when the first pair's presses are two steps.
+#[test]
+fn a_pair_of_two_steps_is_measured_between_them() {
+    let steps: Vec<Step> = [keys("ctrl-c-1", &["Ctrl+C"])]
+        .into_iter()
+        .chain(exit_after_first_ctrl_c("ctrl-c-1"))
+        .collect();
+    let launch = |second: i64| {
+        let record = |index: usize, outcome: &str| {
+            let action = steps[index].json();
+            Json::parse(&format!(
+                r#"{{"index": {index}, "label": {}, "action": {}, "outcome": {outcome}}}"#,
+                action["label"].to_text(),
+                action.to_text(),
+            ))
+        };
+        let press = |step: usize, at: i64| {
+            Json::parse(&format!(
+                r#"{{"atMs": {at}, "step": {step}, "origin": "key:Ctrl+C"}}"#
+            ))
+        };
+        let records = [
+            record(0, "{}"),
+            record(1, "{}"),
+            record(2, r#"{"matched": false}"#),
+        ];
+        exit_failure(&records, &[press(0, 100), press(1, second)])
+    };
+    assert!(launch(900).is_some());
+    assert_eq!(launch(901), None);
 }
 
 /// The exit pair split over two steps, its presses read by the harness's input times: a pair

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/85
 type: story
 title: "Let a loop follow loop.md, end by itself and survive a resume"
-status: ready-for-agent
+status: done
 blocked_by: [34, 84]
 covers: [R74]
 areas: [loop-lifetime]

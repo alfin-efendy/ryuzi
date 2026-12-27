@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/90
 type: story
 title: "Choose and open a Session in the agent view"
-status: ready-for-agent
+status: done
 blocked_by: [67, 68]
 covers: [R42]
 areas: [agent-view-navigation]

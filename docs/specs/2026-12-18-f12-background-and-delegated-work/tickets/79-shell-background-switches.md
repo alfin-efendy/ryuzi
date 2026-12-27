@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/79
 type: story
 title: "Apply the background switches to sub-agents in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [13, 78]
 covers: [R34]
 areas: [agent-background-switches]

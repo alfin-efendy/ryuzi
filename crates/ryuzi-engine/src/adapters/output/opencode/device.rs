@@ -2,6 +2,7 @@
 use super::{catalog, identity, Credential, Interrupt, OpenCodeGo};
 use crate::adapters::output::credentials::{Protect, Protected};
 use crate::adapters::output::http::{self, Endpoint};
+use crate::domain::turn::TurnError;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
@@ -293,6 +294,19 @@ pub(super) fn reload<P: Protect>(
             effort.forget_go(key);
             error.for_account(store, effort, key)
         })
+}
+
+/// What a request on `key` fails with when the account cannot be used: outside a Combo it says
+/// whether `why` is a refusal of the account or only no answer for now (ADR 0101).
+pub(super) fn unusable(key: &Credential, why: &str, error: TurnError) -> TurnError {
+    if key.combo {
+        return error;
+    }
+    let refusals = [RECONNECT, SSO, NO_ORG, NO_GO];
+    TurnError::SignIn {
+        refused: refusals.iter().any(|refusal| why.starts_with(refusal)),
+        error: Box::new(error),
+    }
 }
 
 enum ConfigError {

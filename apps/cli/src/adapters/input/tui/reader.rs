@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
-use super::conversation::DIFF_INDENT;
+use super::conversation::{web_permission_text, DIFF_INDENT, INTERRUPTION};
 use super::glyphs::glyphs;
 use super::grouped::{self, Folded, Kind};
 use super::markdown;
@@ -31,6 +31,8 @@ const MAX_HOLD_MS: u64 = 10_000;
 const KEPT_ANNOUNCEMENT_LINES: usize = 3;
 /// The answer line of a numbered prompt; the typed digits follow it.
 const SELECT: &str = "Then Enter to submit or Escape to cancel:";
+/// What stands before the title of a prompt that asks for a permission.
+pub(super) const PERMISSION: &str = "Permission Required: ";
 /// The prefix of the draft's line: a dollar sign, a no-break space and a space.
 const DRAFT: &str = "$\u{a0} ";
 /// What ends a row that left something out.
@@ -131,9 +133,12 @@ pub(super) struct Extra<'a> {
     pub(super) permission: bool,
     /// The draft's text and what of it stands before the cursor.
     pub(super) draft: (String, String),
-    /// An open question's own flat lines and the caret's column on the last, which stand for
-    /// the panel's rows.
-    pub(super) question: Option<(Vec<String>, usize)>,
+    /// The plan its open dialog asks about, which is read whole in the place of the rows the
+    /// panel shows of it.
+    pub(super) plan: Option<String>,
+    /// An open question's own flat lines and the caret's line and column among them, which stand
+    /// for the panel's rows.
+    pub(super) question: Option<(Vec<String>, (usize, usize))>,
 }
 
 /// What a running Turn does, as the mode reads it.
@@ -142,7 +147,8 @@ pub(super) enum Live {
     Group(Vec<String>, bool),
     /// A command that ran without joining a group, as the transcript will hold it.
     Ended(Entry),
-    /// `Bash (mkdir made)` and `Waiting…`, `Running…` or `Done`.
+    /// `Bash (mkdir made)` and `Waiting…`, `Running…` or `Done`, or the lines of what a sub-agent
+    /// does.
     Call(String, String),
     /// The row that offers to move the command to the background.
     Offer(&'static str),
@@ -229,11 +235,17 @@ pub(super) fn lines(
         }
     }
     let mut caret = None;
-    if let Some((rows, column)) = &extra.question {
-        caret = Some((lines.len() + rows.len().saturating_sub(1), *column));
+    if let Some((rows, (row, column))) = &extra.question {
+        caret = Some((lines.len() + row, *column));
         lines.extend(rows.iter().cloned());
     } else if let Some(panel) = &frame.panel {
-        let (rows, answer) = panel_lines(panel, extra);
+        let plan = extra.plan.as_deref();
+        let plan = plan.map(|plan| {
+            let lines = message_lines(plan, width, code).into_iter();
+            let shown = lines.map(|line| web_permission_text(&line, false).into_owned());
+            shown.collect()
+        });
+        let (rows, answer) = panel_lines(panel, extra, plan);
         caret = answer.map(|(row, column)| (lines.len() + row, column));
         lines.extend(rows);
     } else if frame.detailed {
@@ -373,8 +385,7 @@ fn entry_lines(
             lines
         }
         Entry::Reply { text, label } => {
-            let reply = markdown::marked_with(text, width, width, false, code)
-                .0
+            let reply = markdown::read(text, width, code)
                 .into_iter()
                 .enumerate()
                 .map(|(index, line)| match index {
@@ -483,6 +494,24 @@ fn entry_lines(
             let lines = workflow_lines(title, task.is_some(), result);
             lines.iter().flat_map(|line| at_edge(line, width)).collect()
         }
+        // A plan is read whole, also in the detailed transcript
+        // (screen-reader-tables-120x40.json, plan-yes, plan-no, plan-long and plan-wide).
+        Entry::ApprovedPlan { text, path } => {
+            let mut lines = vec![format!("Approved {PRODUCT}'s plan")];
+            if let Some(path) = path {
+                let saved = format!("Plan saved to: {path} · /plan to edit");
+                lines.extend(at_edge(&saved, width));
+            }
+            lines.extend(message_lines(text, width, code));
+            lines
+        }
+        Entry::RejectedPlan { preceding, text } => {
+            let mut lines: Vec<String> = preceding.iter().filter_map(|row| flat(row)).collect();
+            lines.push(format!("Rejected {PRODUCT}'s plan:"));
+            lines.extend(message_lines(text, width, code));
+            lines
+        }
+        Entry::Agent { .. } => agent_lines(entry, width, code, detailed),
         // Once the run a Turn waited for was told, the detailed transcript reads the Turn's end
         // in the waiting row's place.
         Entry::Waiting {
@@ -506,10 +535,7 @@ fn entry_lines(
         | Entry::AgentMessage { .. }
         | Entry::ObserverReport { .. }
         | Entry::AgentPrompt { .. }
-        | Entry::Rows(_)
-        | Entry::Agent { .. }
-        | Entry::ApprovedPlan { .. }
-        | Entry::RejectedPlan { .. } => entry
+        | Entry::Rows(_) => entry
             .laid_held(width, false, false, view::Alone::Commands)
             .rows
             .iter()
@@ -522,9 +548,74 @@ fn entry_lines(
 /// so that a long row of a list keeps its indent
 /// (fixtures/terminal/screen-reader-background-entries-120x40.json, teammate and peer).
 fn message_lines(body: &str, width: usize, code: markdown::Code) -> Vec<String> {
-    let unwrapped = usize::MAX;
-    let (rows, _) = markdown::marked_with(body, unwrapped, unwrapped, false, code);
+    let rows = markdown::read(body, usize::MAX, code);
     rows.iter().flat_map(|row| at_edge(row, width)).collect()
+}
+
+/// A sub-agent's call after `tool:` with what its row shows: what it came to, that it went to the
+/// background, or, after `tool error:`, why it failed. The detailed transcript reads its prompt,
+/// its own calls and its answer as well (fixtures/terminal/screen-reader-tables-120x40.json, the
+/// agent cases).
+fn agent_lines(entry: &Entry, width: usize, code: markdown::Code, detailed: bool) -> Vec<String> {
+    let Entry::Agent {
+        managed,
+        row,
+        done,
+        result,
+        prompt,
+        calls,
+        ..
+    } = entry
+    else {
+        return Vec::new();
+    };
+    let failure = result.as_deref().filter(|_| done.is_none());
+    let mut lines = vec![format!("{} {}", label(failure.is_some()), call(row))];
+    let background = failure.is_none() && done.is_none();
+    if background {
+        lines.push(match (detailed, managed) {
+            (true, _) => "Backgrounded agent".to_owned(),
+            (false, true) => "Backgrounded agent (↓ to manage · ctrl+o to expand)".to_owned(),
+            (false, false) => format!("Backgrounded agent{EXPAND}"),
+        });
+    }
+    if detailed {
+        if !prompt.is_empty() {
+            lines.push("Prompt:".to_owned());
+            lines.extend(message_lines(prompt, width, code));
+        }
+        lines.extend(calls.iter().flat_map(|line| at_edge(line, width)));
+    }
+    if let Some(error) = failure {
+        let named = error.starts_with("Error: ") || error == INTERRUPTION;
+        let named = if named { "" } else { "Error: " };
+        let error = format!("{named}{error}");
+        lines.extend(error.lines().flat_map(|line| at_edge(line, width)));
+    }
+    if let Some(done) = done {
+        if let Some(answer) = result.as_deref().filter(|_| detailed) {
+            lines.push("Response:".to_owned());
+            lines.extend(message_lines(answer, width, code));
+        }
+        lines.push(done.clone());
+        if !detailed {
+            lines.push(format!(" {EXPAND}"));
+        }
+    }
+    lines
+}
+
+/// A sub-agent's own call and its result as [`agent_lines`] reads them: a command's output, why a
+/// call failed, or `Done`.
+pub(super) fn child_lines(title: &str, output: &str, failed: bool) -> Vec<String> {
+    let mut lines = vec![own_title(title)];
+    let shown = output.lines().map(str::trim_end);
+    let shown = shown.filter(|line| !line.is_empty() && *line != NO_OUTPUT);
+    lines.extend(shown.map(str::to_owned));
+    if lines.len() == 1 && !failed {
+        lines.push("Done".to_owned());
+    }
+    lines
 }
 
 /// The rows of a line that the screen's edge breaks: its indent and its spaces stay, the one that
@@ -775,7 +866,12 @@ fn notice(text: &str) -> Option<String> {
 /// under a permission prompt the lines before its question are quoted with `> `; each choice is
 /// one line; the answer line with the typed digits follows them, and the hint's first item ends
 /// the prompt.
-fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, usize)>) {
+/// The dialog of a plan holds the lines of the whole `plan` between its title and its question.
+fn panel_lines(
+    panel: &[String],
+    extra: &Extra,
+    plan: Option<Vec<String>>,
+) -> (Vec<String>, Option<(usize, usize)>) {
     let rows: Vec<String> = panel.iter().filter_map(|row| flat(row)).collect();
     // The choices are numbered from the last "1.": what stands above them may be numbered too,
     // as the phases of a Workflow review are.
@@ -805,9 +901,19 @@ fn panel_lines(panel: &[String], extra: &Extra) -> (Vec<String>, Option<(usize, 
         Some((question, before)) => (Some(question.clone()), before),
         None => (None, above),
     };
+    let asked = plan.map(|plan| {
+        // Why the plan could not be edited stands in the panel's top rule.
+        let refused = panel.first().map(|row| row.trim_matches(['▔', ' ']));
+        lines.extend(refused.filter(|row| !row.is_empty()).map(str::to_owned));
+        let title = format!("Here is {PRODUCT}'s plan:");
+        let mut rows = vec!["Ready to code?".to_owned(), title];
+        rows.extend(plan);
+        rows
+    });
+    let before = asked.as_deref().unwrap_or(before);
     for (index, row) in before.iter().enumerate() {
         lines.push(match (index, extra.permission) {
-            (0, _) => format!("Permission Required: {row}"),
+            (0, _) => format!("{PERMISSION}{row}"),
             (_, true) => format!("> {row}"),
             _ => row.clone(),
         });
@@ -876,11 +982,7 @@ fn flat(row: &str) -> Option<String> {
         '●', '❯', '⎿', '✻', '✽', '✢', '✳', '✶', '*', '·', '⏸', '⏵', '▎', 'ℹ', '◐', '◑', '◒', '◓',
         '○', '◯', '›', '⚠', '✔', '✘', '│', '▶',
     ];
-    const RULES: &[char] = &['─', '╌', '▔', '━', '═', '▁'];
-    let mut text = row.trim_matches(|c: char| c.is_whitespace());
-    if text.is_empty() || text.chars().all(|c| RULES.contains(&c)) {
-        return None;
-    }
+    let mut text = bare(row)?;
     loop {
         let mut chars = text.chars();
         match chars.next() {
@@ -898,6 +1000,22 @@ fn flat(row: &str) -> Option<String> {
         }
     }
     (!text.is_empty()).then(|| text.trim_end().to_owned())
+}
+
+/// A decorated row without the spaces around it, or none for a blank row or a rule.
+pub(super) fn bare(row: &str) -> Option<&str> {
+    const RULES: &[char] = &['─', '╌', '▔', '━', '═', '▁'];
+    let text = row.trim();
+    (!text.chars().all(|c| RULES.contains(&c))).then_some(text)
+}
+
+/// The words of a dialog's choice, without its pointer and its number.
+pub(super) fn choice(row: &str) -> String {
+    let text = flat(row).unwrap_or_default();
+    match text.split_once(". ").filter(|_| is_choice(&text)) {
+        Some((_, words)) => words.to_owned(),
+        None => text,
+    }
 }
 
 /// What a render does: write `text` now, and wait until `until` before the next render.
@@ -1217,7 +1335,7 @@ mod tests {
             permission: true,
             ..Extra::default()
         };
-        let (lines, _) = panel_lines(&panel, &extra);
+        let (lines, _) = panel_lines(&panel, &extra, None);
         let answer = lines
             .iter()
             .position(|line| line.starts_with("Select with numbers"))
@@ -1235,7 +1353,7 @@ mod tests {
     #[test]
     fn a_scrolled_list_keeps_its_answer_line() {
         let panel = ["  Select a model", "    7. One", "  ❯ 8. Two", ""].map(str::to_owned);
-        let (lines, caret) = panel_lines(&panel, &Extra::default());
+        let (lines, caret) = panel_lines(&panel, &Extra::default(), None);
         assert!(caret.is_some(), "{lines:?}");
         assert_eq!(lines[1..3], ["7. One", "8. Two"]);
         assert!(lines[3].starts_with("Select with numbers"), "{lines:?}");
@@ -1253,7 +1371,7 @@ mod tests {
             "",
         ]
         .map(str::to_owned);
-        let (lines, _) = panel_lines(&panel, &Extra::default());
+        let (lines, _) = panel_lines(&panel, &Extra::default(), None);
         assert_eq!(lines[1..5], ["↑ 1 more", "2. Two", "3. Three", "↓ 9 more"]);
         assert!(
             lines[5].starts_with("Select with numbers [1-2]"),
@@ -2412,5 +2530,222 @@ mod tests {
         let rest = cursor.replace_all(&text, "");
         let found = rest.chars().find(|c| c.is_control() || *c == '\u{202e}');
         assert_eq!(found, None, "{text:?}");
+    }
+
+    /// The rows a launch of screen-reader-tables-120x40.json shows at the snapshot `label`, those
+    /// that left the screen first, from the last row that starts with `from` to the row before one
+    /// that starts with `until`, in Ryuzi's words.
+    fn spoken(case: &str, label: &str, from: &str, until: &str) -> Vec<String> {
+        const FIXTURE: &str = include_str!(
+            "../../../../../../tests/fixtures/terminal/screen-reader-tables-120x40.json"
+        );
+        let fixture: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
+        let named = |list: &serde_json::Value, key: &str, name: &str| {
+            let mut list = list.as_array().unwrap().iter();
+            list.find(|item| item[key] == name).unwrap().clone()
+        };
+        let launch = named(&fixture["launches"], "name", case);
+        let snapshot = named(&launch["snapshots"], "label", label);
+        let left = snapshot["scrolledOff"].as_array().into_iter().flatten();
+        let shown = (0..40).map(|row| snapshot["rows"][row.to_string()].as_str().unwrap_or(""));
+        let rows: Vec<String> = left
+            .map(|row| row.as_str().unwrap())
+            .chain(shown)
+            .map(|row| {
+                row.replace("claude: ", &format!("{COMMAND}: "))
+                    .replace("Claude", PRODUCT)
+                    .replace("{seconds}", "9")
+            })
+            .collect();
+        let from = from.replace("claude: ", &format!("{COMMAND}: "));
+        let start = rows.iter().rposition(|row| row.starts_with(&from)).unwrap();
+        let count = rows[start..].iter().position(|row| row.starts_with(until));
+        let mut rows = rows[start..][..count.unwrap()].to_vec();
+        while rows.last().is_some_and(String::is_empty) {
+            rows.pop();
+        }
+        rows
+    }
+
+    /// The first table of the recording: an empty cell, cells that end a sentence, bold text and
+    /// code, a row with fewer cells than the header, one with an empty cell more, one of empty
+    /// cells and a link.
+    const TABLE: &str = "| Name | State | Note |\n|:-----|:-----:|-----:|\n| Alpha | ready | |\n\
+        | Beta | It works. | **bold** and `code` |\n| Gamma | short |\n| Delta | long | kept | |\n\
+        | Really? | Yes! | more… |\n| | | |\n| (see this.) | \"end.\" | \
+        [link](https://example.com/a) |";
+
+    fn numbered(word: &str, count: usize) -> String {
+        let words: Vec<String> = (1..=count).map(|n| format!("{word}{n:02}")).collect();
+        words.join(" ")
+    }
+
+    /// fixtures/terminal/screen-reader-tables-120x40.json, the replies: a table is one line for
+    /// each row, with no blank row around it but in a list's item or a quote; one with a filled
+    /// cell more than its header has is a paragraph; the rows after the 200th are counted.
+    #[test]
+    fn a_table_in_a_reply_is_read_as_a_sentence_for_each_row() {
+        let words = numbered("cell", 30);
+        let many: String = (1..=205).map(|n| format!("| r{n} | w{n} |\n")).collect();
+        let cases = [
+            (
+                "cells",
+                format!("Before the table.\n\n{TABLE}\n\nAfter the table. CELLS-DONE"),
+            ),
+            (
+                "extra",
+                "Before the table.\n\n| Name | State |\n|---|---|\n| Alpha | ready |\n\
+                 | Delta | long | EXTRA |\n| Beta | short |\n\nAfter the table. MORE-DONE"
+                    .to_owned(),
+            ),
+            (
+                "bare",
+                format!(
+                    "| One | Two! | |\n|---|---|---|\n\nText between.\n\n| | Value |\n|---|---|\n\
+                     | left | right |\n\nA line directly above.\n\n| Key | Value |\n|---|---|\n\
+                     | wide | {words} |\n| next | row |\n\nBARE-DONE"
+                ),
+            ),
+            (
+                "nested",
+                "- item one\n\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n  | 3 | 4. |\n- item two\n\n\
+                 > quoted\n>\n> | C | D |\n> |---|---|\n> | 5 | 6 |\n>\n> after\n\nNESTED-DONE"
+                    .to_owned(),
+            ),
+            (
+                "long",
+                format!("| Row | Word |\n|---|---|\n{many}\nLONG-DONE"),
+            ),
+        ];
+        for (case, text) in cases {
+            let reply = Entry::Reply { text, label: None };
+            assert_eq!(
+                entry(&reply, false),
+                spoken(case, "go", "claude: ", "{pastVerb}"),
+                "{case}"
+            );
+        }
+    }
+
+    /// The same recording, plan-yes, plan-no, plan-long and plan-wide: a plan is read whole under
+    /// its row, with its blank rows and its lists' indents.
+    #[test]
+    fn a_plan_is_read_with_its_tables_and_its_lines() {
+        let plan = format!("# Plan\n\nFirst this.\n\n{TABLE}\n\nThen that.\n");
+        let paragraphs: String = (1..=30)
+            .map(|n| format!("Paragraph {n} of the plan.\n\n"))
+            .collect();
+        let long = format!(
+            "# Long plan\n\n1. first\n   - inner one\n   - inner two\n2. second\n\n* starred\n\n\
+             {paragraphs}| Step | File |\n|---|---|\n| one | a.rs |\n\nPLAN-END.\n"
+        );
+        let wide = format!(
+            "# Wide plan\n\n{}\n\n- {}\n- short\n\n> quoted\n\n| Key | Value |\n|---|---|\n\
+             | wide | {} |\n\nWIDE-END.\n",
+            numbered("prose", 25),
+            numbered("item", 30),
+            numbered("cell", 30)
+        );
+        let approved = Entry::ApprovedPlan {
+            text: plan.clone(),
+            path: Some(r"~\profile\plans\{planFile}.md".into()),
+        };
+        for (label, detailed) in [("done", false), ("detail", true), ("back", false)] {
+            let until = if detailed { "{stamp}" } else { COMMAND };
+            assert_eq!(
+                entry(&approved, detailed),
+                spoken("plan-yes", label, "Approved", until),
+                "{label}"
+            );
+        }
+        for (case, text) in [("plan-no", plan), ("plan-long", long), ("plan-wide", wide)] {
+            let rejected = Entry::RejectedPlan {
+                preceding: Vec::new(),
+                text,
+            };
+            for detailed in [false, true] {
+                assert_eq!(
+                    entry(&rejected, detailed),
+                    spoken(case, "done", "Rejected", "plan mode on"),
+                    "{case}"
+                );
+            }
+        }
+    }
+
+    /// The same recording, teammate: Ctrl+O reads a table in a message as one in a reply.
+    #[test]
+    fn a_table_in_a_teammates_message_is_read_as_one_in_a_reply() {
+        let body = format!("MATE-FIRST line.\n\n{TABLE}\n\nMATE-LAST line.");
+        let mate = message("alpha", Some("alpha reports"), &body);
+        assert_eq!(
+            entry(&mate, true),
+            spoken("teammate", "detail", "@ alpha", "Teammate @alpha")
+        );
+    }
+
+    fn agent(row: &str, done: Option<&str>, result: Option<&str>, prompt: &str) -> Entry {
+        Entry::Agent {
+            managed: false,
+            row: row.into(),
+            done: done.map(str::to_owned),
+            result: result.map(str::to_owned),
+            prompt: prompt.into(),
+            calls: Vec::new(),
+            label: String::new(),
+        }
+    }
+
+    /// The same recording, the agent cases: a sub-agent's call after `tool:`, or `tool error:` when
+    /// it failed, and with Ctrl+O its prompt, its own calls and its answer as Markdown.
+    #[test]
+    fn a_sub_agents_call_is_read_as_any_call_is() {
+        let row = "● Agent(Worker Alpha)";
+        let say = "SUB_ONE: say one word.";
+        let answer = "SUB-ANSWER first.\n\n| Part | Count |\n|---|---|\n| one | 1 |\n";
+        let mut ran = agent(
+            row,
+            Some("Done (1 tool use · 17 tokens · 9s)"),
+            Some(answer),
+            "SUB_ONE: say **one** word.\n\nThen stop.",
+        );
+        if let Entry::Agent { calls, .. } = &mut ran {
+            *calls = owned(&["Bash (mkdir made)", "Done"]);
+        }
+        let mut launched = agent(row, None, None, say);
+        if let Entry::Agent { managed, .. } = &mut launched {
+            *managed = true;
+        }
+        let refused = spoken("agent-refused", "ended", "Error: ", COMMAND).join("");
+        let refused = refused.strip_prefix("Error: ").unwrap();
+        let unknown = spoken("agent-unknown", "ended", "Error: ", COMMAND).join(" ");
+        let cases = [
+            ("agent-ok", ran),
+            ("agent-refused", agent(row, None, Some(refused), say)),
+            (
+                "agent-stopped",
+                agent(
+                    row,
+                    None,
+                    Some("Interrupted · What should Ryuzi do instead?"),
+                    say,
+                ),
+            ),
+            (
+                "agent-unknown",
+                agent("● nobody(Worker Alpha)", None, Some(&unknown), ""),
+            ),
+            ("agent-background", launched),
+        ];
+        for (case, call) in cases {
+            let until = match case {
+                "agent-stopped" => ("manual mode on", "Showing"),
+                _ => (COMMAND, "{stamp}"),
+            };
+            let ended = spoken(case, "ended", "tool", until.0);
+            assert_eq!(entry(&call, false), ended, "{case}");
+            let detail = spoken(case, "detail", "tool", until.1);
+            assert_eq!(entry(&call, true), detail, "{case}");
+        }
     }
 }

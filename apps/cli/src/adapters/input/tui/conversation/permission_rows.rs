@@ -240,6 +240,27 @@ pub(super) fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> 
     rows
 }
 
+/// The rows of `hunks` as [`diff_rows`] draws them in the transcript, but without numbers.
+pub(super) fn unnumbered_rows(hunks: &[Hunk], indent: usize) -> Vec<String> {
+    let row = |line: &patch::Line| {
+        let sign = match line.kind {
+            Kind::Removed => '-',
+            Kind::Added => '+',
+            Kind::Context => ' ',
+        };
+        let text = printable::tabbed(&line.text);
+        format!("{}{sign}{text}", " ".repeat(indent))
+    };
+    let mut rows = Vec::new();
+    for hunk in hunks {
+        if !rows.is_empty() {
+            rows.push(format!("{}...", " ".repeat(indent)));
+        }
+        rows.extend(hunk.lines.iter().map(row));
+    }
+    rows
+}
+
 /// How many lines of a Write's content its rows in the transcript show.
 pub(super) const WRITTEN_LINES: usize = 10;
 

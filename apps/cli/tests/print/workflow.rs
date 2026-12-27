@@ -323,6 +323,12 @@ fn launched(name: &str) -> String {
         folder.ends_with(&format!("\\{session}\\subagents\\workflows\\{run_id}")),
         "{folder}"
     );
+    // The recorded result ends by naming /workflows, which print mode has not (ticket 99).
+    let result = run.tool_result(1);
+    let result = result["content"].as_str().unwrap();
+    let ends = "A notification arrives when the run has ended.";
+    assert!(result.ends_with(ends), "{result}");
+    assert!(!result.contains("/workflows"), "{result}");
     // The script is saved under the slug of the workflow's name and the run's ID (ticket 46).
     let script = used["scriptPath"].as_str().unwrap();
     let saved = recorded["scriptPath"].as_str().unwrap();

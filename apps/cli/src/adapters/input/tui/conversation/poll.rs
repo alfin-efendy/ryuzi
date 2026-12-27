@@ -40,13 +40,15 @@ impl Conversation {
         // A key already read belongs to the browser wait. Let Esc drop even
         // a queued success before the next idle poll can commit it.
         if !input_pending || !matches!(self.panel, Some(Panel::Connect(_))) {
-            self.poll_operation(transcript);
+            self.poll_sign_in(transcript);
         }
+        self.poll_operation(transcript);
         self.show_waiting_prompt();
         self.refresh_background(now);
         let brought = self.receive_peers(transcript);
         let mut took = self.poll_user_shell(now, transcript) || brought;
         took |= self.poll_catalogs();
+        took |= self.follow_account_moves(transcript);
         if self.chat.provider_billing("opencode-go")
             == crate::application::chat::Billing::OpenCodeGo
             && !self.warned_billing.contains(&accounts::GO_WARNING)
@@ -61,6 +63,8 @@ impl Conversation {
         }
         took |= self.poll_agents(now, transcript);
         took |= self.workflows.refresh(now, transcript);
+        let elsewhere = self.chat.elsewhere();
+        elsewhere.keep_runs(|call| self.workflows.goes_on(call));
         // A background agent runs from the call that launched it, beside the Turn.
         took |= self.take_handed_agents();
         if let Some(Panel::Connect(panel)) = &mut self.panel {
@@ -353,6 +357,9 @@ impl Conversation {
                     if prompts.is_empty() && messages.is_empty() {
                         let _ = reply.send(Ok(Vec::new()));
                         continue;
+                    }
+                    if !prompts.is_empty() {
+                        self.chat.elsewhere().prompted();
                     }
                     let blocks = tools::waiting_blocks(
                         &prompts.iter().map(Draft::request).collect::<Vec<_>>(),

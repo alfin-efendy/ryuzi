@@ -115,8 +115,8 @@ fn a_request_to_shut_down_is_read_alone_before_the_rest_of_the_mail() {
 }
 
 /// t-approve and t-peer: an approval ends the teammate, which makes no request after it. The lead
-/// is told of the approval and, in a later Turn and only while others remain, that the teammate
-/// has shut down.
+/// is told of the approval and, in a later Turn and only with somebody on the team, that the
+/// teammate has shut down.
 #[test]
 fn an_approved_shutdown_ends_the_teammate_and_tells_the_lead() {
     for others in [false, true] {

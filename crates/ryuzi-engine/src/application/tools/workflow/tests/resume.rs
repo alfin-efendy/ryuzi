@@ -19,7 +19,7 @@ use super::super::super::agent::Template;
 use super::super::super::tests::call;
 use super::super::super::{Actions, Cancel, Check, Notification};
 use super::super::agents::{Attempt, Began, End, Isolate, Spawned, Spawner, Start, Waiting, NAME};
-use super::super::records::{self, Keeping};
+use super::super::records::{self, conversation, Keeping};
 use super::super::{is_resume_prompt, new_run, validation, Catalog, Globals, Offline};
 use super::super::{Origin, Runs, State, Wall};
 use super::{end_of, runner, WATCHDOG};
@@ -27,6 +27,7 @@ use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::tools::Local;
 use crate::adapters::output::workflow::records::Disk;
 use crate::application::chat::CredentialMask;
+use crate::domain::model::ModelRef;
 use crate::domain::permission::{Places, Policy, Rule, Source};
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::Usage;
@@ -162,8 +163,13 @@ fn began(id: &str) -> Began<'_> {
         id,
         kind: NAME,
         built_in: true,
+        sent: Box::leak(Box::new(ModelRef {
+            provider: "anthropic".into(),
+            id: MODEL.into(),
+        })),
         model: MODEL,
         turn: MODEL,
+        effort: None,
     }
 }
 
@@ -204,7 +210,7 @@ fn as_recorded(journal: &[Value]) -> (Spawner, Arc<Mutex<Vec<String>>>) {
 
 fn spawner(start: Start) -> Spawner {
     Arc::new(move |_: Template| {
-        let isolate: Isolate = Arc::new(|_| Err("no worktrees here".into()));
+        let isolate: Isolate = Arc::new(|_, _| Err("no worktrees here".into()));
         (start.clone(), isolate)
     })
 }
@@ -618,6 +624,35 @@ fn a_refused_remote_call_ends_the_reuse() {
     let line = "Resume matched nothing: 0 of the journal's 1 saved result served from cache. \
                 Call 1 and every call after it run fresh";
     assert!(logs.contains(line), "{logs}");
+}
+
+/// The agent of a call given a saved result bears the ID the journal has for it, which leads to no
+/// conversation outside the run's folder.
+#[test]
+fn an_agents_id_in_a_journal_leads_nowhere_else() {
+    let start: Start = Arc::new(|attempt: Attempt| -> Waiting {
+        let _ = (attempt.begin)(began("a1"));
+        Box::new(move || spawned("a1".into(), End::Completed("ONE".into()), 13))
+    });
+    let mut session = Session::new("resume-journal-id", spawner(start));
+    let script = "export const meta = { name: 'quick', description: 'Quick' };\n\
+                  return await agent('ONE');";
+    assert!(session.workflow(&json!({"script": script})).1);
+    session.told();
+    let id = session.id();
+    let runs = session.folder().join("subagents").join("workflows");
+    let file = runs.join(&id).join("journal.jsonl");
+    let kept = fs::read_to_string(&file).unwrap();
+    let outside = "x/../../../../../agent-other";
+    fs::write(&file, kept.replace("\"a1\"", &format!("\"{outside}\""))).unwrap();
+    let again = json!({"script": script, "resumeFromRunId": id});
+    assert!(session.workflow(&again).1);
+    session.told();
+    let runs = session.actions.workflow_runs();
+    let seen = runs.last().unwrap().watch().seen();
+    let agent = &seen.agents[0];
+    assert_eq!((agent.cached, agent.id.as_deref()), (true, Some(outside)));
+    assert_eq!(conversation(&seen.folder.unwrap(), outside), None);
 }
 
 /// A run whose journal is gone has nothing to resume, though the run list holds it; a run with a

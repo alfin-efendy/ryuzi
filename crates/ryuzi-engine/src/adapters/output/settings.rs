@@ -10,8 +10,9 @@ pub mod transcript;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value};
 
@@ -198,6 +199,43 @@ fn set_variable_in(file: &Path, name: &str, value: Option<&str>) -> io::Result<(
             None => {
                 env.remove(name);
             }
+        }
+        Ok(true)
+    })
+}
+
+/// The member of the user's settings file that lets a limit move requests between the saved
+/// accounts of each Provider it holds `true` for (ADR 0101).
+const SWITCH_ACCOUNTS: &str = "switchAccountAtLimit";
+
+/// Whether the user's settings file in the data directory `dir` turns that on for `provider`, or
+/// `None` when the file cannot be read or is no settings: a person may be in the middle of an edit.
+pub(super) fn switches_accounts_in(dir: &Path, provider: &str) -> Option<bool> {
+    let bytes = match fs::read(user_settings_file_in(dir)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(false),
+        read => read.ok()?,
+    };
+    let settings: Map<String, Value> = serde_json::from_slice(&bytes).ok()?;
+    let on = (settings.get(SWITCH_ACCOUNTS)).and_then(|providers| providers.get(provider));
+    Some(on == Some(&Value::Bool(true)))
+}
+
+/// Turns it on for `provider`, or takes the Provider out again.
+pub(super) fn switch_accounts_in(dir: &Path, provider: &str, on: bool) -> io::Result<()> {
+    change(&user_settings_file_in(dir), |settings| {
+        if read_through_schema(settings) {
+            *settings = in_schema_order(std::mem::take(settings));
+        }
+        let mut providers = match settings.remove(SWITCH_ACCOUNTS) {
+            Some(Value::Object(providers)) => providers,
+            _ => Map::new(),
+        };
+        match on {
+            true => providers.insert(provider.to_owned(), Value::Bool(true)),
+            false => providers.remove(provider),
+        };
+        if !providers.is_empty() {
+            settings.insert(SWITCH_ACCOUNTS.into(), Value::Object(providers));
         }
         Ok(true)
     })
@@ -628,11 +666,12 @@ pub fn change_member(
 /// is written back with its value and does not load (batch B: b11; c48, c50). One that is not
 /// JSON is an error of the kind `InvalidData`. An object the comparator reads through its schema
 /// first has its keys in the schema's order (`in_schema_order`); the keys `edit` adds come last.
-/// The file is written with two-space indents and a final line feed; a missing directory is made.
+/// The file is written with two-space indents and a final line feed ([`replace`]).
 fn change_plugins(
     file: &Path,
     edit: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Option<Unloadable>> {
+    let _edits = EDITS.lock().unwrap_or_else(PoisonError::into_inner);
     let (value, unloadable) = match plugin_settings(file)? {
         Value::Array(items) => (Value::Array(items), Some(Unloadable::NotObject)),
         found => {
@@ -650,11 +689,23 @@ fn change_plugins(
     };
     let mut text = serde_json::to_string_pretty(&value)?;
     text.push('\n');
+    replace(file, &text)?;
+    Ok(unloadable)
+}
+
+/// One edit of a settings file at a time in this process, so that none loses that of another.
+static EDITS: Mutex<()> = Mutex::new(());
+
+/// Writes `text` as the settings file `file`; a missing directory is made. The new file takes the
+/// old one's place whole, so that whoever reads it meanwhile, as each request that waits at a limit
+/// does (ADR 0101), finds one of the two.
+fn replace(file: &Path, text: &str) -> io::Result<()> {
     if let Some(directory) = file.parent() {
         fs::create_dir_all(directory)?;
     }
-    fs::write(file, text)?;
-    Ok(unloadable)
+    // A file kept elsewhere behind a link stays there.
+    let kept = fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
+    profile::replace(&kept, |new| new.write_all(text.as_bytes()))
 }
 
 /// Whether the comparator reads `settings` through its schema, as far as Ryuzi checks them: an
@@ -790,12 +841,13 @@ fn invalid_values(settings: &Map<String, Value>) -> Option<Unloadable> {
 
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
 /// is no file, and writes the result when `edit` returns true. A file that is not a JSON object,
-/// or that `edit` refuses, is left as it is, and the error is of the kind `InvalidData`. A
-/// missing directory is made.
+/// or that `edit` refuses, is left as it is, and the error is of the kind `InvalidData`. See
+/// [`replace`] for how it is written.
 pub fn change(
     file: &Path,
     edit: impl FnOnce(&mut Map<String, Value>) -> io::Result<bool>,
 ) -> io::Result<()> {
+    let _edits = EDITS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
@@ -814,10 +866,7 @@ pub fn change(
     }
     let mut text = serde_json::to_string_pretty(&settings)?;
     text.push('\n');
-    if let Some(directory) = file.parent() {
-        fs::create_dir_all(directory)?;
-    }
-    fs::write(file, text)
+    replace(file, &text)
 }
 
 fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
@@ -3083,6 +3132,30 @@ mod tests {
             let error = set_model_in(&file, "c").unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{text}");
             assert_eq!(read(), text);
+        }
+    }
+
+    /// Whoever has the settings file open while Ryuzi edits it reads the old one to its end: each edit
+    /// puts a new file in its place, and none writes over it (ADR 0101).
+    #[test]
+    fn an_edit_replaces_the_settings_file_whole() {
+        let scratch = profile::tests::Scratch::new("settings-whole");
+        let file = scratch.0.join("settings.json");
+        let before = "{\n  \"theme\": \"dark\"\n}\n";
+        let edits: [fn(&Path); 3] = [
+            |file| set_model_in(file, "m").unwrap(),
+            |file| drop(enable_plugin(file, "p@m").unwrap()),
+            |file| {
+                let folder = serde_json::json!({"source": "directory", "path": "D:/m"});
+                drop(add_marketplace(file, "m", &folder).unwrap());
+            },
+        ];
+        for (at, edit) in edits.into_iter().enumerate() {
+            fs::write(&file, before).unwrap();
+            let open = fs::File::open(&file).unwrap();
+            edit(&file);
+            assert_eq!(io::read_to_string(open).unwrap(), before, "{at}");
+            assert_ne!(fs::read_to_string(&file).unwrap(), before, "{at}");
         }
     }
 

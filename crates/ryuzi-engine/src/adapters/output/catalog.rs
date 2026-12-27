@@ -194,7 +194,8 @@ impl Levels {
     /// The level the comparator sends a Model that `follow_comparator` gave levels when none was
     /// asked for and settings name no default (2.1.337's effort module; recorded in
     /// fixtures/print/effort-levels.json, the case without an option): medium for Opus, Sonnet
-    /// and Haiku 5.5, Fable and Mythos 5.2, xhigh for Opus 4.7, otherwise high.
+    /// and Haiku 5.5, Fable and Mythos 5.2, xhigh for Opus 4.7, otherwise high. Medium for Opus
+    /// and Sonnet 5.6 too, as Anthropic documents them (ADR 0099).
     fn comparator_default(&mut self, model: &str) {
         if self.default.is_some() || self.choices.is_empty() {
             return;
@@ -211,6 +212,8 @@ impl Levels {
             "claude-haiku-5-5",
             "claude-fable-5-2",
             "claude-mythos-5-2",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
         ]
         .into_iter()
         .any(is)
@@ -493,15 +496,29 @@ impl Effort {
     }
 
     /// The level a request to OpenAI's `model` asks for: `asked` where it names one of the
-    /// Model's levels, else the one in force.
+    /// Model's levels, else the one in force. Until a launch reads the listing of a Codex
+    /// account, the last one saved tells which levels its Models take. [`NO_EFFORT`] asks for no
+    /// level, by OpenAI's own word for it where the Model lists that.
     pub(super) fn openai_level(
         &self,
         model: &str,
         key: &Credential,
         asked: Option<&str>,
     ) -> Result<Option<String>, String> {
-        let levels = Self::lookup(&self.0.lock().unwrap(), "openai", model, codex_account(key));
-        match asked.and_then(|asked| levels.resolve(asked)) {
+        let account = codex_account(key);
+        let (levels, unread) = {
+            let state = self.0.lock().unwrap();
+            let unread = account.is_some_and(|id| !state.codex.contains_key(id));
+            (Self::lookup(&state, "openai", model, account), unread)
+        };
+        if asked == Some(NO_EFFORT) {
+            return Ok(levels.resolve("none"));
+        }
+        let saved = |asked: &str| {
+            let levels = unread.then(|| saved_levels(model, key)).flatten()?;
+            levels.resolve(asked)
+        };
+        match asked.and_then(|asked| levels.resolve(asked).or_else(|| saved(asked))) {
             Some(level) => Ok(Some(level)),
             None => self.resolve("openai", model, &levels),
         }
@@ -538,6 +555,13 @@ impl Effort {
             })
             .transpose()
     }
+}
+
+/// The levels the Codex `model` takes by the listing last saved for the account of `key`.
+fn saved_levels(model: &str, key: &Credential) -> Option<Levels> {
+    let cache = Protected::open().catalog_cache()?;
+    let mut listing = cache.read("openai", key, &Default::default())?;
+    listing.effort.remove(model)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1653,6 +1677,8 @@ pub(super) mod tests {
             "claude-opus-5-5",
             "claude-haiku-5-5",
             "claude-fable-5-2[1m]",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
         ] {
             for level in ["low", "medium", "high", "xhigh", "max"] {
                 assert_eq!(select(model, level).as_deref(), Ok(level), "{model}");
@@ -1734,6 +1760,8 @@ pub(super) mod tests {
             "claude-haiku-5-5",
             "claude-fable-5-2[1m]",
             "claude-mythos-5-2",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
         ] {
             assert_eq!(level(model).as_deref(), Some("medium"), "{model}");
         }

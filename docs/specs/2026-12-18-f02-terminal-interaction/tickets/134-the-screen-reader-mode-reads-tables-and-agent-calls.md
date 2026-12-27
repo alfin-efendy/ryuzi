@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/134
 type: story
 title: "The screen-reader mode reads tables and Agent calls as the reference does"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R40]
 areas: [screen-reader/tables-and-agents]

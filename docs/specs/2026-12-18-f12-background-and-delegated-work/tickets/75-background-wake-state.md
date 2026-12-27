@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/75
 type: bug
 title: "Wake a background Session where it stood"
-status: ready-for-agent
+status: done
 blocked_by: [18, 19, 40, 64]
 covers: [R40, R42, R44, R48, R56]
 areas: [background-wake]

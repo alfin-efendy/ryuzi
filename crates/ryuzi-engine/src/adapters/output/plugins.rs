@@ -1,8 +1,8 @@
-//! Plugins on disk (ADR 0046): reading a plugin folder's manifest, commands, skills, agents, hook
-//! handlers and MCP servers without running any of them; the profile's `plugins/` folder, which
-//! holds the marketplaces the user added (`known_marketplaces.json`) and the installed plugins
-//! (`installed_plugins.json` and copies in `cache/`); and installing from a marketplace, as the
-//! comparator's CLI forms do
+//! Plugins on disk (ADR 0046): reading a plugin folder's manifest, commands, skills, workflows,
+//! agents, hook handlers and MCP servers without running any of them; the profile's `plugins/`
+//! folder, which holds the marketplaces the user added (`known_marketplaces.json`) and the
+//! installed plugins (`installed_plugins.json` and copies in `cache/`); and installing from a
+//! marketplace, as the comparator's CLI forms do
 //! (fixtures/extensions/plugin-dir-print.json, enabled-plugins-and-disable-all-hooks-print.json,
 //! plugin-marketplace-install-remove-120x40.json; evidence 2d8470be-a9e6-41ba-8299-52f8784963d2
 //! and 658ce079-33e2-4c9d-bda6-35eca8539af4). A marketplace is read where it lies: a folder or a
@@ -30,7 +30,7 @@ use serde_json::{json, Map, Value};
 
 use self::copying::Folder;
 use super::settings::{self, Unloadable};
-use super::{agents, commands, digest, files, instructions, process, profile};
+use super::{agents, commands, digest, files, instructions, process, profile, workflows};
 use crate::application::retry::Interrupt;
 use crate::domain::agent;
 use crate::domain::command::{Command, Origin};
@@ -113,6 +113,10 @@ fn load_with(
     trusted: bool,
 ) -> Inventory {
     let enabled = settings::enabled_plugins(workspace, data_dir);
+    let reading = Reading {
+        extensions: read_extensions,
+        workflows: workflows::enabled(workspace),
+    };
     let mut inventory = Inventory::default();
     let mut seen = HashSet::new();
     for (index, dir) in dirs.iter().enumerate() {
@@ -120,12 +124,7 @@ fn load_with(
         if !seen.insert(root.clone()) {
             continue;
         }
-        match read(
-            &root,
-            Source::Inline,
-            format!("inline[{index}]"),
-            read_extensions,
-        ) {
+        match read(&root, Source::Inline, format!("inline[{index}]"), reading) {
             Ok(mut plugin) => {
                 let key = plugin.key();
                 if let Some(on) = plugin::enabled(&enabled, &plugin.source, &key, trusted) {
@@ -166,7 +165,7 @@ fn load_with(
         let Some(root) = root else {
             continue;
         };
-        match read(&root, source, key.clone(), read_extensions) {
+        match read(&root, source, key.clone(), reading) {
             Ok(mut plugin) => {
                 plugin.enabled = on;
                 inventory.plugins.push(plugin);
@@ -195,7 +194,7 @@ fn load_with(
             let root = found.plugin_root(name)?;
             seeds::copy(market, name, version(&root, entry.version, None).as_deref())
         });
-        let read = copy.map(|root| read(&root, source, key.clone(), read_extensions));
+        let read = copy.map(|root| read(&root, source, key.clone(), reading));
         if let Some(Ok(mut plugin)) = read {
             plugin.enabled = on;
             inventory.plugins.push(plugin);
@@ -228,8 +227,17 @@ fn within(path: &Path, workspace: &Path) -> bool {
     folded(path).starts_with(folded(workspace))
 }
 
+/// What is read of a plugin beside its commands and skills.
+#[derive(Clone, Copy)]
+struct Reading {
+    /// Its agents, hooks and MCP servers, which only a launch needs.
+    extensions: bool,
+    /// The commands of its workflows: with workflows off no workflow has one (F12 R67).
+    workflows: bool,
+}
+
 /// The plugin in `root` from `source`, or why it failed to load, reported as `id`.
-fn read(root: &Path, source: Source, id: String, read_extensions: bool) -> Result<Plugin, Failure> {
+fn read(root: &Path, source: Source, id: String, reading: Reading) -> Result<Plugin, Failure> {
     if !root.is_dir() {
         let shown = root.display().to_string();
         return Err(Failure::missing(id, &shown, root.into()));
@@ -276,7 +284,11 @@ fn read(root: &Path, source: Source, id: String, read_extensions: bool) -> Resul
                 plugin::command(&name, skill)
             }),
     );
-    let (agents, hooks, servers) = if read_extensions {
+    if reading.workflows {
+        let workflows = workflows::plugin_commands(root).into_iter();
+        commands.extend(workflows.map(|command| plugin::command(&name, command)));
+    }
+    let (agents, hooks, servers) = if reading.extensions {
         (
             agents::read_folder(&root.join("agents"), agent::Source::Plugin)
                 .into_iter()
@@ -1401,6 +1413,47 @@ mod tests {
             settings::hooks::Source::Plugin("active".into())
         );
         assert_eq!(hooks[0].text, "finish");
+    }
+
+    /// F12 R67, R80 (ADR 0097): at launch and at each reload of the shell's commands, a loaded
+    /// plugin's workflow is one of its commands, whose prompt asks for the workflow by its
+    /// qualified name; a plugin turned off has none, and none has one while workflows are off.
+    #[test]
+    fn a_loaded_plugins_workflows_are_commands_while_workflows_are_on() {
+        let scratch = profile::tests::Scratch::new("workflow-plugins");
+        let write = |path: &str, text: &str| {
+            let path = scratch.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let script = "export const meta = { name: 'build', description: 'Build it' };\nreturn 1;\n";
+        write("active/workflows/build.js", script);
+        write("active/commands/plain.md", "Plain.\n");
+        write("disabled/workflows/build.js", script);
+        let settings = |more: &str| {
+            let enabled = r#""enabledPlugins":{"disabled@inline":false}"#;
+            write(settings::PROJECT_FILE, &format!("{{{enabled}{more}}}"));
+        };
+        let dirs = ["active".to_owned(), "disabled".to_owned()];
+        let named = |commands: Vec<Command>| -> Vec<String> {
+            commands.into_iter().map(|command| command.name).collect()
+        };
+
+        settings("");
+        let loaded = load_with(&scratch.0, None, &dirs, true, true);
+        assert_eq!(loaded.roots().len(), 1);
+        let commands = loaded.commands();
+        let file = commands[1].file.as_ref().unwrap();
+        assert_eq!(commands[1].description, "(active) Build it");
+        assert_eq!(file.workflow.as_ref().unwrap().name, "active:build");
+        assert!(file.user_invocable && file.model_invocable);
+        assert_eq!(named(commands), ["active:plain", "active:build"]);
+        let reloaded = prompt_commands(&scratch.0, None, &dirs);
+        assert_eq!(named(reloaded), ["active:plain", "active:build"]);
+
+        settings(r#","disableWorkflows":true"#);
+        let off = prompt_commands(&scratch.0, None, &dirs);
+        assert_eq!(named(off), ["active:plain"]);
     }
 
     #[test]

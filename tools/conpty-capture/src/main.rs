@@ -192,7 +192,7 @@ struct Runner {
 const AFTER_EXIT_QUIET_MS: u64 = 50;
 
 /// The step actions, as `timing.jsonl` names a step's kind.
-const ACTIONS: [&str; 17] = [
+const ACTIONS: [&str; 18] = [
     "keys",
     "text",
     "paste",
@@ -205,6 +205,7 @@ const ACTIONS: [&str; 17] = [
     "waitForNotInverse",
     "waitForBackground",
     "waitForTitleChange",
+    "waitForTitle",
     "waitForGone",
     "waitExit",
     "terminate",
@@ -557,6 +558,10 @@ impl Runner {
             let title = self.screen.title.clone();
             let changed = self.wait_until(timeout, |r| r.screen.title != title)?;
             outcome.insert("matched".into(), json!(changed));
+        } else if let Some(title) = str_field(step, "waitForTitle") {
+            let title = title.to_string();
+            let found = self.wait_until(timeout, |r| r.screen.title.contains(title.as_str()))?;
+            outcome.insert("matched".into(), json!(found));
         } else if let Some(gone) = str_field(step, "waitForGone") {
             let gone = gone.to_string();
             let cleared = self.wait_until(timeout, |r| !r.screen_text().contains(gone.as_str()))?;
@@ -1099,13 +1104,15 @@ mod tests {
             serde_json::json!([
                 { "label": "drawn", "waitFor": "X", "timeoutMs": 20000, "required": true, "settle": false },
                 { "label": "changed", "waitForTitleChange": true, "timeoutMs": 20000, "required": true },
-                { "label": "same", "waitForTitleChange": true, "timeoutMs": 300 }
+                { "label": "same", "waitForTitleChange": true, "timeoutMs": 300 },
+                { "label": "titled", "waitForTitle": "ate", "timeoutMs": 300 },
+                { "label": "other", "waitForTitle": "early", "timeoutMs": 300 }
             ]),
         );
-        let matched: Vec<&serde_json::Value> = (records.iter().take(3))
+        let matched: Vec<&serde_json::Value> = (records.iter().take(5))
             .map(|record| &record["outcome"]["matched"])
             .collect();
-        assert_eq!(matched, [true, true, false], "{records:?}");
+        assert_eq!(matched, [true, true, false, true, false], "{records:?}");
         assert_eq!(records[1]["screen"]["title"], "later");
     }
 

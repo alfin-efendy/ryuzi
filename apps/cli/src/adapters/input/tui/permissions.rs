@@ -499,6 +499,16 @@ impl Permissions {
         }
     }
 
+    /// Whether the question that trusts a directory is open.
+    pub fn trusting(&self) -> bool {
+        matches!(self.step, Step::Trust { .. })
+    }
+
+    /// Whether the question that deletes a rule or removes a directory is open.
+    pub fn confirming(&self) -> bool {
+        matches!(self.step, Step::Delete { .. } | Step::Remove { .. })
+    }
+
     /// How long after its first frame the shown question takes no click, and what such a click is.
     pub fn settle(&self) -> (Duration, Clicked) {
         match self.step {
@@ -1234,6 +1244,11 @@ impl AddDir {
             AddStep::Trust { .. } => Some(1),
             AddStep::Choice { .. } => Some(2),
         }
+    }
+
+    /// Whether the question that trusts the directory is open.
+    pub fn trusting(&self) -> bool {
+        matches!(self.step, AddStep::Trust { .. })
     }
 
     pub fn focus_on(&mut self, option: usize) {

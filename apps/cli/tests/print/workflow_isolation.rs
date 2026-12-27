@@ -17,6 +17,7 @@ use std::process::{Child, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use super::workflow_agents::NOT_WRITTEN;
+use super::workflow_journal::without_effort;
 use super::worktree::{git, git_environment, ours, path_with_git};
 use super::worktree_tools::repository;
 use super::{forward, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
@@ -423,8 +424,9 @@ fn session_records(finished: &Finished) -> Value {
         .filter(|entry| entry["type"] == "started")
         .map(|entry| {
             let id = entry["agentId"].as_str().unwrap().to_owned();
-            let meta = read_json(&folder.join(format!("agent-{id}.meta.json")));
-            (id, meta)
+            let meta = fs::read_to_string(folder.join(format!("agent-{id}.meta.json")));
+            let meta = without_effort(&meta.expect("the agent's metadata"), "medium");
+            (id, serde_json::from_str(&meta).unwrap())
         })
         .collect();
     agents.sort_by_key(|(_, meta)| meta["worktreePath"].to_string());
@@ -461,6 +463,8 @@ fn session_records(finished: &Finished) -> Value {
                 _ => {}
             }
         }
+        // Ryuzi alone keeps an agent's effort (ADR 0098).
+        row.shift_remove("effort");
         // Ryuzi's rows have no summary of the last tool call (ticket 47).
         assert!(!row.contains_key("lastToolSummary"));
     }

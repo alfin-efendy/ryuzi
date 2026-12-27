@@ -327,8 +327,9 @@ impl Conversation {
         let runs = self.workflows.seen();
         let mut panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
         if self.busy() {
-            panel.opened = Opened::MidTurn;
+            panel.way = Opened::MidTurn;
         }
+        panel.still = self.reduced_motion;
         self.panel = Some(Panel::Workflows(panel));
     }
 
@@ -357,7 +358,8 @@ impl Conversation {
             },
             _ => 0,
         };
-        panel.follow(&self.workflows.seen(), waiting)
+        let changed = panel.follow(&self.workflows.seen(), waiting);
+        self.refresh_run_agent() || changed
     }
 
     pub(super) fn workflows_followed(&self) -> bool {
@@ -400,12 +402,13 @@ impl Conversation {
         if let Some(told) = told {
             self.stopped(told);
         }
+        self.refresh_run_agent();
     }
 
     /// Closes the /workflows panel. Gives how it was opened.
     fn leave_workflows(&mut self) -> Opened {
         match self.panel.take() {
-            Some(Panel::Workflows(panel)) => panel.opened,
+            Some(Panel::Workflows(panel)) => panel.way,
             _ => Opened::default(),
         }
     }
@@ -943,41 +946,97 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// The fewest cells of a call's words for which the row that names its sub-agent and the Model
+/// stays one.
+const FEW_WORDS: usize = 24;
+
+/// The sub-agent that asks for another Provider and the Model it is to run on, in rows of at most
+/// `room` cells, the Model's name in full. A call's words are the Model's: they stay on the first
+/// row, cut to what the rest leaves of it, or where that is little, to what the type does.
+fn leaving(release: &Release, room: usize) -> Vec<String> {
+    let agent = &release.agent;
+    let kind = match agent.run {
+        Some(_) => "workflow".to_owned(),
+        None => background::decoration(&agent.kind, 40),
+    };
+    let asks = match agent.resumed {
+        true => "asks to go on with its conversation on",
+        false => "asks to run on",
+    };
+    let model = background::decoration(&release.to.model.qualified(), usize::MAX);
+    let words = background::decoration(&agent.description, usize::MAX);
+    let first = room.saturating_sub(wrap::cells(&kind) + " agent \"\"".len());
+    let one = first.saturating_sub(wrap::cells(asks) + wrap::cells(&model) + 2);
+    let whole = one >= wrap::cells(&words).min(FEW_WORDS);
+    let said = background::decoration(&words, if whole { one } else { first }.max(1));
+    wrap::words(&format!("{kind} agent \"{said}\" {asks} {model}"), room)
+}
+
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json). `options` takes the cells of the
 /// two choices.
 pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -> Vec<String> {
     let target = &panel.target;
+    let (title, yes, no) = match &panel.reason {
+        SwitchReason::SubAgents(release) => {
+            let name = &release.to.name;
+            (
+                format!("Send sub-agents to {name}?"),
+                format!("Yes, allow {name} for sub-agents in this session"),
+                "No, do not send",
+            )
+        }
+        _ => (
+            "Switch model?".to_owned(),
+            format!("Yes, switch to {}", target.id),
+            "No, go back",
+        ),
+    };
+    let room = width.saturating_sub(4).max(1);
     let (subtitle, explanation) = match &panel.reason {
+        SwitchReason::SubAgents(release) => (
+            leaving(release, room),
+            format!(
+                "{0} gets each sub-agent's own conversation: its task and instructions, the \
+                 messages sent to it, and whatever it reads and gets back from its tools. This \
+                 conversation is not sent. A yes holds for every sub-agent on {0}, in workflows \
+                 too, until this session ends.",
+                release.to.name
+            ),
+        ),
         SwitchReason::Cache => (
-            "  Your next response will be slower and use more tokens".to_owned(),
+            vec!["Your next response will be slower and use more tokens".to_owned()],
             format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
         ),
         SwitchReason::Transfer { name, messages } => (
-            format!("  {name} receives this conversation with your next prompt"),
+            vec![format!("{name} receives this conversation with your next prompt")],
             format!("Switching to {} on {name} sends it the {messages} messages of this conversation with your next \
                 prompt. Nothing is sent until then.", target.id),
         ),
     };
-    let marker = |index| if panel.focus == index { '❯' } else { ' ' };
-    let mut rows = vec![
-        "▔".repeat(width),
-        "  Switch model?".to_owned(),
-        subtitle,
-        String::new(),
-    ];
-    rows.extend(
-        wrap::words(&explanation, width.saturating_sub(4).max(1))
-            .into_iter()
-            .map(|row| format!("  {row}")),
-    );
+    // No digit answers a sub-agent's question, so its choices have none.
+    let numbered = !matches!(panel.reason, SwitchReason::SubAgents(_));
+    let choice = |index, words: &str| {
+        let marker = if panel.focus == index { '❯' } else { ' ' };
+        match numbered {
+            true => format!("  {marker} {}. {words}", index + 1),
+            false => format!("  {marker} {words}"),
+        }
+    };
+    let indented = |row| format!("  {row}");
+    let mut rows = vec!["▔".repeat(width), indented(title)];
+    rows.extend(subtitle.into_iter().map(indented));
     rows.push(String::new());
-    let yes = format!("  {} 1. Yes, switch to {}", marker(0), target.id);
-    options.draw(&mut rows, yes, width, 2, 0);
-    let no = format!("  {} 2. No, go back", marker(1));
-    options.draw(&mut rows, no, width, 2, 1);
+    rows.extend(wrap::words(&explanation, room).into_iter().map(indented));
     rows.push(String::new());
-    rows.push("  Enter to confirm · Esc to cancel".into());
+    options.draw(&mut rows, choice(0, &yes), width, 2, 0);
+    options.draw(&mut rows, choice(1, no), width, 2, 1);
+    rows.push(String::new());
+    let keys = match numbered {
+        true => "  Enter to confirm · Esc to cancel",
+        false => "  ↑/↓ to navigate · Enter to confirm · Esc to cancel",
+    };
+    rows.push(keys.into());
     #[cfg(test)]
     super::super::option_clicks::row_below(&mut rows);
     rows

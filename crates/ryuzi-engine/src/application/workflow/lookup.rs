@@ -8,7 +8,8 @@
 //! first); an adapter reads them, and a definition holds only a script whose literal `meta` is
 //! valid. A nearer project's definition replaces a farther one's, and any project's the user's,
 //! as long as its script passes validation; otherwise the earlier one stays. Custom definitions
-//! come before the plugins' (F10) and the built-in ones (ticket 55) by the same rule.
+//! come before the plugins' ([`Definition::of_plugin`]) and the built-in ones (ticket 55) by the
+//! same rule.
 
 use std::path::PathBuf;
 
@@ -34,6 +35,18 @@ pub struct Definition {
     pub script: String,
     /// The file it was read from, if any.
     pub file: Option<PathBuf>,
+}
+
+impl Definition {
+    /// This definition as the plugin `plugin` gives it: named as the plugin's commands and agents
+    /// are ([`crate::domain::plugin::command`]).
+    pub fn of_plugin(self, plugin: &str) -> Definition {
+        Definition {
+            source: Source::Plugin,
+            name: format!("{plugin}:{}", self.name),
+            ..self
+        }
+    }
 }
 
 /// The custom definitions an adapter found: the user's, and each project folder's that is read,

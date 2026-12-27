@@ -36,7 +36,7 @@ const ERROR_SHARING_VIOLATION: i32 = 32;
 /// How long either end waits for the other's line on a control connection.
 const LINE_WAIT: Duration = Duration::from_secs(5);
 /// How long the service waits until a shell has left the Session it hands over: the shell gives its
-/// Turn five seconds to stop, and its commands five more.
+/// Turn five seconds to stop, its commands five more, and the runs of its sub-agents three to end.
 const LEAVING_WAIT: Duration = Duration::from_secs(15);
 /// A request for a Session the service no longer holds (chunk-1wrt1neb.js, `ENOJOB`).
 const ENDED: &str = "session not found — it may have already ended";

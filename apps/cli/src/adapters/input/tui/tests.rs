@@ -51,6 +51,7 @@ use crate::domain::turn::{self, Answer, Connection, Limit, TurnError};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 use crate::domain::worktree as worktree_rules;
 
+mod account_switch;
 mod argument_rows;
 mod attached_files;
 #[cfg(windows)]
@@ -99,6 +100,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod reader_agents;
 mod replayed_results;
 mod replies;
 mod reply_links;
@@ -121,6 +123,7 @@ mod window_activation;
 mod workflow_rows;
 #[cfg(windows)]
 mod worktree;
+mod yes_no;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -16031,6 +16034,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
         done: None,
         result: Some(p()),
         prompt: p(),
+        calls: v(),
         label: p(),
     };
     let entries = [
