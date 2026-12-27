@@ -1229,8 +1229,13 @@ impl ToolRun {
         std::str::from_utf8(&self.output.stdout).expect("UTF-8 stdout")
     }
 
+    /// What the program said on stderr, without its warning that stdin sent nothing for 3 s: the
+    /// runs close stdin at once, and a program short of processor time sees that too late.
     fn stderr(&self) -> String {
-        String::from_utf8_lossy(&self.output.stderr).into_owned()
+        let said = String::from_utf8_lossy(&self.output.stderr);
+        said.split_inclusive('\n')
+            .filter(|line| !line.starts_with("Warning: no stdin data received"))
+            .collect()
     }
 
     fn code(&self) -> Option<i32> {
