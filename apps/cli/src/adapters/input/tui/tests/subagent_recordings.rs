@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 mod agent_modes;
 mod agent_switches;
 mod messages;
+mod names;
 mod observers;
 mod shell_offer;
 mod teammates;

@@ -140,6 +140,8 @@ pub struct RunningShell {
     /// For a command print mode moved at its timeout: what its result keeps of what it printed
     /// until then ([`bash::so_far`]), and that timeout in milliseconds.
     pub moved_at_timeout: Option<(String, u64)>,
+    /// Whether a Monitor call started it.
+    pub monitor: bool,
 }
 
 impl<E: Effects> Actions<E> {
@@ -1125,6 +1127,7 @@ fn workflow_task(task: String, file: PathBuf, call: String, description: String)
             command: String::new(),
             started: Instant::now(),
             moved_at_timeout: None,
+            monitor: false,
         },
         task: Task { id: task, file },
         call,

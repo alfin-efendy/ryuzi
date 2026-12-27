@@ -77,6 +77,11 @@ pub fn is_family(selected: &str) -> bool {
     family(selected).is_some()
 }
 
+/// The comparator's Model ID of the family `selected` names.
+pub fn family_id(selected: &str) -> Option<&'static str> {
+    family(selected).map(|(_, id)| *id)
+}
+
 fn family(selected: &str) -> Option<&'static (&'static str, &'static str)> {
     let selected = selected.trim().to_ascii_lowercase();
     FAMILIES.iter().find(|(word, _)| *word == selected)

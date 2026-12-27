@@ -34,10 +34,13 @@ impl Conversation {
         ))
     }
 
-    /// [`Self::work`], or while a Turn holds the Actions what the footer last saw.
+    /// [`Self::work`], or while a Turn holds the Actions the commands the board lists and the
+    /// moved MCP calls the footer last saw.
     fn work_or_last(&self) -> (Vec<tools::RunningShell>, Vec<McpRow>) {
-        self.work()
-            .unwrap_or_else(|| (self.footer_shells.clone(), self.footer_mcp.clone()))
+        self.work().unwrap_or_else(|| {
+            let commands = self.board.commands().into_iter().rev().collect();
+            (commands, self.footer_mcp.clone())
+        })
     }
 
     pub(super) fn snapshot_shells(&mut self) {
@@ -270,8 +273,7 @@ impl Conversation {
         }
         match input {
             Input::Key(Key::Down) => {
-                let (shells, calls) = self.footer_counts();
-                self.shell_focus = shells + calls > 0;
+                self.shell_focus = self.footer_counts().total() > 0;
                 self.shell_focus
             }
             Input::Key(Key::Enter) if focused => {
@@ -311,8 +313,7 @@ impl Conversation {
     /// `footer:up`; not recorded).
     fn workflow_input(&mut self, input: &Input, counted: bool) -> bool {
         let selected = self.workflows.selected();
-        let (shells, calls) = self.footer_counts();
-        let count = shells + calls > 0;
+        let count = self.footer_counts().total() > 0;
         match input {
             Input::Key(Key::Down) if selected.is_some() || counted || !count => {
                 self.workflows.select_next()
@@ -465,8 +466,9 @@ pub(super) fn stopped(
 }
 
 /// What the footer counts changed, `left` being its commands: its focus goes, and the
-/// completion rows lose their tail, one of commands alone once none is left, and one that counts
-/// a moved call once any task `ended` (bg-mcp-task-tty-120x40.json, two).
+/// completion rows lose their tail, that of one command once none is left, and one that counts
+/// a moved call, or several tasks with a Monitor among them, once any task `ended`
+/// (bg-mcp-task-tty-120x40.json, two).
 fn shells_left(
     left: &[tools::RunningShell],
     focus: &mut bool,
@@ -481,8 +483,10 @@ fn shells_left(
         if !row.starts_with("✻ Worked for ") {
             continue;
         }
-        if left.is_empty() && row.ends_with(STILL_RUNNING) {
-            row.truncate(row.len() - STILL_RUNNING.len());
+        for alone in [STILL_RUNNING, MONITOR_RUNNING] {
+            if left.is_empty() && row.ends_with(alone) {
+                row.truncate(row.len() - alone.len());
+            }
         }
         if let Some(at) = moved_tail(row).filter(|_| ended) {
             row.truncate(at);
@@ -490,14 +494,21 @@ fn shells_left(
     }
 }
 
-/// Where the tail of the completion row `row` that counts a moved call starts.
+/// Where the tail of the completion row `row` that counts a moved call, or several tasks with a
+/// Monitor among them, starts.
 fn moved_tail(row: &str) -> Option<usize> {
     let counted = row.strip_suffix(" still running")?;
     let at = counted.rfind(" · ")?;
-    [" MCP task", " MCP tasks", " background tasks"]
-        .iter()
-        .any(|kind| counted[at..].ends_with(kind))
-        .then_some(at)
+    [
+        " MCP task",
+        " MCP tasks",
+        " background tasks",
+        " monitors",
+        ", 1 monitor",
+    ]
+    .iter()
+    .any(|kind| counted[at..].ends_with(kind))
+    .then_some(at)
 }
 
 /// The row of what the notification `prompt` tells, when it comes and in a reopened Session
@@ -551,15 +562,13 @@ fn stop_row(row: &str) -> Entry {
     Entry::Wrapped(format!("● {}", web_permission_text(row, false)))
 }
 
-/// The tail of a completion row while `shells` commands and `calls` moved MCP calls run. Commands
-/// alone are counted only when there is one.
-pub(super) fn still_running(shells: usize, calls: usize) -> Option<String> {
-    match calls {
-        0 => (shells == 1).then(|| STILL_RUNNING.to_owned()),
-        _ => {
-            background_panel::counted(shells, calls).map(|what| format!(" · {what} still running"))
-        }
+/// The tail of a completion row while the tasks of `count` run. Shells alone are counted only
+/// when there is one.
+pub(super) fn still_running(count: background_panel::Count) -> Option<String> {
+    if count.shells > 1 && count.shells == count.total() {
+        return None;
     }
+    count.said().map(|what| format!(" · {what} still running"))
 }
 
 impl Agents {
@@ -2227,6 +2236,7 @@ mod tests {
             command: command.into(),
             started: Instant::now(),
             moved_at_timeout: None,
+            monitor: false,
         };
         let call = |id: &str| McpRow {
             id: id.into(),

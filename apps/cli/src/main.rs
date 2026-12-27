@@ -305,9 +305,11 @@ fn launch() -> ExitCode {
                     store,
                     Anthropic::fetch_model(|name| env::var(name).ok()),
                 );
+                let (option, family) = model_option(model, agent_model);
                 let models = tui::Models {
                     effort,
-                    option: model.or(agent_model),
+                    option,
+                    family,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
                 // The inbox for local peers is bound before the console opens; an explicit pipe
@@ -420,8 +422,10 @@ fn launch() -> ExitCode {
                     .or_else(|| env::var(name).ok())
             };
             // Print mode uses the shell resolver without granting history consent.
+            let (option, family) = model_option(options.model.take(), agent_model);
+            let family = family.as_deref();
             let sources = ModelSources {
-                option: options.model.take().or(agent_model),
+                option,
                 environment: var("ANTHROPIC_MODEL"),
                 settings: env::current_dir()
                     .map(|workspace| settings::model_settings(&workspace))
@@ -468,7 +472,7 @@ fn launch() -> ExitCode {
                 Some(Err(code)) => return code,
                 None => None,
             };
-            let mut picked = sources.pick_for(launch.route());
+            let mut picked = sources.pick_beside(family, launch.route());
             let journal = launch.take_journal();
             let saved_mode = (journal.as_ref()).and_then(|journal| journal.reopened.saved_mode);
             let options = &launch.options;
@@ -567,7 +571,7 @@ fn launch() -> ExitCode {
             // If the recorded route is stale, configure the ordinary launch default instead.
             if let Some((route, Origin::Session)) = &picked {
                 if !assembled.chat.recorded_available(route) {
-                    picked = sources.pick();
+                    picked = sources.pick_beside(family, None);
                     requested = requested_of(&picked);
                     match access(requested.as_deref()) {
                         Ok(access) => assembled.replace_chat(access),
@@ -669,7 +673,11 @@ fn launch() -> ExitCode {
                         Err(e) => return cli::refuse(&e, 1),
                     }
                 }
-                other => other,
+                Some((selected, origin)) => match family {
+                    Some(family) => Some((chat.main_family(family, &selected), origin)),
+                    None => Some((selected, origin)),
+                },
+                None => None,
             };
             let configured = match picked {
                 None => Err(print::Unconfigured::NoModel),
@@ -906,6 +914,19 @@ fn launch() -> ExitCode {
             cli::report(error);
             ExitCode::FAILURE
         }
+    }
+}
+
+/// What a launch takes as `--model` and the Model family it resolves beside its other options:
+/// `option`, or else the Model the main agent's definition names, a family apart
+/// ([`Chat::main_family`]). `--model` sends a family's name unchanged (ADR 0001).
+fn model_option(
+    option: Option<String>,
+    agent_model: Option<String>,
+) -> (Option<String>, Option<String>) {
+    match (option, agent_model) {
+        (None, Some(model)) if domain::model::is_family(&model) => (None, Some(model)),
+        (option, model) => (option.or(model), None),
     }
 }
 

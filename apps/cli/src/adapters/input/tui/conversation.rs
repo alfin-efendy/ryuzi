@@ -115,7 +115,7 @@ pub(super) use replay::previewed;
 use replay::{last_compaction, transcript, Of, Source as Replayed};
 use running::{
     leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
-    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, STILL_RUNNING,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, MONITOR_RUNNING, STILL_RUNNING,
 };
 pub(super) use running::{INTERRUPTION, MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
@@ -239,6 +239,8 @@ pub struct Conversation {
     /// What the shell that handed this Session over sent along and is not used up.
     pub(super) carried: Option<Carried>,
     pub(super) session_name: Option<String>,
+    /// The agent the conversation runs as, `--agent`'s or the `agent` setting's.
+    agent: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
     pub(super) session_title: Option<String>,
@@ -1781,6 +1783,7 @@ impl Conversation {
             places: None,
             journal: None,
             session_name: None,
+            agent: None,
             session_color: None,
             session_title: None,
             generate_titles: false,
@@ -2221,6 +2224,8 @@ impl Conversation {
             shared.set_task_tools(self.chat.model_id(), |key| std::env::var(key).ok());
             shared.set_plan_profile(crate::adapters::output::profile::data_dir());
             self.places = Some(shared.places());
+            let agent = shared.agents.main_name();
+            self.agent = agent.map(|name| super::printable::line(name.to_owned()));
             let launch = shared.mode();
             shared.set_shell_mode(launch);
             // Whether a one-shot job was missed is decided as the shell opens, not once its first

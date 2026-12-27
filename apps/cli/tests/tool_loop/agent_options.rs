@@ -360,10 +360,8 @@ fn a_main_agent_without_tools_runs_with_none() {
     assert!(tools_of(&body(&run, 0)).is_empty());
 }
 
-/// AC8: a definition's model selects the main Model as `--model` with that value selects it,
-/// over the environment's Model; its effort leaves the main request's effort as it is. The
-/// comparator resolves the alias haiku to claude-haiku-5-5, which Ryuzi's Model selection does
-/// not do for `--model haiku` either (the ledger row's gap).
+/// AC8: a definition's model selects the main Model over the environment's, the family haiku as
+/// the comparator's Model of it; its effort leaves the main request's effort as it is.
 #[test]
 fn a_definitions_model_selects_the_main_model() {
     let case = case("main-model");
@@ -376,9 +374,15 @@ fn a_definitions_model_selects_the_main_model() {
     let run = run(&case);
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
     let (first, recorded) = (body(&run, 0), recorded(&case, 1));
+    assert_eq!(first["model"], recorded["model"]);
     assert_ne!(first["model"], MODEL, "the environment's Model is not used");
+    assert_eq!(
+        init(&run)["model"],
+        case["expect"]["stream"]["init"]["model"]
+    );
+    let named = recorded["model"].as_str().unwrap();
     let option = ToolRun::new(
-        &["-p", "Do the work.", "--model", selected],
+        &["-p", "Do the work.", "--model", named],
         &Setup::default(),
         |_| Vec::new(),
     );

@@ -836,3 +836,124 @@ fn a_ctrl_c_or_escape_stops_a_notification_turn_before_its_reply() {
         );
     }
 }
+
+const MONITOR: &str =
+    include_str!("../../../../../../../tests/fixtures/background/bg-monitor-tty-120x40.json");
+const KINDS: &str =
+    include_str!("../../../../../../../tests/fixtures/background/exit-dialog-kinds-120x40.json");
+
+fn monitor_call(id: &str) -> Content {
+    let input = serde_json::json!({"command": "sleep 300", "description": "Watch the log"});
+    tool_call(id, "Monitor", input)
+}
+
+/// A shell that runs commands and Monitors unasked.
+fn monitoring<'a>(boot: &'a mut Boot, provider: Recording) -> (Shell<'a>, ToolRecord) {
+    let launch = permission::Launch {
+        allow: ["Bash", "Monitor"].map(|r| Rule::parse(r).unwrap()).into(),
+        ..permission::Launch::default()
+    };
+    let policy = Policy::new(&launch, &[], true);
+    let places = read_places();
+    tool_shell_with(boot, provider.shared(), policy, None, places, vec![], true)
+}
+
+/// The end of the completion row on screen from what ran on, none without one.
+fn tail(shell: &Shell<'_>) -> Option<String> {
+    let screen = shell.screen();
+    let row = screen.iter().find(|row| row.starts_with("✻ Worked for "))?;
+    let at = row.rfind(" · ")?;
+    let tail = &row[at..];
+    tail.ends_with(" still running").then(|| tail.to_owned())
+}
+
+/// F12 R30: a running Monitor is counted as one, not as a shell, while its Turn runs
+/// (bg-monitor-tty-120x40.json, MON_T1) and after it, where the completion row counts it too
+/// (exit-dialog-kinds-120x40.json, monitor); both go once it ended.
+#[test]
+fn a_monitor_is_counted_as_one() {
+    let mut boot = Boot::default();
+    let turns = vec![vec![monitor_call("m")]];
+    let (provider, release) = anthropic().turns(turns).gated(&["Watching."]);
+    let (mut shell, record) = monitoring(&mut boot, provider);
+    shell.enter("Watch it.");
+    shell.wait(|_| record.provider.requests().len() == 2);
+    shell.tick(Instant::now());
+    let recorded = footer(MONITOR, 6);
+    assert!(recorded.contains(" · 1 monitor · "));
+    assert_eq!(shell.screen()[39], recorded);
+    drop(release);
+    shell.wait(|s| !s.conversation.busy());
+    let kinds: Value = serde_json::from_str(KINDS).unwrap();
+    let cases = kinds["cases"].as_array().unwrap();
+    let case = cases.iter().find(|case| case["name"] == "monitor").unwrap();
+    let rows = case["screens"][1]["rows"].as_array().unwrap();
+    let row = |at: usize| {
+        rows.iter().find(|row| row[0] == at).unwrap()[1]
+            .as_str()
+            .unwrap()
+    };
+    assert_eq!(shell.screen()[39], row(39));
+    let left = tail(&shell).unwrap();
+    assert_eq!(left, " · 1 monitor still running");
+    assert!(row(13).ends_with(&left));
+    shell.key(Key::Down);
+    let focused = shell.screen()[39].clone();
+    assert!(
+        focused.ends_with(" · 1 monitor · enter to view tasks"),
+        "{focused}"
+    );
+    for key in [Key::Enter, Key::Char('x')] {
+        shell.key(key);
+    }
+    assert_eq!(tail(&shell), None);
+    assert!(!shell.screen()[39].contains("monitor"));
+}
+
+/// A Monitor that ends while its Turn runs leaves the footer at once (bg-monitor-tty-120x40.json,
+/// MON_T2), and a shell does too.
+#[test]
+fn a_task_that_ends_within_its_turn_leaves_the_footer() {
+    for call in [monitor_call("m"), background_calls(1).remove(0)] {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call]];
+        let (provider, _release) = anthropic().turns(turns).gated(&["Started."]);
+        let (mut shell, record) = monitoring(&mut boot, provider);
+        shell.enter("Start it.");
+        shell.wait(|_| record.provider.requests().len() == 2);
+        assert!(shell.screen()[39].contains(" · 1 "));
+        record.end_task(TASK, 0);
+        shell.tick(Instant::now());
+        assert_eq!(shell.screen()[39], footer(MONITOR, 8));
+    }
+}
+
+/// Commands and Monitors are named beside each other (exit-dialog-kinds-120x40.json, move-mix; the
+/// plurals chunk-jg1bzv5f.js, `LAn`, read from source).
+/// The completion row loses the count once one of them ended, as one of several tasks does
+/// (bg-mcp-task-tty-120x40.json, two).
+#[test]
+fn monitors_are_counted_beside_the_shells() {
+    for (shells, monitors, said) in [
+        (1, 1, "1 shell, 1 monitor"),
+        (2, 1, "2 shells, 1 monitor"),
+        (1, 2, "1 shell, 2 monitors"),
+        (0, 2, "2 monitors"),
+    ] {
+        let mut boot = Boot::default();
+        let mut calls = background_calls(shells);
+        calls.extend((0..monitors).map(|i| monitor_call(&format!("m{i}"))));
+        let provider = anthropic().turns(vec![calls, text("Started."), text("Noted.")]);
+        let (mut shell, record) = monitoring(&mut boot, provider);
+        shell.prompt("Start background work.");
+        let row = format!("  ⏸ manual mode on · {said} · ↓ to manage");
+        assert_eq!(shell.screen()[39], row);
+        assert_eq!(tail(&shell), Some(format!(" · {said} still running")));
+        record.end_task(TASK, 0);
+        shell.tick(Instant::now());
+        shell.wait(|s| !s.conversation.busy());
+        let screen = shell.screen();
+        let first = screen.iter().find(|row| row.starts_with("✻ Worked for "));
+        assert!(!first.unwrap().ends_with(" still running"), "{screen:#?}");
+    }
+}

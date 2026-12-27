@@ -495,6 +495,7 @@ fn saved(saved: &Saved) -> Vec<String> {
 }
 
 fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
+    let shown = conversation.place("~\\workspace".into());
     Shell {
         first_composer: true,
         announcement_layout: None,
@@ -506,7 +507,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         workspace: PathBuf::from("workspace"),
         trusted: true,
         launched_into: None,
-        shown: "~\\workspace".into(),
+        shown,
         session: "session".into(),
         permissions: permission::Launch::default(),
         approved: Vec::new(),
@@ -5020,6 +5021,12 @@ impl Effects for MemoryEffects {
     fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
         let mut ended = self.ended.lock().unwrap();
         (!ended.is_empty()).then(|| ended.remove(0))
+    }
+
+    fn task_over(&self, id: &str) -> Option<crate::application::tools::board::Over> {
+        let (ended, id) = (self.ended.clone(), id.to_owned());
+        let over = move || ended.lock().unwrap().iter().any(|(task, _)| *task == id);
+        Some(crate::application::tools::board::Over(Arc::new(over)))
     }
 
     fn stop_task(&mut self, id: &str) -> bool {

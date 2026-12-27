@@ -1325,6 +1325,7 @@ impl<E: Effects> Actions<E> {
                 command: String::new(),
                 started: Instant::now(),
                 moved_at_timeout: None,
+                monitor: false,
             },
             running: Vec::new(),
             launched: None,

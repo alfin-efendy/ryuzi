@@ -595,7 +595,7 @@ impl Conversation {
             }
             let mut row = worked_row(elapsed, &clock);
             let counts = conversation.background_counts();
-            if let Some(tail) = counts.and_then(|(s, c)| background::still_running(s, c)) {
+            if let Some(tail) = counts.and_then(background::still_running) {
                 row.push_str(&tail);
             }
             Some(Entry::Row(row))

@@ -706,6 +706,11 @@ impl Runner {
         &self.file_agents
     }
 
+    /// The name of the agent the main conversation runs as ([`Actions::run_as`]).
+    pub fn main_name(&self) -> Option<&str> {
+        self.main.as_ref().map(|agent| agent.name.as_str())
+    }
+
     /// Whether the Agent `call` asks for a fork: it names that type, and the type is offered.
     fn forks(&self, call: &ToolUse) -> bool {
         self.fork != Fork::Off && names_fork(call)
@@ -1574,6 +1579,7 @@ impl Child {
             command: String::new(),
             started: self.started,
             moved_at_timeout: None,
+            monitor: false,
         }
     }
 }
