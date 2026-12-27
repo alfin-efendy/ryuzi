@@ -678,6 +678,9 @@ pub struct Runner {
     defaults: Defaults,
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
     models: Option<Models>,
+    /// The same as the conversation has it, whatever Provider these Actions' sub-agent is on
+    /// ([`Runner::judge_models_on`]): what an observer runs on, which stays with the conversation.
+    own_models: Option<Models>,
     /// Which other Providers its sub-agents may go to ([`Actions::release_subagents`]).
     elsewhere: Option<Elsewhere>,
     /// The sub-agent that runs within a call of these Actions, whose way what it starts goes
@@ -2201,6 +2204,7 @@ impl<E: Effects> Actions<E> {
 
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
     pub fn resolve_subagent_models(&mut self, models: Models) {
+        self.agents.own_models = Some(models.clone());
         self.agents.models = Some(models);
     }
 

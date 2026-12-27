@@ -1003,7 +1003,7 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     ]);
     let defined = file.as_ref().map(|file| &*file.definition);
     let (model, effort) = chosen(&unnamed(), defined, &actions.agents.defaults, false);
-    let model = match (model, &actions.agents.models) {
+    let model = match (model, &actions.agents.own_models) {
         // A Model that cannot be resolved leaves the observer on the conversation's. So does one
         // of another Provider: what an observer is sent tells of the watched conversation, which
         // no yes for sub-agents covers (ADR 0100).

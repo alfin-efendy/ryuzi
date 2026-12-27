@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::adapters::input::tui::option_clicks::SETTLE;
+use crate::application::tools::agent::observers::SPEC;
 use crate::domain::agent::{agent, Agent, Definition, Source, Tools};
 use crate::domain::permission::DeclaredMode;
 use serde_json::json;
@@ -779,4 +780,52 @@ fn a_sub_agent_that_asks_nobody_starts_none_elsewhere() {
     );
     assert_eq!(told, UNANSWERED);
     assert!(second.requests().is_empty());
+}
+
+/// The observer of what a sub-agent on another Provider starts stays on the conversation's, which
+/// all that an observer is sent goes to, although its own type names the other one (ADR 0100).
+#[test]
+fn an_observer_of_what_a_sub_agent_elsewhere_starts_stays_with_the_conversation() {
+    let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+    let observer = first.hold_tool(SPEC.name);
+    let mut turns = vec![launching("toolu_away", "reviewer", "away", "AWAY")];
+    turns.extend(vec![text("NOTED"); 6]);
+    let mut second = Recording::new("openai", "OpenAI", &["far"], None);
+    let starts = second.hold_prompt("AWAY");
+    let watched = second.hold_prompt("INNER");
+    let inner = launching("toolu_inner", "inner", "inner", "INNER");
+    starts.send(inner).unwrap();
+    watched.send(text("Found.")).unwrap();
+    let mut answers = vec![Vec::new(); 2];
+    answers.extend(vec![text("Noted there."); 4]);
+    let observed = Definition {
+        observer: Some("watcher".into()),
+        ..Definition::default()
+    };
+    let agents = vec![
+        defined("inner", observed),
+        defined("reviewer", far()),
+        defined("watcher", far()),
+    ];
+    let switches = Switches {
+        observers: true,
+        ..Switches::default()
+    };
+    let mut boot = Boot::default();
+    let (first, second) = (first.turns(turns), second.turns(answers));
+    let (mut shell, record, second) = shell_of(&mut boot, agents, switches, first, second);
+    shell.enter("Start it.");
+    asked(&mut shell);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    let watches = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
+    shell.wait(|_| record.provider.requests().iter().any(watches));
+    observer.send(Ok(text("Nothing to say."))).unwrap();
+    at_rest(&mut shell, false, || true);
+    let mut watching = record.provider.requests();
+    watching.retain(watches);
+    assert_eq!(watching.len(), 1);
+    assert_eq!(watching[0].model, FIRST);
+    assert!(format!("{:?}", watching[0].messages).contains("Found."));
+    assert!(!second.requests().iter().any(watches));
 }
