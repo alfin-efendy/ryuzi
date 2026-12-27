@@ -3663,7 +3663,7 @@
     ]
   },
   "negativePaths": [],
-  "static": "The checks before a launch are in chunk-06334fgv.js: `--print` beside --bg, --agents from a file and bypass without its consent end it first, then a tool list that took the prompt, a Workspace and an added folder that are not trusted. A folder in a repository is named with it: `<path> (part of the repository at <root>)`.",
+  "static": "The checks before a launch are in chunk-06334fgv.js. On a pipe a tool list that took the prompt ends it first, then an added folder that is not trusted, `--print` beside --bg, --agents from a file, bypass without its consent and a Workspace that is not trusted (bg-launch-values-piped.json, beside-print and beside-workspace). A folder in a repository is named with it: `<path> (part of the repository at <root>)`.",
   "normalizations": [
     "{run} is the run's folder, {short} a launch's short id and {S} its Session id.",
     "sessionArgs are the words of the Session's process, for a respawned one those after its conversation, respawnFlags the options its job keeps once it waits, footerMode the permission mode its footer names. firstRequest is the first request of the Session that offers tools; its tools are listed only where they differ from the control's. serverStarts counts the starts of each stdio server in a whole case."

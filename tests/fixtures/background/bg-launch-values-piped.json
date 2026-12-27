@@ -2,13 +2,14 @@
   "case": "bg-launch-values-piped",
   "family": "F12",
   "status": "characterized",
-  "evidenceId": "f12-92-review/home/run-1; f12-92-review/repository/run-1; f12-92-review/sentence-tools-first/run-1; f12-92-review/sentence-tools/run-1; f12-92-review/sentence-other-first/run-1; f12-92-review/sentence-other/run-1; f12-92-review/sentence-more/run-1; f12-92-review/values/run-1; f12-92-review/beside/run-1; f12-92-review/agent-append/run-1; f12-92-review/bg-as-value/run-1; f12-92-review/help-unknown/run-1",
+  "evidenceId": "f12-92-review/home/run-1; f12-92-review/repository/run-1; f12-92-review/sentence-tools-first/run-1; f12-92-review/sentence-tools/run-1; f12-92-review/sentence-other-first/run-1; f12-92-review/sentence-other/run-1; f12-92-review/sentence-more/run-1; f12-92-review/values/run-1; f12-92-review/beside/run-1; f12-92-review/beside-print/run-1; f12-92-review/beside-workspace/run-1; f12-92-review/agent-append/run-1; f12-92-review/bg-as-value/run-1; f12-92-review/help-unknown/run-1",
   "platform": "Windows",
   "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
   "host": "Piped, as bg-launch-options-piped.json: stdin a pipe closed at once, stdout and stderr pipes, each launch in a hidden console and a kill-on-close job of its own (driver/f12_92_review.py, written here by driver/f12_92_review_fixture.py).",
   "conditions": [
     "The seeds of bg-launch-options-piped.json. One run per case, each with a home, a profile and a Workspace {run}\\ws of its own; the launches of a case share its profile and service, in the order listed. The home folder is {run}.",
     "{run}\\extra is trusted, {run} and {run}\\other are not. {run}\\repo is a git repository without a commit that holds the folder inner; neither is trusted. {run}\\none does not exist and {run}\\flag.json is a file.",
+    "In the case beside-workspace the Workspace is not trusted either.",
     "A launch labelled seed starts the service with an idle Session, so that no later one says that it starts one."
   ],
   "argv": [
@@ -18,7 +19,7 @@
     "Write a test for Bash"
   ],
   "stdinUtf8": "",
-  "summary": "What `--bg` makes of values that need care. An added folder may be named from the home folder with `~`: the launch checks the trust of the folder the Session would take, and keeps it as an absolute path; one inside a repository is named with it. In a launch without a prompt, a sentence among several values of a list of tools ends the launch before anything is granted, and so do single words after its first value that are no tools; one that --add-dir or --mcp-config takes last is only noted, and the Session waits idle. That refusal comes before an added folder's, and both before the consent to bypassing permissions and an unknown option. A value that starts like a short option stays whole, `=` joins a value to --session-id and --worktree too, and the last of two permission modes counts for the consent. A `--bg`, `-p` or `--help` that is another option's value is no option. An agent and an appended system prompt both reach the request.",
+  "summary": "What `--bg` makes of values that need care. An added folder may be named from the home folder with `~`: the launch checks the trust of the folder the Session would take, and keeps it as an absolute path; one inside a repository is named with it. In a launch without a prompt, a sentence among several values of a list of tools ends the launch before anything is granted, and so do single words after its first value that are no tools; one that --add-dir or --mcp-config takes last is only noted, and the Session waits idle. That refusal comes first, then an added folder's, then the note, `--print`, the consent to bypassing permissions and a Workspace that is not trusted; an unknown option comes last. A value that starts like a short option stays whole, `=` joins a value to --session-id and --worktree too, and the last of two permission modes counts for the consent. A `--bg`, `-p` or `--help` that is another option's value is no option. An agent and an appended system prompt both reach the request.",
   "expected": {
     "launches": [
       {
@@ -1687,6 +1688,140 @@
         },
         "footerMode": null,
         "firstRequest": null
+      },
+      {
+        "case": "beside-print",
+        "label": "print-and-tools",
+        "argv": [
+          "--bg",
+          "-p",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-print",
+        "label": "print-and-folder",
+        "argv": [
+          "--bg",
+          "-p",
+          "BLO_PROMPT",
+          "--add-dir",
+          "~/other"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\other. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-print",
+        "label": "print-and-bypass",
+        "argv": [
+          "--bg",
+          "-p",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg and --print conflict: --print never starts the interactive session that `claude agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `claude --bg '<task>'`.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-workspace",
+        "label": "tools",
+        "argv": [
+          "--bg",
+          "--allowedTools",
+          "Read",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --allowedTools, not as a prompt · put a prompt before --allowedTools or after --\nClaude Code stopped before granting tools · for a tool list, use one value, such as --allowedTools \"Read,Grep\"\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-workspace",
+        "label": "folder",
+        "argv": [
+          "--bg",
+          "BLO_PROMPT",
+          "--add-dir",
+          "~/other"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Added folder not trusted: {run}\\other. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start `claude` there once and accept the trust prompt.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-workspace",
+        "label": "bypass",
+        "argv": [
+          "--bg",
+          "--dangerously-skip-permissions",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-workspace",
+        "label": "print",
+        "argv": [
+          "--bg",
+          "-p",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "--bg and --print conflict: --print never starts the interactive session that `claude agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `claude --bg '<task>'`.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-workspace",
+        "label": "unknown",
+        "argv": [
+          "--bg",
+          "--nope",
+          "BLO_PROMPT"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Workspace not trusted. Run `claude` in {run}\\ws once and accept the trust prompt, then retry.\n",
+        "serviceStarted": false,
+        "newJobs": 0
+      },
+      {
+        "case": "beside-workspace",
+        "label": "note",
+        "argv": [
+          "--bg",
+          "--add-dir",
+          "{run}\\extra",
+          "fix the login bug"
+        ],
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "\"fix the login bug\" was read as a value of --add-dir, not as a prompt, so the session starts with no prompt: put a prompt before --add-dir or after --\nWorkspace not trusted. Run `claude` in {run}\\ws once and accept the trust prompt, then retry.\n",
+        "serviceStarted": false,
+        "newJobs": 0
       },
       {
         "case": "agent-append",
