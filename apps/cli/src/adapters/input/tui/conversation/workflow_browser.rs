@@ -38,6 +38,19 @@ pub(super) enum Act {
     Save(Saving),
 }
 
+/// How the panel was opened, which decides what it says once it closes
+/// (fixtures/background/workflow-panel-actions-120x40.json).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Opened {
+    /// By /workflows, no Turn running: what it did stands under that command.
+    #[default]
+    Typed,
+    /// By /workflows while a Turn ran: a notice, also of its dismissal (wa-late-resume, wa-late-save).
+    MidTurn,
+    /// By Enter on a run's row, on that run's view: nothing of its dismissal (wa-row-turn).
+    Row,
+}
+
 #[derive(Default)]
 pub(super) struct Browser {
     /// The runs the Session kept, as they were when the panel opened: the newest first.
@@ -52,8 +65,7 @@ pub(super) struct Browser {
     form: Option<SaveForm>,
     /// How many updates wait for the panel to close.
     pub(super) waiting: usize,
-    /// A Turn ran when the panel opened, so that closing it leaves a notice.
-    pub(super) mid_turn: bool,
+    pub(super) opened: Opened,
 }
 
 /// The runs the panel lists: those of this process, `live`, then the `recorded` ones that are
@@ -114,8 +126,10 @@ impl Browser {
         changed
     }
 
-    /// Opens the view of the run `id`, chosen in the list too, so that Esc goes back to its row.
+    /// Opens the view of the run `id` from its row, chosen in the list too, so that Esc goes back
+    /// to its row there.
     pub(super) fn view(&mut self, id: &str) {
+        self.opened = Opened::Row;
         self.selected = Some(id.to_owned());
         self.viewed = Some(id.to_owned());
         self.phase = 0;

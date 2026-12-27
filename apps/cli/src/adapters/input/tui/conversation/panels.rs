@@ -1,4 +1,4 @@
-use super::workflow_browser::Act;
+use super::workflow_browser::{Act, Opened};
 use super::*;
 use crate::adapters::output::workflows::{self, Saving};
 use crate::application::workflow::scripts::slug;
@@ -326,7 +326,9 @@ impl Conversation {
             .map(|journal| journal.with_extension("").join("workflows"));
         let runs = self.workflows.seen();
         let mut panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
-        panel.mid_turn = self.busy();
+        if self.busy() {
+            panel.opened = Opened::MidTurn;
+        }
         self.panel = Some(Panel::Workflows(panel));
     }
 
@@ -391,20 +393,29 @@ impl Conversation {
         }
     }
 
-    /// Closes the /workflows panel, which leaves `said`: under its command, or as a notice where
-    /// it was opened while a Turn ran. That one tells its dismissal too.
+    /// Closes the /workflows panel. Gives how it was opened.
+    fn leave_workflows(&mut self) -> Opened {
+        match self.panel.take() {
+            Some(Panel::Workflows(panel)) => panel.opened,
+            _ => Opened::default(),
+        }
+    }
+
+    /// Closes the /workflows panel, which leaves `said`: under its command, in a row of its own
+    /// where a run's row opened it, or as a notice ([`Opened`]). The Model is not told of that row.
     fn close_workflows(&mut self, said: Option<String>, transcript: &mut Vec<Entry>) {
-        let mid_turn = matches!(&self.panel, Some(Panel::Workflows(panel)) if panel.mid_turn);
-        self.panel = None;
-        match said {
-            Some(said) if !mid_turn => {
+        match (self.leave_workflows(), said) {
+            (Opened::Typed, Some(said)) => {
                 self.context_notice("/workflows".into(), said, transcript);
             }
-            None if !mid_turn => {}
-            said => {
-                let said = said.unwrap_or_else(|| "Dynamic workflows dialog dismissed".into());
-                self.workflows_notice(said);
+            (Opened::Row, Some(said)) if !self.busy() => {
+                transcript.push(Entry::Wrapped(format!("∷ {said}")));
             }
+            (_, Some(said)) => self.workflows_notice(said),
+            (Opened::MidTurn, None) => {
+                self.workflows_notice("Dynamic workflows dialog dismissed".into());
+            }
+            (_, None) => {}
         }
     }
 
@@ -414,23 +425,24 @@ impl Conversation {
     }
 
     /// Resumes the paused run `id`: the panel closes, and a Turn asks the Model for the call that
-    /// does. While a Turn runs that one waits for its end, and only a notice says so.
+    /// does. While a Turn runs that one waits for its end. The panel of /workflows typed with no
+    /// Turn running shows the call; from any other, and during a Turn, only a notice says so.
     fn resume_workflow(&mut self, id: &str, transcript: &mut Vec<Entry>) {
         let Some(resume) = self.workflows.resume(id) else {
             return;
         };
-        self.panel = None;
+        let typed = self.leave_workflows() == Opened::Typed;
         self.workflows.resuming.push(resume.prompt);
-        if self.busy() {
+        if typed && !self.busy() {
+            let said = format!(
+                "Resume the paused workflow by calling: {} — agent() calls return cached results \
+                 up to the first one that failed, no longer matches or never started.",
+                resume.call
+            );
+            self.context_notice("/workflows".into(), said, transcript);
+        } else {
             self.workflows_notice("Workflow resume queued".into());
-            return;
         }
-        let said = format!(
-            "Resume the paused workflow by calling: {} — agent() calls return cached results up \
-             to the first one that failed, no longer matches or never started.",
-            resume.call
-        );
-        self.context_notice("/workflows".into(), said, transcript);
         self.send_resumes(Instant::now(), transcript);
     }
 
