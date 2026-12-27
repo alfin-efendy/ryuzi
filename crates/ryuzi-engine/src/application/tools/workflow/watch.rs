@@ -294,6 +294,18 @@ impl Watch {
         Some(Resume { call, prompt })
     }
 
+    /// Starts the call of the running agent `id` again for the person, from the run's view in
+    /// /workflows (fixtures/background/workflow-panel-agents-120x40.json). Whether it was running.
+    pub fn restart_agent(&self, id: &str) -> bool {
+        (self.agents.as_ref()).is_some_and(|agents| agents.restart(id))
+    }
+
+    /// Stops the running agent `id` alone for the person: its call gives null and the run goes on
+    /// (workflow-panel-agents-120x40.json, wp-stop-agent). Whether it was running.
+    pub fn skip_agent(&self, id: &str) -> bool {
+        self.agents.as_ref().is_some_and(|agents| agents.skip(id))
+    }
+
     /// Whether the agent `id` is one of the run's.
     pub fn owns(&self, id: &str) -> bool {
         self.agents.as_ref().is_some_and(|agents| agents.ran(id))
@@ -353,6 +365,8 @@ pub struct SeenAgent {
     pub standing: Standing,
     /// The Model its requests name, once it has one.
     pub model: Option<String>,
+    /// Its ID, once it started, or that of the earlier run's agent whose saved result it was given.
+    pub id: Option<String>,
     /// It works in a worktree of its own.
     pub isolated: bool,
     /// Its tokens, while it runs once a reply told some, and how long it has run, or ran. A call
@@ -371,6 +385,8 @@ pub enum Standing {
     Running,
     Done,
     Failed,
+    /// The person stopped it alone.
+    Skipped,
     /// Its run ended before it did.
     Stopped,
 }

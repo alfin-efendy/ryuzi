@@ -541,6 +541,8 @@ pub struct Counts {
     pub errors: usize,
     pub empty: usize,
     pub stopped: usize,
+    /// Those the person stopped alone, which count as no error.
+    pub skipped: usize,
     pub tokens: u64,
     pub tool_uses: usize,
 }
@@ -597,6 +599,9 @@ struct Crew {
     refused: Mutex<Vec<(String, String)>>,
     /// The handles of the attempts that run, by call number.
     running: Mutex<Vec<(usize, Cancel)>>,
+    /// What the person asked of a running attempt that has not ended yet, by call number: put in
+    /// while `running` is held.
+    asked: Mutex<Vec<(usize, Asked)>>,
     stopped: AtomicBool,
     /// Whether a stopped agent leaves its worktree ([`Agents::leave_worktrees`]).
     leaving: AtomicBool,
@@ -692,6 +697,7 @@ impl Agents {
             resumed: OnceLock::new(),
             refused: Mutex::default(),
             running: Mutex::default(),
+            asked: Mutex::default(),
             stopped: AtomicBool::new(false),
             leaving: AtomicBool::new(false),
             children: OnceLock::new(),
@@ -839,6 +845,18 @@ impl Agents {
         lock(&self.0.tally).counts
     }
 
+    /// Has the call of the running agent `id` start again for the person, as after a stall.
+    /// Whether the agent was running.
+    pub fn restart(&self, id: &str) -> bool {
+        self.0.ask(id, Asked::Restart)
+    }
+
+    /// Stops the running agent `id` alone for the person: its call gives null. Whether it was
+    /// running.
+    pub fn skip(&self, id: &str) -> bool {
+        self.0.ask(id, Asked::Skip)
+    }
+
     /// Whether the agent `id` runs or ran a call of the run.
     pub fn ran(&self, id: &str) -> bool {
         lock(&self.0.tally).progressed.ran(id)
@@ -884,9 +902,43 @@ impl Agents {
     }
 }
 
+/// What the person asks of a running agent in its run's view (F12 R71;
+/// fixtures/background/workflow-panel-agents-120x40.json).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Restart,
+    Skip,
+}
+
 impl Crew {
     fn stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Stops the running attempt of the agent `id` for what the person `asked` of it, which its
+    /// end is then taken for. Whether there was one that nobody had stopped yet.
+    fn ask(&self, id: &str, asked: Asked) -> bool {
+        let Some(index) = lock(&self.tally).progressed.running(id) else {
+            return false;
+        };
+        let running = lock(&self.running);
+        let handle = running.iter().find(|(running, _)| *running == index);
+        let Some((_, cancel)) = handle.filter(|(_, cancel)| !cancel.is_cancelled()) else {
+            return false;
+        };
+        lock(&self.asked).push((index, asked));
+        cancel.stop();
+        drop(running);
+        // An attempt that waits for a sibling's reply looks at its handle again.
+        self.warmth().wake();
+        true
+    }
+
+    /// What the person asked of the attempt of the call `index` that ended, once.
+    fn asked(&self, index: usize) -> Option<Asked> {
+        let mut asked = lock(&self.asked);
+        let at = asked.iter().position(|(call, _)| *call == index)?;
+        Some(asked.swap_remove(at).1)
     }
 
     /// Why no further agent may start once the run's agents spent its hard token target, if it
@@ -1190,6 +1242,8 @@ impl Crew {
         let (schema, stall) = (call.schema.as_ref(), *stall);
         let (key, chosen) = (&*call.key, &call.chosen);
         let mut attempt = 1;
+        // How many of the attempts the person ended with a restart.
+        let mut restarts = 0;
         let mut last = String::new();
         loop {
             if self.stopped() {
@@ -1307,6 +1361,10 @@ impl Crew {
                 }
             }
             lock(&self.running).retain(|(running, _)| *running != index);
+            // An attempt that had its outcome before the person's stop reached it keeps it.
+            let asked = self.asked(index);
+            let asked = asked.filter(|_| matches!(spawned.end, End::Stopped | End::Stalled));
+            restarts += usize::from(asked == Some(Asked::Restart));
             let took = records::now().saturating_sub(started.load(Ordering::SeqCst));
             self.tell(index, |told| {
                 told.tokens += spawned.tokens;
@@ -1345,6 +1403,17 @@ impl Crew {
                     self.set(index, State::Failed, attempt);
                     return None;
                 }
+                _ if asked == Some(Asked::Skip) => {
+                    tally.counts.skipped += 1;
+                    why = Some("skipped".to_owned());
+                    Some((State::Failed, Ok(Some(Value::Null))))
+                }
+                _ if asked == Some(Asked::Restart) && attempt <= RETRIES => None,
+                _ if asked == Some(Asked::Restart) => {
+                    tally.counts.errors += 1;
+                    why = Some("retry requested by user".to_owned());
+                    Some((State::Failed, Err(given_up(attempt, restarts))))
+                }
                 End::Completed(text) => {
                     Some(completed(&mut tally.counts, structured.as_ref(), text))
                 }
@@ -1377,21 +1446,27 @@ impl Crew {
                         n => format!(", with {n} failed StructuredOutput calls on the last one"),
                     };
                     why = Some(format!("stalled — no progress for {ms}ms"));
-                    let message = format!(
-                        "agent() stalled on all {attempt} attempts: each showed no progress for \
-                         {ms} ms{calls}"
-                    );
+                    let message = match restarts {
+                        0 => format!(
+                            "agent() stalled on all {attempt} attempts: each showed no progress \
+                             for {ms} ms{calls}"
+                        ),
+                        _ => given_up(attempt, restarts),
+                    };
                     Some((State::Failed, Err(message)))
                 }
             };
             drop(tally);
             let Some((state, settled)) = ended else {
+                let (reason, what) = match asked {
+                    Some(_) => ("user-retry", "retry requested by user"),
+                    None => ("stalled", "stalled (no progress)"),
+                };
                 self.log(format!(
-                    "[stall] agent \"{label}\" stalled (no progress) after {}s — retrying \
-                     ({attempt}/{RETRIES})",
+                    "[stall] agent \"{label}\" {what} after {}s — retrying ({attempt}/{RETRIES})",
                     (took + 500) / 1000
                 ));
-                self.tell(index, |told| told.retried = true);
+                self.tell(index, |told| told.retried = Some(reason));
                 attempt += 1;
                 continue;
             };
@@ -1407,7 +1482,8 @@ impl Crew {
                     self.journal_result(call, &spawned.id, result, &spawned.tools);
                 }
                 _ => {
-                    if let (Some(why), Ok(_)) = (&why, &settled) {
+                    let skipped = asked == Some(Asked::Skip);
+                    if let (Some(why), Ok(_), false) = (&why, &settled, skipped) {
                         self.fail(format!("[{label}] failed: {why}"));
                     }
                     self.tell(index, |told| match &settled {
@@ -1415,6 +1491,7 @@ impl Crew {
                         Err(_) if state == State::Done => told.stage = Stage::Done,
                         settled => {
                             told.stage = Stage::Error;
+                            told.skipped = skipped;
                             told.error = why.or_else(|| settled.as_ref().err().cloned());
                         }
                     });
@@ -1431,6 +1508,18 @@ impl Crew {
                 Err(message) => Settlement::Error(message),
             });
         }
+    }
+}
+
+/// Why a call throws that the person restarted at `restarts` of its `attempts`, the others having
+/// stalled. Ryuzi's own words (ADR 0079).
+fn given_up(attempts: usize, restarts: usize) -> String {
+    match attempts - restarts {
+        0 => format!("agent() gave no result: the user restarted it on all {attempts} attempts"),
+        stalls => format!(
+            "agent() gave no result in {attempts} attempts: {stalls} showed no progress and the \
+             user restarted it on the others"
+        ),
     }
 }
 

@@ -31,6 +31,8 @@ use crate::domain::permission::{Places, Policy, Rule, Source};
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::Usage;
 
+mod restart;
+
 const MODEL: &str = "claude-opus-5-5";
 
 fn recorded(name: &str) -> Value {
