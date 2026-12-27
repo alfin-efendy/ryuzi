@@ -178,3 +178,32 @@ fn a_stop_ends_the_wait_of_one_sub_agent_alone() {
         .skip(4)
         .any(|r| r.messages == [user("Say hello.")]));
 }
+
+/// A key that the person chooses then takes up the Turn and the sub-agent it waits for. The pause
+/// leaves the Turn, and the agent beside it waits on for a subscription.
+#[test]
+fn a_chosen_key_takes_up_the_turn_and_the_sub_agent_it_waits_for() {
+    let mut boot = Boot::default();
+    let turns = vec![vec![], text("Hello."), text("Done.")];
+    let mut provider = anthropic().turns(turns);
+    let calls = provider.hold_prompt("AGENT_PROMPT");
+    let (mut shell, record, _wallet) = over(&mut boot, provider);
+    shell.enter("AGENT_PROMPT");
+    shell.wait(|_| record.provider.requests().len() == 1);
+    use_up(&record);
+    calls
+        .send(vec![
+            agent_call("side", "Look beside.", true),
+            agent_call("one", "Say hello.", false),
+        ])
+        .unwrap();
+    shell.wait(|shell| shell.conversation.paused() && shell.conversation.running_agents() == 1);
+    (shell.conversation).use_saved_account(Wallet::key("key"));
+    shell.wait(|shell| !shell.conversation.busy());
+    let last = format!("{:?}", record.provider.requests().last().unwrap().messages);
+    assert!(last.contains("Hello."), "{last}");
+    let keys = record.provider.keys();
+    assert_eq!(keys.iter().filter(|key| *key == "secret-key").count(), 2);
+    assert_eq!(row(&shell), background());
+    assert_eq!(shell.conversation.agent_count(), 1);
+}

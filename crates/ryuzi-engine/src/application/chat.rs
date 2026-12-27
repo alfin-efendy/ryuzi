@@ -1247,6 +1247,23 @@ impl Outgoing {
         Some(self.beside(self.responding()?))
     }
 
+    /// This for an agent that starts from it now: on what the Session uses since a person chose
+    /// that, or a limit moved it there (ADR 0101).
+    pub(super) fn starting(self: &Arc<Self>) -> Arc<Outgoing> {
+        let plain = self.attempts.is_none() && self.route.is_none();
+        let put = plain.then(|| {
+            self.accounts
+                .starts_on(self.provider.id(), &self.credential)
+        });
+        put.flatten().map_or_else(
+            || self.clone(),
+            |key| {
+                let (provider, _, model) = self.destination();
+                Arc::new(self.beside((provider, key, model)))
+            },
+        )
+    }
+
     /// The Provider, account and Model that answer the Turn now, none before a Combo's first
     /// answer.
     fn responding(&self) -> Option<(Arc<dyn Provider>, Credential, String)> {

@@ -135,8 +135,10 @@ struct State {
     /// The accounts the person chose, tried whatever is known about them.
     chosen: Vec<Place>,
     /// The API keys the person put the Session on while something of theirs waited, each with the
-    /// interrupt and the Provider of what goes on with it.
+    /// interrupt and the Provider of what goes on with it, as what that waits for does.
     put: Vec<(Interrupt, String, Credential)>,
+    /// The API key the person put the Session on for a Provider: what starts from then on runs on it.
+    keys: Vec<(String, Credential)>,
     /// The moves the chat did not take up yet.
     moves: Vec<(String, Credential)>,
     /// Each move's Provider and line.
@@ -230,10 +232,10 @@ impl State {
         })
     }
 
-    /// The API key that the person put on what `interrupt` stops.
+    /// The API key that the person put on what `interrupt` stops, or on what waits for that.
     fn put_on(&self, provider: &str, interrupt: &Interrupt) -> Option<Credential> {
         let mut put = self.put.iter();
-        let put = put.find(|(stop, id, _)| id == provider && stop.is_same(interrupt));
+        let put = put.find(|(turn, id, _)| id == provider && interrupt.is_of(turn));
         put.map(|(_, _, key)| key.clone())
     }
 
@@ -390,6 +392,24 @@ impl Accounts {
             Some(used) if self.lets(provider, key).is_some() => used,
             _ => key.clone(),
         }
+    }
+
+    /// What an agent goes out on that starts now from a Turn on the subscription of `key`, when the
+    /// Session uses something else since: the API key the person put it on, or another subscription.
+    pub(super) fn starts_on(&self, provider: &str, key: &Credential) -> Option<Credential> {
+        if key.combo || key.billed_by_use(provider) {
+            return None;
+        }
+        let put = |state: &State| {
+            let mut keys = state.keys.iter();
+            Some(keys.find(|(id, _)| id == provider)?.1.clone())
+        };
+        let put = put(&self.state());
+        put.or_else(|| {
+            self.lets(provider, key)?;
+            let used = self.state().in_use(provider).cloned();
+            used.filter(|used| used.account_id != key.account_id)
+        })
     }
 
     /// Sends the request `ask` that holds `key` with `attempt`, and again on the next account after
@@ -834,24 +854,27 @@ impl Accounts {
     }
 
     /// The person chose the account of `key` for `provider`, or its environment key: it is tried
-    /// whatever is known about it. An API key is for the conversation alone: what of it waits goes on
-    /// with the key, while the sub-agents stay with the subscriptions, for each request on a key
-    /// costs money.
+    /// whatever is known about it. An API key is for the conversation: the Turn or the summary that
+    /// waits, by itself or for a sub-agent, goes on with the key, and so does all it waits for and
+    /// what starts from then on. The agents at work in the background stay with the subscriptions,
+    /// for each request on a key costs money.
     pub(super) fn chose(&self, provider: &str, key: Option<&Credential>) {
+        let saved = self.0.saved.as_ref();
+        let on = saved.is_some_and(|saved| saved.switches(provider));
         let mut state = self.state();
         state.put.retain(|(_, id, _)| id != provider);
+        state.keys.retain(|(id, _)| id != provider);
         if let Some(key) = key.filter(|key| key.billed_by_use(provider)) {
-            let own = |waiting: &&Waiting| {
-                let agent = waiting.interrupt.turn().is_some_and(RequestTurn::is_agents);
-                waiting.provider == provider && !agent
-            };
-            let put = (state.waiting.iter().filter(own))
-                .map(|waiting| {
-                    let stop = waiting.interrupt.clone();
-                    (stop, provider.to_owned(), key.clone())
-                })
+            let waiting = state.waiting.iter();
+            let put = waiting
+                .filter(|waiting| waiting.provider == provider)
+                .filter_map(|waiting| waiting.interrupt.conversations())
+                .map(|turn| (turn, provider.to_owned(), key.clone()))
                 .collect();
             state.put = [std::mem::take(&mut state.put), put].concat();
+            state
+                .keys
+                .extend(on.then(|| (provider.to_owned(), key.clone())));
             state.moves.retain(|(id, _)| id != provider);
             return;
         }
@@ -868,6 +891,7 @@ impl Accounts {
     /// The Session lost its account of `provider`.
     pub(super) fn lost(&self, provider: &str) {
         let mut state = self.state();
+        state.keys.retain(|(id, _)| id != provider);
         state.uses(provider, None);
         state.moves.retain(|(id, _)| id != provider);
     }

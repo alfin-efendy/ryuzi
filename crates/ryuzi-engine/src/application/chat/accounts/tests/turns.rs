@@ -1,12 +1,12 @@
-//! Which Turn a pause belongs to: a sub-agent that a call waits for runs on an interrupt of its own
-//! (ADR 0101).
+//! Which Turn a pause belongs to, and what goes on with an API key that the person chooses during
+//! one: a sub-agent that a call waits for runs on an interrupt of its own (ADR 0101).
 
 use super::*;
 
 /// The interrupt of an agent's run on a thread of its own: `waits` waits for it, if given.
 fn run(waits: Option<&Interrupt>) -> Interrupt {
     let by = waits.cloned();
-    Interrupt::default().waited_for(move || by.clone())
+    (Interrupt::default().waited_for(move || by.clone())).of_agent()
 }
 
 /// Waits until `count` requests wait.
@@ -31,7 +31,7 @@ fn a_pause_is_of_the_turn_that_waits_for_it() {
     let front = {
         let (moved, turn) = (moved.clone(), turn.clone());
         let waits = move || (!moved.load(Ordering::SeqCst)).then(|| turn.clone());
-        Interrupt::default().waited_for(waits)
+        Interrupt::default().waited_for(waits).of_agent()
     };
     let (nested, beside) = (run(Some(&front)), run(None));
     let agent = AgentTurn::new("a".into());
@@ -54,4 +54,85 @@ fn a_pause_is_of_the_turn_that_waits_for_it() {
     it.home.refuse("work", None);
     it.wallet.pass(2 * HOUR + MARGIN);
     assert!(one.recv_timeout(PROMPT).unwrap().is_ok());
+}
+
+/// An API key chosen during a pause takes up the Turn, although only its sub-agent waits, with that
+/// sub-agent, a nested one it waits for and what they ask besides, until the Turn ends. What works
+/// in the background waits on for a subscription, a request beside its conversation too.
+#[test]
+fn a_chosen_key_takes_up_all_that_the_turn_waits_for() {
+    let mut it = session(&["work", "key"]);
+    it.wallet.accounts.lock().unwrap()[1] = Wallet::key("key");
+    it.chat.accounts().wait_at_limits();
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    it.home.refuse("work", Some(weekly(2)));
+    let turn = Interrupt::default();
+    let front = run(Some(&turn));
+    let nested = run(Some(&front));
+    let beside = run(None);
+    let agent = AgentTurn::new("a".into());
+    let ours = [&front, &nested].map(|stop| it.sends(&outgoing, Some(&agent), stop));
+    let page = {
+        let (outgoing, stop) = (outgoing.clone(), beside.clone());
+        let (send, reply) = mpsc::channel();
+        thread::spawn(move || {
+            let helper = outgoing.helper("PAGE").unwrap();
+            let _ = send.send(helper.send(&stop).map(|_| ()));
+        });
+        reply
+    };
+    until_waiting(&it, 3);
+    let went = it.went().len();
+    (it.chat)
+        .select_account("home", "key", Wallet::key("key"))
+        .unwrap();
+    for reply in ours {
+        assert!(reply.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+    until_waiting(&it, 1);
+    assert_eq!(it.chat.accounts().pause(Some(&turn)), None);
+    // The Turn's own next request, and one of a sub-agent it starts then.
+    for stop in [&turn, &run(Some(&turn))] {
+        let next = it.sends(&outgoing, None, stop);
+        assert!(next.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+    assert_eq!(it.went()[went..], ["key"; 4]);
+    assert!(page.recv_timeout(Duration::from_millis(50)).is_err());
+    it.home.refuse("work", None);
+    it.wallet.pass(2 * HOUR + MARGIN);
+    assert!(page.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went().last().unwrap(), "work");
+    it.lines();
+}
+
+/// What starts after the choice runs on what the Session uses then: on the key, and after a
+/// subscription was chosen again on that. Without the switch it runs on what answered the Turn it
+/// starts from, as it always did.
+#[test]
+fn what_starts_after_a_choice_runs_on_what_the_session_uses() {
+    for on in [true, false] {
+        let mut it = session(&["work", "spare", "key"]);
+        it.wallet.accounts.lock().unwrap()[2] = Wallet::key("key");
+        it.wallet.on.store(on, Ordering::SeqCst);
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let starts = |it: &Fixture| {
+            let agent = AgentTurn::new("a".into());
+            let sent = it.sends(&outgoing.starting(), Some(&agent), &run(None));
+            assert!(sent.recv_timeout(PROMPT).unwrap().is_ok());
+            it.went().last().unwrap().clone()
+        };
+        assert_eq!(starts(&it), "work");
+        (it.chat)
+            .select_account("home", "key", Wallet::key("key"))
+            .unwrap();
+        assert_eq!(starts(&it), if on { "key" } else { "work" });
+        // One at work goes on where it is.
+        let at_work = it.sends(&outgoing, Some(&AgentTurn::new("b".into())), &run(None));
+        assert!(at_work.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went().last().unwrap(), "work");
+        (it.chat)
+            .select_account("home", "spare", Wallet::account("spare"))
+            .unwrap();
+        assert_eq!(starts(&it), if on { "spare" } else { "work" });
+    }
 }

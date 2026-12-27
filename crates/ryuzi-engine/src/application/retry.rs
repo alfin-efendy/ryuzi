@@ -326,6 +326,27 @@ impl Interrupt {
         self.is_same(turn) || waits().is_some_and(|by| by.is_of(turn))
     }
 
+    /// This interrupt for a request of an agent, which nothing waits for unless that is known
+    /// ([`Interrupt::waited_for`]).
+    pub(crate) fn of_agent(&self) -> Self {
+        match self.5 {
+            Some(_) => self.clone(),
+            None => self.waited_for(|| None),
+        }
+    }
+
+    /// The interrupt of the conversation's Turn, or of its summary, that this request is of or
+    /// that waits for it, by itself or through others. None for an agent in the background.
+    pub(crate) fn conversations(&self) -> Option<Interrupt> {
+        match &self.5 {
+            Some(waits) => waits()?.conversations(),
+            None => {
+                let agents = self.turn().is_some_and(RequestTurn::is_agents);
+                (!agents).then(|| self.clone())
+            }
+        }
+    }
+
     /// An interrupt of its own for what this one is for, set apart from it.
     pub(crate) fn apart(&self) -> Self {
         Self {

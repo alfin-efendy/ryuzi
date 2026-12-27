@@ -382,8 +382,9 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         } = child;
         // What it goes out on, its helpers' requests and what it starts included.
         let launched = task.launched.as_ref();
-        let outgoing = launched.map(|agent| self.outgoing.for_agent(&agent.turn));
-        let outgoing = outgoing.unwrap_or_else(|| self.outgoing.clone());
+        let starting = self.outgoing.starting();
+        let outgoing =
+            launched.map_or_else(|| starting.clone(), |agent| starting.for_agent(&agent.turn));
         if let Some(nesting) = nesting {
             let (arrival, arrived, adopt) = match &nesting.main {
                 Some((main, arrived)) => (main.clone(), *arrived, true),
@@ -430,6 +431,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             let end = worker.run_agent(
                 &cancel,
                 &mut |request, agent, interrupt| {
+                    let interrupt = &interrupt.of_agent();
                     if let Err(why) = &opened {
                         return Err(TurnError::Failed(why.clone()));
                     }
