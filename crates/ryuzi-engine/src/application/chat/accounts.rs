@@ -297,12 +297,13 @@ impl Accounts {
         let _ = self.0.tell.set(Box::new(tell));
     }
 
-    /// The pause that a request on `turn`, a running Turn's interrupt, waits in, or without one
-    /// the pause of any request that ends first.
+    /// The pause that a request on `turn`, a running Turn's interrupt, waits in, or one of what the
+    /// Turn waits for, as a sub-agent of its. Without a Turn it is that of any request. Of several
+    /// it is the one that ends first.
     pub fn pause(&self, turn: Option<&Interrupt>) -> Option<Pause> {
         let saved = self.0.saved.as_ref()?;
         let (provider, until, alone) = (self.state().waiting.iter())
-            .filter(|waiting| turn.is_none_or(|turn| turn.is_same(&waiting.interrupt)))
+            .filter(|waiting| turn.is_none_or(|turn| waiting.interrupt.is_of(turn)))
             .min_by_key(|waiting| waiting.until)
             .map(|waiting| (waiting.name.clone(), waiting.until, waiting.alone))?;
         // The margin past the reset is no news to a person.

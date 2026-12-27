@@ -1173,7 +1173,7 @@ fn watched(
     let Some(stall) = stall else {
         return send(interrupt, &mut |_| {});
     };
-    let request = Interrupt::default();
+    let request = interrupt.apart();
     let stop = request.clone();
     interrupt.on_set(Box::new(move || stop.set()));
     let stalled = Arc::new(AtomicBool::new(false));

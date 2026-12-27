@@ -24,6 +24,7 @@ use super::{
 use crate::application::chat::elsewhere::{Denial, Elsewhere};
 use crate::application::chat::{AgentTurn, Request};
 use crate::application::driver::launcher::Transcript;
+use crate::application::retry::Interrupt;
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
@@ -1039,10 +1040,27 @@ impl<E: Effects> Actions<E> {
         worker
     }
 
+    /// The interrupt of the run of `child`, which these Actions start, that knows who waits for
+    /// it: the Turn of its call, or the sub-agent whose Actions these are, which in the shell ends
+    /// after those it launched or sent a message ([`nesting::ends`]).
+    fn waited_for(&self, child: &Child) -> Interrupt {
+        let run = Interrupt::default();
+        if let Some(call) = child.awaited.clone() {
+            return run.waited_for(move || call.waits());
+        }
+        match self.agents.ancestors.last() {
+            Some((_, by)) if nesting::waits(self) => {
+                let by = by.interrupt.clone();
+                run.waited_for(move || Some(by.clone()))
+            }
+            _ => run,
+        }
+    }
+
     pub fn next_agent(&mut self, effects: impl FnOnce() -> E) -> Option<(Self, Cancel)> {
         let resumed = self.agents.resumed.pop_front();
         let queued = resumed.or_else(|| self.agents.queued.pop_front())?;
-        let cancel = Cancel::default();
+        let cancel = Cancel::with_interrupt(self.waited_for(&queued.child));
         let mut worker = self.worker(effects(), &queued.child, &cancel);
         let mut task = queued.task(None, Vec::new());
         if let Some(launched) = &mut task.launched {
@@ -1181,11 +1199,7 @@ impl<E: Effects> Actions<E> {
     pub fn run_agent(
         &mut self,
         cancel: &Cancel,
-        send: &mut impl FnMut(
-            Request,
-            Option<&AgentTurn>,
-            &super::super::retry::Interrupt,
-        ) -> Result<Reply, TurnError>,
+        send: &mut impl FnMut(Request, Option<&AgentTurn>, &Interrupt) -> Result<Reply, TurnError>,
         record: &mut super::RecordMessage<'_>,
         ask: &mut Ask<'_>,
         before: &mut super::BeforeTool<'_>,

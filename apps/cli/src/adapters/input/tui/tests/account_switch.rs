@@ -9,7 +9,7 @@ use crate::domain::account_limit::{Reached, MARGIN};
 const HOUR: u64 = 3600;
 
 /// A 429 at the account's own limit, which resets `hours` after the clock's start.
-fn limited(hours: u64) -> TurnError {
+pub(super) fn limited(hours: u64) -> TurnError {
     let reset = Wallet::START + hours * HOUR;
     let clock = Wallet::new("openai", &[]);
     TurnError::Answered(Box::new(Answer {

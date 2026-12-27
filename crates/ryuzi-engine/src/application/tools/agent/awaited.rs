@@ -16,6 +16,7 @@ use super::super::{
 use super::progress::Steady;
 use super::resume::WINDING_DOWN;
 use super::{launch, worktree_lines, Child, Pace, Progress};
+use crate::application::retry::Interrupt;
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::journal::INTERRUPTED;
 use crate::domain::session::Entrypoint;
@@ -82,9 +83,9 @@ enum State {
 }
 
 /// The wait of a call for its sub-agent, which the call, the sub-agent's thread and the Client
-/// share. Every clone is the same wait.
+/// share, with the interrupt of the call's Turn. Every clone is the same wait.
 #[derive(Clone)]
-pub struct Awaited(Arc<Mutex<State>>, Sender<Told>);
+pub struct Awaited(Arc<Mutex<State>>, Sender<Told>, Interrupt);
 
 impl std::fmt::Debug for Awaited {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -103,6 +104,11 @@ impl Eq for Awaited {}
 impl Awaited {
     fn state(&self) -> MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The interrupt of the Turn whose call waits, while it does.
+    pub(super) fn waits(&self) -> Option<Interrupt> {
+        matches!(*self.state(), State::Waiting).then(|| self.2.clone())
     }
 
     /// Whether the sub-agent went on in the background.
@@ -272,7 +278,8 @@ pub(super) fn run<E: Effects>(
     observe: &mut dyn FnMut(Step<'_>, Meta),
 ) -> Result<Answered, TurnError> {
     let (tell, told) = mpsc::channel();
-    let awaited = Awaited(Arc::new(Mutex::new(State::Waiting)), tell);
+    let waits = cancel.interrupt.clone();
+    let awaited = Awaited(Arc::new(Mutex::new(State::Waiting)), tell, waits);
     child.awaited = Some(awaited.clone());
     let (inbox, worktree) = (child.inbox.clone(), child.choices.worktree.clone());
     let started = child.subagent();
@@ -425,7 +432,11 @@ mod tests {
 
     fn awaited() -> (Awaited, Receiver<Told>) {
         let (tell, told) = mpsc::channel();
-        (Awaited(Arc::new(Mutex::new(State::Waiting)), tell), told)
+        let waits = Interrupt::default();
+        (
+            Awaited(Arc::new(Mutex::new(State::Waiting)), tell, waits),
+            told,
+        )
     }
 
     fn used(input_tokens: u64) -> Usage {

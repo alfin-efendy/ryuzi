@@ -1,6 +1,7 @@
 //! Interactive Agent replays, including the foreground runner in isolation.
 
 use super::*;
+use crate::adapters::output::recording::Wallet;
 use crate::application::tools::agent::{Defaults, Fork, Pace, Summaries, Switches};
 use crate::application::tools::{self, search};
 use crate::domain::agent::Agent;
@@ -13,6 +14,7 @@ mod agent_modes;
 mod agent_switches;
 mod choices;
 mod elsewhere;
+mod limits;
 mod messages;
 mod observers;
 mod shell_offer;
@@ -148,6 +150,8 @@ struct Setup {
     /// The agent types of files and of `--agents`, and the one the conversation runs as.
     agents: Vec<Agent>,
     main: Option<&'static str>,
+    /// The saved accounts of Anthropic, the first of which the conversation starts on.
+    accounts: Option<Arc<Wallet>>,
 }
 
 /// A shell whose Agent calls run within their Turn: with the fork type off, a call with
@@ -228,7 +232,15 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
     let saved = record.rules.clone();
     let mut providers = vec![record.provider.clone()];
     providers.extend(setup.others);
-    let conversation = talk(chat(&providers)).0.with_actions(
+    let chat = match setup.accounts {
+        Some(wallet) => {
+            let first = wallet.accounts.lock().unwrap()[0].clone();
+            let store = Memory::default().with("anthropic", first);
+            chat_over(&providers, Box::new(store.beside(Some(wallet))))
+        }
+        None => chat(&providers),
+    };
+    let conversation = talk(chat).0.with_actions(
         Arc::new(Mutex::new(actions)),
         Box::new(move |rule| saved.lock().unwrap().push(rule.text())),
     );

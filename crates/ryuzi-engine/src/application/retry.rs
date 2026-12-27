@@ -113,6 +113,7 @@ pub struct Interrupt(
     Option<Alive>,
     /// Nothing needs the reply ([`Interrupt::unneeded`]).
     bool,
+    Option<WaitedFor>,
 );
 
 /// Whether what a request goes out on is still open, and if not why.
@@ -120,6 +121,9 @@ type Open = Arc<dyn Fn() -> Result<(), TurnError> + Send + Sync>;
 
 /// Tells who watches over a request's silence that it waits on purpose.
 type Alive = Arc<dyn Fn() + Send + Sync>;
+
+/// The interrupt of the Turn or the sub-agent that waits for what this one stops, while it does.
+type WaitedFor = Arc<dyn Fn() -> Option<Interrupt> + Send + Sync>;
 
 /// How often a request that waits to be sent again asks [`Interrupt::while_open`]'s question.
 const STEP: Duration = Duration::from_millis(50);
@@ -301,6 +305,33 @@ impl Interrupt {
     /// Whether `other` interrupts the same Turn.
     pub(crate) fn is_same(&self, other: &Interrupt) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// This interrupt for the run of a sub-agent that something waits for: `waits` gives the
+    /// interrupt of that Turn or sub-agent, as long as it does.
+    pub(crate) fn waited_for(
+        &self,
+        waits: impl Fn() -> Option<Interrupt> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            5: Some(Arc::new(waits)),
+            ..self.clone()
+        }
+    }
+
+    /// Whether what this interrupts is `turn`, or something that `turn` waits for by itself or
+    /// through others.
+    pub(crate) fn is_of(&self, turn: &Interrupt) -> bool {
+        let waits = || self.5.as_ref().and_then(|waits| waits());
+        self.is_same(turn) || waits().is_some_and(|by| by.is_of(turn))
+    }
+
+    /// An interrupt of its own for what this one is for, set apart from it.
+    pub(crate) fn apart(&self) -> Self {
+        Self {
+            0: Arc::default(),
+            ..self.clone()
+        }
     }
 
     /// This interrupt for a request on something that can end under it, as a person's consent
