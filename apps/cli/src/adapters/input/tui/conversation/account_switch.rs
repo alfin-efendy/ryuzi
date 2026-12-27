@@ -29,8 +29,7 @@ impl Conversation {
     /// `width` columns. A running Turn or command shows its own wait alone. Without one it is that
     /// of the agents in the background.
     pub fn pause_rows(&self, width: usize) -> Option<(String, Option<String>)> {
-        let own = (self.operation.as_ref().map(|op| &op.interrupt))
-            .or(self.running.as_ref().map(|running| &running.interrupt));
+        let own = self.own_interrupt();
         let pause = self.chat.accounts().pause(own)?;
         // The flat lines leave out what changes each minute, as they do the spinner's time.
         let (used, goes_on) = pause_words(&pause, own.is_some(), !self.flat);
@@ -41,10 +40,17 @@ impl Conversation {
         })
     }
 
-    /// Whether the running Turn waits because all accounts of its Provider are used up.
+    /// Whether what the person waits for waits itself, because all accounts of its Provider are used
+    /// up: the running Turn, or a summary of the conversation.
     pub fn paused(&self) -> bool {
-        let own = self.running.as_ref().map(|running| &running.interrupt);
+        let own = self.own_interrupt();
         own.is_some() && self.chat.accounts().pause(own).is_some()
+    }
+
+    /// What stops the running command, as `/compact`, or else the running Turn.
+    fn own_interrupt(&self) -> Option<&Interrupt> {
+        let running = self.running.as_ref().map(|running| &running.interrupt);
+        (self.operation.as_ref().map(|op| &op.interrupt)).or(running)
     }
 
     /// What a request beside the running Turn goes out on, as a background agent's does.

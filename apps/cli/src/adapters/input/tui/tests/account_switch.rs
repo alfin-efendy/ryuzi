@@ -160,6 +160,36 @@ fn connect_opens_while_a_turn_is_paused() {
     assert_eq!(openai.keys().last().unwrap(), "secret-new");
 }
 
+/// A summary of the conversation that waits, the one that /compact asks for as the one before a
+/// prompt, shows the same row, and /connect opens over it too: another account ends the wait.
+#[test]
+fn connect_opens_while_a_summary_is_paused() {
+    let mut boot = Boot::default();
+    let (mut shell, openai, wallet) = over(&mut boot);
+    for prompt in ["First.", "Second."] {
+        shell.enter(prompt);
+        shell.wait(|shell| !shell.conversation.turn_running());
+    }
+    openai.refuse("work", Some(limited(70)));
+    openai.refuse("spare", Some(limited(2)));
+    shell.enter("/compact");
+    shell.wait(|shell| shell.conversation.pause_rows(WIDTH).is_some());
+    assert!(shell.conversation.operation_pending() && shell.conversation.paused());
+    assert!(state(&shell, 120)[0].ends_with("Esc to stop"));
+    shell.enter("/connect");
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("Select a provider:"), "{screen}");
+    // The panel's Esc closes the panel, and the summary waits on.
+    shell.key(Key::Esc);
+    let screen = shell.screen().join("\n");
+    assert!(!screen.contains("Select a provider:"), "{screen}");
+    assert!(shell.conversation.paused());
+    (wallet.accounts.lock().unwrap()).push(Wallet::account("new"));
+    shell.wait(|shell| !shell.conversation.operation_pending());
+    assert_eq!(openai.keys().last().unwrap(), "secret-new");
+    assert_eq!(shell.conversation.pause_rows(WIDTH), None);
+}
+
 /// Without a running Turn the same row tells what the agents in the background wait for. A Turn
 /// that does not wait itself shows its own state.
 #[test]
