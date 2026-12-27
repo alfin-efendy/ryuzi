@@ -197,12 +197,15 @@ fn a_stop_ends_the_wait_of_one_sub_agent_alone() {
         .any(|r| r.messages == [user("Say hello.")]));
 }
 
-/// A key that the person chooses then takes up the Turn and the sub-agent it waits for. The pause
-/// leaves the Turn, and the agent beside it waits on for a subscription.
+/// A key that the person chooses then takes up the Turn and the sub-agent it waits for, and an agent
+/// that the Turn starts after that runs on it. The pause leaves the Turn, and the agent that was at
+/// work beside it waits on for a subscription.
 #[test]
 fn a_chosen_key_takes_up_the_turn_and_the_sub_agent_it_waits_for() {
     let mut boot = Boot::default();
-    let turns = vec![vec![], text("Hello."), text("Done.")];
+    let later = vec![agent_call("later", "Look later.", true)];
+    let mut turns = vec![vec![], text("Hello."), later];
+    turns.extend(vec![text("Done."); 4]);
     let mut provider = anthropic().turns(turns);
     let calls = provider.hold_prompt("AGENT_PROMPT");
     let (mut shell, record, _wallet) = over(&mut boot, provider);
@@ -216,14 +219,20 @@ fn a_chosen_key_takes_up_the_turn_and_the_sub_agent_it_waits_for() {
         ])
         .unwrap();
     shell.wait(|shell| shell.conversation.paused() && shell.conversation.running_agents() == 1);
+    let before = record.provider.keys().len();
     (shell.conversation).use_saved_account(Wallet::key("key"));
-    shell.wait(|shell| !shell.conversation.busy());
-    let last = format!("{:?}", record.provider.requests().last().unwrap().messages);
+    // The agent, the Turn, the later agent, the Turn again and the one that the agent's end starts.
+    shell.wait(|shell| {
+        record.provider.keys().len() == before + 5
+            && !shell.conversation.busy()
+            && shell.conversation.agent_count() == 1
+    });
+    assert_eq!(record.provider.keys()[before..], ["secret-key"; 5]);
+    let requests = record.provider.requests();
+    opened(&requests, "Look later.");
+    let last = format!("{:?}", requests.last().unwrap().messages);
     assert!(last.contains("Hello."), "{last}");
-    let keys = record.provider.keys();
-    assert_eq!(keys.iter().filter(|key| *key == "secret-key").count(), 2);
     assert_eq!(row(&shell), background());
-    assert_eq!(shell.conversation.agent_count(), 1);
 }
 
 /// The Session that the service is asked for after `/background`, which it refuses.
