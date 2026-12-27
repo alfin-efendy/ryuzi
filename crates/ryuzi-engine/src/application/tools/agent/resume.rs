@@ -18,7 +18,7 @@ use super::{Child, Final, Queued};
 use crate::application::chat::USER_INTERRUPT;
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::Context;
-use crate::domain::permission::Places;
+use crate::domain::permission::{DeclaredMode, Places};
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 use crate::domain::worktree;
@@ -136,7 +136,8 @@ pub(super) fn keep(mut child: Child, mut left: Left, apart: Apart) {
 
 impl<E: Effects> Actions<E> {
     /// Readies the ended sub-agent `id`, whose inbox is `inbox`, to run again with `message` as its
-    /// next prompt, asked for by the SendMessage call `call`, or going on by itself from a run
+    /// next prompt, asked for by the SendMessage call `call` of a conversation that hands it the
+    /// permission modes `modes` ([`Actions::modes_handed_on`]), or going on by itself from a run
     /// that ended with the message waiting. Otherwise why it cannot.
     pub(in super::super) fn resumption(
         &mut self,
@@ -144,6 +145,7 @@ impl<E: Effects> Actions<E> {
         inbox: &Inbox,
         message: &Sent,
         call: Option<&str>,
+        modes: Vec<DeclaredMode>,
     ) -> Result<Queued, &'static str> {
         let kept = inbox.take_kept(WINDING_DOWN);
         let kept = kept.ok_or("nothing was kept of its last run to go on from")?;
@@ -221,6 +223,7 @@ impl<E: Effects> Actions<E> {
             call.clone_into(&mut child.call);
         }
         child.place = self.agents.resumed_place();
+        judged(&child.judgement).resume_in(&judged(&self.session_judgement()), modes, child.mode);
         Ok(Queued {
             call: child.call.clone(),
             description: child.description.clone(),
@@ -236,7 +239,7 @@ impl<E: Effects> Actions<E> {
     /// (chunk-60gqakxs.js `Nqs`, chunk-apeq4vjx.js `jDe`; read from source, unmeasured).
     pub(super) fn continue_agent(&mut self, id: &str, inbox: &Inbox) -> Option<Background> {
         let (message, was) = inbox.goes_on()?;
-        let Ok(queued) = self.resumption(id, inbox, &message, None) else {
+        let Ok(queued) = self.resumption(id, inbox, &message, None, Vec::new()) else {
             // The next send is told why it cannot go on.
             inbox.wait_on(message);
             inbox.stays(was);

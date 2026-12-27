@@ -202,8 +202,13 @@ fn struck(level: Level, var: impl Fn(&str) -> Option<String>) -> bool {
 impl Theme {
     #[cfg(test)]
     pub(super) fn true_colour() -> Self {
+        Self::at(Level::TrueColour)
+    }
+
+    #[cfg(test)]
+    pub(super) fn at(level: Level) -> Self {
         Self {
-            level: Level::TrueColour,
+            level,
             ..Self::default()
         }
     }

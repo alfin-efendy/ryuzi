@@ -3835,19 +3835,32 @@ impl Shell<'_> {
                 // frame until the next call incorporates it or the group ends, otherwise
                 // classic prints the same read twice (grouped-bash, c4-active-2). Rows that
                 // scrolled off the screen cannot be redrawn: a group that does not fit above
-                // the frame is printed, and once printed it stays above the frame.
+                // the frame is printed, and once printed it stays above the frame. A command
+                // typed in shell mode gets its output only at its end
+                // (own-colours-120x40.json, bang-classic).
                 let pending = self
                     .transcript
                     .last()
                     .filter(|entry| {
-                        matches!(entry, Entry::Group(members) if !grouped::silent(members))
+                        let grows = match entry {
+                            Entry::Group(members) => {
+                                !grouped::silent(members)
+                                    && self.conversation.turn_running()
+                                    && !self.conversation.folding(self.transcript.last())
+                            }
+                            Entry::Shell { .. } => {
+                                self.conversation.shell_seconds(Instant::now()).is_some()
+                            }
+                            _ => false,
+                        };
+                        grows
                             && !frame.detailed
-                            && self.conversation.turn_running()
-                            && !self.conversation.folding(self.transcript.last())
                             && (switching || drawing.printed < self.transcript.len())
                     })
                     .map(|entry| {
-                        let mut group = entry.transcript_rows(width, frame.verbose, true);
+                        let level = frame.colours.level;
+                        let mut group =
+                            view::classic_entry_rows(entry, width, frame.verbose, level);
                         group.push(String::new());
                         group
                     })
@@ -3899,7 +3912,10 @@ impl Shell<'_> {
                         Entry::Submitted { .. } | Entry::SlashPrompt { .. } => {
                             view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
                         }
-                        _ => entry.transcript_rows(width, frame.verbose, true),
+                        _ => {
+                            let level = frame.colours.level;
+                            view::classic_entry_rows(entry, width, frame.verbose, level)
+                        }
                     });
                     printed.push(String::new());
                 }

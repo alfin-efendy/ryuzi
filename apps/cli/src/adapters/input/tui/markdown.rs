@@ -44,6 +44,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::highlight::reply::{Fence, Message};
 use super::javascript;
+use super::own_colours;
 use super::selection::{Copying, Join};
 use super::theme::Level;
 use super::wrap;
@@ -133,6 +134,8 @@ pub struct Code {
 /// All labelled fences in a reply share Message `yi`'s traversal, including the ones
 /// inside a list or quote. A question preview draws only text.
 struct Fences {
+    /// The text holds the marks of its own colours ([`own_colours`]).
+    own: bool,
     message: Message,
     next: usize,
     highlighting: Option<Code>,
@@ -142,6 +145,7 @@ impl Fences {
     fn new(highlighting: Option<Code>) -> Self {
         // The screen reader has its own flat renderer, so the streamed gates stay off here.
         Self {
+            own: false,
             message: Message::new(false),
             next: 0,
             highlighting,
@@ -216,13 +220,16 @@ pub(super) fn layout(
 ) -> (Vec<String>, Vec<Vec<Marked>>, Copying) {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
+    let own = own_colours::held(&text);
     let mut reply = Reply {
+        own,
         width: prose.min(width),
         code_width: width,
         ..Reply::default()
     };
     let mut at = 0;
     let mut fences = Fences::new(Some(highlighting));
+    fences.own = own;
     while at < lines.len() {
         let line = lines[at];
         at = if blank(line) {
@@ -306,6 +313,8 @@ enum Drawn {
 
 #[derive(Default)]
 struct Reply {
+    /// The text holds the marks of its own colours ([`own_colours`]).
+    own: bool,
     copying: Copying,
     /// The column prose wraps in.
     width: usize,
@@ -382,7 +391,9 @@ impl Reply {
                 true => self.code_width,
                 false => self.width,
             };
-            let line: Chars = line.chars().zip(marks.by_ref()).collect();
+            let fresh = (self.own && index == 0).then_some((own_colours::FRESH, None));
+            let line = fresh.into_iter().chain(line.chars().zip(marks.by_ref()));
+            let line: Chars = line.collect();
             marks.next();
             for (row, runs, join) in wrapped_marked(line, width) {
                 let at = self.rows.len();
@@ -401,6 +412,7 @@ impl Reply {
     fn nested(&mut self, lines: Vec<ListRow>, drawn: Drawn, prefix: &str) {
         self.block(Vec::new(), drawn);
         let offset = prefix.width();
+        let first = self.rows.len();
         for (line, wraps, list_join) in lines {
             let rows = match wraps {
                 true => wrapped_marked(line, self.width.saturating_sub(offset)),
@@ -421,7 +433,13 @@ impl Reply {
                 for (from, to, mark) in runs {
                     self.marks.push((at, (from + offset, to + offset, mark)));
                 }
-                self.rows.push(format!("{prefix}{row}"));
+                // Each item of a list has marked its own rows.
+                let edge = match self.own && drawn == Drawn::Block {
+                    true if at == first => String::from(own_colours::FRESH),
+                    true => String::from(own_colours::EDGE),
+                    false => String::new(),
+                };
+                self.rows.push(format!("{prefix}{edge}{row}"));
             }
         }
     }
@@ -703,6 +721,8 @@ fn list(
     fences: &mut Fences,
     continued: bool,
 ) -> (Vec<ListRow>, usize) {
+    // A quote is one text with the lists in it.
+    let own = fences.own && continued;
     let mut open: Vec<Open> = Vec::new();
     let mut after_table = false;
     let mut rows = Vec::new();
@@ -787,6 +807,13 @@ fn list(
                         _ => " ".repeat(hanging),
                     };
                     let mut line = unmarked(&prefix);
+                    if own {
+                        let edge = match (at, index) {
+                            (0, 0) => own_colours::FRESH,
+                            _ => own_colours::EDGE,
+                        };
+                        line.push((edge, None));
+                    }
                     line.extend(row);
                     let join = join.map(|join| Join {
                         column: hanging,
