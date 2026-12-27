@@ -828,8 +828,10 @@ impl<E: Effects> Actions<E> {
                 return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
             }
             // A tool that only the tools list of the sub-agent's agent file keeps out, Agent
-            // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult).
-            let withheld = judged.withheld_by_agent(name);
+            // included (fixtures/background/subagent-tools-print.json, thirdRequestToolResult). A
+            // tool server's tool is refused as an unknown one (agent-mcp-servers-print.json,
+            // session-narrow and session-disallowed).
+            let withheld = judged.withheld_by_agent(name) && !name.starts_with("mcp__");
             let kept = judged.kept_from_coordinator(name);
             let hands_over = kept && self.callable(agent::SPEC.name, &judged, model);
             judged.agent_tools = None;
@@ -1881,6 +1883,8 @@ pub(super) fn denial_text(tool: &str, denial: &Denial) -> String {
         ),
         // fixtures/background/workflow-names-print.json, p-name-deny: the whole text, unmarked.
         Denial::WorkflowRule(name) => format!("Workflow {name} blocked by permission rules"),
+        // fixtures/background/agent-mcp-servers-print.json, inline-deny.
+        Denial::ServerRule => denied(tool),
     }
 }
 

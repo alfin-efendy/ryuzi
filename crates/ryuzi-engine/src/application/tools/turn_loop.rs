@@ -633,10 +633,7 @@ pub fn run_with_hooks<E: Effects>(
                                 "<tool_use_error>Error: No such tool available: {name}</tool_use_error>"
                             )
                         {
-                            if let Some(reason) = actions.mcp.as_mut().and_then(|client| {
-                                let server = client.refused_server(name)?;
-                                client.retry_unavailable(&server, cancel)
-                            }) {
+                            if let Some(reason) = actions.retry_refused_server(name, cancel) {
                                 result.content = format!(
                                     "<tool_use_error>Error: No such tool available: {name}. {reason}</tool_use_error>"
                                 );
@@ -764,6 +761,10 @@ pub fn run_with_hooks<E: Effects>(
                                     call.text("command").unwrap_or_default(),
                                     ask,
                                 ),
+                                // agent-mcp-servers-print.json, inline-plan.
+                                name if matches!(ask, Ask::Mcp) && mode == Mode::Plan => {
+                                    format!("Cannot call {name} while in plan mode.")
+                                }
                                 _ => unanswered_text(&call.name, ask),
                             };
                             // Without a hook's verdict the client words its report from these.
@@ -1216,6 +1217,10 @@ pub fn run_with_hooks<E: Effects>(
         // the calls of the first reply of a Model with tool search, which could not call it.
         let pending = actions.judged().announce_added(&model);
         announcements.extend(pending.map(Message::System));
+        // A sub-agent learns after its first calls what the tool servers say of their tools
+        // (agent-mcp-servers-print.json, the instructions of the cases).
+        let guidance = actions.judged().take_guidance();
+        announcements.extend(guidance.map(Message::System));
         for (path, content) in loaded_guidance {
             let path = actions.shown(&path);
             if let Some(tap) = &mut actions.tap {

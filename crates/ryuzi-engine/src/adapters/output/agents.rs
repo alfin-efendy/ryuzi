@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::{files, front_matter, profile};
-use crate::domain::agent::{Agent, Definition, Source, Tools};
+use super::{files, front_matter, mcp, profile};
+use crate::domain::agent::{Agent, Definition, Source, ToolServer, Tools};
 use crate::domain::permission::DeclaredMode;
 
 /// The user's agents.
@@ -212,6 +212,33 @@ impl Members<'_> {
         }
     }
 
+    /// The tool servers: names, and objects that hold one declaration under its name. One that
+    /// holds another number of them is no server, but each must be a declaration
+    /// (fixtures/background/agent-mcp-servers-print.json, the cases named schema).
+    fn servers(&mut self, member: &str) -> Vec<ToolServer> {
+        let entries = match self.members.get(member) {
+            None => return Vec::new(),
+            Some(Value::Array(entries)) => entries,
+            other => {
+                self.issue(member, "array", other);
+                return Vec::new();
+            }
+        };
+        let mut servers = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            match entry {
+                Value::String(name) => servers.push(ToolServer::Named(name.clone())),
+                Value::Object(own) if own.values().all(mcp::declares) => {
+                    if let (1, Some((name, entry))) = (own.len(), own.iter().next()) {
+                        servers.push(ToolServer::Own(name.clone(), entry.clone()));
+                    }
+                }
+                _ => (self.issues).push(format!("{}.{member}.{index}: Invalid input", self.name)),
+            }
+        }
+        servers
+    }
+
     /// A permission mode (fixtures/background/agent-modes-print.json, schema).
     fn mode(&mut self, member: &str) -> Option<DeclaredMode> {
         let value = self.members.get(member)?;
@@ -240,6 +267,7 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
     let model = checked.text("model", false);
     let permission_mode = checked.mode("permissionMode");
     let skills = checked.list("skills");
+    let servers = checked.servers("mcpServers");
     let isolation = checked.text("isolation", false);
     let effort = match members.get("effort") {
         Some(Value::String(effort)) => Some(effort.clone()),
@@ -279,6 +307,7 @@ fn parse(name: &str, members: &Map<String, Value>) -> Result<Agent, Vec<String>>
                 background,
                 permission_mode,
                 skills: skills.unwrap_or_default(),
+                servers,
                 hooks,
                 observer,
                 observer_message,

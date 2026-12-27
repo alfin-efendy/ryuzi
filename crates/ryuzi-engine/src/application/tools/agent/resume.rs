@@ -331,7 +331,7 @@ pub(in super::super) fn run_within<E: Effects>(
     let outer = std::mem::replace(&mut actions.agents.worktree_root, folder);
     let ended = super::drive(
         actions,
-        &child,
+        &mut child,
         &call.id,
         false,
         send,

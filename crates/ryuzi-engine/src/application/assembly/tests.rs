@@ -505,6 +505,10 @@ impl ToolServers for Servers {
         self.starts.push(project.to_vec());
         Some((Box::new(Started), self.start_notices.clone()))
     }
+
+    fn own(&self, _: Entrypoint, _: &Path) -> crate::application::tools::mcp_clients::StartServer {
+        Arc::new(|_, _| None)
+    }
 }
 
 /// A Provider that only names itself.
@@ -1369,9 +1373,8 @@ fn the_session_step_sets_the_started_server_on_the_actions_which_offer_its_tools
     let (client, notices) = startup.poll().unwrap();
     let notices = servers_started(&mut actions, client, notices, &[]);
     assert_eq!(notices, [] as [String; 0]);
-    let servers: Vec<&str> = (actions.servers().iter())
-        .map(|server| server.name.as_str())
-        .collect();
+    let servers = actions.servers().into_iter();
+    let servers: Vec<String> = servers.map(|server| server.name).collect();
     assert_eq!(servers, ["probe"]);
     assert!(actions.available("mcp__probe__echo"));
     drop(actions);

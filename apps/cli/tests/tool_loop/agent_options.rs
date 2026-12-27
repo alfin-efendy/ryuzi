@@ -713,9 +713,10 @@ fn child_request(run: &ToolRun) -> Value {
     serde_json::from_str(&parts.to_string().replace(&root, "{root}")).unwrap()
 }
 
-/// A definition's mcpServers are left out without a refusal (ruling 05), and so is a name among
-/// its skills that is no skill, as recorded (m-skills): the sub-agent's request is the one the
-/// definition without the member gives (def-json).
+/// A name among a definition's mcpServers that is no server of the Session is left out without a
+/// refusal, and so is one among its skills that is no skill, as recorded (m-mcpServers and
+/// m-skills): the sub-agent's request is the one the definition without the member gives
+/// (def-json).
 #[test]
 fn an_unknown_skill_and_tool_servers_leave_the_sub_agents_request_as_it_is_without_them() {
     let without = run(&case("def-json"));
@@ -880,5 +881,726 @@ fn neither_the_main_agent_nor_a_file_of_the_same_name_bypasses_a_guard() {
             "{refusal}"
         );
         assert_eq!(result(&run)["subagent_stats"]["spawned"], 0);
+    }
+}
+
+/// A case of fixtures/background/agent-mcp-servers-print.json: the MCP servers a sub-agent is
+/// given. Its servers serve `echo` and `second`, as those of [`with_servers`] do.
+fn server_case(name: &str) -> Value {
+    let file = common::fixture("background/agent-mcp-servers-print.json").to_text();
+    let recording: Value = serde_json::from_str(&file).unwrap();
+    let mut cases = recording["cases"].as_array().unwrap().iter();
+    let found = cases.find(|case| case["name"] == name);
+    found.unwrap_or_else(|| panic!("no case {name}")).clone()
+}
+
+/// A recorded value with the test suite's server in the place of each `{server MARKER mode}`. Its
+/// log is `<marker>.jsonl` in the Workspace.
+fn with_servers(value: &Value, root: &Path) -> Value {
+    match value {
+        Value::String(text) if text.starts_with("{server ") => {
+            let mut words = text["{server ".len()..text.len() - 1].split(' ');
+            let marker = words.next().unwrap();
+            let mut options = vec!["--list-names", "echo,second"];
+            match words.next() {
+                None => {}
+                Some("slow") => options.push("--delay-list"),
+                // An option the server does not know ends it at once.
+                Some("exit") => options.push("--exit"),
+                Some(mode) => panic!("no mode {mode}"),
+            }
+            mcp::server(&root.join("workspace"), marker, &options)
+        }
+        Value::Object(members) => {
+            let mut whole = serde_json::Map::new();
+            for (name, member) in members {
+                match (name.as_str(), with_servers(member, root)) {
+                    ("server", Value::Object(server)) => whole.extend(server),
+                    (_, member) => drop(whole.insert(name.clone(), member)),
+                }
+            }
+            Value::Object(whole)
+        }
+        Value::Array(items) => items.iter().map(|item| with_servers(item, root)).collect(),
+        other => other.clone(),
+    }
+}
+
+/// The Agent call of the recording's main conversation.
+fn agent_call(id: &str, agent: &str, background: bool) -> String {
+    let input = json!({
+        "description": "Review it",
+        "prompt": "Review CHILD_TASK.",
+        "subagent_type": agent,
+        "run_in_background": background,
+    });
+    tool_use_script(&format!("msg_{id}"), id, "Agent", &input.to_string())
+}
+
+fn call(id: &str, tool: &str, input: Value) -> String {
+    tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
+}
+
+/// The calls that gave the results a case records of its sub-agent.
+fn recorded_calls(case: &Value) -> Vec<String> {
+    let results = case["sub-agent"]["results"]
+        .as_array()
+        .into_iter()
+        .flatten();
+    let calls = results.enumerate().map(|(index, result)| {
+        let tool = result["tool"].as_str().unwrap();
+        let input = match tool {
+            "ToolSearch" => json!({"query": "select:mcp__probe__echo"}),
+            _ => json!({"text": "hello"}),
+        };
+        call(&format!("toolu_child_{index}"), tool, input)
+    });
+    calls.collect()
+}
+
+/// Runs a case in the Session it gives, against `scripts`.
+fn serve(case: &Value, trusted: bool, scripts: &[String]) -> ToolRun {
+    let given = &case["given"];
+    let mut settings = given["localSettings"].clone();
+    if let Some(rules) = given.get("permissions") {
+        settings["permissions"] = rules.clone();
+    }
+    let mut setup = Setup {
+        trusted,
+        ..Setup::default()
+    };
+    if !settings.is_null() {
+        setup.settings.push(("local", settings.to_string()));
+    }
+    ToolRun::new_with_argv(
+        |root| {
+            let agents = with_servers(&given["agents"], root).to_string();
+            let mut argv = ["-p", "Do the work.", "--model", MODEL, "--agents", &agents]
+                .map(str::to_owned)
+                .to_vec();
+            argv.extend(["--output-format", "stream-json", "--verbose"].map(str::to_owned));
+            let servers = |servers: &Value| {
+                let servers = with_servers(servers, root);
+                json!({ "mcpServers": servers }).to_string()
+            };
+            if let Some(file) = given.get("projectFile") {
+                fs::write(root.join("workspace/.mcp.json"), servers(file)).unwrap();
+            }
+            if let Some(config) = given.get("mcpConfig") {
+                let path = root.join("mcp-config.json");
+                fs::write(&path, servers(config)).unwrap();
+                argv.extend(["--mcp-config".to_owned(), path.display().to_string()]);
+            }
+            let more = given["argv"].as_array().into_iter().flatten();
+            argv.extend(more.map(|arg| arg.as_str().unwrap().to_owned()));
+            argv
+        },
+        &setup,
+        |_| scripts.to_vec(),
+    )
+}
+
+/// The tools a request offers as the recording gives them: all of a few, else the servers' and
+/// ToolSearch alone.
+fn offers(request: &Value) -> Value {
+    let mut offered = tools_of(request);
+    if offered.len() > 6 {
+        offered.retain(|tool| tool.starts_with("mcp__") || tool == "ToolSearch");
+    }
+    let mut offers = json!({ "offered": offered });
+    let environment = environment(request);
+    if let Some(at) = environment.find("deferred tools are") {
+        let names = environment[at..].lines();
+        let names: Vec<&str> = names.filter(|line| line.starts_with("mcp__")).collect();
+        if !names.is_empty() {
+            offers["deferred"] = json!(names);
+        }
+    }
+    offers
+}
+
+/// A recorded request's offer without the tools this build does not have.
+fn recorded_offer(recorded: &Value) -> Value {
+    let mut offer = recorded.clone();
+    offer["offered"] = json!(built(&recorded["offered"]));
+    offer
+}
+
+/// What a refusal in dontAsk mode says before the advice to the Model, which is Ryuzi's own
+/// (ADR 0025).
+const DONT_ASK: &str = "because Ryuzi is running in don't ask mode.";
+
+/// A recorded result in Ryuzi's name, answered by the test suite's server.
+fn recorded_result(result: &Value) -> String {
+    let text = result["text"].as_str().unwrap();
+    let text = match text.strip_prefix("ANSWER:") {
+        Some(answer) => format!("echo: {}", answer.rsplit(':').next().unwrap()),
+        None => text.to_owned(),
+    };
+    let text = text
+        .replace("Claude Code", "Ryuzi")
+        .replace("Claude", "Ryuzi");
+    without_advice(&text).to_owned()
+}
+
+fn without_advice(result: &str) -> &str {
+    let end = result.find(DONT_ASK).map(|at| at + DONT_ASK.len());
+    &result[..end.unwrap_or(result.len())]
+}
+
+/// Runs a recorded case and compares every request of its sub-agent: the tools it offers, those
+/// it names as deferred, and the results of its calls. The Agent call of `agent` waits for it.
+fn assert_served(name: &str, agent: &str) -> ToolRun {
+    let case = server_case(name);
+    let mut scripts = vec![agent_call("toolu_main", agent, false)];
+    scripts.extend(recorded_calls(&case));
+    scripts.extend(["CHILD_DONE", "MAIN_DONE"].map(|text| text_script("msg_done", text)));
+    let run = serve(&case, true, &scripts);
+    assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+    assert_eq!(run.stderr(), "", "{name}");
+    let child = &case["sub-agent"];
+    let results = child["results"].as_array().unwrap();
+    assert_eq!(run.requests.len(), results.len() + 3, "{name}");
+    assert_eq!(
+        offers(&body(&run, 1)),
+        recorded_offer(&child["first"]),
+        "{name}"
+    );
+    if let Some(last) = child.get("last") {
+        let request = body(&run, results.len() + 1);
+        assert_eq!(offers(&request), recorded_offer(last), "{name}");
+    }
+    for (index, result) in results.iter().enumerate() {
+        let request = body(&run, index + 2);
+        if result.get("text").is_some() {
+            let given = last_result(&request);
+            assert_eq!(without_advice(&given), recorded_result(result), "{name}");
+        }
+        assert_eq!(
+            last_result_flag(&request),
+            result["isError"] == true,
+            "{name}"
+        );
+    }
+    let denied: Vec<Value> = (records(&run).last().unwrap()["permission_denials"].as_array())
+        .into_iter()
+        .flatten()
+        .map(|denial| denial["tool_name"].clone())
+        .collect();
+    let recorded = case.get("denials").cloned().unwrap_or(json!([]));
+    assert_eq!(json!(denied), recorded, "{name}");
+    assert_received(&case, &run);
+    run
+}
+
+/// The processes of a case's servers were as many as recorded and were sent the same requests.
+/// Those that end at once keep no log.
+fn assert_received(case: &Value, run: &ToolRun) {
+    let processes = case["processes"].as_array().unwrap();
+    for marker in ["PROBE", "SESSION", "SLOW", "OTHER"] {
+        let recorded: Vec<&Value> = (processes.iter())
+            .filter(|process| process["marker"] == marker && process["received"] != json!([]))
+            .map(|process| &process["received"])
+            .collect();
+        let received = received(run, marker).unwrap_or_default();
+        assert_eq!(
+            json!(received),
+            json!(recorded),
+            "{} {marker}",
+            case["name"]
+        );
+    }
+}
+
+/// The methods the server `marker` was sent, each process of it a list; None where it never ran.
+fn received(run: &ToolRun, marker: &str) -> Option<Vec<Vec<String>>> {
+    let log = fs::read_to_string(run.dirs.workspace.join(format!("{marker}.jsonl"))).ok()?;
+    let mut processes: Vec<Vec<String>> = Vec::new();
+    for line in log.lines() {
+        let entry: Value = serde_json::from_str(line).unwrap();
+        match entry["type"].as_str().unwrap() {
+            "start" => processes.push(Vec::new()),
+            "in" => {
+                let method = entry["msg"]["method"].as_str().unwrap().to_owned();
+                processes.last_mut().unwrap().push(method);
+            }
+            _ => {}
+        }
+    }
+    Some(processes)
+}
+
+/// Ticket 77 (AC2): the tools of a definition's own server follow the tools of its list, not
+/// deferred and unnamed there (m2-mcpServers of agent-options-print.json), and a call reaches the
+/// server, which no request of the main conversation offers.
+#[test]
+fn a_definitions_own_server_follows_its_declared_tools_and_answers_a_call() {
+    let recorded = recorded(&case("m2-mcpServers"), 2)["toolsOffered"].clone();
+    let mut server = server_case("inline-call");
+    server["given"]["agents"]["reviewer"]["tools"] = json!(["Read", "Write"]);
+    let run = serve(
+        &server,
+        true,
+        &[
+            agent_call("toolu_main", "reviewer", false),
+            call("toolu_e", "mcp__probe__echo", json!({"text": "hello"})),
+            text_script("msg_child", "CHILD_DONE"),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(
+        tools_of(&body(&run, 1)),
+        ["Read", "Write", "mcp__probe__echo", "mcp__probe__second"]
+    );
+    assert_eq!(
+        built(&recorded),
+        ["Read", "Write", "mcp__probe05__echo"],
+        "as recorded, for a server with one tool"
+    );
+    assert_eq!(last_result(&body(&run, 2)), "echo: hello");
+    let calls = received(&run, "PROBE").unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].last().unwrap(), "tools/call");
+    for main in [0, 3] {
+        let request = body(&run, main).to_string();
+        assert!(!request.contains("mcp__probe__second"), "request {main}");
+    }
+    assert_eq!(init(&run)["mcp_servers"], json!([]));
+}
+
+/// Ticket 77 (AC2): the servers of one definition start together and are offered in its order, a
+/// definition without a list finds them by ToolSearch, one whose list names no tool runs with
+/// them alone, and a declaration may hold members Ryuzi does not know.
+#[test]
+fn a_definitions_own_servers_are_offered_as_recorded() {
+    for name in [
+        "inline-call",
+        "inline-two",
+        "inline-all",
+        "inline-zero",
+        "inline-strict",
+        "schema-extra",
+        "schema-name",
+        "schema-empty-list",
+        "schema-empty-entry",
+        "schema-two-keys",
+    ] {
+        assert_served(name, "reviewer");
+    }
+}
+
+/// Ticket 77 (AC3): a server of the project that a definition names is offered after its declared
+/// tools and answers on the Session's own connection. A name gives nothing, without a word, for a
+/// `--mcp-config` server, for a project server the settings disable, and beside
+/// `--strict-mcp-config`, which starts none of the project's.
+#[test]
+fn a_server_a_definition_names_is_offered_on_the_sessions_connection() {
+    for name in [
+        "named-project",
+        "named-project-pending",
+        "named-project-inline",
+        "named-project-unapproved",
+        "named-project-strict",
+        "named-config",
+        "named-config-strict",
+    ] {
+        assert_served(name, "reviewer");
+    }
+}
+
+/// Ticket 77 (AC3): a sub-agent of a type without a tools list finds the tools of the Session's
+/// servers by ToolSearch, whatever type it is; one whose list does not name them has none, and
+/// `disallowedTools`, by the tool's or the server's name, and the Session's deny rules take them
+/// away.
+#[test]
+fn a_sub_agent_without_a_list_has_the_sessions_servers() {
+    for (name, agent) in [
+        ("session-general", "general-purpose"),
+        ("session-explore", "Explore"),
+        ("session-all", "reviewer"),
+        ("session-ask", "reviewer"),
+        ("session-narrow", "reviewer"),
+        ("session-disallowed", "reviewer"),
+        ("session-disallowed-star", "reviewer"),
+        ("session-deny", "reviewer"),
+        ("inline-same-name", "reviewer"),
+    ] {
+        assert_served(name, agent);
+    }
+}
+
+/// Ticket 77 (AC3): a definition's server that ends at once, or whose command is not there,
+/// leaves its tools out without a word, and the others are offered.
+#[test]
+fn a_definitions_server_that_does_not_start_is_left_out() {
+    for name in ["fail-exit", "fail-missing", "fail-and-good"] {
+        assert_served(name, "reviewer");
+    }
+}
+
+/// Ticket 77 (AC3): without a tool of its list and without a server the sub-agent does not run,
+/// and its call and its task end with the refusal of a definition whose list names no tool.
+#[test]
+fn a_definition_left_without_a_tool_by_its_server_is_refused() {
+    let case = server_case("fail-only");
+    let replies = [
+        agent_call("toolu_main", "reviewer", false),
+        text_script("msg_done", "MAIN_DONE"),
+    ];
+    let run = serve(&case, true, &replies);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 2, "no request of a sub-agent");
+    let main = body(&run, 1);
+    assert_eq!(json!(last_result(&main)), case["agentRefused"]);
+    assert!(last_result_flag(&main));
+    let records = records(&run);
+    let mut ends = records.iter();
+    let end = ends.find(|record| record["subtype"] == "task_notification");
+    let end = end.expect("the task's end");
+    assert_eq!(
+        (&end["status"], &end["summary"]),
+        (&json!("failed"), &case["agentRefused"])
+    );
+    let stats = &result(&run)["subagent_stats"];
+    assert_eq!(
+        (&stats["spawned"], &stats["failed"]),
+        (&json!(1), &json!(1))
+    );
+}
+
+/// Ticket 77 (AC4): the rules and the mode of the Session decide a call to a definition's own
+/// server. A deny rule for the tool or for its server leaves the tool in the offer, and the
+/// server gets no call; `disallowedTools` takes the tool out of the offer.
+#[test]
+fn the_sessions_rules_decide_a_call_to_a_definitions_server() {
+    for name in [
+        "inline-deny",
+        "inline-deny-server",
+        "inline-ask",
+        "inline-dontAsk",
+        "inline-plan",
+        "inline-bypass",
+        "inline-disallowed",
+    ] {
+        assert_served(name, "reviewer");
+    }
+}
+
+/// The processes of the server `marker` that still run.
+#[cfg(windows)]
+fn left_running(run: &ToolRun, marker: &str) -> Vec<u32> {
+    use std::ffi::c_void;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_OBJECT_0: u32 = 0;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    let log = run.dirs.workspace.join(format!("{marker}.jsonl"));
+    let log = fs::read_to_string(log).unwrap();
+    let entries = log.lines().map(|line| serde_json::from_str(line).unwrap());
+    let started = entries.filter(|entry: &Value| entry["type"] == "start");
+    let pids = started.map(|start| u32::try_from(start["pid"].as_u64().unwrap()).unwrap());
+    pids.filter(|pid| {
+        // SAFETY: the handle is closed once, and a zero wait only polls it.
+        unsafe {
+            let process = OpenProcess(SYNCHRONIZE, 0, *pid);
+            if process.is_null() {
+                return false;
+            }
+            let running = WaitForSingleObject(process, 0) != WAIT_OBJECT_0;
+            CloseHandle(process);
+            running
+        }
+    })
+    .collect()
+}
+
+/// What the tool servers say of their tools reaches a sub-agent after its first calls, once and
+/// also of a server whose tools it does not have (inline-call and session-narrow, instructions).
+/// The main conversation is told nothing of a definition's own server.
+#[test]
+fn a_sub_agent_is_told_what_its_servers_say_after_its_first_calls() {
+    let run = ToolRun::new_with_argv(
+        |root| {
+            let says = |name: &str, text: &str| mcp::server(root, name, &["--instructions", text]);
+            let agents = json!({"reviewer": {
+                "description": "DESC_REVIEWER_PROMPT",
+                "prompt": "REVIEWER_PROMPT",
+                "tools": ["Read"],
+                "mcpServers": [{"probe": says("probe", "SAID_BY_PROBE")}],
+            }});
+            let given = json!({"mcpServers": {"given": says("given", "SAID_BY_GIVEN")}});
+            let config = root.join("mcp-config.json").display().to_string();
+            fs::write(&config, given.to_string()).unwrap();
+            let argv = [
+                "-p",
+                "Do the work.",
+                "--model",
+                MODEL,
+                "--agents",
+                &agents.to_string(),
+                "--mcp-config",
+                &config,
+                "--allowedTools",
+                "mcp__probe",
+            ];
+            argv.map(str::to_owned).to_vec()
+        },
+        &Setup {
+            trusted: true,
+            ..Setup::default()
+        },
+        |_| {
+            let echo = |id: &str| call(id, "mcp__probe__echo", json!({"text": "hello"}));
+            vec![
+                agent_call("toolu_main", "reviewer", false),
+                echo("toolu_e"),
+                echo("toolu_f"),
+                text_script("msg_child", "CHILD_DONE"),
+                text_script("msg_done", "MAIN_DONE"),
+            ]
+        },
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.requests.len(), 5);
+    let said = |request: usize, text: &str| body(&run, request).to_string().matches(text).count();
+    for (request, probe, given) in [(1, 0, 0), (2, 1, 1), (3, 1, 1)] {
+        assert_eq!(said(request, "SAID_BY_PROBE"), probe, "request {request}");
+        assert_eq!(said(request, "SAID_BY_GIVEN"), given, "request {request}");
+    }
+    let second = body(&run, 2);
+    let last = second["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["role"], "system");
+    assert!(last.to_string().contains("SAID_BY_PROBE"));
+    for main in [0, 4] {
+        assert_eq!(said(main, "SAID_BY_PROBE"), 0, "request {main}");
+    }
+}
+
+/// Ticket 77 (AC4): the server of a definition ends with its sub-agent: when the main
+/// conversation goes on, the server's log already holds the end of its input, and no process is
+/// left when the program ends. A server the definition names is the Session's and goes on.
+#[test]
+fn a_definitions_server_ends_with_its_sub_agent() {
+    let mut case = server_case("named-project-inline");
+    case["given"]["permissions"] = json!({"allow": ["mcp__other__echo"]});
+    let read = |id: &str, file: &str| call(id, "Read", json!({ "file_path": file }));
+    let run = serve(
+        &case,
+        true,
+        &[
+            agent_call("toolu_main", "reviewer", false),
+            call("toolu_e", "mcp__other__echo", json!({"text": "hello"})),
+            text_script("msg_child", "CHILD_DONE"),
+            read("toolu_own", "OTHER.jsonl"),
+            read("toolu_session", "SESSION.jsonl"),
+            text_script("msg_done", "MAIN_DONE"),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(last_result(&body(&run, 2)), "echo: hello");
+    let ended = |request: usize| last_result(&body(&run, request)).contains(r#""type":"eof""#);
+    assert!(ended(4), "the definition's server goes on");
+    assert!(!ended(5), "the Session's server ended");
+    #[cfg(windows)]
+    for marker in ["OTHER", "SESSION"] {
+        assert_eq!(left_running(&run, marker), [0; 0], "{marker}");
+    }
+}
+
+/// Ticket 77 (AC4): in a Workspace nobody trusted, a definition's own server starts as a
+/// `--mcp-config` one does, for both are the command line's, and a project's server, which is
+/// withheld there, is not offered for being named.
+#[test]
+fn a_definitions_server_needs_the_trust_of_a_given_one() {
+    let replies = [
+        agent_call("toolu_main", "reviewer", false),
+        text_script("msg_child", "CHILD_DONE"),
+        text_script("msg_done", "MAIN_DONE"),
+    ];
+    let mut own = server_case("inline-call");
+    own["given"]["mcpConfig"] = json!({"given": "{server SESSION}"});
+    let run = serve(&own, false, &replies);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(
+        tools_of(&body(&run, 1)),
+        ["Read", "mcp__probe__echo", "mcp__probe__second"]
+    );
+    for marker in ["SESSION", "PROBE"] {
+        assert_eq!(received(&run, marker).map(|p| p.len()), Some(1), "{marker}");
+    }
+    let run = serve(&server_case("named-project"), false, &replies);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(tools_of(&body(&run, 1)), ["Read"]);
+    assert_eq!(received(&run, "SESSION"), None);
+    assert!(run
+        .stderr()
+        .contains("Ignoring 1 MCP server from .mcp.json"));
+}
+
+/// `script` for the requests of a sub-agent whose instructions open with `prompt`, or for those
+/// of any other conversation.
+fn of_agent(prompt: &str, script: &str) -> String {
+    format!("@match \"text\":\"{prompt}\n\n{script}")
+}
+
+fn of_main(script: &str) -> String {
+    format!("@unless \"text\":\"REVIEWER_PROMPT\n\n{script}")
+}
+
+/// Ticket 77 (inline-nested): a sub-agent that one with a server of its own starts has that
+/// server too, by the same process.
+#[test]
+fn an_inner_sub_agent_has_the_outer_ones_server() {
+    let mut case = server_case("inline-nested");
+    // A type that lists Agent among its tools is not offered it yet (R64), one without a list is.
+    let outer = case["given"]["agents"]["reviewer"].as_object_mut().unwrap();
+    outer.remove("tools");
+    let echo = |id: &str| call(id, "mcp__probe__echo", json!({"text": "hello"}));
+    let search = |id: &str| {
+        let query = json!({"query": "select:mcp__probe__echo"});
+        call(id, "ToolSearch", query)
+    };
+    let run = serve(
+        &case,
+        true,
+        &[
+            agent_call("toolu_main", "reviewer", false),
+            agent_call("toolu_inner", "inner", false),
+            search("toolu_is"),
+            echo("toolu_ie"),
+            text_script("msg_inner", "INNER_DONE"),
+            search("toolu_os"),
+            echo("toolu_oe"),
+            text_script("msg_child", "CHILD_DONE"),
+            text_script("msg_done", "MAIN_DONE"),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let recorded = recorded_offer(&case["inner"]["first"]);
+    for first in [1, 2] {
+        assert_eq!(offers(&body(&run, first)), recorded, "request {first}");
+    }
+    for answered in [4, 7] {
+        assert_eq!(last_result(&body(&run, answered)), "echo: hello");
+    }
+    assert_received(&case, &run);
+}
+
+/// Ticket 77 (inline-parallel): two sub-agents of a type that run at the same time share one
+/// process of its server. Neither ends before both had their answer.
+#[test]
+fn sub_agents_of_a_type_at_the_same_time_share_its_server() {
+    let case = server_case("inline-parallel");
+    let echo = |id: &str| {
+        let echo = call(id, "mcp__probe__echo", json!({"text": "hello"}));
+        of_agent("REVIEWER_PROMPT", &echo)
+    };
+    let done = format!("@hold {{gates}}/both\n{}", {
+        of_agent("REVIEWER_PROMPT", &text_script("msg_child", "CHILD_DONE"))
+    });
+    let input = |prompt: &str| {
+        json!({"description": "Review it", "prompt": prompt, "subagent_type": "reviewer",
+            "run_in_background": true})
+        .to_string()
+    };
+    let launches = common::mock::tool_uses_script(
+        "msg_main",
+        &[
+            ("toolu_a", "Agent", &input("Review one.")),
+            ("toolu_b", "Agent", &input("Review two.")),
+        ],
+    );
+    let run = serve(
+        &case,
+        true,
+        &[
+            of_main(&launches),
+            echo("toolu_ea"),
+            echo("toolu_eb"),
+            done.clone(),
+            done,
+            of_main(&text_script("msg_done", "MAIN_DONE")),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let sent = received(&run, "PROBE").unwrap();
+    assert_eq!(sent.len(), 1, "one process");
+    let calls = sent[0].iter().filter(|method| *method == "tools/call");
+    assert_eq!(calls.count(), 2);
+    assert_received(&case, &run);
+}
+
+/// Ticket 77 (inline-background, inline-background-zero): a launch in the background answers at
+/// once, the sub-agent's side starts the servers, and one that is left without a tool ends as a
+/// failed task with the refusal.
+#[test]
+fn a_sub_agent_in_the_background_starts_its_servers_itself() {
+    let case = server_case("inline-background");
+    let echo = call("toolu_e", "mcp__probe__echo", json!({"text": "hello"}));
+    let run = serve(
+        &case,
+        true,
+        &[
+            of_main(&agent_call("toolu_main", "reviewer", true)),
+            of_agent("REVIEWER_PROMPT", &echo),
+            of_agent("REVIEWER_PROMPT", &text_script("msg_child", "CHILD_DONE")),
+            of_main(&text_script("msg_done", "MAIN_DONE")),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let bodies: Vec<Value> = (0..run.requests.len()).map(|n| body(&run, n)).collect();
+    let mut own = bodies.iter().filter(|request| {
+        let opening = request["system"][2]["text"].as_str().unwrap_or_default();
+        opening.starts_with("REVIEWER_PROMPT")
+    });
+    let first = own.next().expect("a request of the sub-agent");
+    assert_eq!(offers(first), recorded_offer(&case["sub-agent"]["first"]));
+    assert_eq!(last_result(own.next().unwrap()), "echo: hello");
+    assert_received(&case, &run);
+
+    let case = server_case("inline-background-zero");
+    let run = serve(
+        &case,
+        true,
+        &[
+            agent_call("toolu_main", "reviewer", true),
+            text_script("msg_done", "MAIN_DONE"),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert!(last_result(&body(&run, 1)).contains("launched"));
+    let ended: Vec<Value> = (records(&run).iter())
+        .filter(|record| record["subtype"] == "task_notification")
+        .map(|record| json!({"status": record["status"], "summary": record["summary"]}))
+        .collect();
+    assert_eq!(json!(ended), case["failed"]);
+}
+
+/// Ticket 77 (the cases named schema): another kind of `mcpServers`, or an entry that is neither
+/// a name nor a declaration, ends the launch as recorded.
+#[test]
+fn an_invalid_server_of_a_definition_ends_the_launch_as_recorded() {
+    for name in [
+        "schema-object",
+        "schema-string",
+        "schema-null",
+        "schema-number",
+        "schema-no-command",
+        "schema-args-text",
+        "schema-type-unknown",
+    ] {
+        let case = server_case(name);
+        let run = serve(&case, true, &[]);
+        assert_eq!(run.code(), Some(1), "{name}");
+        assert_eq!(run.stdout(), "", "{name}");
+        assert!(run.requests.is_empty(), "{name}");
+        // The recording's definitions were read from a file, these come as the option's value.
+        let recorded = case["stderr"].as_str().unwrap();
+        let recorded = recorded.split("\n(read from ").next().unwrap();
+        assert_eq!(run.stderr().trim_end(), recorded.trim_end(), "{name}");
     }
 }

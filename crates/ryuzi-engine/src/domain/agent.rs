@@ -5,7 +5,9 @@
 
 use std::collections::HashSet;
 
-use super::permission::DeclaredMode;
+use serde_json::Value;
+
+use super::permission::{DeclaredMode, Kind, McpServer, Rule};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -22,6 +24,16 @@ pub enum Tools {
     Only(Vec<String>),
     /// No readable entries. Unlike an explicitly empty list, this refuses launch.
     Invalid(String),
+}
+
+/// A tool server the `mcpServers` of a definition names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolServer {
+    /// One the Session has, by its name.
+    Named(String),
+    /// The definition's own, which runs while a sub-agent of the type does: its name, and its
+    /// declaration as `--mcp-config` takes one.
+    Own(String, Value),
 }
 
 pub fn tool_name(entry: &str) -> &str {
@@ -56,6 +68,9 @@ pub struct Definition {
     pub permission_mode: Option<DeclaredMode>,
     /// The skills its sub-agents start with, in its order (agent-options-print.json, m2-skills).
     pub skills: Vec<String>,
+    /// The tool servers whose tools its sub-agents have beside those its list names
+    /// (fixtures/background/agent-mcp-servers-print.json).
+    pub servers: Vec<ToolServer>,
     /// Whether it has hooks, which Ryuzi refuses a call of its type for until it runs them.
     pub hooks: bool,
     /// `observer`: the agent types that watch a conversation of this type, separated by commas.
@@ -79,6 +94,18 @@ impl Agent {
         self.disallowed_tools
             .iter()
             .any(|entry| tool_name(entry) == tool)
+    }
+
+    /// Whether `disallowedTools` takes the tool `tool` of `server` away, by its name, the server's
+    /// or a pattern of either, as a deny rule does (fixtures/background/
+    /// agent-mcp-servers-print.json, inline-disallowed, session-disallowed and
+    /// session-disallowed-star).
+    pub fn disallows_of(&self, tool: &str, server: McpServer<'_>) -> bool {
+        let entries = self.disallowed_tools.iter().map(|entry| tool_name(entry));
+        let mut rules = entries
+            .filter(|entry| entry.starts_with("mcp__"))
+            .filter_map(Rule::parse);
+        rules.any(|rule| rule.covers(tool, Some(server), Kind::Deny))
     }
 
     /// List entries as written, even unknown tools. The comparator lists an explicitly

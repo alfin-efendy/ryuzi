@@ -22,6 +22,7 @@ use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod left_behind;
 pub mod mcp;
+pub mod mcp_clients;
 pub mod mcp_result;
 pub mod mcp_task;
 pub mod messaging;
@@ -109,7 +110,8 @@ pub struct Actions<E: Effects> {
     /// The calls to tool servers that print mode moved to the background, and the delay after
     /// which it moves one. Fields drop in order: those calls end before their servers.
     mcp_tasks: mcp_task::McpTasks,
-    mcp: Option<Box<dyn mcp::Mcp>>,
+    /// The tool servers this conversation can call.
+    mcp: mcp_clients::Clients,
     /// How large a tool server's result may be.
     result_limits: mcp_result::Limits,
     /// What counts a tool server's result: the driver sets it to the account of each reply.

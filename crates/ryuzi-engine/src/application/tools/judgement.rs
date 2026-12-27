@@ -104,6 +104,9 @@ pub struct Judgement {
     pub(crate) mcp_pending: Vec<String>,
     pub(crate) mcp_connecting: Vec<String>,
     pub(crate) mcp_instructions: String,
+    /// What the tool servers say of their tools, until this sub-agent is told
+    /// ([`Judgement::take_guidance`]).
+    pub(super) untold_guidance: Vec<String>,
     pub(super) skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
     /// Whether the mode was ever changed to another one since the launch.
@@ -375,7 +378,16 @@ impl Judgement {
             || (((name == messaging::LIST.name && !self.foreground_child)
                 || name == question::SPEC.name)
                 && matches!(self.agents, agent::Scope::Child(_)))
-            || self.policy.disables(name, server)
+            // A deny rule takes a tool of the Session's servers away, but not one of a
+            // definition's own, whose call it denies (agent-mcp-servers-print.json, session-deny
+            // and inline-deny).
+            || (!self.owned_by_definition(name) && self.policy.disables(name, server))
+    }
+
+    /// Whether `name` is a tool of a server that the definition of a sub-agent has of its own.
+    fn owned_by_definition(&self, name: &str) -> bool {
+        let mut tools = self.mcp_tools.iter();
+        tools.any(|tool| tool.client != mcp_clients::SESSION && tool.spec.name == name)
     }
 
     pub fn set_skills(&mut self, mut catalog: Catalog) -> &Catalog {
@@ -799,6 +811,7 @@ impl<E: Effects> Actions<E> {
                 mcp_pending: Vec::new(),
                 mcp_connecting: Vec::new(),
                 mcp_instructions: String::new(),
+                untold_guidance: Vec::new(),
                 skills: None,
                 capabilities: ClientCapabilities::none(),
                 entrypoint: Entrypoint::Print,
@@ -827,7 +840,7 @@ impl<E: Effects> Actions<E> {
                 background: None,
             })),
             effects,
-            mcp: None,
+            mcp: Default::default(),
             expand_skill: None,
             find_skills: None,
             skill_body: None,
