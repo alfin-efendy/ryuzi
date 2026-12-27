@@ -1448,19 +1448,21 @@ fn crash_and_restart(bench: &mut Bench, short: &str) {
     bench.owned.record();
 }
 
-/// Attaches to `short`, sends `prompt` and returns the screen of its reply and the request the
+/// Attaches to `short`, sends `prompt` and returns the screen it opened with and the request the
 /// Turn made.
 fn asked(bench: &Bench, short: &str, prompt: &str) -> (Json, Value) {
     let mut steps = vec![wait_for("attached", "plan mode on")];
     steps.extend(slash("again", prompt));
-    steps.push(wait_for("answered", "DONE-AGAIN"));
     steps.push(keys("detach", &["Ctrl+Z"]));
     steps.push(wait_exit("gone"));
     let capture = bench.launch(&["attach", short], &steps);
-    let request = (main_requests(&bench.mock).into_iter().rev())
-        .find(|request| conversation(request).contains(&said("user", prompt)))
-        .unwrap_or_else(|| panic!("no request for {prompt:?}"));
-    (capture.screen("answered").clone(), request)
+    // The answer reads as the one before it, so the request tells that the prompt went out.
+    let request = wait_for_value(Duration::from_secs(60), "the prompt's request", || {
+        (main_requests(&bench.mock).into_iter().rev())
+            .find(|request| conversation(request).contains(&said("user", prompt)))
+    });
+    bench.status(short, "idle");
+    (capture.screen("attached").clone(), request)
 }
 
 /// A crashed worker of a handed-over Session comes back with the options its job keeps, the
