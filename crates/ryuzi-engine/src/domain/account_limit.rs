@@ -56,6 +56,12 @@ pub fn passed_over(from: &str, to: &str) -> String {
     format!("{from} could not take over, check it in /connect. Going on with {to}.")
 }
 
+/// The line of a move on from `from`, whose sign-in could not be renewed for now or whose Provider
+/// was not reached.
+pub fn not_ready(from: &str, to: &str) -> String {
+    format!("{from} could not be reached for now. Going on with {to}.")
+}
+
 /// How many seconds after its reset an account is tried again: the Provider's clock and this one's
 /// are not the same.
 pub const MARGIN: u64 = 5;

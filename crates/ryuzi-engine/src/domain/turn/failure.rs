@@ -90,6 +90,7 @@ pub fn reason_in(error: &TurnError, compact: bool) -> Cow<'_, str> {
         TurnError::Unreachable(Connection::Dropped) | TurnError::Cut => {
             Cow::Owned(connection_dropped("ANTHROPIC_BASE_URL"))
         }
+        TurnError::SignIn { error, .. } => reason_in(error, compact),
         TurnError::Interrupted => Cow::Borrowed("Interrupted"),
     }
 }

@@ -50,7 +50,7 @@ impl OpenCodeGo {
                         if interrupt.is_set() {
                             TurnError::Interrupted
                         } else {
-                            TurnError::Invalid(why)
+                            device::unusable(key, &why, TurnError::Invalid(why.clone()))
                         }
                     })?;
                 self.effort.refresh_go_for(key, rows);

@@ -139,6 +139,9 @@ pub(super) enum GrantError {
     // A legacy 403 may move a Combo on without requiring a new sign-in.
     Forbidden(String),
     Invalid(String),
+    /// The service was not reached or gave no usable answer, or the saved accounts could not be
+    /// written just then: the sign-in may still be good.
+    Unanswered(String),
     Refused(u16, String),
 }
 
@@ -158,7 +161,19 @@ impl GrantError {
     pub(super) fn message(self) -> String {
         match self {
             Self::Interrupted => "Interrupted.".into(),
-            Self::Refused(_, msg) | Self::Invalid(msg) | Self::Forbidden(msg) => msg,
+            Self::Refused(_, msg)
+            | Self::Invalid(msg)
+            | Self::Unanswered(msg)
+            | Self::Forbidden(msg) => msg,
+        }
+    }
+
+    /// A failed exchange that renews a saved sign-in: whatever does not refuse the sign-in itself
+    /// says nothing about it.
+    fn of_renewal(self) -> Self {
+        match self {
+            Self::Invalid(message) => Self::Unanswered(message),
+            error => error,
         }
     }
 }
@@ -628,12 +643,12 @@ fn refresh_for(
             scoped.push(("scope", scope));
             match cfg.request(&scoped, Some(saved), None) {
                 Err(refusal) if refusal.code.as_deref() == Some("invalid_scope") => {}
-                result => return result.map_err(|refusal| refusal.error),
+                result => return result.map_err(|refusal| refusal.error.of_renewal()),
             }
         }
     }
     let interrupt = (cfg.provider == "openai").then_some(stop);
-    cfg.exchange(&fields, Some(saved), interrupt)
+    (cfg.exchange(&fields, Some(saved), interrupt)).map_err(GrantError::of_renewal)
 }
 /// Ends a saved account. A Claude or ChatGPT subscription grant is revoked at
 /// the service first, with a short time-out; the local delete happens whatever
@@ -1409,7 +1424,7 @@ pub(super) mod tests {
         // It is not a refusal of the account.
         let error = refresh_with(&claude_at(issuer), &saved_claude()).unwrap_err();
         assert!(
-            matches!(&error, GrantError::Invalid(message) if message.contains("invalid_scope")),
+            matches!(&error, GrantError::Unanswered(message) if message.contains("invalid_scope")),
             "{error:?}"
         );
         assert_eq!(served(server).len(), 2);
@@ -2877,7 +2892,7 @@ pub(super) mod tests {
                 ..registration("openai").unwrap()
             };
             let error = refresh_with(&cfg, &fake_codex()).unwrap_err();
-            assert_eq!(format!("{error:?}"), format!("Invalid({INVALID:?})"));
+            assert_eq!(format!("{error:?}"), format!("Unanswered({INVALID:?})"));
             assert_eq!(error.message(), INVALID);
             assert_eq!(served(server).len(), 1);
         }
@@ -3032,5 +3047,57 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(renewed["chatgpt_account_id"], "acct-1");
         assert_eq!(renewed["refresh_token"], "r");
+    }
+
+    /// Only a refused grant says that the sign-in is no longer good. Without a network, and while the
+    /// sign-in service is at a limit of its own or fails, it may be; what the request ends with is
+    /// the same as ever, and a Combo sees no difference (ADR 0101).
+    #[test]
+    fn only_a_refused_grant_rules_a_sign_in_out() {
+        use crate::adapters::output::credentials::{grant_failure, sign_in_failure};
+        use crate::domain::turn::TurnError;
+        for provider in ["anthropic", "openai"] {
+            let refresh = |issuer: &'static str| {
+                let cfg = Registration {
+                    issuer,
+                    ..registration(provider).unwrap()
+                };
+                let mut saved = fake_codex();
+                saved["plan_provider"] = json!(provider);
+                saved["client_id"] = json!(cfg.client);
+                saved["scope"] = json!(cfg.scopes);
+                refresh_for(&cfg, &saved, false, &Interrupt::default()).unwrap_err()
+            };
+            let answers = [
+                (None, false),
+                (Some(("429 Too Many Requests", "slow_down")), false),
+                (Some(("500 Server Error", "server_error")), false),
+                (Some(("503 Unavailable", "temporarily_unavailable")), false),
+                (Some(("400 Bad Request", "invalid_grant")), true),
+            ];
+            for (answer, for_good) in answers {
+                let error = || match answer {
+                    None => refresh("http://127.0.0.1:1"),
+                    Some((status, code)) => {
+                        let body = json!({"error": code}).to_string();
+                        let (issuer, server) = token_server(vec![(status, body)]);
+                        let error = refresh(issuer);
+                        served(server);
+                        error
+                    }
+                };
+                let TurnError::SignIn {
+                    refused,
+                    error: told,
+                } = sign_in_failure(false, error())
+                else {
+                    panic!("{provider} {answer:?}")
+                };
+                assert_eq!(refused, for_good, "{provider} {answer:?}");
+                assert_eq!(*told, grant_failure(false, error()));
+                assert!(matches!(*told, TurnError::Invalid(_)));
+                assert_eq!(sign_in_failure(true, error()), grant_failure(true, error()));
+            }
+        }
     }
 }

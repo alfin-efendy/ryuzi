@@ -532,8 +532,26 @@ pub enum TurnError {
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
+    /// The saved sign-in of the request's account could not be renewed, or its Models not be
+    /// listed, so nothing was sent: for good when `refused`, for the service no longer takes the
+    /// sign-in, and otherwise for now. Only what decides on the account that goes on sees this
+    /// ([`TurnError::told`], ADR 0101); it holds what the request ends with.
+    SignIn {
+        refused: bool,
+        error: Box<TurnError>,
+    },
     /// The user interrupted the Turn before its reply was complete.
     Interrupted,
+}
+
+impl TurnError {
+    /// What the request ends with where nothing follows a sign-in that could not be used.
+    pub fn told(self) -> TurnError {
+        match self {
+            TurnError::SignIn { error, .. } => *error,
+            error => error,
+        }
+    }
 }
 
 /// An error status a Provider answered a request with, and what its response said about it.

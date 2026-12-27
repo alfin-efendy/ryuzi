@@ -337,8 +337,9 @@ pub trait Provider: Send + Sync {
         None
     }
     /// Readies the Provider for requests on `key`, a saved account that takes over from another
-    /// one: a Provider that lists its Models for each account reads that list.
-    fn takes_over(&self, _key: &Credential, _stop: &Interrupt) -> Result<(), String> {
+    /// one: a Provider that lists its Models for each account reads that list. A list that cannot
+    /// be read is a [`TurnError::SignIn`].
+    fn takes_over(&self, _key: &Credential, _stop: &Interrupt) -> Result<(), TurnError> {
         Ok(())
     }
     /// Sends `request`, with the retries ADR 0009 allows before response content, reports each

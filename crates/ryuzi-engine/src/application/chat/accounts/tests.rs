@@ -422,7 +422,7 @@ fn a_move_tells_labels_only() {
 /// and the request ends with the limit when nobody waits.
 #[test]
 fn an_account_that_cannot_take_over_is_passed_over() {
-    for refusal in [answered(401), TurnError::Invalid("Sign in again.".into())] {
+    for refusal in [answered(401), answered(404), signed_out(true)] {
         let mut it = session(&["work", "old", "spare"]);
         it.home.refuse("work", Some(weekly(70)));
         it.home.refuse("old", Some(refusal.clone()));
@@ -440,6 +440,165 @@ fn an_account_that_cannot_take_over_is_passed_over() {
         it.home.refuse("work", Some(weekly(70)));
         it.home.refuse("old", Some(refusal));
         assert_eq!(it.turn("One").unwrap_err(), weekly(70));
+    }
+}
+
+/// The account's sign-in could not be renewed: for good when the service refused it, else because it
+/// was not reached.
+fn signed_out(refused: bool) -> TurnError {
+    let error = Box::new(TurnError::Invalid("No sign-in.".into()));
+    TurnError::SignIn { refused, error }
+}
+
+/// A sign-in that cannot be renewed for now passes its account over for a moment, not for the run:
+/// it is tried again after the growing wait, while the other account waits for its reset.
+#[test]
+fn an_account_that_cannot_be_reached_for_now_is_tried_again() {
+    let mut it = session(&["work", "spare"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(70)));
+    it.home.refuse("spare", Some(signed_out(false)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let main = it.sends(&outgoing, None, &Interrupt::default());
+    assert_eq!(it.paused().left, 60);
+    it.wallet.pass(60 + MARGIN);
+    while it.went().len() < 3 {
+        thread::yield_now();
+    }
+    while it.paused().left != 120 {
+        thread::yield_now();
+    }
+    it.home.refuse("spare", None);
+    it.wallet.pass(120 + MARGIN);
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went(), ["work", "spare", "spare", "spare"]);
+    assert_eq!(it.lines().len(), 1);
+}
+
+/// A free account takes over from one that cannot be reached for now, with a line that says so.
+/// Without a person the run ends with the limit and not with the sign-in service.
+#[test]
+fn an_account_that_cannot_be_reached_for_now_is_passed_over() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.home.refuse("work", Some(weekly(70)));
+    it.home.refuse("spare", Some(signed_out(false)));
+    assert!(it.turn("One").is_ok());
+    assert_eq!(it.went(), ["work", "spare", "third"]);
+    let line = "spare could not be reached for now. Going on with third.";
+    assert_eq!(it.lines()[1], line);
+    it.home.refuse("third", Some(weekly(80)));
+    assert_eq!(it.turn("Two").unwrap_err(), weekly(80));
+}
+
+/// A machine that slept through the resets has no network in the second after it woke, neither for
+/// a sign-in service nor for the Provider. Nothing that waited ends for it, with several accounts
+/// or with one alone.
+#[test]
+fn a_machine_that_wakes_without_a_network_loses_nothing_that_waits() {
+    let offline = || TurnError::Unreachable(crate::domain::turn::Connection::Refused);
+    for (labels, error) in [
+        (&["work", "spare"][..], signed_out(false)),
+        (&["work"], signed_out(false)),
+        (&["work", "spare"], offline()),
+        (&["work"], offline()),
+    ] {
+        let mut it = session(labels);
+        it.chat.accounts().wait_at_limits();
+        for label in labels {
+            it.home.refuse(label, Some(weekly(3)));
+        }
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let main = it.sends(&outgoing, None, &Interrupt::default());
+        it.paused();
+        let agent = AgentTurn::new("a".into());
+        let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
+        while it.chat.accounts().state().waiting.len() < 2 {
+            thread::yield_now();
+        }
+        for label in labels {
+            it.home.refuse(label, Some(error.clone()));
+        }
+        let before = it.went().len();
+        it.wallet.pass(8 * HOUR);
+        while it.went().len() == before || it.chat.accounts().pause(None).is_none() {
+            thread::yield_now();
+        }
+        for label in labels {
+            it.home.refuse(label, None);
+        }
+        it.wallet.pass(HOUR);
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok(), "{error:?}");
+        assert!(agent.recv_timeout(PROMPT).unwrap().is_ok(), "{error:?}");
+    }
+}
+
+/// Without a limit that it goes on from, and with the switch off, a sign-in that cannot be renewed
+/// ends the request with the words it always had.
+#[test]
+fn a_failed_renewal_ends_a_request_that_met_no_limit() {
+    for (on, refused) in [(true, false), (true, true), (false, false)] {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        it.wallet.on.store(on, SeqCst);
+        it.home.refuse("work", Some(signed_out(refused)));
+        let told = TurnError::Invalid("No sign-in.".into());
+        assert_eq!(it.turn("One").unwrap_err(), told);
+        assert_eq!(it.went(), ["work"]);
+    }
+}
+
+/// A Provider whose account `spare` serves every Model but `main`.
+struct Smaller(Arc<Recording>);
+
+impl Provider for Smaller {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        self.0.connect(key)
+    }
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if key.account_label.as_deref() == Some("spare") && request.model == "main" {
+            return Err(answered(403));
+        }
+        self.0.stream(request, key, delta, event, interrupt)
+    }
+}
+
+/// A trial, and a Model that an account does not serve, belong to the account and the Model
+/// together: an agent that was answered on a small Model first ends no trial of the conversation's,
+/// and the account goes on serving the small one.
+#[test]
+fn an_account_without_the_model_is_passed_over_for_that_model_alone() {
+    for labels in [&["work", "spare", "third"][..], &["work", "spare"]] {
+        let home = Recording::new("home", "Home", &["main", "small"], Some("main")).shared();
+        let wallet = Wallet::new("home", labels);
+        let store = (Memory::default().with("home", Wallet::account("work"))).beside(Some(wallet));
+        let mut chat = Chat::new(vec![Arc::new(Smaller(home.clone()))], Box::new(store));
+        chat.login("home").unwrap();
+        let outgoing = chat.submit("One").unwrap();
+        home.refuse("work", Some(weekly(70)));
+        let small = AgentTurn::chosen("small".into(), Some("small".into()), None);
+        let interrupt = Interrupt::default();
+        let agent = || outgoing.isolated(task(), Some(&small), &mut |_| {}, &interrupt);
+        assert!(agent().is_ok());
+        let ended = outgoing.run(&mut |_| {}, &interrupt);
+        match labels.len() {
+            3 => assert!(ended.is_ok(), "{ended:?}"),
+            _ => assert_eq!(ended.unwrap_err(), answered(403)),
+        }
+        // Without a third account the one without the conversation's Model still serves the agent.
+        assert!(agent().is_ok());
     }
 }
 

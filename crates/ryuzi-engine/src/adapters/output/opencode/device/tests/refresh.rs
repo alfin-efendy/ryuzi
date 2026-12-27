@@ -289,6 +289,7 @@ fn go_refresh_new_org_requires_login_even_after_restart() {
                 &mut |_| panic!(),
                 &stop,
             );
+            let result = result.map_err(crate::domain::turn::TurnError::told);
             assert!(
                 matches!(result, Err(crate::domain::turn::TurnError::Invalid(message)) if message.contains("Reconnect"))
             );

@@ -148,7 +148,9 @@ pub(super) fn refused(status: u16, kind: Option<&str>, code: Option<&str>) -> bo
 pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
     let (status, message) = match error {
         GrantError::Interrupted => return TurnError::Interrupted,
-        GrantError::Invalid(message) => return TurnError::Invalid(message),
+        GrantError::Invalid(message) | GrantError::Unanswered(message) => {
+            return TurnError::Invalid(message)
+        }
         GrantError::Forbidden(message) => (403, message),
         GrantError::Refused(status, message) => (status, message),
     };
@@ -162,6 +164,23 @@ pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
         should_retry: Some("false".into()),
         ..Default::default()
     }))
+}
+
+/// [`grant_failure`] of the sign-in that a request goes out on: outside a Combo it says whether the
+/// sign-in itself was refused, for the switch between the accounts (ADR 0101).
+pub(super) fn sign_in_failure(combo: bool, error: GrantError) -> TurnError {
+    let refused = match &error {
+        GrantError::Refused(..) | GrantError::Forbidden(_) => true,
+        GrantError::Unanswered(_) => false,
+        GrantError::Invalid(_) | GrantError::Interrupted => return grant_failure(combo, error),
+    };
+    match (combo, grant_failure(combo, error)) {
+        (true, error) => error,
+        (false, error) => TurnError::SignIn {
+            refused,
+            error: Box::new(error),
+        },
+    }
 }
 
 /// A subscription's 401 that remains after its token was refreshed refuses the account, whatever
@@ -185,7 +204,7 @@ pub(super) fn send_authorized<T>(
     event: &mut dyn FnMut(Event),
     stop: &Interrupt,
 ) -> Result<T, TurnError> {
-    let failure = |error| grant_failure(combo, error);
+    let failure = |error| sign_in_failure(combo, error);
     let (mut key, mut refreshed) = load(None).map_err(failure)?;
     loop {
         if stop.is_set() {
@@ -255,7 +274,7 @@ impl Protected<Dpapi> {
     ) -> Result<Credential, TurnError> {
         self.load_plan(provider, credential, stop, None)
             .map(|(key, _)| key)
-            .map_err(|error| grant_failure(credential.combo, error))
+            .map_err(|error| sign_in_failure(credential.combo, error))
     }
 
     pub fn plan_key(
@@ -697,7 +716,7 @@ impl<P: Protect> Protected<P> {
             .create(true)
             .truncate(false)
             .open(path.with_file_name(format!("refresh-{id}.lock")))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| GrantError::Unanswered(error.to_string()))?;
         loop {
             if stop.is_set() {
                 return Err(GrantError::Interrupted);
@@ -707,7 +726,9 @@ impl<P: Protect> Protected<P> {
                 Err(fs::TryLockError::WouldBlock) => {
                     std::thread::sleep(std::time::Duration::from_millis(25));
                 }
-                Err(fs::TryLockError::Error(error)) => return Err(error.to_string().into()),
+                Err(fs::TryLockError::Error(error)) => {
+                    return Err(GrantError::Unanswered(error.to_string()))
+                }
             }
         }
 
@@ -799,7 +820,7 @@ impl<P: Protect> Protected<P> {
                 }
             }
         })
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| GrantError::Unanswered(error.to_string()))?;
         if !stored {
             return Err("The saved subscription account changed or was removed during refresh. Select the account again.".into());
         }

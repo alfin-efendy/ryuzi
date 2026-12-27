@@ -84,8 +84,9 @@ struct State {
     left: Vec<Place>,
     /// The accounts that refused a request at their limit, or refused to take over.
     spent: Vec<Spent>,
-    /// The accounts moved to that did not answer yet.
-    trials: Vec<Place>,
+    /// The accounts moved to, each with the Models it answered since: its refusal of another one
+    /// may still pass it over.
+    trials: Vec<(Place, Vec<String>)>,
     /// The accounts the person chose, tried whatever is known about them.
     chosen: Vec<Place>,
     /// The moves the chat did not take up yet.
@@ -143,8 +144,12 @@ enum Next {
 #[derive(Clone)]
 enum Why {
     Limit(Reached),
-    /// The account just moved to refused to serve it at all.
-    Unusable,
+    /// The account just moved to has a sign-in that is no longer taken.
+    SignedOut,
+    /// The account just moved to does not serve the Model.
+    Lacks,
+    /// The account could not be readied for now: its sign-in may be good.
+    Unready,
 }
 
 fn place(provider: &str, key: &Credential) -> Option<Place> {
@@ -274,6 +279,15 @@ impl Accounts {
         key: &Credential,
         attempt: &mut Attempt<'_>,
     ) -> Result<Reply, TurnError> {
+        self.sends(ask, key, attempt).map_err(TurnError::told)
+    }
+
+    fn sends(
+        &self,
+        ask: &Ask<'_>,
+        key: &Credential,
+        attempt: &mut Attempt<'_>,
+    ) -> Result<Reply, TurnError> {
         let content = Cell::new(false);
         let Ask {
             provider,
@@ -294,11 +308,11 @@ impl Accounts {
         }
         loop {
             let sent = Instant::now();
-            let ready = match self.on_trial(id, &key) {
+            let ready = match self.on_trial(id, &key, model) {
                 true => {
                     (provider.takes_over(&key, interrupt)).map_err(|why| match interrupt.is_set() {
                         true => TurnError::Interrupted,
-                        false => TurnError::Invalid(why),
+                        false => why,
                     })
                 }
                 false => Ok(()),
@@ -312,15 +326,15 @@ impl Accounts {
             };
             let why = match content.get() || interrupt.is_set() {
                 true => None,
-                false => self.why(saved, id, &key, model, &error),
+                false => self.why(saved, id, &key, model, &error, limit.is_some()),
             };
             let Some(why) = why else {
                 return Err(error);
             };
             self.note(saved, id, &key, model, &why, sent);
             let error = match (why, limit.take()) {
-                (Why::Unusable, Some(limit)) => limit,
-                _ => error,
+                (Why::Limit(_), _) | (_, None) => error,
+                (_, Some(limit)) => limit,
             };
             limit = Some(error.clone());
             // A short helper's request goes out no more often than its bounds allow.
@@ -340,13 +354,19 @@ impl Accounts {
         waiting.map(|one| one.error.clone())
     }
 
-    fn on_trial(&self, provider: &str, key: &Credential) -> bool {
-        place(provider, key).is_some_and(|place| self.state().trials.contains(&place))
+    /// Whether the account of `key` was moved to and did not answer `model` yet.
+    fn on_trial(&self, provider: &str, key: &Credential, model: &str) -> bool {
+        place(provider, key).is_some_and(|place| {
+            let state = self.state();
+            let mut trials = state.trials.iter();
+            trials.any(|(at, models)| *at == place && !models.iter().any(|one| one == model))
+        })
     }
 
     /// Why a request refused with `error` may go on elsewhere: its account's limit, as the answer
     /// proves it or as the levels known for a subscription do, or that an account just moved to
-    /// does not serve at all.
+    /// does not serve it. One that already `went_on` from a limit does not end for a sign-in
+    /// service or a Provider that is not reached: a machine that wakes has no network yet.
     fn why(
         &self,
         saved: &dyn SavedAccounts,
@@ -354,8 +374,9 @@ impl Accounts {
         key: &Credential,
         model: &str,
         error: &TurnError,
+        went_on: bool,
     ) -> Option<Why> {
-        let trial = self.on_trial(provider, key);
+        let trial = self.on_trial(provider, key, model);
         match error {
             TurnError::Answered(answer) if answer.is_service_restriction() => None,
             TurnError::Answered(answer) if answer.reached.is_some() => {
@@ -369,12 +390,19 @@ impl Accounts {
                     at: Some(saved.when(reset)),
                 }))
             }
-            TurnError::Answered(answer) => {
-                let refused = answer.account_refused || matches!(answer.status, 401 | 403 | 404);
-                (trial && refused).then_some(Why::Unusable)
+            TurnError::Answered(answer) if trial => match answer.status {
+                _ if answer.account_refused => Some(Why::SignedOut),
+                401 => Some(Why::SignedOut),
+                403 | 404 => Some(Why::Lacks),
+                _ => None,
+            },
+            TurnError::SignIn { refused: true, .. } if trial => Some(Why::SignedOut),
+            TurnError::SignIn { refused: false, .. } | TurnError::Unreachable(_)
+                if trial || went_on =>
+            {
+                Some(Why::Unready)
             }
-            // A sign-in that could not be renewed.
-            TurnError::Invalid(_) if trial => Some(Why::Unusable),
+            TurnError::Invalid(_) if trial => Some(Why::Lacks),
             _ => None,
         }
     }
@@ -393,7 +421,12 @@ impl Accounts {
         let Some(at) = place(provider, key) else {
             return;
         };
-        let one = matches!(why, Why::Limit(reached) if reached.of_one_model()).then_some(model);
+        let one = match why {
+            Why::Limit(reached) => reached.of_one_model(),
+            Why::Lacks => true,
+            Why::SignedOut | Why::Unready => false,
+        };
+        let one = one.then_some(model);
         let now = saved.now();
         let mut state = self.state();
         state.chosen.retain(|chosen| *chosen != at);
@@ -404,7 +437,8 @@ impl Accounts {
         let mut refusals = known.map(|spent| spent.refusals).unwrap_or_default();
         let due = match why {
             Why::Limit(reached) => Some(refusals.due(reached.reset, now)),
-            Why::Unusable => None,
+            Why::Unready => Some(refusals.due(None, now)),
+            Why::SignedOut | Why::Lacks => None,
         };
         let noted = Instant::now();
         state.spent.retain(|spent| {
@@ -435,7 +469,11 @@ impl Accounts {
             return;
         };
         let mut state = self.state();
-        state.trials.retain(|trial| *trial != at);
+        for (_, models) in state.trials.iter_mut().filter(|(trial, _)| *trial == at) {
+            if !models.iter().any(|one| one == model) {
+                models.push(model.to_owned());
+            }
+        }
         state.chosen.retain(|chosen| *chosen != at);
         state.spent.retain(|spent| {
             let other = spent.model.as_deref().is_some_and(|one| one != model);
@@ -471,7 +509,7 @@ impl Accounts {
             match Self::next(&state, saved, provider.id(), &accounts, key, model) {
                 Next::Goes(next) => {
                     let next = next.track_rotation(&self.0.mask);
-                    let line = self.goes_on(&mut state, provider.id(), key, &next);
+                    let line = self.goes_on(&mut state, provider.id(), model, key, &next);
                     drop(state);
                     if let (Some(line), Some(tell)) = (line, self.0.tell.get()) {
                         tell(&line);
@@ -547,6 +585,7 @@ impl Accounts {
         &self,
         state: &mut State,
         provider: &str,
+        model: &str,
         key: &Credential,
         next: &Credential,
     ) -> Option<String> {
@@ -558,20 +597,24 @@ impl Accounts {
         let moved = used.map_or(from != to, |used| *used != to.1);
         if moved {
             state.moves.push((provider.to_owned(), next.clone()));
-            state.trials.push(to.clone());
+            state.trials.retain(|(trial, _)| *trial != to);
+            state.trials.push((to.clone(), Vec::new()));
         }
         state.uses(provider, Some(next));
         self.0.mask.include(provider, next);
         if from == to || state.left.contains(&from) {
             return None;
         }
-        let why = (state.spent.iter().rev()).find(|spent| spent.place == from);
+        let of_it = |spent: &&Spent| spent.model.as_deref().is_none_or(|one| one == model);
+        let mut spent = state.spent.iter().rev().filter(of_it);
+        let why = spent.find(|spent| spent.place == from);
         let why = why.map(|spent| spent.why.clone());
         state.left.push(from);
         let (from, to) = (name_of(key), name_of(next));
         let line = match why {
             Some(Why::Limit(reached)) => account_limit::moved(from, &reached, to),
-            Some(Why::Unusable) => account_limit::passed_over(from, to),
+            Some(Why::SignedOut | Why::Lacks) => account_limit::passed_over(from, to),
+            Some(Why::Unready) => account_limit::not_ready(from, to),
             None => account_limit::moved(from, &Reached::default(), to),
         };
         state.lines.push((provider.to_owned(), line.clone()));
@@ -587,7 +630,7 @@ impl Accounts {
         if let Some(at) = key.and_then(|key| place(provider, key)) {
             state.left.retain(|left| *left != at);
             state.spent.retain(|spent| spent.place != at);
-            state.trials.retain(|trial| *trial != at);
+            state.trials.retain(|(trial, _)| *trial != at);
             state.chosen.push(at);
         }
     }

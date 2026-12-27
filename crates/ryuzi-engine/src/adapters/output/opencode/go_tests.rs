@@ -744,7 +744,7 @@ fn an_unsaved_account_cannot_stream_and_loses_its_listing() {
         &Interrupt::default(),
     );
     assert_eq!(
-        result.map(|reply| reply.text),
+        result.map(|reply| reply.text).map_err(TurnError::told),
         Err(TurnError::Invalid(
             "Could not renew OpenCode Go access. Try again.".into()
         ))
