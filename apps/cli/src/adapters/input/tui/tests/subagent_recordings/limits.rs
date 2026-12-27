@@ -4,6 +4,10 @@
 use super::super::account_switch::limited;
 use super::super::leaving::{asked_for, asks_again, refused};
 use super::*;
+use crate::adapters::output::recording::Queued;
+use crate::application::tools::agent::observers::SPEC;
+use crate::domain::account_limit::MARGIN;
+use crate::domain::agent::agent;
 use crate::domain::background::Launch;
 
 const HOUR: u64 = 3600;
@@ -324,4 +328,143 @@ fn a_paused_summary_is_left_at_once() {
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+/// A shell whose conversation runs as `lead`, which `watcher` observes, on the accounts `work` and
+/// `spare`: its first Turn is done, and `watcher` waits for each of its replies.
+fn watched(
+    boot: &mut Boot,
+    mut provider: Recording,
+) -> (Shell<'_>, ToolRecord, Arc<Wallet>, Sender<Queued>) {
+    let observer = provider.hold_tool(SPEC.name);
+    let wallet = Wallet::new("anthropic", &["work", "spare"]);
+    let mut lead = agent("lead", "DESC_LEAD");
+    lead.definition.observer = Some("watcher".to_owned());
+    let setup = Setup {
+        switches: Switches {
+            observers: true,
+            ..Switches::default()
+        },
+        agents: vec![lead, agent("watcher", "DESC_WATCHER")],
+        main: Some("lead"),
+        accounts: Some(wallet.clone()),
+        ..Setup::default()
+    };
+    let (mut shell, record) = background_shell_from(boot, provider, setup);
+    shell.conversation.service = refused;
+    shell.prompt("Say hello.");
+    (shell, record, wallet, observer)
+}
+
+/// An observer whose delivery waits for an account holds up nothing: no Turn runs on for it, the
+/// shell can be left at once, by Left and by its end, and at the reset the delivery goes out.
+#[test]
+fn a_waiting_observer_holds_up_nothing() {
+    let replies = || vec![text("LEAD_ONE"), text("LEAD_TWO"), vec![], vec![]];
+    for leaves in [false, true] {
+        let mut boot = Boot::default();
+        let (mut shell, record, wallet, observer) =
+            watched(&mut boot, anthropic().turns(replies()));
+        shell.prompt("Say one.");
+        shell.wait(|_| record.provider.requests().len() == 3);
+        use_up(&record);
+        observer.send(Err(limited(70))).unwrap();
+        shell.wait(|shell| shell.conversation.pause_rows(WIDTH).is_some());
+        assert!(!shell.conversation.busy() && !shell.conversation.paused());
+        assert_eq!(row(&shell), background());
+        let left = Instant::now();
+        shell.key(Key::Left);
+        assert!(!asks_again(&asked_for(&mut shell)));
+        if leaves {
+            drop(shell);
+            assert!(left.elapsed() < Duration::from_secs(5), "{left:?}");
+            continue;
+        }
+        for label in ["work", "spare"] {
+            record.provider.refuse(label, None);
+        }
+        observer.send(Ok(text("Quiet."))).unwrap();
+        wallet.pass(2 * HOUR + MARGIN);
+        shell.wait(|shell| {
+            !shell.conversation.observers_working() && record.provider.requests().len() == 5
+        });
+        assert_eq!(shell.conversation.pause_rows(WIDTH), None);
+    }
+}
+
+/// Ten agents, an observer and a Turn that an agent's message starts, all refused on one account at
+/// the same time, make one move, which one line of the conversation tells.
+#[test]
+fn all_that_meet_a_limit_together_make_one_move_and_one_line() {
+    let mut turns = vec![text("Hello.")];
+    turns.extend(vec![text("Later."); 40]);
+    let mut provider = anthropic().turns(turns);
+    let calls = provider.hold_prompt("AGENT_PROMPT");
+    let told = provider.hold_prompt("a0");
+    let prompts: Vec<String> = (0..10).map(|n| format!("LOOK {n}")).collect();
+    let agents: Vec<_> = (prompts.iter())
+        .map(|prompt| provider.hold_prompt(prompt))
+        .collect();
+    let search = provider.hold_prompt("search");
+    let mut boot = Boot::default();
+    let (mut shell, record, _wallet, observer) = watched(&mut boot, provider);
+    let went = |count: usize| {
+        let record = &record;
+        move |_: &Shell| record.provider.requests().len() == count
+    };
+    shell.enter("AGENT_PROMPT");
+    let launches = prompts.iter().enumerate();
+    let launches = launches.map(|(n, prompt)| agent_call(&format!("a{n}"), prompt, true));
+    calls.send(launches.collect()).unwrap();
+    // The first Turn's, this one's two, the agents' and the observer's.
+    shell.wait(went(1 + 2 + 10 + 1));
+    let load = serde_json::json!({"query": "select:SendMessage"});
+    agents[0]
+        .send(vec![tool_call("search", "ToolSearch", load)])
+        .unwrap();
+    shell.wait(went(15));
+    told.send(text("Launched.")).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+
+    record.provider.refuse("work", Some(limited(70)));
+    let before = record.provider.keys().len();
+    let mail = serde_json::json!({"to": "main", "message": "MAIL for you."});
+    search
+        .send(vec![tool_call("mail", "SendMessage", mail)])
+        .unwrap();
+    observer.send(Err(limited(70))).unwrap();
+    let note = serde_json::json!({"file_path": r"D:\p\ws\note.txt"});
+    for (n, agent) in agents.iter().enumerate().skip(1) {
+        let read = tool_call(&format!("read{n}"), "Read", note.clone());
+        agent.send(vec![read]).unwrap();
+    }
+    for _ in 0..40 {
+        observer.send(Ok(text("Quiet."))).unwrap();
+    }
+    shell.wait(|shell| {
+        shell.conversation.agent_count() == 0
+            && !shell.conversation.busy()
+            && !shell.conversation.observers_working()
+    });
+    let moves: Vec<_> = (shell.transcript.iter())
+        .filter_map(|entry| match entry {
+            Entry::Notice(line) if line.contains("Going on with") => Some(line.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        moves,
+        ["work reached its weekly limit, which resets 30 Dec 09:20. Going on with spare."]
+    );
+    assert_eq!(
+        shell.conversation.selected_account("anthropic"),
+        Some("spare")
+    );
+    // Each came on the new account, the message among them.
+    let keys = record.provider.keys();
+    let went = keys[before..].iter().filter(|key| *key == "secret-spare");
+    assert!(went.count() >= 12, "{keys:?}");
+    assert_eq!(keys.last().unwrap(), "secret-spare");
+    let sent = format!("{:?}", record.provider.requests().last().unwrap().messages);
+    assert!(sent.contains("MAIL for you."), "{sent}");
 }
