@@ -1123,6 +1123,7 @@ fn a_sender_is_told_that_its_repeated_message_was_dropped() {
 /// by none (chunk-nve6b5rm.js `jna`, `dzs` and `se`; read from the source).
 #[test]
 fn a_receipt_goes_only_to_the_process_that_sent_the_message() {
+    use std::os::windows::process::CommandExt;
     let probe = Probe::seeded();
     let mut owned = Owned::new(&probe);
     set_inbound(&probe.workspace, Some("refuse"));
@@ -1130,30 +1131,38 @@ fn a_receipt_goes_only_to_the_process_that_sent_the_message() {
     let b = Console::host(&probe, &mock, &mut owned, &[], &[]);
     let (_, path, token) = inbox(&probe, &b);
     b.composer();
-    let own = Peer::new(&probe.profile);
-    let bystander = process(&probe, "bystander");
-    let started = processes::started(bystander.pid()).unwrap().to_string();
-    let other = Peer::keyed(&probe.profile, bystander.pid(), Some(started));
+    let peer = Peer::new(&probe.profile);
+    let message = |id: &str| {
+        json!({"type": "user", "message": {"role": "user", "content": "hello"},
+            "priority": "next", "from": peer.address(), "msgV": 1, "msg_id": id})
+    };
 
-    deliver(&path, &token, &other, "IN_ANOTHERS_NAME");
+    // Another process sends in the name of this test's inbox.
+    let folder = probe.dirs.harness();
+    let lines = format!("{}\n{}\n", auth(&token), message(&message_id()));
+    fs::write(folder.join("forged.txt"), lines).unwrap();
+    let forged = Command::new("cmd")
+        .args(["/d", "/c", "type", "forged.txt", ">", path.as_str()])
+        .current_dir(folder)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status()
+        .unwrap();
+    assert!(forged.success());
     let receipt = json!({"type": "control", "action": "peer_message_status", "status": "held",
-        "from": own.address(), "orig_msg_id": message_id(), "msgV": 1, "msg_id": message_id()});
+        "from": peer.address(), "orig_msg_id": message_id(), "msgV": 1, "msg_id": message_id()});
     post(&path, &[auth(&token), receipt]);
     let id = message_id();
-    let frame = json!({"type": "user", "message": {"role": "user", "content": "IN_ITS_OWN"},
-        "priority": "next", "from": own.address(), "msgV": 1, "msg_id": id});
-    post(&path, &[auth(&token), frame]);
+    post(&path, &[auth(&token), message(&id)]);
 
-    let batch = own.next(Duration::from_secs(20)).expect("a receipt");
-    assert!(batch[0] == auth(&own.token));
+    let batch = peer.next(Duration::from_secs(20)).expect("a receipt");
+    assert!(batch[0] == auth(&peer.token));
     let told = &batch[1];
     assert_eq!(told["type"], "control", "{told}");
     assert_eq!(told["action"], "peer_message_status", "{told}");
     assert_eq!(told["status"], "refused", "{told}");
     assert_eq!(told["orig_msg_id"], id, "{told}");
     assert_eq!(told["from"], format!("uds:{path}"), "{told}");
-    own.assert_empty("a receipt was answered");
-    other.assert_empty("another process was told");
+    peer.assert_empty("told of another process's message, or of a receipt");
     assert_eq!(b.exit(), 0);
     owned.end();
 }
