@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/139
 type: task
 title: "More tests no longer depend on the computer's load"
-status: ready-for-agent
+status: done
 blocked_by: [138]
 covers: []
 areas: [test-support/load]
