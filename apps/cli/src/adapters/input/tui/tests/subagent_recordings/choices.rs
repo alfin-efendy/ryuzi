@@ -577,3 +577,108 @@ fn what_tells_of_a_stop_names_the_worktree_the_agent_left() {
         assert!(told.contains(&left), "{handed_over}: {told}");
     }
 }
+
+/// The call that starts the agent `Apart` in a worktree of its own, for which it waits where
+/// `awaited`.
+fn starts_apart(awaited: bool) -> Vec<Content> {
+    queued(&json!({"id": "toolu_apart", "name": "Agent", "input": {
+        "description": "Apart", "prompt": "Work apart.", "isolation": "worktree",
+        "run_in_background": !awaited}}))
+}
+
+/// A shell in a git repository, whose agents can have worktrees of their own. Their commands go on
+/// until `gate` ends them, where there is one.
+fn isolating(
+    boot: &mut Boot,
+    provider: Recording,
+    gate: Option<Receiver<()>>,
+) -> (Shell<'_>, ToolRecord) {
+    let ran: Arc<Mutex<Vec<String>>> = Arc::default();
+    let files = Files::default();
+    put_file(&files, Path::new(r"D:\p\ws\.git"), b"");
+    let gate = gate.map(|gate| Arc::new(Mutex::new(gate)));
+    let effects = {
+        let (ran, files) = (ran.clone(), files.clone());
+        move || -> Box<dyn Effects + Send> {
+            Box::new(Offline {
+                ran: ran.clone(),
+                files: files.clone(),
+                gate: gate.clone(),
+                making: Some(Box::new(|| {})),
+            })
+        }
+    };
+    let mut policy = Policy::default();
+    policy.mode = Mode::BypassPermissions;
+    let mut actions = Actions::new(policy, read_places(), effects())
+        .for_client(ClientCapabilities::all(), Entrypoint::Shell);
+    let switches = Switches {
+        fork: Fork::Off,
+        ..Switches::default()
+    };
+    actions.enable_agents_with(&Default::default(), Vec::new(), None, switches);
+    let record = ToolRecord {
+        provider: provider.shared(),
+        judgement: actions.judgement(),
+        ran,
+        rules: Default::default(),
+        files,
+        ended: Default::default(),
+    };
+    let conversation = (talk(chat(std::slice::from_ref(&record.provider))).0)
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(boot, conversation);
+    shell.login_recording("anthropic");
+    shell.transcript.clear();
+    shell.conversation.background_agents(effects);
+    (shell, record)
+}
+
+/// The one agent of `shell` wrote in its worktree, which therefore stays: its folder.
+fn keeps_its_worktree(shell: &Shell<'_>, record: &ToolRecord) -> String {
+    let id = shell.conversation.agent_tasks()[0].id.clone();
+    let folder = format!(r"D:\p\ws\.ryuzi\worktrees\agent-{id}");
+    put_file(&record.files, Path::new(&folder), b"");
+    folder
+}
+
+/// Where the first row of the transcript of `shell` with `words` stands on the screen.
+fn row_of(shell: &Shell<'_>, words: &str) -> Option<usize> {
+    shell.screen().iter().position(|row| row.contains(words))
+}
+
+/// Whether the person stops an agent with `x` on its row or in `/tasks`, a row names the worktree it
+/// left (ADR 0096).
+#[test]
+fn a_row_names_the_worktree_of_an_agent_the_person_stopped() {
+    for in_tasks in [false, true] {
+        let turns = ["LAUNCHED", "HEARD", "MORE"].map(text);
+        let turns = [starts_apart(false), Vec::new()].into_iter().chain(turns);
+        let mut provider = anthropic().turns(turns.collect());
+        let _agent = provider.hold_prompt("Work apart.");
+        let mut boot = Boot::default();
+        let (mut shell, record) = isolating(&mut boot, provider, None);
+        shell.enter(MAIN);
+        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
+        let folder = keeps_its_worktree(&shell, &record);
+        match in_tasks {
+            false => {
+                for key in [Key::Down, Key::Down] {
+                    shell.key(key);
+                }
+            }
+            true => {
+                shell.conversation.show_tasks(Instant::now());
+                assert!(
+                    row_of(&shell, "x to stop").is_some(),
+                    "{:#?}",
+                    shell.screen()
+                );
+            }
+        }
+        shell.key(Key::Char('x'));
+        shell.wait(|s| row_of(s, "Apart left its worktree: ").is_some());
+        let screen = shell.screen();
+        assert!(screen.join("").contains(&folder), "{screen:#?}");
+    }
+}

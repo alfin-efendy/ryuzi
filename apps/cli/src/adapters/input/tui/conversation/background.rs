@@ -2071,7 +2071,11 @@ impl Conversation {
                     killed.retain(|id| !noted.iter().any(|told| told.ended.task.id == *id));
                     for task in gone {
                         if killed.contains(&task.task.id) {
-                            self.agents.leave(task, false);
+                            // `x` in /tasks, or a TaskStop call.
+                            let agent = task.launched.as_ref();
+                            let by_person =
+                                agent.is_some_and(|agent| agent.inbox.stopped_by_person());
+                            self.agents.leave(task, by_person);
                         }
                     }
                 }
