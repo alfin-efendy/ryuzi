@@ -54,6 +54,12 @@ fn taken(label: &str) -> Step {
     wait_for_title_change(&format!("{label} taken"))
 }
 
+/// After [`taken`] for the review page, which asks y or n: past the 150 ms from its first frame on
+/// in which it refuses keys.
+fn review_rests(label: &str) -> Step {
+    quick(sleep(&format!("{label} rested"), 300))
+}
+
 /// A launch's last steps: [`exit_when_idle`], with more presses before its last wait. A loaded
 /// computer can write the two presses of both its pairs further apart than the exit window; each
 /// press opens the window again, so two of these within it are enough. The first pair, when it is
@@ -1154,7 +1160,7 @@ fn the_review_page_reads_its_answers_and_asks_y_or_n() {
             steps.extend(digit_steps("v"));
             steps.push(taken("v-enter"));
             steps.extend(digit_steps("v2"));
-            steps.push(taken("v2-enter"));
+            steps.extend([taken("v2-enter"), review_rests("v2-enter")]);
             steps.extend(digit_steps("v3"));
             steps.push(keys("v-cancel", &["Escape"]));
             steps.push(wait_for("v-declined", "Declined"));
@@ -1183,6 +1189,7 @@ fn the_review_page_reads_its_answers_and_asks_y_or_n() {
                 keys("w2-1", &["1"]),
                 keys("w2-1-enter", &["Enter"]),
                 taken("w2-1-enter"),
+                review_rests("w2-1-enter"),
                 text("w3-y", "y"),
                 keys("w3-y-enter", &["Enter"]),
             ]);
@@ -2879,6 +2886,15 @@ fn asks(label: &str, typed: &str) -> Step {
     wait_for(label, &format!("{}\n{hint}", answer.trim_end()))
 }
 
+/// [`asks`] for a question that opens, then a rest until it takes keys: it refuses those of its
+/// first 250 ms at most, and the harness can write the next one sooner.
+fn opens(label: &str) -> [Step; 2] {
+    [
+        asks(label, ""),
+        quick(sleep(&format!("{label} rested"), 400)),
+    ]
+}
+
 /// `step`, whose snapshot is taken once the answer line shows `typed`.
 fn answering(step: Step, typed: &str) -> [Step; 2] {
     let label = step.label();
@@ -2941,18 +2957,15 @@ fn the_trust_question_asks_y_or_n() {
     let folder = probe.dir("extraA").display().to_string();
     let command = format!("/add-dir {folder}\r");
     let kept = format!("Did not add {folder} as a working directory.");
-    let mut steps = vec![
-        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
-        raw("early", &format!("{command}y\r")),
-        asks("ask", ""),
-    ];
+    let mut steps = vec![start(), raw("early", &format!("{command}y\r"))];
+    steps.extend(opens("ask"));
     steps.extend(answering(keys("n", &["n"]), "n"));
     steps.extend([
         keys("n-enter", &["Enter"]),
         wait_for("declined", &kept),
         raw("again", &command),
-        asks("asked-again", ""),
     ]);
+    steps.extend(opens("asked-again"));
     steps.extend(answering(keys("y", &["y"]), "y"));
     steps.extend([
         keys("y-enter", &["Enter"]),
@@ -2960,11 +2973,13 @@ fn the_trust_question_asks_y_or_n() {
         keys("esc", &["Escape"]),
         wait_gone("left", ANSWER),
         raw("last", &command),
-        asks("last-ask", ""),
+    ]);
+    steps.extend(opens("last-ask"));
+    steps.extend([
         keys("last-esc", &["Escape"]),
         wait_gone("last-left", YES_OR_NO),
     ]);
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     let capture = asking(&probe, "{}", &steps, &[]);
     let title = "Permission Required: Adding a new directory:";
     let words = [("{home}\\extraA", folder.as_str())];
@@ -2993,12 +3008,12 @@ fn the_permissions_questions_ask_y_or_n() {
         quote(&folders[1])
     );
     let mut steps = vec![
-        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
+        start(),
         raw("open", "/permissions\r"),
         wait_for("panel", "Bash(echo second)"),
         keys_apart("to-rule", &["Down", "Down", "Enter"], 100),
-        asks("ask", ""),
     ];
+    steps.extend(opens("ask"));
     steps.extend(answering(keys("n", &["n"]), "n"));
     steps.extend([
         keys("enter", &["Enter"]),
@@ -3007,12 +3022,14 @@ fn the_permissions_questions_ask_y_or_n() {
         keys_apart("to-folder", &["Right", "Right", "Right"], 100),
         wait_for("folders", &folders[1]),
         keys_apart("choose", &["Down", "Enter"], 100),
-        asks("remove", ""),
+    ]);
+    steps.extend(opens("remove"));
+    steps.extend([
         keys("esc", &["Escape"]),
         wait_gone("stays", YES_OR_NO),
         keys("close", &["Escape"]),
     ]);
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     let capture = asking(&probe, &local, &steps, &[]);
     let labels = [("ask", "ask"), ("n", "n")];
     assert_asked(&capture, "delete-n", "Delete allow rule?", &labels, &[]);
@@ -3042,7 +3059,7 @@ fn the_fullscreen_offer_asks_y_or_n() {
     let mut steps = vec![asks("ask", "")];
     steps.extend(answering(keys("n", &["n"]), "n"));
     steps.extend([keys("enter", &["Enter"]), wait_gone("closed", YES_OR_NO)]);
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     let capture = asking(&probe, "{}", &steps, &forced);
     let labels = [("ask", "ask"), ("n", "n")];
     assert_asked(&capture, "offer-n", title, &labels, &[]);
@@ -3055,7 +3072,7 @@ fn the_fullscreen_offer_asks_y_or_n() {
         keys("early-enter", &["Enter"]),
         wait_gone("closed", YES_OR_NO),
     ];
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     asking(&probe, "{}", &steps, &forced);
 }
 
@@ -3077,8 +3094,8 @@ fn the_model_switch_asks_y_or_n() {
         wait_for("picker", "Select model"),
         wait_gone("loaded", "Reloading catalogs"),
         keys("choose", &["Down", "Enter"]),
-        asks("ask", ""),
     ];
+    steps.extend(opens("ask"));
     steps.extend(answering(keys("y", &["y"]), "y"));
     steps.extend(answering(paste("paste", "es"), ""));
     steps.extend(answering(keys("then-n", &["n"]), ""));
@@ -3093,7 +3110,7 @@ fn the_model_switch_asks_y_or_n() {
         keys("enter2", &["Enter"]),
         wait_for("set", "Set model to other"),
     ]);
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     let capture = probe.launch_with(
         &["--model", "anthropic::original", "--ax-screen-reader"],
         &ws,

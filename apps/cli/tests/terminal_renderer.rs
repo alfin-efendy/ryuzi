@@ -27,9 +27,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, composer_header, ending_at,
-    exit_by_ctrl_c_twice, keys, keys_apart, quick, row, sleep, substitute, terminate, text,
-    wait_exit, wait_for, Capture, Probe, Step, DEFAULT_FOOTER, DRAFT_FOOTER, PRODUCT, VERSION,
+    acting, assert_drawn_cursor, assert_restored, assert_rows, assert_screen, composer_header,
+    ending_at, exit_by_ctrl_c_twice, exit_when_idle, keys, keys_apart, quick, row, sleep,
+    substitute, terminate, text, wait_exit, wait_for, Capture, Probe, Step, DEFAULT_FOOTER,
+    DRAFT_FOOTER, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -927,9 +928,45 @@ fn tui_fullscreen_from_the_classic_composer() {
     );
 }
 
+/// How long after the program set its input modes, just after its reader starts to count, the
+/// harness may write a key that is to be read within 5 s of that start. The rest allows for a
+/// loaded computer that brings the key to the program late.
+const EARLY_KEY_MS: i64 = 4_000;
+
+/// A launch whose first key, "a", comes at once, or after 7 s when it is `late`.
+fn first_key_launch(classic: bool, late: bool) -> Capture {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    if classic {
+        probe.write_settings(CLASSIC);
+    }
+    let mut steps = vec![composer()];
+    if late {
+        steps.extend([sleep("settle", 1000), sleep("idle", 6000)]);
+    }
+    steps.extend([
+        // The modes can come first and the echo only after a pause.
+        acting(text("key", "a")),
+        wait_for("key", &format!("{PROMPT}a")),
+        keys("clear", &["Ctrl+C"]),
+        sleep("window", 1200),
+    ]);
+    steps.extend(exit_when_idle());
+    probe.launch(&workspace, SIZE, &steps)
+}
+
+/// The milliseconds between the program's input modes and the first key.
+fn first_key_after(capture: &Capture) -> i64 {
+    let modes = capture.output_time_of("\x1b[?2031h", 0);
+    capture.input_times("key input")[0] - modes.expect("the shell's input modes")
+}
+
 /// first-key-mode-rewrite-120x40.json: a key read more than 5 s after the previous read is
 /// preceded by the input modes, the mouse modes too in the fullscreen renderer, ahead of its
-/// echo; a key within 5 s of start-up brings none, and nothing is written again while idle.
+/// echo; a key within 5 s of start-up brings none, and nothing is written again while idle. A
+/// loaded computer can hold the early key back until those 5 s are over, where it proves nothing:
+/// that launch is made again.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn modes_written_again_before_a_late_first_key() {
@@ -940,35 +977,31 @@ fn modes_written_again_before_a_late_first_key() {
         .iter()
         .map(|text| format!("\x1b[{text}"))
         .collect();
-    for (case, classic, idle) in [
-        ("firstkey-fs-late", false, 7000),
-        ("firstkey-cl-late", true, 7000),
-        ("firstkey-fs-early", false, 2000),
-        ("firstkey-cl-early", true, 2000),
+    for (case, classic, late) in [
+        ("firstkey-fs-late", false, true),
+        ("firstkey-cl-late", true, true),
+        ("firstkey-fs-early", false, false),
+        ("firstkey-cl-early", true, false),
     ] {
-        let probe = Probe::new();
-        let workspace = probe.dir("ws");
-        probe.seed_profile(&[&workspace]);
-        if classic {
-            probe.write_settings(CLASSIC);
+        let mut capture = first_key_launch(classic, late);
+        for _ in 1..5 {
+            if late || first_key_after(&capture) <= EARLY_KEY_MS {
+                break;
+            }
+            capture = first_key_launch(classic, late);
         }
-        let mut steps = vec![
-            composer(),
-            sleep("settle", 1000),
-            sleep("idle", idle - 1000),
-            text("key", "a"),
-            keys("clear", &["Ctrl+C"]),
-            sleep("window", 1200),
-        ];
-        steps.extend(exit_by_ctrl_c_twice());
-        let capture = probe.launch(&workspace, SIZE, &steps);
+        let after = first_key_after(&capture);
+        assert!(
+            late || after <= EARLY_KEY_MS,
+            "{case}: five launches wrote the first key too late, the last {after} ms after the modes"
+        );
         let want: Vec<String> = cases[case]["rewrite"]
             .strings()
             .iter()
             .map(|text| format!("\x1b[{text}"))
             .collect();
         // The rewrite's sequences open the output after the key, in any order.
-        let mut rest = capture.output_after("key");
+        let mut rest = capture.output_after("key input");
         let mut seen = Vec::new();
         while let Some(text) = all.iter().find(|text| rest.starts_with(text.as_bytes())) {
             seen.push(text.clone());
@@ -978,15 +1011,17 @@ fn modes_written_again_before_a_late_first_key() {
         let mut sorted = want.clone();
         sorted.sort();
         assert_eq!(seen, sorted, "{case}: the sequences before the echo");
-        if want.is_empty() {
-            for text in &all {
-                assert!(!contains(capture.raw_of("key"), text), "{case}: {text:?}");
-            }
-        }
-        for text in &all {
+        let silent: &[&str] = match late {
+            true => &["idle"],
+            false => &["key input", "key"],
+        };
+        for (step, text) in silent
+            .iter()
+            .flat_map(|step| all.iter().map(move |t| (step, t)))
+        {
             assert!(
-                !contains(capture.raw_of("idle"), text),
-                "{case}: {text:?} while idle"
+                !contains(capture.raw_of(step), text),
+                "{case}: {text:?} in {step}"
             );
         }
         assert_eq!(
