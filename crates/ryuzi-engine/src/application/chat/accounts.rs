@@ -10,7 +10,7 @@ use std::sync::PoisonError;
 use std::time::Instant;
 
 use super::*;
-use crate::domain::account_limit::{Reached, Refusals, MARGIN};
+use crate::domain::account_limit::{self, Reached, Refusals, MARGIN};
 
 /// How often a request that waits looks whether an account is usable again.
 const LOOK: Duration = match cfg!(test) {
@@ -59,12 +59,22 @@ struct Shared {
     /// Whether a person sits at the client, so that a request may wait.
     waits: AtomicBool,
     waited: AtomicU64,
-    tell: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+    tell: OnceLock<Tell>,
     state: Mutex<State>,
 }
 
 /// A Provider's ID and the identifier of one of its accounts.
 type Place = (String, String);
+
+/// Takes a move's line.
+type Tell = Box<dyn Fn(&str) + Send + Sync>;
+
+/// Sends a request on an account: told whether another attempt can follow, it marks the content it
+/// got.
+type Attempt<'a> = dyn FnMut(&Credential, bool, &Cell<bool>) -> Result<Reply, TurnError> + 'a;
+
+/// The accounts moved to, each with its Provider, and the Provider and the line of each move.
+type Moves = (Vec<(String, Credential)>, Vec<(String, String)>);
 
 #[derive(Default)]
 struct State {
@@ -257,13 +267,12 @@ impl Accounts {
     }
 
     /// Sends the request `ask` that holds `key` with `attempt`, and again on the next account after
-    /// a refusal at the account's own limit before any content, or once one is usable. The attempt
-    /// is told whether another can follow it, and marks the content it got.
+    /// a refusal at the account's own limit before any content, or once one is usable.
     pub(super) fn send(
         &self,
         ask: &Ask<'_>,
         key: &Credential,
-        attempt: &mut dyn FnMut(&Credential, bool, &Cell<bool>) -> Result<Reply, TurnError>,
+        attempt: &mut Attempt<'_>,
     ) -> Result<Reply, TurnError> {
         let content = Cell::new(false);
         let Ask {
@@ -296,7 +305,7 @@ impl Accounts {
             };
             let error = match ready.and_then(|()| attempt(&key, true, &content)) {
                 Ok(reply) => {
-                    self.answered(id, &key, model);
+                    self.answered(id, &key, model, sent);
                     return Ok(reply);
                 }
                 Err(error) => error,
@@ -419,8 +428,9 @@ impl Accounts {
         }
     }
 
-    /// The account of `key` replied: what its refusals said is over.
-    fn answered(&self, provider: &str, key: &Credential, model: &str) {
+    /// The account of `key` replied to a request that went out at `sent`: what its refusals before
+    /// that said is over.
+    fn answered(&self, provider: &str, key: &Credential, model: &str, sent: Instant) {
         let Some(at) = place(provider, key) else {
             return;
         };
@@ -428,7 +438,8 @@ impl Accounts {
         state.trials.retain(|trial| *trial != at);
         state.chosen.retain(|chosen| *chosen != at);
         state.spent.retain(|spent| {
-            spent.place != at || spent.model.as_deref().is_some_and(|one| one != model)
+            let other = spent.model.as_deref().is_some_and(|one| one != model);
+            spent.place != at || other || spent.noted >= sent
         });
     }
 
@@ -559,13 +570,9 @@ impl Accounts {
         state.left.push(from);
         let (from, to) = (name_of(key), name_of(next));
         let line = match why {
-            Some(Why::Limit(reached)) => {
-                format!("{from} reached its {}. Going on with {to}.", reached.told())
-            }
-            Some(Why::Unusable) => {
-                format!("{from} could not take over, check it in /connect. Going on with {to}.")
-            }
-            None => format!("{from} is at its limit. Going on with {to}."),
+            Some(Why::Limit(reached)) => account_limit::moved(from, &reached, to),
+            Some(Why::Unusable) => account_limit::passed_over(from, to),
+            None => account_limit::moved(from, &Reached::default(), to),
         };
         state.lines.push((provider.to_owned(), line.clone()));
         Some(line)
@@ -593,7 +600,7 @@ impl Accounts {
     }
 
     /// The moves since the last look, and their lines.
-    fn taken(&self) -> (Vec<(String, Credential)>, Vec<(String, String)>) {
+    fn taken(&self) -> Moves {
         let mut state = self.state();
         let moves = std::mem::take(&mut state.moves);
         (moves, std::mem::take(&mut state.lines))

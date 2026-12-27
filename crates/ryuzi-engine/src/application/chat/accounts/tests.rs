@@ -285,34 +285,76 @@ fn no_request_reaches_another_provider() {
     assert!(it.away.requests().is_empty());
 }
 
+/// A Provider whose account `work` refuses only once `all` requests are out on it.
+struct Together {
+    home: Arc<Recording>,
+    all: std::sync::Barrier,
+}
+
+impl Provider for Together {
+    fn id(&self) -> &str {
+        self.home.id()
+    }
+    fn name(&self) -> &str {
+        self.home.name()
+    }
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        self.home.connect(key)
+    }
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if key.account_label.as_deref() == Some("work") {
+            self.all.wait();
+        }
+        self.home.stream(request, key, delta, event, interrupt)
+    }
+}
+
 /// Background agents that hold the account they started on: refused at the same moment, they move
 /// the Session once with one line, and one that held the account but sent nothing meanwhile goes to
 /// the new one with its next request, with its own Model.
 #[test]
 fn agents_refused_at_the_same_moment_make_one_move() {
-    let mut it = session(&["work", "spare"]);
-    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let home = Recording::new("home", "Home", &["main", "small"], Some("main")).shared();
+    let provider = Together {
+        home: home.clone(),
+        all: std::sync::Barrier::new(9),
+    };
+    let store = Memory::default()
+        .with("home", Wallet::account("work"))
+        .beside(Some(Wallet::new("home", &["work", "spare", "third"])));
+    let mut chat = Chat::new(vec![Arc::new(provider)], Box::new(store));
+    chat.login("home").unwrap();
+    let outgoing = chat.submit("One").unwrap();
     let late = AgentTurn::chosen("late".into(), Some("small".into()), None);
     outgoing.start_agent(&late);
-    it.home.refuse("work", Some(weekly(70)));
-    let interrupt = Interrupt::default();
-    let agents: Vec<_> = (0..9)
-        .map(|n| {
-            let agent = AgentTurn::new(format!("a{n}"));
-            it.sends(&outgoing, Some(&agent), &interrupt)
-        })
-        .collect();
-    for agent in agents {
-        assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
-    }
-    assert_eq!(it.lines().len(), 1);
-    let went = it.went();
-    assert_eq!(went.iter().filter(|label| *label == "spare").count(), 9);
-    let reply = it.sends(&outgoing, Some(&late), &interrupt);
-    assert!(reply.recv_timeout(PROMPT).unwrap().is_ok());
-    assert_eq!(it.went().len(), went.len() + 1);
-    assert_eq!(it.went().last().unwrap(), "spare");
-    assert_eq!(it.home.requests().last().unwrap().model, "small");
+    home.refuse("work", Some(weekly(70)));
+    let send = |agent: &AgentTurn| {
+        let interrupt = Interrupt::default();
+        outgoing.isolated(task(), Some(agent), &mut |_| {}, &interrupt)
+    };
+    thread::scope(|scope| {
+        for n in 0..9 {
+            let send = &send;
+            scope.spawn(move || assert!(send(&AgentTurn::new(format!("a{n}"))).is_ok()));
+        }
+    });
+    let lines = chat.follow_moves();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let went = |label: &str| {
+        let secret = format!("secret-{label}");
+        home.keys().iter().filter(|key| **key == secret).count()
+    };
+    assert_eq!((went("work"), went("spare"), went("third")), (9, 9, 0));
+    assert!(send(&late).is_ok());
+    assert_eq!((went("work"), went("spare")), (9, 10));
+    assert_eq!(home.requests().last().unwrap().model, "small");
     // What is told of an agent names its Model, and no account.
     let told = format!("{:?}", late.ran().unwrap());
     assert!(!told.contains("spare") && !told.contains("work"), "{told}");
@@ -683,6 +725,26 @@ fn a_wrong_or_missing_reset_is_tried_again_after_a_growing_wait() {
         it.wallet.pass(HOUR);
         assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
     }
+}
+
+/// A long reply that began before the account reached its limit does not take back what a refusal
+/// said meanwhile.
+#[test]
+fn a_reply_that_began_before_a_refusal_lifts_no_limit() {
+    let it = session(&["work"]);
+    let accounts = it.chat.accounts();
+    let work = Wallet::account("work");
+    let at = place("home", &work).unwrap();
+    let refuses = || accounts.state().refuses(&at, &work, "main", Wallet::START);
+    let began = Instant::now();
+    let why = Why::Limit(Reached::default());
+    thread::sleep(Duration::from_millis(5));
+    accounts.note(&*it.wallet, "home", &work, "main", &why, Instant::now());
+    accounts.answered("home", &work, "main", began);
+    assert!(refuses().is_some());
+    thread::sleep(Duration::from_millis(5));
+    accounts.answered("home", &work, "main", Instant::now());
+    assert_eq!(refuses(), None);
 }
 
 /// A person's choice of another account leaves alone what works on the one before, and the next

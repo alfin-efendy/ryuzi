@@ -59,7 +59,7 @@ It takes one row where it fits and two where it does not. When only background a
 
 - ends at the earliest known reset, five seconds later, for the Provider's clock and this one's are not the same;
 - counts by the wall clock and looks once a second, so a machine that slept goes on as soon as it wakes;
-- ends early when an account becomes usable: one signed in or chosen in `/connect`, also by another Ryuzi process, or one whose levels are read as free again. An account the person chooses is tried at once, whatever is remembered about it. `/connect` opens at once while the running Turn waits, where it is queued behind a Turn that works;
+- ends early when an account becomes usable: one signed in or chosen in `/connect`, also by another Ryuzi process, or one passed over for its levels alone that are read as free again. An account the person chooses is tried at once, whatever is remembered about it. `/connect` opens at once while the running Turn waits, where it is queued behind a Turn that works;
 - ends with the interrupt of its own request: Esc for the Turn, a stop for an agent or a workflow, all of them when the shell is left;
 - ends with the request's error when the switch is turned off or no account is left.
 
@@ -67,7 +67,7 @@ A sub-agent's watchdog against a silent request does not count the pause as sile
 
 **A reset that is missing or proves wrong.** The account is tried again after one minute, then two, four and so on, up to thirty, for each refusal in a row, or at the reset the reply names when that is later. Refusals of requests that went out before the last one was noted count as one. A reply resets the count.
 
-**Without a person** (print mode, stream-json) the move works where the user's settings turn it on, and its line goes to stderr. Nothing waits: when all accounts are used up the run ends with the error.
+**Without a person** (print mode, stream-json) the move works where the user's settings turn it on, and its line goes to stderr. Nothing waits: when all accounts are used up the run ends with the error. A Session that a background worker hosts is a shell's, which a person can open, and waits.
 
 **The error's own words.** An error at an account's limit names the limit and its reset when the reply gave them, with the switch and without: `API Error: Request rejected (429) · <the Provider's message> The account's weekly limit is reached. It resets 30 Dec 02:00.` A Provider's message that tells the time already is not told it twice.
 

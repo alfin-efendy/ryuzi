@@ -19,18 +19,6 @@ impl Reached {
         matches!(self.window, Some("weekly Opus" | "weekly Sonnet"))
     }
 
-    /// The limit as what an account reached: 'weekly limit, which resets 30 Dec 02:00'.
-    pub fn told(&self) -> String {
-        let name = match self.window {
-            Some(window) => format!("{window} limit"),
-            None => "limit".to_owned(),
-        };
-        match &self.at {
-            Some(at) => format!("{name}, which resets {at}"),
-            None => name,
-        }
-    }
-
     /// What an error says after the Provider's own `message`: the limit and its reset, as far as
     /// the reply gave them and the message does not tell the time itself.
     pub fn sentence(&self, message: &str) -> String {
@@ -46,6 +34,26 @@ impl Reached {
         let ended = message.is_empty() || message.ends_with(['.', '!', '?', '…']);
         format!("{}{said}", if ended { " " } else { ". " })
     }
+}
+
+/// The line of a move from the account labelled `from`, which reached a limit, to `to`: with what
+/// is known of the limit.
+pub fn moved(from: &str, reached: &Reached, to: &str) -> String {
+    match (reached.window, &reached.at) {
+        (Some(window), Some(at)) => {
+            format!("{from} reached its {window} limit, which resets {at}. Going on with {to}.")
+        }
+        (Some(window), None) => format!("{from} reached its {window} limit. Going on with {to}."),
+        (None, Some(at)) => {
+            format!("{from} reached its limit, which resets {at}. Going on with {to}.")
+        }
+        (None, None) => format!("{from} reached its limit. Going on with {to}."),
+    }
+}
+
+/// The line of a move on from `from`, which was to take over and refused.
+pub fn passed_over(from: &str, to: &str) -> String {
+    format!("{from} could not take over, check it in /connect. Going on with {to}.")
 }
 
 /// How many seconds after its reset an account is tried again: the Provider's clock and this one's
@@ -233,7 +241,38 @@ mod tests {
             ". The account's limit resets at 13:30."
         );
         assert_eq!(reached("", None).sentence("rate limited"), "");
-        assert_eq!(weekly.told(), "weekly limit, which resets 30 Dec 02:00");
-        assert_eq!(reached("", None).told(), "limit");
+    }
+
+    /// The line of a move, as far as the limit is known. The longest usual one is no longer than two
+    /// rows of 60 columns.
+    #[test]
+    fn a_move_is_one_plain_line() {
+        let line = moved(
+            "alfin3",
+            &reached("seven_day", Some("30 Dec 02:00")),
+            "alfin2",
+        );
+        assert_eq!(
+            line,
+            "alfin3 reached its weekly limit, which resets 30 Dec 02:00. Going on with alfin2."
+        );
+        assert!(line.len() <= 120);
+        for (limit, said) in [
+            (
+                reached("five_hour", Some("at 13:30")),
+                "a reached its five-hour limit, which resets at 13:30. Going on with b.",
+            ),
+            (
+                reached("weekly", None),
+                "a reached its weekly limit. Going on with b.",
+            ),
+            (
+                reached("", Some("at 13:30")),
+                "a reached its limit, which resets at 13:30. Going on with b.",
+            ),
+            (reached("", None), "a reached its limit. Going on with b."),
+        ] {
+            assert_eq!(moved("a", &limit, "b"), said);
+        }
     }
 }

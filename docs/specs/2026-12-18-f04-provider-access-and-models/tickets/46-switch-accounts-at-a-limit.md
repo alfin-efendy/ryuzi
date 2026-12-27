@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/46
 type: story
 title: "Go on with another saved account at a limit, and pause when all are used up"
-status: ready
+status: done
 blocked_by: []
 covers: [R68]
 areas: [access/account-limits]
@@ -35,9 +35,9 @@ Produces (exact):
 
 ## Acceptance criteria
 
-- [ ] AC1 Each of the six parts of R68 has a test that fails without it. Verify: the proofs of its ledger row.
-- [ ] AC2 No request reaches another Provider, and no Combo changes. Verify: the same row and the Combo tests.
-- [ ] AC3 The R68 ledger row names the proof. Verify: `make docs-index` and `make docs-check`.
+- [x] AC1 Each of the six parts of R68 has a test that fails without it. Verify: the proofs of its ledger row.
+- [x] AC2 No request reaches another Provider, and no Combo changes. Verify: the same row and the Combo tests.
+- [x] AC3 The R68 ledger row names the proof. Verify: `make docs-index` and `make docs-check`.
 
 ## Test seam
 

@@ -34,7 +34,7 @@ fn over(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Arc<Wallet>) {
     let store = Memory::default()
         .with("openai", Wallet::account("work"))
         .beside(Some(wallet.clone()));
-    let mut chat = chat_over(&[openai.clone()], Box::new(store));
+    let mut chat = chat_over(std::slice::from_ref(&openai), Box::new(store));
     chat.login("openai").unwrap();
     let shell = shell(boot, talk(chat).0);
     (shell, openai, wallet)
