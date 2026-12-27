@@ -469,8 +469,8 @@ fn kept(run: &ToolRun) -> (Vec<Value>, usize) {
 
 /// Print mode keeps each sub-agent beside the Session's transcript as the shell does: the Model
 /// as its call named it, or marked the one it ran on, and the effort its requests carried
-/// (subagent-scope-print.json and subagent-error-print.json, entriesAfterExit.metadata; the
-/// effort of one that asked for none is Ryuzi's own, ADR 0096). Without a persistent Session
+/// (subagent-scope-print.json and subagent-error-print.json, entriesAfterExit.metadata; the ID
+/// beside a family and the effort of one that asked for none are Ryuzi's own, ADR 0096). Without a persistent Session
 /// nothing is kept.
 #[test]
 fn print_mode_keeps_what_a_sub_agent_ran_on() {
@@ -478,7 +478,8 @@ fn print_mode_keeps_what_a_sub_agent_ran_on() {
     let runs = [
         (
             named,
-            json!({"requestShape": "foreground", "model": "haiku", "effort": "low"}),
+            json!({"requestShape": "foreground", "model": "haiku",
+                   "resolvedModel": "claude-haiku-5-5", "effort": "low"}),
         ),
         (
             json!({"run_in_background": false}),

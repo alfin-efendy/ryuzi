@@ -45,7 +45,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::super::agent::{Defaults, Models, Template, TERMINATED};
+use super::super::agent::{tell_model, Defaults, Models, Template, TERMINATED};
 use super::super::bash::{cut_middle, utf16_len};
 use super::super::structured_output::{Outcome, Structured};
 use super::super::Cancel;
@@ -62,6 +62,7 @@ use crate::application::workflow::journal::Entry;
 use crate::application::workflow::{Answer, Settlement};
 use crate::domain::action::ToolUse;
 use crate::domain::json_schema::{check_agent_schema, Fault, Patterns};
+use crate::domain::model::ModelRef;
 use crate::domain::release::Picked;
 use crate::domain::turn::Usage;
 
@@ -346,7 +347,9 @@ pub struct Began<'a> {
     /// Its type, and whether that is a built-in one.
     pub kind: &'a str,
     pub built_in: bool,
-    /// The Model it goes to.
+    /// The Model its requests go to, and how it is told: by its ID, or with its Provider when that
+    /// is another one than the conversation's.
+    pub sent: &'a ModelRef,
     pub model: &'a str,
     /// The Turn's Model.
     pub turn: &'a str,
@@ -1009,15 +1012,8 @@ impl Crew {
             ] {
                 meta[name] = value;
             }
-            // A Model the call named is told as it gave it; any other as the one the agent runs
-            // on, marked (workflow-journal-print.json, keys, the third call and the others). A
-            // bare name of another Provider's Model is told with that Provider (ADR 0100).
-            let bare = |name: &&str| agent.model.ends_with(&format!("::{name}"));
-            let given = named.as_deref().filter(|name| !bare(name));
-            meta["model"] = json!(given.unwrap_or(agent.model));
-            if named.is_none() {
-                meta["modelNotNamed"] = true.into();
-            }
+            let elsewhere = (agent.model != agent.sent.id).then_some(agent.model);
+            tell_model(&mut meta, named.as_deref(), agent.sent, elsewhere);
             // The comparator records none (keys, k4; ADR 0097).
             if let Some(effort) = agent.effort {
                 meta["effort"] = effort.into();

@@ -402,7 +402,8 @@ fn an_agent_runs_on_what_its_call_or_its_type_names() {
     assert_eq!(left.sent("AGENT_PLAIN"), [MODEL, "medium"]);
     assert_eq!(
         left.metadata("toolu_named"),
-        json!({"model": "haiku", "effort": "low", "pickedEffortModel": MODEL, "finished": true})
+        json!({"model": "haiku", "resolvedModel": "claude-haiku-5-5", "effort": "low",
+               "pickedEffortModel": MODEL, "finished": true})
     );
     assert_eq!(
         left.metadata("toolu_typed"),

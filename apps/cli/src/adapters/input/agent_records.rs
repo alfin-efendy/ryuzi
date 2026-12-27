@@ -15,7 +15,7 @@ use crate::application::chat::{AgentRoute, AgentTurn, CredentialMask, Outgoing};
 use crate::application::driver::launcher::{Keep, Transcript};
 use crate::application::driver::{SharedRecorder, TurnLog};
 use crate::application::session::Recorder;
-use crate::application::tools::agent::{Launched, OwnWorktree};
+use crate::application::tools::agent::{tell_model, Launched, OwnWorktree};
 use crate::application::tools::{Background, RecordDetail};
 use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
@@ -41,8 +41,14 @@ impl Records {
             let route = outgoing.start_agent(&launched.turn);
             let told = outgoing.told(&route);
             let elsewhere = (told != route.model.id).then_some(told);
-            let mut meta = metadata(task, launched, &route, &outgoing.model().id, &self.mask);
-            tell_provider(&mut meta, elsewhere.as_deref());
+            let turn = outgoing.model().id;
+            let meta = metadata(
+                task,
+                launched,
+                (&route, elsewhere.as_deref()),
+                &turn,
+                &self.mask,
+            );
             let id = task.task.id.clone();
             let kept = Kept {
                 path: self.folder.join(format!("agent-{id}.jsonl")),
@@ -68,12 +74,13 @@ impl Records {
     }
 }
 
-/// The metadata of the sub-agent `task`, whose requests go out on `route` where the Session's
-/// name the Model ID `turn`: with its depth and, for a nested one, the agent that launched it.
+/// The metadata of the sub-agent `task`, whose requests go out on the `route` that [`tell_route`]
+/// tells where the Session's name the Model ID `turn`: with its depth and, for a nested one, the
+/// agent that launched it.
 fn metadata(
     task: &Background,
     launched: &Launched,
-    route: &AgentRoute,
+    (route, elsewhere): (&AgentRoute, Option<&str>),
     turn: &str,
     mask: &CredentialMask,
 ) -> Value {
@@ -105,35 +112,22 @@ fn metadata(
     ] {
         meta[name] = value;
     }
-    tell_route(&mut meta, launched.choices.named.as_deref(), route);
+    let named = launched.choices.named.as_deref();
+    tell_route(&mut meta, named, route, elsewhere);
     meta["pickedEffortModel"] = turn.into();
     meta["finished"] = false.into();
     meta
 }
 
-/// Says in `meta` that the sub-agent runs on `route`: a Model its call `named` as it gave it
-/// (fixtures/background/subagent-scope-print.json, entriesAfterExit.metadata), any other as the
-/// one its requests name, marked, and the effort level they carry, if any (ADR 0096). A name that
-/// is not that Model's, as a family the Provider has no Model of, is not told.
-fn tell_route(meta: &mut Value, named: Option<&str>, route: &AgentRoute) {
-    let named = named.filter(|named| route.model.is_named_by(named));
-    meta["model"] = json!(named.unwrap_or(&route.model.id));
-    if named.is_none() {
-        meta["modelNotNamed"] = true.into();
-    }
+/// Says in `meta` that the sub-agent runs on `route`: its Model ([`tell_model`]) and the effort
+/// level its requests carry, if any (ADR 0096).
+fn tell_route(meta: &mut Value, named: Option<&str>, route: &AgentRoute, elsewhere: Option<&str>) {
+    tell_model(meta, named, &route.model, elsewhere);
     match &route.effort {
         Some(effort) => meta["effort"] = json!(effort),
         None => {
             meta.as_object_mut().unwrap().shift_remove("effort");
         }
-    }
-}
-
-/// Says in `meta` that the Model is another Provider's than the conversation's: `elsewhere` names
-/// both (ADR 0100).
-fn tell_provider(meta: &mut Value, elsewhere: Option<&str>) {
-    if let Some(model) = elsewhere {
-        meta["model"] = model.into();
     }
 }
 
@@ -241,8 +235,8 @@ impl Transcript for Kept {
         };
         // A run a message resumed on another Provider went out on something else than the first.
         if let Some(ran) = self.turn.ran() {
-            tell_route(&mut meta, self.named.as_deref(), &ran);
-            tell_provider(&mut meta, self.elsewhere.as_deref());
+            let (named, elsewhere) = (self.named.as_deref(), self.elsewhere.as_deref());
+            tell_route(&mut meta, named, &ran, elsewhere);
         }
         let members = meta.as_object_mut().unwrap();
         if self.worktree.folder().is_none() {
@@ -270,7 +264,8 @@ mod tests {
     use super::*;
 
     /// What a sub-agent's first request went out on takes the place of what was told of it at its
-    /// launch; the Model its call named stays as it was written.
+    /// launch; the Model its call named stays as it was written, beside the ID that was sent, while
+    /// it names that one. Another Provider's Model is told with its Provider.
     #[test]
     fn a_later_route_replaces_the_one_told_first() {
         let route = |id: &str, effort: Option<&str>| AgentRoute {
@@ -281,17 +276,25 @@ mod tests {
             effort: effort.map(str::to_owned),
         };
         let mut meta = json!({});
-        tell_route(&mut meta, None, &route("first", Some("low")));
+        tell_route(&mut meta, None, &route("first", Some("low")), None);
         assert_eq!(
             meta,
             json!({"model": "first", "modelNotNamed": true, "effort": "low"})
         );
-        tell_route(&mut meta, None, &route("second", None));
+        tell_route(&mut meta, None, &route("second", None), None);
         assert_eq!(meta, json!({"model": "second", "modelNotNamed": true}));
         let mut meta = json!({});
-        tell_route(&mut meta, Some("haiku"), &route("small-haiku", Some("low")));
-        assert_eq!(meta, json!({"model": "haiku", "effort": "low"}));
-        tell_route(&mut meta, Some("haiku"), &route("first", Some("low")));
+        let haiku = route("small-haiku", Some("low"));
+        tell_route(&mut meta, Some("haiku"), &haiku, None);
+        let named = json!({"model": "haiku", "resolvedModel": "small-haiku", "effort": "low"});
+        assert_eq!(meta, named);
+        let elsewhere = Some("other::small-haiku");
+        tell_route(&mut meta, Some("small-haiku"), &haiku, elsewhere);
+        assert_eq!(
+            meta,
+            json!({"model": "other::small-haiku", "effort": "low"})
+        );
+        tell_route(&mut meta, Some("haiku"), &route("first", Some("low")), None);
         assert_eq!(
             meta,
             json!({"model": "first", "effort": "low", "modelNotNamed": true})

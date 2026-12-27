@@ -114,12 +114,21 @@ fn keep(agents: &Agents) -> Arc<Memory> {
     memory
 }
 
+/// The Model with this ID that an agent's requests go to.
+fn sent(id: &str) -> &'static ModelRef {
+    Box::leak(Box::new(ModelRef {
+        provider: "mock".into(),
+        id: id.into(),
+    }))
+}
+
 /// The agent `id` of the default type.
 pub(super) fn default_agent(id: &str) -> Began<'_> {
     Began {
         id,
         kind: NAME,
         built_in: true,
+        sent: sent("model-1"),
         model: "model-1",
         turn: "model-1",
         effort: None,
@@ -157,6 +166,43 @@ fn an_agents_metadata_names_the_effort_its_requests_carry() {
         told("careful")
     );
     assert!(!told("plain").contains("effort\":"), "{}", told("plain"));
+}
+
+/// The metadata of a workflow's agent says of its Model what the Agent tool's says: the family its
+/// call named with the ID that was sent while the agent runs on one of that family, else that ID,
+/// marked (ADR 0096, ADR 0099).
+#[test]
+fn an_agents_metadata_names_a_family_only_where_it_ran() {
+    for (id, told) in [
+        (
+            "claude-opus-5-6",
+            r#""model":"opus","resolvedModel":"claude-opus-5-6","pickedEffortModel""#,
+        ),
+        (
+            "gpt-mock",
+            r#""model":"gpt-mock","modelNotNamed":true,"pickedEffortModel""#,
+        ),
+    ] {
+        let start: Start = Arc::new(move |attempt: Attempt| {
+            let _ = (attempt.begin)(Began {
+                sent: sent(id),
+                model: id,
+                ..default_agent("a1")
+            });
+            Box::new(move || Spawned {
+                id: "a1".into(),
+                ..completed("done", 5, 1)
+            })
+        });
+        let agents = Agents::new(start, 1, None, None);
+        let memory = kept(&agents, Header::default());
+        let answer = call(&agents, "task", Some(json!({"model": "opus"})), None);
+        settled(&agents, 1);
+        drop(answer);
+        agents.stop();
+        let meta = memory.read("subagents/workflows/wf_1/agent-a1.meta.json");
+        assert!(meta.contains(told), "{meta}");
+    }
 }
 
 /// Waits until the `n` calls of `agents` ended.

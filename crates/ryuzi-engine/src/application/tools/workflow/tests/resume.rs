@@ -26,6 +26,7 @@ use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::tools::Local;
 use crate::adapters::output::workflow::records::Disk;
 use crate::application::chat::CredentialMask;
+use crate::domain::model::ModelRef;
 use crate::domain::permission::{Places, Policy, Rule, Source};
 use crate::domain::session::Entrypoint;
 use crate::domain::turn::Usage;
@@ -159,6 +160,10 @@ fn began(id: &str) -> Began<'_> {
         id,
         kind: NAME,
         built_in: true,
+        sent: Box::leak(Box::new(ModelRef {
+            provider: "anthropic".into(),
+            id: MODEL.into(),
+        })),
         model: MODEL,
         turn: MODEL,
         effort: None,

@@ -460,7 +460,8 @@ impl Conversation {
         let told = |name: &str| meta[name].as_str().map(str::to_owned);
         opened.earlier = Earlier {
             kind: told("agentType"),
-            model: told("model"),
+            // The ID that was sent, which an older record leaves out beside the call's word.
+            model: told("resolvedModel").or_else(|| told("model")),
             effort: told("effort"),
         };
         true

@@ -277,6 +277,34 @@ fn a_cached_agent_opens_the_conversation_its_result_came_from() {
     assert_eq!(view.shown(), ["❯ Read the notes.", "", "● Read."]);
 }
 
+/// A cached agent whose call named a family tells the Model that its requests went to, and the
+/// family where its metadata is of before that was kept.
+#[test]
+fn a_cached_agent_of_a_family_tells_the_model_it_ran_on() {
+    let cached = SeenAgent {
+        effort: None,
+        tokens: None,
+        time: None,
+        cached: true,
+        ..agent(Standing::Done)
+    };
+    for (kept, shown) in [
+        (json!({"resolvedModel": "claude-sonnet-5-6"}), "Sonnet 5.6"),
+        (json!({}), "sonnet"),
+    ] {
+        let mut view = Opening::of("run-agent-family", cached.clone());
+        view.asked("Read the notes.");
+        let mut told = json!({"agentType": agents::NAME, "model": "sonnet", "effort": "medium"});
+        let members = kept.as_object().unwrap().clone();
+        told.as_object_mut().unwrap().extend(members);
+        let meta = records::metadata(&view.folder(), "a1").unwrap();
+        std::fs::write(meta, told.to_string()).unwrap();
+        view.replied(vec![text("Read.")]);
+        let row = format!("  done · cached · workflow-subagent · {shown} · medium effort");
+        assert_eq!(view.at(120, 40)[2], row);
+    }
+}
+
 /// The view opens at the end and follows it; once scrolled up it keeps its rows while the
 /// conversation grows, until the person is back at the end.
 #[test]

@@ -4,7 +4,7 @@
 - Date: 2026-12-26
 - Decided by: under owner delegation (dogfood finding: the shell's agents ran on the Session's Model and effort whatever their calls named, and nothing told which)
 - Kind: parity and deliberate difference, given per part below (agent's call)
-- Deviates from reference: yes: a sub-agent's metadata names the effort its requests carry also when nothing asked for one, the `/tasks` rows name the effort beside the Model, a resumed sub-agent keeps the effort level it started on, and what tells of a failed or a stopped sub-agent names the worktree kept for it
+- Deviates from reference: yes: a sub-agent's metadata names the effort its requests carry also when nothing asked for one, and the Model ID beside a family the call named, the `/tasks` rows name the effort beside the Model, a resumed sub-agent keeps the effort level it started on, and what tells of a failed or a stopped sub-agent names the worktree kept for it
 - Spec: f12-background-and-delegated-work/R12; f12-background-and-delegated-work/R13; f12-background-and-delegated-work/R61
 - Amends: 0066
 - Amended by: 0100
@@ -38,13 +38,14 @@ The shell read the agent files once, at its launch. Print mode kept nothing of a
 | Member | Value |
 |---|---|
 | `model` | The Model as the call named it, while the requests go to that Model or to one of that family, else the Model ID they name (`subagent-scope-print.json`; the same as for a workflow's agent) |
+| `resolvedModel` | The Model ID the requests name, while `model` is the call's word for it and not that ID; the views name this one |
 | `modelNotNamed` | `true` when `model` is not the call's word: it named no Model, or a family that the Provider has no Model of (ADR 0099) |
 | `effort` | The level the requests carry; left out when they carry none |
 | `launchedWithDefaults` | `true` for a background sub-agent for which nothing chose a Model, an effort or an isolation |
 | `worktreePath` | The folder of its own worktree while it has one |
 | `pickedEffortModel` | The Session's Model, as recorded |
 
-The reference writes `effort` only when the call named one (`subagent-scope-print.json` has it, `subagent-error-print.json`, whose requests carried `medium`, has not). Ryuzi writes it always, because the level in force changes with the Session's settings and is told nowhere else. That `launchedWithDefaults` goes when something was chosen is read from its name; the recordings have only launches with nothing chosen, which carry it in the background and not in the foreground.
+The reference writes `effort` only when the call named one (`subagent-scope-print.json` has it, `subagent-error-print.json`, whose requests carried `medium`, has not). Ryuzi writes it always, because the level in force changes with the Session's settings and is told nowhere else. Nor does it write `resolvedModel`, which it has in the record of an Agent call's result: a family's word alone does not say which Model ran, since the family's newest changes (ADR 0099). A record of before that member shows what it has. An Agent tool's sub-agent and a workflow's agent are told by one rule (`tell_model`). That `launchedWithDefaults` goes when something was chosen is read from its name; the recordings have only launches with nothing chosen, which carry it in the background and not in the foreground.
 
 **In the shell's rows.** The agents' rows in `/tasks` and the detail of one name the effort after the Model, `Opus 5.5 · medium effort`.
 

@@ -46,7 +46,7 @@ The rest of the rule stays (ADR 0001): a family the conversation's own Model bel
 - The `anthropic-beta` value `per-turn-control-2026-07-01`, which a subscription's requests carry for Opus 5.5 and Fable 5.1. The API's documentation does not say which Models take it, and Ryuzi uses nothing it switches on.
 - The scale of 400,000 tokens that `/context` draws for Opus 5.5, which is measured on that Model alone.
 
-**What the metadata names.** The metadata of a sub-agent tells the family its call named only while its requests go to a Model of that family. A family the Provider has no Model of, and a run a message resumed on another Provider, are told with the Model ID that was sent, marked `modelNotNamed`.
+**What the metadata names.** The metadata of a sub-agent, of the Agent tool or of a workflow, tells the family its call named only while its requests go to a Model of that family, with that Model's ID beside it as `resolvedModel` (ADR 0096). A family the Provider has no Model of, and a run a message resumed on another Provider, are told with the Model ID that was sent, marked `modelNotNamed`.
 
 ## Options not chosen
 

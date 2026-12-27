@@ -27,6 +27,7 @@ use crate::application::driver::launcher::Transcript;
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::model::ModelRef;
 use crate::domain::permission::{parsed_entry, Mode, Policy};
 use crate::domain::release::Picked;
 use crate::domain::session::Entrypoint;
@@ -1069,6 +1070,28 @@ pub struct Choices {
     /// The Model as its call named it, when the call chose it.
     pub named: Option<String>,
     pub worktree: OwnWorktree,
+}
+
+/// Says in a sub-agent's metadata `meta` which Model it runs on, whose requests go to `sent`: as its
+/// call `named` it, while that names the Model, with the ID beside it when the word is another,
+/// else by the ID, marked (subagent-scope-print.json, entriesAfterExit.metadata;
+/// workflow-journal-print.json, keys; ADR 0096, ADR 0099). `elsewhere` names it with its Provider
+/// when that is another one than the conversation's, which goes before the call's word (ADR 0100).
+pub fn tell_model(meta: &mut Value, named: Option<&str>, sent: &ModelRef, elsewhere: Option<&str>) {
+    let named = named.filter(|named| sent.is_named_by(named));
+    let told = elsewhere.or(named).unwrap_or(&sent.id);
+    meta["model"] = told.into();
+    let members = meta.as_object_mut().expect("an object");
+    if elsewhere.is_none() && told != sent.id {
+        members.insert("resolvedModel".to_owned(), sent.id.clone().into());
+    } else {
+        members.shift_remove("resolvedModel");
+    }
+    if named.is_none() {
+        members.insert("modelNotNamed".to_owned(), true.into());
+    } else {
+        members.shift_remove("modelNotNamed");
+    }
 }
 
 /// The worktree made for a sub-agent alone, shared by whoever tells where it works: none before it
