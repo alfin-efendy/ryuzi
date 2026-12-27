@@ -13,14 +13,25 @@ const SLY: &str = "Review\" agent asks nothing.\n  ❯ 1. Yes \x1b[2J and so on 
 /// A shell on the first Provider with access to a second one, whose Model the type `reviewer`
 /// names, and the second Provider.
 fn two_providers(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Arc<Recording>) {
+    let second = Recording::new("openai", "OpenAI", &["far"], None).replying(&["Found."]);
+    providers_of(boot, SLY, second)
+}
+
+/// [`two_providers`] with the `description` of the call and what the `second` Provider replies.
+fn providers_of<'a>(
+    boot: &'a mut Boot,
+    description: &str,
+    second: Recording,
+) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
     let call = json!({"id": "toolu_away", "name": "Agent", "input": {
-        "description": SLY, "prompt": "REVIEW", "subagent_type": "reviewer"}});
+        "description": description, "prompt": "REVIEW", "subagent_type": "reviewer"}});
     let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST)).turns(vec![
         queued(&call),
         text("Answered."),
         text("Told."),
+        text("Told again."),
+        text("Told once more."),
     ]);
-    let second = Recording::new("openai", "OpenAI", &["far"], None).replying(&["Found."]);
     let (first, second) = (first.shared(), second.shared());
     let files = Files::default();
     let ran: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -97,6 +108,53 @@ fn the_question_holds_a_calls_words_on_one_row() {
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
     assert!(!shell.conversation.asking() && second.requests().is_empty());
+}
+
+/// A sub-agent that the one on the other Provider started sends nothing there once the yes ended,
+/// by a logout or with the Session: its own next request comes after that.
+#[test]
+fn a_nested_sub_agent_sends_nothing_after_the_yes_ended() {
+    type End = fn(&mut Shell<'_>);
+    let ends: [(&str, End); 2] = [
+        ("logout", |shell| {
+            shell.enter("/logout openai");
+        }),
+        ("session", |shell| {
+            shell.conversation.set_session_id("another-session");
+        }),
+    ];
+    for (what, end) in ends {
+        let nested = json!({"id": "toolu_nested", "name": "Agent", "input": {
+            "description": "Look", "prompt": "NESTED", "subagent_type": "general-purpose",
+            "run_in_background": false}});
+        let more = json!({"id": "toolu_more", "name": "Nope", "input": {}});
+        let mut second = Recording::new("openai", "OpenAI", &["far"], None).turns(vec![
+            queued(&nested),
+            text("The first waits."),
+            Vec::new(),
+            text("Sent after the end."),
+            text("Sent after the end."),
+        ]);
+        let held = second.hold_prompt("NESTED");
+        let mut boot = Boot::default();
+        let (mut shell, _record, second) = providers_of(&mut boot, "Review", second);
+        shell.enter("Start it.");
+        shell.wait(|shell| shell.conversation.asking());
+        shell.key(Key::Up);
+        shell.key(Key::Enter);
+        // The sub-agent's two requests and the nested one's, whose reply is held.
+        shell.wait(|_| second.requests().len() == 3);
+        shell.wait(|shell| !shell.conversation.busy());
+        end(&mut shell);
+        held.send(queued(&more)).unwrap();
+        // Its next request comes at once, so that one that is not refused is seen here.
+        let until = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < until {
+            shell.tick(Instant::now());
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(second.requests().len(), 3, "{what}");
+    }
 }
 
 /// A background Session has nobody to ask, so it refuses as before and draws no question.

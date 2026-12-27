@@ -253,20 +253,23 @@ fn a_stopped_sub_agent_withdraws_its_question() {
     assert_eq!(elsewhere.question(), None);
 }
 
+type End = fn(&mut Chat);
+
+/// What ends a yes for `away`.
+const ENDS: [(&str, End); 3] = [
+    ("session", |chat| chat.set_session_id("second")),
+    ("logout", |chat| chat.logout("away").unwrap()),
+    ("account", |chat| {
+        let key = Credential::api_key("another-key");
+        chat.select_account("away", "work", key).unwrap();
+    }),
+];
+
 /// Another Session, a logout of the Provider and another account of it each end the yes: what
 /// still runs there sends nothing more, and the next sub-agent asks again.
 #[test]
 fn another_session_a_logout_and_another_account_end_the_yes() {
-    type End = fn(&mut Chat);
-    let ends: [(&str, End); 3] = [
-        ("session", |chat| chat.set_session_id("second")),
-        ("logout", |chat| chat.logout("away").unwrap()),
-        ("account", |chat| {
-            let key = Credential::api_key("another-key");
-            chat.select_account("away", "work", key).unwrap();
-        }),
-    ];
-    for (what, end) in ends {
+    for (what, end) in ENDS {
         let mut two = two(true);
         two.allow();
         let agent = two.agent("a1", "away::far");
@@ -291,6 +294,69 @@ fn another_session_a_logout_and_another_account_end_the_yes() {
                 refusal(waiting.recv().unwrap());
             }
         }
+    }
+}
+
+/// What a sub-agent there started itself has no route of its own and sends nothing more either
+/// once the yes ended: neither the ones that run, on a Model named or not, with their page and
+/// summary requests, nor a new one, nor one of theirs.
+#[test]
+fn what_a_sub_agent_there_started_sends_nothing_after_the_yes_ended() {
+    for (what, end) in ENDS {
+        let mut two = two(true);
+        two.allow();
+        let agent = two.agent("a1", "away::far");
+        two.go(&agent);
+        let own = two.outgoing.for_agent(&agent);
+        let models = (two.chat.elsewhere().models_on(&agent.home().unwrap())).unwrap();
+        let unnamed = AgentTurn::new("a2".into());
+        let named = AgentTurn::chosen("a3".into(), Some(models("haiku").unwrap().id), None);
+        let deeper = own.for_agent(&named);
+        let asks = |new: &str| {
+            let request = |text: &str| Request {
+                model: String::new(),
+                messages: task(text),
+                tools: Vec::new(),
+                context: Arc::default(),
+            };
+            let interrupt = Interrupt::default();
+            let bounds = Bounds {
+                effort: "low",
+                max_output: 100,
+                attempts: 1,
+            };
+            [
+                send(&own, &unnamed, task("UNNAMED")),
+                send(&own, &named, task("NAMED")),
+                send(&own, &AgentTurn::new(new.into()), task("NEW")),
+                send(
+                    &deeper,
+                    &AgentTurn::new(format!("{new}-deeper")),
+                    task("DEEPER"),
+                ),
+                (own.isolated(request("PAGE"), None, &mut |_| {}, &interrupt)).map(drop),
+                (own.brief(
+                    request("SUMMARY"),
+                    None,
+                    &named,
+                    bounds,
+                    &mut |_| {},
+                    &interrupt,
+                ))
+                .map(drop),
+            ]
+        };
+        assert!(asks("a4").iter().all(Result::is_ok), "{what}");
+        assert_eq!(two.away.requests().len(), 6, "{what}");
+        end(&mut two.chat);
+        for refused in asks("a5") {
+            let Err(TurnError::Failed(why)) = refused else {
+                panic!("{what}: {refused:?}");
+            };
+            assert!(why.contains("Away") && why.contains("not sent"), "{why}");
+        }
+        assert_eq!(two.away.requests().len(), 6, "{what}");
+        assert!(two.home.requests().is_empty(), "{what}");
     }
 }
 
