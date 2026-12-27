@@ -177,9 +177,11 @@ fn joined(parts: Vec<String>, room: usize) -> Vec<String> {
 
 /// Why there is no conversation of `agent` to show.
 fn absent(agent: &SeenAgent) -> &'static str {
+    // Only an agent that started tells a time; a snapshot can name one by an ID that is none.
+    let started = agent.standing == Standing::Done || agent.time.is_some();
     match (agent.standing, &agent.id) {
         (Standing::Queued, _) => "It has not started yet, so there is no conversation.",
-        (_, None) => "It never started, so there is no conversation.",
+        (_, None) if !started => "It never started, so there is no conversation.",
         _ => "No conversation of this agent was kept.",
     }
 }

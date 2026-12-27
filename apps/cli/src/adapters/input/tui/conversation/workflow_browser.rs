@@ -72,7 +72,7 @@ fn kept(folder: &Path) -> Vec<Seen> {
             }
             let text = std::fs::read_to_string(path).ok()?;
             let mut run = records::recorded(&text)?;
-            run.folder = Some(records::folder(folder.parent()?, &run.id));
+            run.folder = records::recorded_folder(folder.parent()?, &run.id);
             let started = serde_json::from_str::<serde_json::Value>(&text).ok()?;
             Some((started["startTime"].as_u64().unwrap_or_default(), run))
         })

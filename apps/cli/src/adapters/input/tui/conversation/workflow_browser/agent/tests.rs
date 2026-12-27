@@ -356,6 +356,53 @@ fn the_view_keeps_to_every_size_of_the_screen() {
     assert!(rows[4].contains("word"), "{rows:#?}");
 }
 
+/// An ID of a snapshot that is no plain name opens nothing outside the run's folder: neither the
+/// run's nor an agent's, neither the conversation nor the metadata.
+#[test]
+fn an_id_of_a_snapshot_cannot_lead_out_of_the_runs_folder() {
+    let scratch = Scratch::new("run-agent-outside");
+    let session = scratch.0.join("session");
+    let workflows = session.join("workflows");
+    std::fs::create_dir_all(&workflows).unwrap();
+    // The folder the paths below start in is there, so that each of them could be followed.
+    std::fs::create_dir_all(records::folder(&session, "wf_1").join("agent-x")).unwrap();
+    let file = scratch.0.join("agent-other.jsonl");
+    let mut journal = Recorder::new(Disk.conversation(file, &scratch.0));
+    let model = ModelRef {
+        provider: "anthropic".into(),
+        id: MODEL.into(),
+    };
+    let other = Message::User("ANOTHER-CONVERSATION".into());
+    journal.prompt_message(&[], &other, &model, None).unwrap();
+    let meta = json!({"agentType": "ANOTHER-TYPE"}).to_string();
+    std::fs::write(scratch.0.join("agent-other.meta.json"), meta).unwrap();
+    for (run, id) in [
+        ("wf_1", "x/../../../../../agent-other"),
+        ("wf_1", "x\\..\\..\\..\\..\\..\\agent-other"),
+        ("../../..", "other"),
+        (scratch.0.to_str().unwrap(), "other"),
+    ] {
+        let snapshot = json!({
+            "runId": run, "workflowName": "one", "summary": "One agent", "status": "completed",
+            "startTime": 1, "durationMs": 5, "agentCount": 1, "totalTokens": 13,
+            "workflowProgress": [{"type": "workflow_agent", "index": 1, "label": "reader",
+                "agentId": id, "model": MODEL, "state": "done", "promptPreview": "Read.",
+                "cached": true}],
+        });
+        std::fs::write(workflows.join("wf_1.json"), snapshot.to_string()).unwrap();
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        conversation.panel = Some(Panel::Workflows(Browser::open(&[], Some(&workflows))));
+        for _ in 0..2 {
+            conversation.workflows_key(Key::Enter);
+        }
+        let rows = conversation.panel_at(120, 40).unwrap();
+        assert_eq!(rows[2], "  done · cached · Opus 5.5", "{run} {id}");
+        let none = "No conversation of this agent was kept.";
+        assert_eq!(rows[6], none, "{run} {id}: {rows:#?}");
+    }
+}
+
 /// An agent of a run that a snapshot tells of has the folder of that run, and one of an older
 /// snapshot tells no effort.
 #[test]
