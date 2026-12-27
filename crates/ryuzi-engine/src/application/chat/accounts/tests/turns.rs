@@ -57,6 +57,31 @@ fn a_pause_is_of_the_turn_that_waits_for_it() {
     assert!(one.recv_timeout(PROMPT).unwrap().is_ok());
 }
 
+/// Once the Turn is stopped, the pause of all that it waits for is over, before the stop reached that:
+/// nothing in the background waits.
+#[test]
+fn a_stopped_turn_ends_the_pause_of_what_it_waits_for() {
+    let mut it = session(&["work"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(2)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let turn = Interrupt::default();
+    let front = run(Some(&turn));
+    let nested = run(Some(&front));
+    let agent = AgentTurn::new("a".into());
+    let waiting = [&front, &nested].map(|stop| it.sends(&outgoing, Some(&agent), stop));
+    until_waiting(&it, 2);
+    assert!(it.chat.accounts().pause(None).is_some());
+    turn.set();
+    assert_eq!(it.chat.accounts().pause(None), None);
+    until_waiting(&it, 2);
+    for (stop, reply) in [front, nested].iter().zip(waiting) {
+        stop.set();
+        let ended = reply.recv_timeout(PROMPT).unwrap();
+        assert_eq!(ended.unwrap_err(), TurnError::Interrupted);
+    }
+}
+
 /// An API key chosen during a pause takes up the Turn, although only its sub-agent waits, with that
 /// sub-agent, a nested one it waits for and what they ask besides, until the Turn ends. What works
 /// in the background waits on for a subscription, a request beside its conversation too.

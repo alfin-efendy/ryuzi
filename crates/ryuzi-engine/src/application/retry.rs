@@ -321,6 +321,13 @@ impl Interrupt {
         self.is_same(turn) || waits().is_some_and(|by| by.is_of(turn))
     }
 
+    /// Whether what this interrupts was stopped, or something that waits for it was, by itself or
+    /// through others: it ends with that, also before its own stop.
+    pub(crate) fn is_over(&self) -> bool {
+        let waits = || self.5.as_ref().and_then(|waits| waits());
+        self.is_set() || waits().is_some_and(|by| by.is_over())
+    }
+
     /// This interrupt for each request of an agent that runs on its own, a page's that it reads
     /// among them: nothing waits for it unless that is known ([`Interrupt::waited_for`]).
     pub(crate) fn of_agent(&self) -> Self {

@@ -1042,7 +1042,8 @@ impl<E: Effects> Actions<E> {
 
     /// The interrupt of the run of `child`, which these Actions start, that knows who waits for
     /// it: the Turn of its call, or the sub-agent whose Actions these are, which in the shell ends
-    /// after those it launched or sent a message ([`nesting::ends`]).
+    /// after those it launched or sent a message ([`nesting::ends`]). A run that a message started
+    /// goes on without a sender that was stopped.
     fn waited_for(&self, child: &Child) -> Interrupt {
         let run = Interrupt::default();
         if let Some(call) = child.awaited.clone() {
@@ -1050,8 +1051,8 @@ impl<E: Effects> Actions<E> {
         }
         match self.agents.ancestors.last() {
             Some((_, by)) if nesting::waits(self) => {
-                let by = by.interrupt.of_agent();
-                run.waited_for(move || Some(by.clone()))
+                let (by, sent) = (by.interrupt.of_agent(), child.resumed.is_some());
+                run.waited_for(move || (!sent || !by.is_set()).then(|| by.clone()))
             }
             _ => run,
         }
