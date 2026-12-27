@@ -1131,7 +1131,7 @@ fn a_receipt_goes_only_to_the_process_that_sent_the_message() {
     use std::os::windows::process::CommandExt;
     let probe = Probe::seeded();
     let mut owned = Owned::new(&probe);
-    set_inbound(&probe.workspace, Some("refuse"));
+    set_inbound(&probe.workspace, Some("hold"));
     let mock = scripted(&probe, "b", &[]);
     let b = Console::host(&probe, &mock, &mut owned, &[], &[]);
     let (_, path, token) = inbox(&probe, &b);
@@ -1153,21 +1153,26 @@ fn a_receipt_goes_only_to_the_process_that_sent_the_message() {
         .status()
         .unwrap();
     assert!(forged.success());
+    shows(&b, "not delivered to Ryuzi (1 held)");
     let receipt = json!({"type": "control", "action": "peer_message_status", "status": "held",
         "from": peer.address(), "orig_msg_id": message_id(), "msgV": 1, "msg_id": message_id()});
-    post(&path, &[auth(&token), receipt]);
     let id = message_id();
-    post(&path, &[auth(&token), message(&id)]);
+    post(&path, &[auth(&token), receipt, message(&id)]);
 
-    let batch = peer.next(Duration::from_secs(20)).expect("a receipt");
-    assert!(batch[0] == auth(&peer.token));
-    let told = &batch[1];
-    assert_eq!(told["type"], "control", "{told}");
-    assert_eq!(told["action"], "peer_message_status", "{told}");
-    assert_eq!(told["status"], "refused", "{told}");
-    assert_eq!(told["orig_msg_id"], id, "{told}");
-    assert_eq!(told["from"], format!("uds:{path}"), "{told}");
-    peer.assert_empty("told of another process's message, or of a receipt");
+    // All this Session tells before it ends: what became of this process's own message.
+    let told = |status: &str| {
+        let batch = peer.next(Duration::from_secs(20)).expect("a receipt");
+        assert!(batch[0] == auth(&peer.token));
+        let told = &batch[1];
+        assert_eq!(told["type"], "control", "{told}");
+        assert_eq!(told["action"], "peer_message_status", "{told}");
+        assert_eq!(told["status"], status, "{told}");
+        assert_eq!(told["orig_msg_id"], id, "{told}");
+        assert_eq!(told["from"], format!("uds:{path}"), "{told}");
+    };
+    told("held");
     assert_eq!(b.exit(), 0);
+    told("expired");
+    peer.assert_empty("told of another process's message, or of a receipt");
     owned.end();
 }
