@@ -9,6 +9,7 @@ use crate::adapters::output::journal::{Entrypoint, Writer};
 use crate::adapters::output::process;
 use crate::application::session::Journal;
 use crate::application::tools::workflow::records::Records;
+use crate::application::tools::workflow::resume::journal_file;
 
 /// Writes a run's records into the folders their paths name.
 pub struct Disk;
@@ -51,6 +52,14 @@ impl Records for Disk {
     fn time(&self, ms: u64) -> String {
         process::iso_time(ms)
     }
+}
+
+/// Copies the journal of the run `run` from the folder of one Session to that of another, which
+/// can resume the run then.
+pub fn copy_journal(from: &Path, to: &Path, run: &str) -> io::Result<()> {
+    let (from, to) = (journal_file(from, run), journal_file(to, run));
+    fs::create_dir_all(to.with_file_name(""))?;
+    fs::copy(from, to).map(|_| ())
 }
 
 /// What closes off a torn line, before the next one.

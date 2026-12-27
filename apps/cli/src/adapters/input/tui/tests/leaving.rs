@@ -8,10 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 
 use super::super::conversation::Held;
+use super::subagent_recordings::background_shell;
 use super::*;
 use crate::adapters::input::tui::draft::PastedImage;
+use crate::application::driver::Event;
+use crate::application::tools::workflow::{State, Watch};
 use crate::domain::action::Image;
-use crate::domain::background::{Launch, REPLY_ON_RESUME};
+use crate::domain::background::{Carried, Launch, Notices, REPLY_ON_RESUME};
 
 /// Stands in for the background service: it refuses the Session and says which it was asked for.
 pub(super) fn refused(_: &Path, launch: &Launch) -> Result<Held, String> {
@@ -167,6 +170,7 @@ fn left_waits_for_a_reply_but_not_for_its_words() {
     let launch = asked_for(&mut shell);
     assert_eq!(launch.prompt, None);
     assert!(!asks_again(&launch));
+    assert_eq!(launch.carried.as_ref().unwrap().words, None);
     assert_eq!(named(&launch), ("HELD_PROMPT", Some("The reply.")));
     assert_eq!(provider.requests().len(), 1);
 
@@ -176,12 +180,348 @@ fn left_waits_for_a_reply_but_not_for_its_words() {
     shell.key(Key::Left);
     let launch = asked_for(&mut shell);
     assert!(asks_again(&launch));
+    let words = launch.carried.as_ref().unwrap().words.as_deref();
+    assert_eq!(words, Some("The reply."));
     assert_eq!(named(&launch).0, "TEXT_PROMPT");
     assert_eq!(told(&shell), [waits()], "nothing was waited for");
     // The service refused the Session: its Turn goes on here.
     (0..2).for_each(|_| release.send(()).unwrap());
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(provider.requests().len(), 2);
+}
+
+/// slash-background-state-120x40.json, `rule` and `folder`: the rules and folders of the Session
+/// go along, and those of the settings do not.
+#[test]
+fn what_the_person_set_for_the_session_goes_along() {
+    use permission::Kind;
+    let mut boot = Boot::default();
+    let (mut shell, record, release) = calling(&mut boot);
+    release.store(true, Ordering::SeqCst);
+    shell.prompt("TOOL_PROMPT");
+    let rule = |text: &str| Rule::parse(text).unwrap();
+    let (notes, fetch) = (rule("Read(//d/notes/**)"), rule("WebFetch"));
+    let mut judged = crate::application::tools::judged(&record.judgement);
+    for (kind, rule, source) in [
+        (Kind::Allow, notes.clone(), Source::Session),
+        (Kind::Allow, rule("WebSearch"), Source::Local),
+        (Kind::Deny, fetch.clone(), Source::Session),
+    ] {
+        judged.policy.add(kind, rule, source);
+    }
+    for folder in [r"D:\set", r"D:\added"] {
+        judged.places.add(folder.into());
+    }
+    // One of the launch options' two rules was taken back.
+    judged.policy.add(Kind::Allow, rule("Glob"), Source::CliArg);
+    let dropped = vec![(Kind::Allow, rule("Grep"))];
+    drop(judged);
+    shell.conversation.launch_rules = [&[(Kind::Allow, rule("Glob"))], &dropped[..]].concat();
+    shell.conversation.settings_folders = vec![r"D:\set".into()];
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    let carried = launch.carried.unwrap();
+    let rules = vec![(Kind::Allow, notes), (Kind::Deny, fetch)];
+    assert_eq!((carried.rules, carried.dropped), (rules, dropped));
+    assert_eq!(carried.folders, [r"D:\added"]);
+    assert_eq!((carried.words, carried.ended), (None, vec![]));
+}
+
+/// The Turn goes on while the service takes the Session, so what goes along is what stands as the
+/// shell is left: a reply that ended meanwhile is not told of as cut off, and what else came
+/// meanwhile is not lost.
+#[test]
+fn what_stands_as_the_shell_is_left_goes_along() {
+    static TAKES: AtomicBool = AtomicBool::new(false);
+    static LEFT: Mutex<Option<Carried>> = Mutex::new(None);
+    fn takes(_: &Path, _: &Launch) -> Result<Held, String> {
+        while !TAKES.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        Ok(Box::new(|carried: &Carried| {
+            *LEFT.lock().unwrap() = Some(carried.clone());
+        }))
+    }
+    let left = |shell: &mut Shell| {
+        TAKES.store(true, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(10);
+        while shell.departed(Instant::now()).is_none() {
+            assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
+            thread::sleep(Duration::from_millis(2));
+        }
+        TAKES.store(false, Ordering::SeqCst);
+        LEFT.lock().unwrap().take().unwrap()
+    };
+
+    // More words come.
+    let mut boot = Boot::default();
+    let mut provider = anthropic().turns(vec![vec![]]);
+    let _reply = provider.hold_prompt("TEXT_PROMPT");
+    let mut shell = shell(&mut boot, talk(chat(&[provider.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.conversation.service = takes;
+    shell.enter("TEXT_PROMPT");
+    let events = shell.conversation.feed();
+    let says = |words: &str| {
+        let words = Delta::Text(words.to_owned());
+        events.send(Event::Delta(words)).unwrap();
+    };
+    says("It had ");
+    shell.wait(|shell| shell.conversation.replying());
+    shell.key(Key::Left);
+    says("begun.");
+    shell.tick(Instant::now());
+    assert_eq!(left(&mut shell).words.as_deref(), Some("It had begun."));
+
+    // The reply ends.
+    let mut boot = Boot::default();
+    let (mut shell, _provider, release) = released(&mut boot);
+    shell.conversation.service = takes;
+    shell.enter("TEXT_PROMPT");
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.conversation.replying());
+    shell.key(Key::Left);
+    (0..2).for_each(|_| release.send(()).unwrap());
+    shell.wait(|shell| !shell.conversation.turn_running());
+    assert_eq!(left(&mut shell).words, None);
+
+    // The copy leaves out a reply while its call has no result.
+    for ended in [false, true] {
+        let mut boot = Boot::default();
+        let release = Arc::new(AtomicBool::new(false));
+        let call = [text("I look."), vec![bash_call("a", "wait", "Wait")]].concat();
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            anthropic().turns(vec![call, text("Done.")]).shared(),
+            allow_bash(),
+            Some(("wait", release.clone())),
+            read_places(),
+            Vec::new(),
+            true,
+        );
+        shell.conversation.service = takes;
+        shell.enter("TOOL_PROMPT");
+        shell.wait(|_| record.ran() == ["wait"]);
+        // Its words came before the call ran.
+        shell.tick(Instant::now());
+        let start = Instant::now();
+        shell.leave_for_agents(start);
+        shell.leave_for_agents(start + Duration::from_secs(1));
+        assert!(shell.conversation.modal());
+        if ended {
+            release.store(true, Ordering::SeqCst);
+            shell.wait(|shell| !shell.conversation.works());
+            let rule = Rule::parse("WebFetch").unwrap();
+            crate::application::tools::judged(&record.judgement)
+                .policy
+                .add(permission::Kind::Allow, rule, Source::Session);
+            exit_kinds::plant(
+                &record,
+                exit_kinds::job("*/7 * * * *", "Say the tick word."),
+            );
+        }
+        let carried = left(&mut shell);
+        assert_eq!(carried.words.as_deref(), (!ended).then_some("I look."));
+        let came = usize::from(ended);
+        assert_eq!((carried.rules.len(), carried.ended.len()), (came, came));
+        assert_eq!(record.provider.requests().len(), 1);
+    }
+}
+
+/// What goes along is kept in files, and no credential that Ryuzi holds goes there: not in a task,
+/// in the words of a reply, or in what is told of ended work.
+#[test]
+fn no_credential_goes_along_in_a_file() {
+    let scratch = Scratch::new("left-credential");
+    let mut boot = Boot::default();
+    let words = format!("{ANTHROPIC_KEY} is the key.");
+    // Its last words go along, and the cut would leave the key's end.
+    let words = format!("{words}{}", "a".repeat(16 * 1024 - words.len() + 5));
+    let call = [text(&words), vec![bash_call("a", "wait", "Wait")]].concat();
+    let release = Arc::new(AtomicBool::new(false));
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().turns(vec![call, text("Done.")]).shared(),
+        allow_bash(),
+        Some(("wait", release.clone())),
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell.conversation.service = refused;
+    let task = serde_json::json!({"id": "1", "subject": "Try the key", "description": "",
+        "metadata": {"token": ANTHROPIC_KEY}, "status": "pending", "blocks": [], "blockedBy": []});
+    let reopened = Reopened {
+        tasks: vec![task],
+        ..Reopened::default()
+    };
+    (shell.conversation).open_journal(cleared_journal(&scratch), &reopened);
+    let prompt = format!("Try {ANTHROPIC_KEY} again.");
+    exit_kinds::plant(&record, exit_kinds::job("*/7 * * * *", &prompt));
+    shell.enter("TOOL_PROMPT");
+    shell.wait(|_| record.ran() == ["wait"]);
+    // Its words came before the call ran.
+    shell.tick(Instant::now());
+    let start = Instant::now();
+    shell.leave_for_agents(start);
+    shell.leave_for_agents(start + Duration::from_secs(1));
+    let carried = asked_for(&mut shell).carried.unwrap();
+    assert_eq!(carried.tasks[0]["metadata"]["token"], "<token>");
+    let words = carried.words.unwrap();
+    assert!(
+        words.starts_with("<token> is the key.aaa"),
+        "{}",
+        &words[..40]
+    );
+    let ended = &carried.ended[0].texts[0];
+    assert!(
+        ended.contains("Stopped scheduled task: Try <token> again."),
+        "{ended}"
+    );
+    release.store(true, Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// slash-background-state-120x40.json, `untold`, `untold-workflow` and `untold-stopped`: work that
+/// ended during the Turn, before the Model was told so, is told of as work that did not finish. A
+/// run that was stopped is told of nowhere.
+#[test]
+fn work_whose_end_was_not_told_is_told_of_as_unfinished() {
+    let told = |shell: &mut Shell| {
+        let start = Instant::now();
+        shell.leave_for_agents(start);
+        shell.leave_for_agents(start + Duration::from_secs(1));
+        let ended = asked_for(shell).carried.unwrap().ended;
+        let texts = ended.iter().flat_map(|notices| &notices.texts);
+        texts.cloned().collect::<Vec<_>>()
+    };
+    let unfinished = "didn't finish before the previous session ended";
+
+    let mut boot = Boot::default();
+    let quick = serde_json::json!({"command": "sleep 6", "description": "Quick shell",
+        "run_in_background": true});
+    let mut provider = anthropic().turns(vec![vec![tool_call("bg", "Bash", quick)]]);
+    let _reply = provider.hold_prompt("bg");
+    let provider = provider.shared();
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.clone(),
+        allow_bash(),
+        None,
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell.conversation.service = refused;
+    shell.enter("TOOL_PROMPT");
+    shell.wait(|_| provider.requests().len() == 2);
+    record.end_task(TASK, 0);
+    for (name, state) in [("done", State::Completed), ("gone", State::Stopped)] {
+        shell
+            .conversation
+            .list_run(Watch::standing(name, name, state));
+    }
+    let ended = told(&mut shell);
+    assert_eq!(ended.len(), 2, "{ended:?}");
+    let command = format!("Background shell command {unfinished}");
+    assert!(ended[0].contains(&command), "{ended:?}");
+    let run = format!("Background workflow \"done\" (run done) {unfinished}");
+    assert!(ended[1].contains(&run), "{ended:?}");
+
+    // The person stops a sub-agent.
+    let mut boot = Boot::default();
+    let mut provider = anthropic().turns(vec![vec![exit_kinds::agent_call()]]);
+    let _agent = provider.hold_prompt("Hold.");
+    let _reply = provider.hold_prompt("agent");
+    let (mut shell, record) = background_shell(&mut boot, provider);
+    shell.conversation.service = refused;
+    shell.enter("TOOL_PROMPT");
+    shell.wait(|_| record.provider.requests().len() == 3);
+    for key in [Key::Down, Key::Down, Key::Char('x')] {
+        shell.key(key);
+    }
+    let ended = told(&mut shell);
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    let agent = format!("Background agent \"Read the notes\" {unfinished}");
+    assert!(ended[0].contains(&agent), "{ended:?}");
+}
+
+/// What a shell sent along that tells of ended work with `notice`.
+fn telling(notice: &str) -> Carried {
+    let notices = Notices {
+        texts: vec![notice.to_owned()],
+        asks: true,
+    };
+    Carried {
+        ended: vec![notices],
+        ..Default::default()
+    }
+}
+
+/// slash-background-state-120x40.json, `work-stops`: the background Session tells of ended work
+/// once the person's prompts were sent, one that waited as the Session started among them.
+#[test]
+fn a_waiting_prompt_comes_before_the_notices_of_ended_work() {
+    let mut boot = Boot::default();
+    let turns = vec![text("Done."), text("Told.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    (shell.queue).push_back(Effect::Submit("QUEUED_PROMPT".into()));
+    shell.conversation.take_along(telling("ENDED"), &[]);
+    shell.wait(|shell| record.provider.requests().len() == 2 && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let last = |at: usize| requests[at].messages.last();
+    assert_eq!(last(0), Some(&user("QUEUED_PROMPT")));
+    assert_eq!(last(1), Some(&user("ENDED")));
+}
+
+/// Wherever the Session's process dies, ended work is told of once: the job's folder keeps a notice
+/// until the conversation holds it, and the process that follows does not tell what that holds.
+#[cfg(windows)]
+#[test]
+fn a_notice_of_ended_work_is_kept_until_the_conversation_holds_it() {
+    use crate::adapters::output::{daemon, profile::data_dir};
+    let scratch = Scratch::new("left-notices");
+    let journal = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let turns = vec![text("First."), text("Told.")];
+    let (mut shell, record) = journal_shell(&mut boot, turns, Policy::default(), None, &journal);
+    let (profile, job) = (daemon::Profile::current().unwrap(), "0e87e87e");
+    std::fs::create_dir_all(data_dir().unwrap().join("jobs").join(job)).unwrap();
+    shell.conversation.job = Some(job.to_owned());
+    let held = || daemon::carried(&profile, job);
+    let sent = telling("ENDED");
+
+    // Before the conversation is on disk another process would start as this one did.
+    shell.conversation.take_along(sent.clone(), &[]);
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held(), None);
+    shell.conversation.carried = None;
+    shell.prompt("FIRST_PROMPT");
+    shell.conversation.take_along(sent.clone(), &[]);
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held().as_ref(), Some(&sent));
+
+    // Its Turn has begun, and nothing has said yet that the conversation holds the notice.
+    shell.tick(Instant::now());
+    let (events, end) = shell.conversation.feed_to_end();
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held().as_ref(), Some(&sent));
+    events.send(Event::Requesting).unwrap();
+    shell.tick(Instant::now());
+    shell.conversation.note_carried(Instant::now());
+    assert_eq!(held(), Some(Carried::default()));
+    events.send(end).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(requests[1].messages.last(), Some(&user("ENDED")));
+
+    // The process died before its job's folder said so.
+    drop(shell);
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(&mut boot, vec![], Policy::default(), None, &journal);
+    let history = shell.conversation.history().to_vec();
+    shell.conversation.take_along(sent, &history);
+    assert_eq!(shell.conversation.carried, Some(Carried::default()));
 }
 
 /// `shell-tool` of the first fixture: a running call is waited for, and the shell sends no

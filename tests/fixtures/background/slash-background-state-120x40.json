@@ -1,0 +1,3179 @@
+{
+ "case": "slash-background-state-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost), 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/tip-t-f12-87/driver/f12_87_state.py; f12_87_review.py for removed, the untold cases and order-bg",
+  "fixtureFile": "stock/tip-t-f12-87/driver/f12_87_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f12-87 -File driver/f12_87_state.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "date": "2026-12-26"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider; proxy variables name a dead loopback port; telemetry and nonessential traffic off; no sign-in; one launch at a time. NO_COLOR is set, so no colour is recorded.",
+  "User settings: theme auto, disableAutoMode disable. The workspace allows Bash, Monitor, Agent, Workflow and the task tools; in rule, folder, left and removed it allows nothing.",
+  "The folders notes and private, and in removed third and fourth, stand beside the workspace, each with one.txt and two.txt.",
+  "The first user message of a sub-agent or of a workflow's agent holds WF87-CHILD: its replies come from a queue of their own, the first after 25 s, or after 9 s in untold-agent and untold-workflow.",
+  "A reply with heldMs stops for that long: a reply of two texts after its first, any other before its first event.",
+  "Pictures come from a stand-in for the clipboard's command, pasted with Alt+V.",
+  "After the shell's exit the capture stays open for 8 to 45 s, so that work kept from the shell does not end with the harness."
+ ],
+ "summary": "The background Session has the Session rules and the folders the person allowed in the shell, and no more: what neither covers is asked for. It has the shell's effort. A shell command and a sub-agent go on in it; a Monitor and a workflow stop, which a question says before the move, and its Model is told of them. /background leaves the task list behind and sends a pasted picture as its marker alone; Left takes the task list along, and a queued prompt with its picture. /background during a reply asks for the reply again, without the words that had come. A wake gives the handed-over rule and folder again, also when they were deleted in the background Session. Work that ended or was stopped before the Model was told of it is told of as work that did not finish.",
+ "expected": {
+  "record": "The job's state.json holds sessionPermissionRules with allow, deny and, for /add-dir, addDirs, and the effort in respawnFlags, so a Session started again has them too.",
+  "question": "'Background this session?', the work that stops, carries over or restarts, '1. Background anyway ({n} task will be stopped)' and '2. Stay', under a rule of '▔'. It is not asked when all work can move. Down and Enter choose 'Stay', which leaves the command's line in the transcript.",
+  "rows": "'● Background shell command didn't finish before the previous session ended' for the Monitor; for the workflow a row that names it, its script and its run ID."
+ },
+ "coverage": "Recorded: one run of each case, the newest where a case was run again. Left while words of a reply come in is the case r-text of ticket 91, which sends the words that had come after the prompt and asks the Model to go on from them. Not recorded: denials of the Session, which nothing in the shell adds; a teammate; a worktree of the shell; the cell styles.",
+ "normalizations": [
+  "{root} stands for the run's folder, {unix root} for the same as Git Bash writes it, {short} for the background Session's short id, {taskId} for a background task, {runId} for a workflow's run, {script} for the path of its script in order-bg, whose rows are left out, {clock} for the time of a completion row.",
+  "Rows are [row number, text] from the first prompt row down, without trailing blanks and empty rows. The word of the completion row and timed hints are observations only.",
+  "Prose the reference sends the Model is told as facts, never as text (ADR 0025 as amended by ADR 0079). Replies beyond the ones the case waits for are 'SPARE-{n}-DONE'."
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "cases": [
+  {
+   "name": "rule",
+   "about": "Allow reading a folder at a question, then /background with a prompt whose calls show a note of that folder and one of another.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_a",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/one.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_b",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/two.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_c",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/private/one.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The first call ran without a question; the second was asked for.",
+    "The job's record holds sessionPermissionRules {allow: ['Read(/{unix root}/notes/**)'], deny: []}, still after the Session was stopped."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "ask",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Showing the note"],
+      [9, "  ⎿  $ cat {root}/notes/one.txt"],
+      [26, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [27, " Bash command"],
+      [28, " Show the note"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [31, " │ cat {root}/notes/one.txt"],
+      [32, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [34, " Do you want to proceed?"],
+      [35, " ❯ 1. Yes"],
+      [36, "   2. Yes, allow reading from {unix root}/notes from this project"],
+      [37, "   3. No"],
+      [39, " Esc to cancel · Tab to amend"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Read 1 file"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Churned for 3s · done {clock}"],
+      [14, "❯ Run it again."],
+      [16, "  Reading 2 files…"],
+      [17, "  ⎿  $ cat {root}/private/one.txt"],
+      [24, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [25, " Bash command"],
+      [26, " Show the note"],
+      [28, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [29, " │ cat {root}/private/one.txt"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [32, " Do you want to proceed?"],
+      [33, " ❯ 1. Yes"],
+      [34, "   2. Yes, allow reading from {unix root}/private from this"],
+      [35, "      project"],
+      [36, "   3. No"],
+      [38, " Esc to cancel · Tab to amend"],
+      [39, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "folder",
+   "about": "/add-dir with 'Yes, for this session', then /background with a prompt that reads a file of that folder and one of another.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_b",
+       "name": "Read",
+       "input": {
+        "file_path": "{root}\\notes\\two.txt"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_c",
+       "name": "Read",
+       "input": {
+        "file_path": "{root}\\private\\one.txt"
+       }
+      }
+     ]
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The first file was read without a question; the second was asked for.",
+    "The job's record holds sessionPermissionRules {allow: [], deny: [], addDirs: ['{root}\\notes']}."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [1, " ▐▛███▛█   Claude Code v2.1.337"],
+      [2, "▝▜██████▀  Opus 5.5 · API Usage Billing"],
+      [3, " ▝▝   ▝▝   ~\\ws"],
+      [24, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [25, "   Adding a new directory:"],
+      [27, "   {root}\\notes"],
+      [29, "   This session hasn't worked here before. Is this a directory you created or one you trust?"],
+      [30, "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run"],
+      [31, "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code"],
+      [32, "   in this directory and trusting it there lasts, and covers its whole repository or everything below it."],
+      [34, "   Security guide"],
+      [36, "   ❯ No, leave it out"],
+      [37, "     Yes, add it"],
+      [39, "   Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "session",
+     "buffer": "alternate",
+     "rows": [
+      [1, " ▐▛███▛█   Claude Code v2.1.337"],
+      [2, "▝▜██████▀  Opus 5.5 · API Usage Billing"],
+      [3, " ▝▝   ▝▝   ~\\ws"],
+      [28, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [29, "  Add directory to workspace"],
+      [31, "  {root}\\notes"],
+      [33, "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on."],
+      [35, "  ❯ 1. Yes, for this session"],
+      [36, "    2. Yes, and remember this directory"],
+      [37, "    3. No"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "added",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ /add-dir {root}\\notes"],
+      [7, "  ⎿  Added {root}\\notes as a working directory for this"],
+      [8, "     session · /permissions to manage"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ /add-dir {root}\\notes"],
+      [7, "  ⎿  Added {root}\\notes as a working directory for this"],
+      [8, "     session · /permissions to manage"],
+      [10, "❯ Run it."],
+      [12, "● STARTED-DONE"],
+      [14, "✻ Worked for 0s · done {clock}"],
+      [16, "❯ Run it again."],
+      [18, "  Reading 2 files…"],
+      [19, "  ⎿  ~\\private\\one.txt"],
+      [25, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [26, " Read file"],
+      [28, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [29, " Read({root}\\private\\one.txt)"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [32, " Do you want to proceed?"],
+      [33, " ❯ 1. Yes"],
+      [34, "   2. Yes, allow reading from {unix root}/private during this"],
+      [35, "      session"],
+      [36, "   3. No"],
+      [38, " Esc to cancel · Tab to amend"],
+      [39, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tasks",
+   "about": "Two tasks, the first in progress, then /background with a prompt that lists the tasks.",
+   "argv": [
+    "--session-id",
+    "cccccccc-0000-4000-8000-0000000000cc",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:TaskCreate,TaskUpdate,TaskList"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_t1",
+       "name": "TaskCreate",
+       "input": {
+        "subject": "Write the notes",
+        "description": "Write them down"
+       }
+      },
+      {
+       "id": "toolu_f87_t2",
+       "name": "TaskCreate",
+       "input": {
+        "subject": "Check the notes",
+        "description": "Read them again"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_t3",
+       "name": "TaskUpdate",
+       "input": {
+        "taskId": "1",
+        "status": "in_progress"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_t4",
+       "name": "TaskList",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "TaskList in the background Session answered 'No tasks found': the list stays with the shell's Session."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "run",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Brewed for 0s · done {clock}"],
+      [32, "  0/2 tasks done · 1 in progress"],
+      [33, "  ◼ Write the notes"],
+      [34, "  ◻ Check the notes"],
+      [35, "                                                                                                    ◐ medium · /effort"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ctrl+t to hide tasks · ← for agents"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Brewed for 0s · done {clock}"],
+      [12, "❯ Run it again."],
+      [14, "● AGAIN-DONE"],
+      [16, "✻ Baked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "listed",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Brewed for 0s · done {clock}"],
+      [12, "❯ Run it again."],
+      [14, "● AGAIN-DONE"],
+      [16, "✻ Baked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "effort",
+   "about": "/effort max, then /background with a prompt.",
+   "argv": [
+    "--session-id",
+    "dddddddd-0000-4000-8000-0000000000dd",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session's request asks for effort max. The job's respawnFlags begin '--effort max'."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "max",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ /effort max"],
+      [7, "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens"],
+      [8, "     resulting in long response times or overthinking. Use sparingly for the hardest tasks."],
+      [35, "                                                                                                       ◈ max · /effort"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "main",
+     "rows": []
+    }
+   ]
+  },
+  {
+   "name": "effort-low",
+   "about": "/effort low, which is saved, then the same.",
+   "argv": [
+    "--session-id",
+    "eeeeeeee-0000-4000-8000-0000000000ee",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session's request asks for effort low. The job's respawnFlags begin '--effort low'."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "low",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ /effort low"],
+      [7, "  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with"],
+      [8, "     minimal overhead"],
+      [35, "                                                                                                       ○ low · /effort"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts · ← for agents"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "picture",
+   "about": "/background with a prompt that holds a pasted picture.",
+   "argv": [
+    "--session-id",
+    "ffffffff-0000-4000-8000-0000000000ff",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "PATH": "{the clipboard stand-in}",
+    "CLIPBOARD_STAND_IN": "{the clipboard stand-in}"
+   },
+   "queue": [
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session's request holds the text 'Look at this [Image #1]' and no picture."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "typed-bg",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Brewed for 0s · done {clock}"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ /background Look at this [Image #1]"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Brewed for 0s · done {clock}"],
+      [12, "❯ Look at this [Image #1]"],
+      [14, "● AGAIN-DONE"],
+      [16, "✻ Baked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "picture-busy",
+   "about": "The same while a Turn runs: the shell waits for the Turn.",
+   "argv": [
+    "--session-id",
+    "00000000-0000-4000-8000-000000000000",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "PATH": "{the clipboard stand-in}",
+    "CLIPBOARD_STAND_IN": "{the clipboard stand-in}"
+   },
+   "queue": [
+    {
+     "text": "STARTED-DONE",
+     "heldMs": 12000
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session's request holds the text 'Look at this [Image #1]' and no picture."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "typed-bg",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [34, "✽ Misting…"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ /background Look at this [Image #1]"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "moving",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "❯ /background Look at this [Image #1]"],
+      [9, "  ⎿  Queued · ctrl+x ctrl+s to send now"],
+      [34, "* Misting…"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ Press up to edit queued messages"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · esc to interrupt"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "● STARTED-DONE"],
+      [10, "✻ Cooked for 12s · done {clock}"],
+      [12, "❯ Look at this [Image #1]"],
+      [14, "● AGAIN-DONE"],
+      [16, "✻ Baked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "work",
+   "about": "A shell command of about 12 s and a sub-agent run in the background, then /background.",
+   "argv": [
+    "--session-id",
+    "11111111-0000-4000-8000-000000000011",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_bg",
+       "name": "Bash",
+       "input": {
+        "command": "for i in $(seq 1 12); do echo TICK-$i >> ticks.txt; sleep 1; done; echo SHELL-OUT",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      },
+      {
+       "id": "toolu_f87_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF87-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "Both went on after the shell had exited. The background Session's Model was told of each at its end, in a Turn of its own, status completed."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "run",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● Agent(Read the notes)"],
+      [11, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [13, "● STARTED-DONE"],
+      [15, "✻ Waiting for 1 background agent to finish"],
+      [32, "                                                                                                    ◐ medium · /effort"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  ⏸ manual mode on · 2 background tasks · ← for agents · ↓ to manage"],
+      [38, "  ● main"],
+      [39, "  ◯ general-purpose  Read the notes                                                                                 2s"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● Agent(Read the notes)"],
+      [11, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [13, "● STARTED-DONE"],
+      [15, "✻ Worked for 0s · done {clock}"],
+      [17, "● Agent \"Read the notes\" finished · 5s"],
+      [19, "● SPARE-1-DONE"],
+      [21, "✻ Worked for 0s · done {clock}"],
+      [23, "● Background command \"Held shell\" completed (exit code -1)"],
+      [25, "● SPARE-2-DONE"],
+      [27, "✻ Cogitated for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "work-prompt",
+   "about": "The same with a prompt.",
+   "argv": [
+    "--session-id",
+    "22222222-0000-4000-8000-000000000022",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_bg",
+       "name": "Bash",
+       "input": {
+        "command": "for i in $(seq 1 12); do echo TICK-$i >> ticks.txt; sleep 1; done; echo SHELL-OUT",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      },
+      {
+       "id": "toolu_f87_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF87-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "Both went on. The Model was told of each at its end, in a Turn of its own after the prompt's."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● Agent(Read the notes)"],
+      [11, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [13, "● STARTED-DONE"],
+      [15, "✻ Churned for 0s · done {clock}"],
+      [17, "❯ Run it again."],
+      [19, "● AGAIN-DONE"],
+      [21, "✻ Brewed for 0s · done {clock}"],
+      [23, "● Agent \"Read the notes\" finished · 6s"],
+      [25, "● SPARE-1-DONE"],
+      [27, "✻ Worked for 0s · done {clock}"],
+      [29, "● Background command \"Held shell\" completed (exit code -1)"],
+      [31, "● SPARE-2-DONE"],
+      [33, "✻ Cogitated for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "work-stops",
+   "about": "A Monitor and a workflow run, then /background with a prompt: 'Background anyway'.",
+   "argv": [
+    "--session-id",
+    "33333333-0000-4000-8000-000000000033",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:Monitor"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_mon",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the log",
+        "persistent": true
+       }
+      },
+      {
+       "id": "toolu_f87_wf",
+       "name": "Workflow",
+       "input": {
+        "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nconst a = await agent('WF87-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The Model was told of the workflow in a Turn of its own: status failed, with how to run it again from its script and run ID.",
+    "The Model was told of the Monitor without a Turn of its own, with the request that followed: status stopped."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Workflow(One held agent)"],
+      [12, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Waiting for 1 dynamic workflow to finish"],
+      [30, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [31, "  Background this session?"],
+      [33, "  1 monitor will be stopped. 1 task will carry over to the background session. 1 running workflow subagent restarts"],
+      [34, "  from the beginning."],
+      [36, "  ❯ 1. Background anyway (1 task will be stopped)"],
+      [37, "    2. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Workflow(One held agent)"],
+      [12, "  ⎿  /workflows to view dynamic workflow runs"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Cogitated for 0s · done {clock}"],
+      [18, "❯ Run it again."],
+      [20, "● AGAIN-DONE"],
+      [22, "✻ Sautéed for 0s · done {clock}"],
+      [24, "● Background workflow \"One held agent\" was checkpointed for the background fork but could not be resumed (a carried"],
+      [25, "  workflow runs again only through the Workflow tool). To resume manually: Workflow({scriptPath:"],
+      [26, "  \"{root}\\\\profile\\\\projects\\\\D--ryuzi-probes-or"],
+      [27, "  chestrator-stock-tip-t-f12-87-f12-87-work-stops-run-1-ws\\\\33333333-0000-4000-8000-000000000033\\\\workflows\\\\scripts\\\\he"],
+      [28, "  ld-one-{runId}.js\", resumeFromRunId: \"{runId}\"})."],
+      [30, "● SPARE-1-DONE"],
+      [32, "✻ Sautéed for 0s · done {clock}"],
+      [34, "● Background shell command didn't finish before the previous session ended"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "work-stay",
+   "about": "The same without a prompt: 'Stay'.",
+   "argv": [
+    "--session-id",
+    "44444444-0000-4000-8000-000000000044",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:Monitor"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_mon",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the log",
+        "persistent": true
+       }
+      },
+      {
+       "id": "toolu_f87_wf",
+       "name": "Workflow",
+       "input": {
+        "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nconst a = await agent('WF87-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "Nothing was stopped."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Workflow(One held agent)"],
+      [12, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Waiting for 1 dynamic workflow to finish"],
+      [30, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [31, "  Background this session?"],
+      [33, "  1 monitor will be stopped. 1 task will carry over to the background session. 1 running workflow subagent restarts"],
+      [34, "  from the beginning."],
+      [36, "  ❯ 1. Background anyway (1 task will be stopped)"],
+      [37, "    2. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "stay",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Workflow(One held agent)"],
+      [12, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Waiting for 1 dynamic workflow to finish"],
+      [30, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [31, "  Background this session?"],
+      [33, "  1 monitor will be stopped. 1 task will carry over to the background session. 1 running workflow subagent restarts"],
+      [34, "  from the beginning."],
+      [36, "    1. Background anyway (1 task will be stopped)"],
+      [37, "  ❯ 2. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "stayed",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Workflow(One held agent)"],
+      [12, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Waiting for 1 dynamic workflow to finish"],
+      [18, "❯ /background"],
+      [34, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [35, "❯"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "  ⏸ manual mode on · 2 background tasks · ↓ to manage"],
+      [39, "  ◯ held-one  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 7s"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cut",
+   "about": "/background once the first words of a reply had come.",
+   "argv": [
+    "--session-id",
+    "55555555-0000-4000-8000-000000000055",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "text": [
+      "FIRST_WORDS of the answer.\n\nNEXT_WORDS of it",
+      " LAST_WORDS"
+     ],
+     "heldMs": 30000
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell did not wait for the reply. The background Session sent the Turn's prompt again and nothing of the words that had come. The job's respawnFlags hold '--reply-on-resume'."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [34, "· Brewing… (4s · ↓ 11 tokens)"],
+      [35, "                                                                                                    ◐ medium · /effort"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · esc to interrupt · ← for agents"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "● AGAIN-DONE"],
+      [10, "✻ Churned for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cut-prompt",
+   "about": "The same with a prompt.",
+   "argv": [
+    "--session-id",
+    "66666666-0000-4000-8000-000000000066",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "text": [
+      "FIRST_WORDS of the answer.\n\nNEXT_WORDS of it",
+      " LAST_WORDS"
+     ],
+     "heldMs": 12000
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell waited for the end of the Turn. The background Session's request holds the whole reply and then the prompt."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "● FIRST_WORDS of the answer."],
+      [10, "  NEXT_WORDS of it LAST_WORDS"],
+      [12, "✻ Worked for 12s · done {clock}"],
+      [14, "❯ Run it again."],
+      [16, "● AGAIN-DONE"],
+      [18, "✻ Brewed for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cut-thinking",
+   "about": "As cut, with a thought before the words.",
+   "argv": [
+    "--session-id",
+    "77777777-0000-4000-8000-000000000077",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "thinking": "A thought.",
+     "text": [
+      "FIRST_WORDS of the answer.\n\nNEXT_WORDS of it",
+      " LAST_WORDS"
+     ],
+     "heldMs": 30000
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "As cut: neither the thought nor the words were sent."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "● Thinking for 1s…"],
+      [9, "  ⎿  A thought."],
+      [34, "✽ Reticulating… (6s · ↓ 3 tokens)"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · esc to interrupt"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "● AGAIN-DONE"],
+      [10, "✻ Brewed for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cut-second",
+   "about": "As cut, for the reply after a call.",
+   "argv": [
+    "--session-id",
+    "88888888-0000-4000-8000-000000000088",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_echo",
+       "name": "Bash",
+       "input": {
+        "command": "echo CALL-OUT",
+        "description": "Say a word"
+       }
+      }
+     ]
+    },
+    {
+     "text": [
+      "FIRST_WORDS of the answer.\n\nNEXT_WORDS of it",
+      " LAST_WORDS"
+     ],
+     "heldMs": 30000
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session's request ends with the call's result: the call was not made again, and nothing of the words was sent."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "● Say a word"],
+      [9, "  ⎿  $ echo CALL-OUT"],
+      [34, "· Flowing… (10s · ↓ 16 tokens)"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · esc to interrupt"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● AGAIN-DONE"],
+      [12, "✻ Baked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "left",
+   "about": "Allow reading a folder at a question, /effort max and two tasks, then Left; Enter back into the Session, and a prompt that lists the tasks and shows a note of each folder.",
+   "argv": [
+    "--session-id",
+    "99999999-0000-4000-8000-000000000099",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+   },
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_a",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/one.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:TaskCreate,TaskUpdate,TaskList"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_t1",
+       "name": "TaskCreate",
+       "input": {
+        "subject": "Write the notes",
+        "description": "Write them down"
+       }
+      },
+      {
+       "id": "toolu_f87_t2",
+       "name": "TaskCreate",
+       "input": {
+        "subject": "Check the notes",
+        "description": "Read them again"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_t3",
+       "name": "TaskUpdate",
+       "input": {
+        "taskId": "1",
+        "status": "in_progress"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_t4",
+       "name": "TaskList",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_b",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/two.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_c",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/private/one.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "Unlike /background, Left takes the task list along: TaskList answered both tasks, the first in progress.",
+    "The note of the allowed folder was shown without a question; the other was asked for. The requests ask for effort max.",
+    "The job's record holds the rule in sessionPermissionRules and '--effort max' in respawnFlags."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "allowed",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ /effort max"],
+      [7, "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens"],
+      [8, "     resulting in long response times or overthinking. Use sparingly for the hardest tasks."],
+      [10, "❯ Run it."],
+      [12, "  Read 1 file"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Crunched for 0s · done {clock}"],
+      [32, "  0/2 tasks done · 1 in progress"],
+      [33, "  ◼ Write the notes"],
+      [34, "  ◻ Check the notes"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ctrl+t to hide tasks"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "left",
+     "buffer": "alternate",
+     "rows": [
+      [1, " ▐▛███▛█   Claude Code v2.1.337"],
+      [2, "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws"],
+      [3, " ▝▝   ▝▝   1 awaiting input"],
+      [5, "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running"],
+      [7, "  Needs input"],
+      [8, "  Sessions that have a question or need your decision land here"],
+      [9, "❯ ✻ Run it.       STARTED-DONE                                                                                        2s"],
+      [11, "  Working"],
+      [12, "  Sessions at work, even after you exit. New ones default to a git worktree"],
+      [14, "  Completed"],
+      [15, "  Finished sessions wait here for you to review"],
+      [33, "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in"],
+      [34, "  the sections above so you know when it needs you."],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ describe a task for a new session"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "returned",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ /effort max"],
+      [7, "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens"],
+      [8, "     resulting in long response times or overthinking. Use sparingly for the hardest tasks."],
+      [10, "❯ Run it."],
+      [12, "  Read 1 file"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Crunched for 0s · done {clock}"],
+      [32, "  0/2 tasks done · 1 in progress"],
+      [33, "  ◼ Write the notes"],
+      [34, "  ◻ Check the notes"],
+      [35, "                                                                                                       ◈ max · /effort"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents · ctrl+t to hide tasks"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "again",
+     "buffer": "alternate",
+     "rows": [
+      [3, "❯ /effort max"],
+      [4, "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens"],
+      [5, "     resulting in long response times or overthinking. Use sparingly for the hardest tasks."],
+      [7, "❯ Run it."],
+      [9, "  Read 1 file"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Crunched for 0s · done {clock}"],
+      [15, "❯ Run it again."],
+      [17, "  Reading 2 files…"],
+      [18, "  ⎿  $ cat {root}/private/one.txt"],
+      [20, "  0/2 tasks done · 1 in progress"],
+      [21, "  ◼ Write the notes"],
+      [22, "  ◻ Check the notes"],
+      [24, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [25, " Bash command"],
+      [26, " Show the note"],
+      [28, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [29, " │ cat {root}/private/one.txt"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [32, " Do you want to proceed?"],
+      [33, " ❯ 1. Yes"],
+      [34, "   2. Yes, allow reading from {unix root}/private from this"],
+      [35, "      project"],
+      [36, "   3. No"],
+      [38, " Esc to cancel · Tab to amend"],
+      [39, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "left-work",
+   "about": "A shell command of about 12 s and a sub-agent run in the background, then Left.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_bg",
+       "name": "Bash",
+       "input": {
+        "command": "for i in $(seq 1 12); do echo TICK-$i >> ticks.txt; sleep 1; done; echo SHELL-OUT",
+        "description": "Held shell",
+        "run_in_background": true
+       }
+      },
+      {
+       "id": "toolu_f87_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF87-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "Both went on, as in work."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "left",
+     "buffer": "alternate",
+     "rows": [
+      [1, " ▐▛███▛█   Claude Code v2.1.337"],
+      [2, "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws"],
+      [3, " ▝▝   ▝▝   1 working"],
+      [5, "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running"],
+      [7, "  Needs input"],
+      [8, "  Sessions that have a question or need your decision land here"],
+      [10, "  Working"],
+      [11, "  Sessions at work, even after you exit. New ones default to a git worktree"],
+      [12, "❯ ✻ ok            SPARE-1-DONE                                                                                        4s"],
+      [14, "  Completed"],
+      [15, "  Finished sessions wait here for you to review"],
+      [33, "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in"],
+      [34, "  the sections above so you know when it needs you."],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ describe a task for a new session"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "later",
+     "buffer": "alternate",
+     "rows": [
+      [1, " ▐▛███▛█   Claude Code v2.1.337"],
+      [2, "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws"],
+      [3, " ▝▝   ▝▝   1 working"],
+      [5, "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running"],
+      [7, "  Needs input"],
+      [8, "  Sessions that have a question or need your decision land here"],
+      [10, "  Working"],
+      [11, "  Sessions at work, even after you exit. New ones default to a git worktree"],
+      [12, "❯ ✻ ok            SPARE-2-DONE                                                                                       34s"],
+      [14, "  Completed"],
+      [15, "  Finished sessions wait here for you to review"],
+      [33, "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in"],
+      [34, "  the sections above so you know when it needs you."],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ describe a task for a new session"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● Agent(Read the notes)"],
+      [11, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [13, "● STARTED-DONE"],
+      [15, "✻ Baked for 0s · done {clock}"],
+      [17, "● Agent \"Read the notes\" finished · 4s"],
+      [19, "● SPARE-1-DONE"],
+      [21, "✻ Cooked for 0s · done {clock}"],
+      [23, "● Background command \"Held shell\" completed (exit code -1)"],
+      [25, "● SPARE-2-DONE"],
+      [27, "✻ Crunched for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "left-picture",
+   "about": "A Turn runs and a prompt with a pasted picture is queued, then Left.",
+   "argv": [
+    "--session-id",
+    "bbbbbbbb-0000-4000-8000-0000000000bb",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "PATH": "{the clipboard stand-in}",
+    "CLIPBOARD_STAND_IN": "{the clipboard stand-in}"
+   },
+   "queue": [
+    {
+     "text": "STARTED-DONE",
+     "heldMs": 40000
+    },
+    {
+     "text": "AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "agents",
+      "--json",
+      "--all"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session's request holds the reply of the first Turn, and the queued prompt with its picture."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "queued",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "❯ Look at this [Image #1]"],
+      [9, "  ⎿  Queued · ctrl+x ctrl+s to send now"],
+      [34, "* Channeling…"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ Press up to edit queued messages"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · esc to interrupt"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "left",
+     "buffer": "alternate",
+     "rows": [
+      [1, " ▐▛███▛█   Claude Code v2.1.337"],
+      [2, "▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~\\ws"],
+      [3, " ▝▝   ▝▝   1 working"],
+      [5, "  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running"],
+      [7, "  Needs input"],
+      [8, "  Sessions that have a question or need your decision land here"],
+      [10, "  Working"],
+      [11, "  Sessions at work, even after you exit. New ones default to a git worktree"],
+      [12, "❯ ✻ ok            AGAIN-DONE                                                                                          4s"],
+      [14, "  Completed"],
+      [15, "  Finished sessions wait here for you to review"],
+      [33, "  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in"],
+      [34, "  the sections above so you know when it needs you."],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯ describe a task for a new session"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  enter to return · space to reply · ctrl+x to remove · ? for shortcuts"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Tell it."],
+      [8, "∷ Backgrounding after the current tool finishes…"],
+      [10, "● STARTED-DONE"],
+      [12, "❯ Look at this [Image #1]"],
+      [13, "  ⎿  [Image #1]"],
+      [15, "● AGAIN-DONE"],
+      [17, "✻ Cooked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "removed",
+   "about": "A folder allowed at a question and one added with /add-dir, then /background; attached, both are deleted in /permissions, a third folder is allowed at a question and a fourth added with /add-dir. /stop, attached again, and a prompt that shows a note of each of the four.",
+   "argv": [
+    "--session-id",
+    "aaaaaaaa-0000-4000-8000-0000000000aa",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_a",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/one.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_b",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/two.txt",
+        "description": "Show the note"
+       }
+      },
+      {
+       "id": "toolu_f87_c",
+       "name": "Read",
+       "input": {
+        "file_path": "{root}\\private\\one.txt"
+       }
+      }
+     ]
+    },
+    {
+     "text": "AGAIN-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_d",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/one.txt",
+        "description": "Show the note"
+       }
+      },
+      {
+       "id": "toolu_f87_e",
+       "name": "Read",
+       "input": {
+        "file_path": "{root}\\private\\two.txt"
+       }
+      }
+     ]
+    },
+    {
+     "text": "GONE-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_f",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/third/one.txt",
+        "description": "Show the note"
+       }
+      }
+     ]
+    },
+    {
+     "text": "THIRD-DONE"
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_g",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/notes/two.txt",
+        "description": "Show the note"
+       }
+      },
+      {
+       "id": "toolu_f87_h",
+       "name": "Read",
+       "input": {
+        "file_path": "{root}\\private\\one.txt"
+       }
+      },
+      {
+       "id": "toolu_f87_i",
+       "name": "Bash",
+       "input": {
+        "command": "cat {root}/third/two.txt",
+        "description": "Show the note"
+       }
+      },
+      {
+       "id": "toolu_f87_j",
+       "name": "Read",
+       "input": {
+        "file_path": "{root}\\fourth\\one.txt"
+       }
+      }
+     ]
+    },
+    {
+     "text": "WAKE-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "Once deleted, the first two were asked for in the running background Session.",
+    "After the wake the first two were read without a question again, and so was the fourth; only the third was asked for.",
+    "From the hand-over to the end the job's record holds sessionPermissionRules {allow: ['Read(/{unix root}/notes/**)'], deny: [], addDirs: ['{root}\\private']}. The folder added in the background Session stands in respawnFlags as --add-dir; the rule allowed there stands nowhere."
+   ],
+   "screens": [
+    {
+     "launch": 2,
+     "label": "gone",
+     "buffer": "alternate",
+     "rows": [
+      [1, "❯ /add-dir {root}\\private"],
+      [2, "  ⎿  Added {root}\\private as a working directory for this"],
+      [3, "     session · /permissions to manage"],
+      [5, "❯ Run it again."],
+      [7, "  Read 1 file"],
+      [9, "● AGAIN-DONE"],
+      [11, "✻ Crunched for 1s · done {clock}"],
+      [13, "❯ /permissions"],
+      [14, "  ⎿  Deleted allow rule Read(/{unix root}/notes/**)"],
+      [16, "❯ /permissions"],
+      [17, "  ⎿  Removed directory {root}\\private from workspace"],
+      [19, "❯ Show them."],
+      [21, "● Reading 1 file…"],
+      [22, "  ⎿  $ cat {root}/notes/one.txt"],
+      [24, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [25, " Bash command                                                                                                    1 of 2"],
+      [26, " Show the note"],
+      [28, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [29, " │ cat {root}/notes/one.txt"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [32, " Do you want to proceed?"],
+      [33, " ❯ 1. Yes"],
+      [34, "   2. Yes, allow reading from {unix root}/notes from this"],
+      [35, "      project"],
+      [36, "   3. No"],
+      [38, " Esc to cancel · Tab to amend"],
+      [39, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "gone-2",
+     "buffer": "alternate",
+     "rows": [
+      [2, "❯ /add-dir {root}\\private"],
+      [3, "  ⎿  Added {root}\\private as a working directory for this"],
+      [4, "     session · /permissions to manage"],
+      [6, "❯ Run it again."],
+      [8, "  Read 1 file"],
+      [10, "● AGAIN-DONE"],
+      [12, "✻ Crunched for 1s · done {clock}"],
+      [14, "❯ /permissions"],
+      [15, "  ⎿  Deleted allow rule Read(/{unix root}/notes/**)"],
+      [17, "❯ /permissions"],
+      [18, "  ⎿  Removed directory {root}\\private from workspace"],
+      [20, "❯ Show them."],
+      [22, "  Reading 1 file…"],
+      [23, "  ⎿  ~\\private\\two.txt"],
+      [25, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [26, " Read file                                                                                                       2 of 2"],
+      [28, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [29, " Read({root}\\private\\two.txt)"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [32, " Do you want to proceed?"],
+      [33, " ❯ 1. Yes"],
+      [34, "   2. Yes, allow reading from {unix root}/private during this"],
+      [35, "      session"],
+      [36, "   3. No"],
+      [38, " Esc to cancel · Tab to amend"],
+      [39, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "wake",
+     "buffer": "alternate",
+     "rows": [
+      [5, "❯ Show the third."],
+      [7, "  Read 1 file"],
+      [9, "● THIRD-DONE"],
+      [11, "✻ Crunched for 0s · done {clock}"],
+      [13, "❯ /add-dir {root}\\fourth"],
+      [14, "  ⎿  Added {root}\\fourth as a working directory for this"],
+      [15, "     session · /permissions to manage"],
+      [17, "❯ /stop"],
+      [19, "❯ Show all."],
+      [21, "● Reading 2 files…"],
+      [22, "  ⎿  ~\\fourth\\one.txt"],
+      [24, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [25, " Bash command"],
+      [26, " Show the note"],
+      [28, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [29, " │ cat {root}/third/two.txt"],
+      [30, "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌"],
+      [32, " Do you want to proceed?"],
+      [33, " ❯ 1. Yes"],
+      [34, "   2. Yes, allow reading from {unix root}/third from this"],
+      [35, "      project"],
+      [36, "   3. No"],
+      [38, " Esc to cancel · Tab to amend"],
+      [39, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"]
+     ]
+    },
+    {
+     "launch": 3,
+     "label": "wake-2",
+     "buffer": "alternate",
+     "rows": [
+      [3, "❯ /permissions"],
+      [4, "  ⎿  Removed directory {root}\\private from workspace"],
+      [6, "❯ Show them."],
+      [8, "  Read 1 file"],
+      [10, "● GONE-DONE"],
+      [12, "✻ Crunched for 0s · done {clock}"],
+      [14, "❯ Show the third."],
+      [16, "  Read 1 file"],
+      [18, "● THIRD-DONE"],
+      [20, "✻ Crunched for 0s · done {clock}"],
+      [22, "❯ /add-dir {root}\\fourth"],
+      [23, "  ⎿  Added {root}\\fourth as a working directory for this"],
+      [24, "     session · /permissions to manage"],
+      [26, "❯ /stop"],
+      [28, "❯ Show all."],
+      [30, "  Read 2 files"],
+      [32, "● WAKE-DONE"],
+      [34, "✻ Worked for 0s · done {clock}"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ? for shortcuts"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "untold",
+   "about": "A shell command ends while the next Turn waits for its reply, then /background.",
+   "argv": [
+    "--session-id",
+    "66666666-0000-4000-8000-000000000066",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_quick",
+       "name": "Bash",
+       "input": {
+        "command": "sleep 6; echo QUICK-OUT",
+        "description": "Quick shell",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "HELD-DONE",
+     "heldMs": 60000
+    },
+    {
+     "text": "FIRST-AGAIN-DONE"
+    },
+    {
+     "text": "SECOND-AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell's journal holds the notice of the command's end (status completed) as waiting. No request holds it, and the background Session does not get it.",
+    "The background Session's journal holds, after its first reply, a notice of its own without a Turn: status stopped, the command did not finish before the previous Session ended, with a note that no record of its end was found. The same run with Left left the same notice."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Crunched for 1s · done {clock}"],
+      [14, "❯ Tell it."],
+      [33, "✶ Boondoggling…"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · esc to interrupt"]
+     ]
+    },
+    {
+     "launch": 1,
+     "label": "bg-exit",
+     "buffer": "main",
+     "rows": [
+      [0, "backgrounded · {short}"],
+      [1, "  claude agents             list sessions"],
+      [2, "  claude attach {short}    open in this terminal"],
+      [3, "  claude logs {short}      show recent output"],
+      [4, "  claude stop {short}      stop this session"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "  Ran 1 shell command"],
+      [10, "● STARTED-DONE"],
+      [12, "✻ Crunched for 1s · done {clock}"],
+      [14, "❯ Tell it."],
+      [16, "● FIRST-AGAIN-DONE"],
+      [18, "✻ Brewed for 0s · done {clock}"],
+      [20, "● Background shell command didn't finish before the previous session ended"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "untold-agent",
+   "about": "The same with a sub-agent.",
+   "argv": [
+    "--session-id",
+    "77777777-0000-4000-8000-000000000077",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF87-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "HELD-DONE",
+     "heldMs": 60000
+    },
+    {
+     "text": "FIRST-AGAIN-DONE"
+    },
+    {
+     "text": "SECOND-AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell's journal holds the notice of the sub-agent's end (status completed) as waiting, and the background Session does not get it.",
+    "The background Session's journal holds, after its first reply, a notice of its own without a Turn: status failed, the sub-agent did not finish before the previous Session ended."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [15, "❯ Tell it."],
+      [33, "· Flambéing… (16s)"],
+      [34, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · /tasks to see subagents · esc to interrupt"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Baked for 0s · done {clock}"],
+      [15, "❯ Tell it."],
+      [17, "● FIRST-AGAIN-DONE"],
+      [19, "✻ Worked for 0s · done {clock}"],
+      [21, "● Background agent \"Read the notes\" didn't finish before the previous session ended"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "untold-stopped",
+   "about": "The same with a sub-agent that the person stops from its row while the Turn waits (Down, Down, x, Escape).",
+   "argv": [
+    "--session-id",
+    "99999999-0000-4000-8000-000000000099",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_agent",
+       "name": "Agent",
+       "input": {
+        "description": "Read the notes",
+        "prompt": "WF87-CHILD hold.",
+        "subagent_type": "general-purpose",
+        "run_in_background": true
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "HELD-DONE",
+     "heldMs": 60000
+    },
+    {
+     "text": "FIRST-AGAIN-DONE"
+    },
+    {
+     "text": "SECOND-AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "As untold-agent, but the notice that stays behind says that the user stopped it (status killed)."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "stop-agent",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 background agent to finish"],
+      [15, "❯ Tell it."],
+      [30, "✢ Proofing… (17s)"],
+      [31, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [33, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [34, "❯"],
+      [35, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [36, "  enter to view · x to clear"],
+      [38, "  ● main"],
+      [39, "❯ ◯ general-purpose  Read the notes                                                                      stopped · 14s"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Agent(Read the notes)"],
+      [9, "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Churned for 0s · done {clock}"],
+      [15, "❯ Tell it."],
+      [17, "● FIRST-AGAIN-DONE"],
+      [19, "✻ Baked for 0s · done {clock}"],
+      [21, "● Background agent \"Read the notes\" didn't finish before the previous session ended"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "untold-workflow",
+   "about": "The same with a workflow.",
+   "argv": [
+    "--session-id",
+    "88888888-0000-4000-8000-000000000088",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_wf",
+       "name": "Workflow",
+       "input": {
+        "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nconst a = await agent('WF87-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "HELD-DONE",
+     "heldMs": 60000
+    },
+    {
+     "text": "FIRST-AGAIN-DONE"
+    },
+    {
+     "text": "SECOND-AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The shell's journal holds the notice of the workflow's end (status completed) as waiting, and the background Session does not get it.",
+    "The background Session's journal holds, after its first reply, a notice of its own without a Turn: status stopped, the workflow, with its name and its run ID, did not finish before the previous Session ended, with a note that no record of its end was found and that the Workflow tool can run it again from that run ID."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "busy",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Workflow(One held agent)"],
+      [9, "  ⎿  ✔ Completed in 9s · 1 agent · 13 tokens"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Waiting for 1 dynamic workflow to finish"],
+      [15, "❯ Tell it."],
+      [31, "✻ Noodling… (20s)"],
+      [32, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [34, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [35, "❯"],
+      [36, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [37, "  ⏸ manual mode on · esc to interrupt"],
+      [39, "  ◯ held-one  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 9s · ↓ 13 tokens"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Workflow(One held agent)"],
+      [9, "  ⎿  /workflows to view dynamic workflow runs"],
+      [11, "● STARTED-DONE"],
+      [13, "✻ Cogitated for 0s · done {clock}"],
+      [15, "❯ Tell it."],
+      [17, "● FIRST-AGAIN-DONE"],
+      [19, "✻ Cooked for 0s · done {clock}"],
+      [21, "● Background workflow \"held-one\" (run {runId}) didn't finish before the previous session ended"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "order-bg",
+   "about": "A Monitor and a workflow run, a Turn waits for its reply and a prompt is queued, then /background: 'Background anyway'.",
+   "argv": [
+    "--session-id",
+    "55555555-0000-4000-8000-000000000055",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "queue": [
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_select",
+       "name": "ToolSearch",
+       "input": {
+        "query": "select:Monitor"
+       }
+      }
+     ]
+    },
+    {
+     "toolUses": [
+      {
+       "id": "toolu_f87_mon",
+       "name": "Monitor",
+       "input": {
+        "command": "sleep 300",
+        "description": "Watch the log",
+        "persistent": true
+       }
+      },
+      {
+       "id": "toolu_f87_wf",
+       "name": "Workflow",
+       "input": {
+        "script": "export const meta = { name: 'held-one', description: 'One held agent', phases: [{ title: 'Wait' }] };\nphase('Wait');\nconst a = await agent('WF87-CHILD hold.', { label: 'held-agent' });\nreturn { answer: a };\n"
+       }
+      }
+     ]
+    },
+    {
+     "text": "STARTED-DONE"
+    },
+    {
+     "text": "HELD-DONE",
+     "heldMs": 40000
+    },
+    {
+     "text": "FIRST-AGAIN-DONE"
+    },
+    {
+     "text": "SECOND-AGAIN-DONE"
+    },
+    {
+     "text": "THIRD-AGAIN-DONE"
+    }
+   ],
+   "launches": [
+    {
+     "args": "argv",
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    },
+    {
+     "args": [
+      "attach"
+     ],
+     "exitCode": 0,
+     "stepFailures": []
+    }
+   ],
+   "facts": [
+    "The background Session asks the Turn's prompt again first. The workflow's notice follows in a Turn of its own, then the Monitor's row without one.",
+    "The queued prompt is in no request."
+   ],
+   "screens": [
+    {
+     "launch": 1,
+     "label": "asked",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Workflow(One held agent)"],
+      [12, "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Waiting for 1 dynamic workflow to finish"],
+      [18, "❯ Tell it."],
+      [20, "❯ The queued one."],
+      [21, "  ⎿  Queued · ctrl+x ctrl+s to send now"],
+      [28, "✽ Discombobulating…"],
+      [29, "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits"],
+      [30, "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔"],
+      [31, "  Background this session?"],
+      [33, "  1 monitor will be stopped. 1 task will carry over to the background session. 1 running workflow subagent restarts"],
+      [34, "  from the beginning."],
+      [36, "  ❯ 1. Background anyway (1 task will be stopped)"],
+      [37, "    2. Stay"],
+      [39, "  Enter to confirm · Esc to cancel"]
+     ]
+    },
+    {
+     "launch": 2,
+     "label": "attached",
+     "buffer": "alternate",
+     "rows": [
+      [6, "❯ Run it."],
+      [8, "● Monitor(Watch the log)"],
+      [9, "  ⎿  Monitor started · task {taskId} · timeout 5m"],
+      [11, "● Workflow(One held agent)"],
+      [12, "  ⎿  /workflows to view dynamic workflow runs"],
+      [14, "● STARTED-DONE"],
+      [16, "✻ Worked for 0s · done {clock}"],
+      [18, "❯ Tell it."],
+      [20, "● FIRST-AGAIN-DONE"],
+      [22, "✻ Worked for 0s · done {clock}"],
+      [24, "● Background workflow \"One held agent\" was checkpointed for the background fork but could not be resumed (a carried"],
+      [25, "  workflow runs again only through the Workflow tool). To resume manually: Workflow({scriptPath: \"{script}\","],
+      [28, "  resumeFromRunId: \"{runId}\"})."],
+      [30, "● SECOND-AGAIN-DONE"],
+      [32, "✻ Cogitated for 0s · done {clock}"],
+      [34, "● Background shell command didn't finish before the previous session ended"],
+      [36, "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── ok ─"],
+      [37, "❯"],
+      [38, "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"],
+      [39, "  ⏸ manual mode on · ← for agents"]
+     ]
+    }
+   ]
+  }
+ ]
+}
