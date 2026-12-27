@@ -127,7 +127,12 @@ impl Run {
         }
         let first: Vec<&str> = first.iter().map(String::as_str).collect();
         let first = MockProvider::start_with(&folder, &first);
-        let answers: Vec<String> = answers.iter().map(|a| format!("reply:{a}")).collect();
+        let answers: Vec<String> = (answers.iter())
+            .map(|answer| match answer.starts_with("status:") {
+                true => (*answer).to_owned(),
+                false => format!("reply:{answer}"),
+            })
+            .collect();
         let mut second = vec!["--reply", "SECOND_DEFAULT"];
         for answer in &answers {
             second.extend(["--respond", answer.as_str()]);
@@ -503,6 +508,49 @@ fn a_resumed_sub_agent_goes_on_where_it_ran() {
     for words in ["REVIEW_ONE", "FINDINGS_ONE", "REVIEW_MORE"] {
         assert!(again.contains(words), "{words}: {again}");
     }
+}
+
+/// What the first Provider got after the other one answered the reviewer with `answer` each time:
+/// the sub-agent alone ends, its report reaches the conversation, and the next prompt is answered.
+fn refused_there(answer: &str) -> String {
+    let mut run = Run::new();
+    run.reviews("toolu_one", "REVIEW_ONE");
+    run.says("FIRST_LAUNCHED");
+    run.says("FIRST_NOTED");
+    run.says("STILL_HERE");
+    let left = run.launch(&[answer; 14], &[], |_| {
+        asked(vec![
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("yes", &["Up", "Enter"]),
+            wait_for_within("noted", "FIRST_NOTED", 120_000),
+            text("type-again", MAIN),
+            keys("submit-again", &["Enter"]),
+            wait_for_within("still", "STILL_HERE", 60_000),
+        ])
+    });
+    assert!(!left.sent_elsewhere().is_empty());
+    let got = left.first_got();
+    assert!(got.contains("<status>failed</status>"), "{got}");
+    got
+}
+
+/// A key that the other Provider refuses ends the sub-agent and nothing else, with a reason that
+/// names that Provider, so a person with two keys knows which one to fix.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_key_refused_there_names_the_provider() {
+    let got = refused_there("status:401;x-should-retry=false");
+    let reason = "OpenAI: Invalid API key · Fix external API key";
+    assert!(got.contains(reason), "{got}");
+}
+
+/// A limit there ends the sub-agent and nothing else too.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_limit_reached_there_ends_the_sub_agent_alone() {
+    let got = refused_there("status:429;x-should-retry=false");
+    assert!(got.contains("Request rejected (429)"), "{got}");
 }
 
 /// The agents of a workflow that wait for the same answer lead to one question, although the

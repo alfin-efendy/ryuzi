@@ -164,10 +164,21 @@ fn model_name(id: &str) -> String {
     named().unwrap_or_else(|| id.to_owned())
 }
 
+/// The comparator's message for an error status ([`status_text`]). One about the key names a
+/// Provider that is none of the conversation's, whose key a person takes for the one refused
+/// otherwise: Ryuzi's own.
+fn answered(answer: &Answer) -> String {
+    let text = status_text(answer);
+    match &answer.provider {
+        Some(provider) if matches!(answer.status, 401 | 403) => format!("{provider}: {text}"),
+        _ => text,
+    }
+}
+
 /// The comparator's message for an error status: a 401's own, a 429 as a rejected request with
 /// the Provider's message, a server error with its status, the message without its closing
 /// punctuation and the server-side advice, and any other status with its message.
-fn answered(answer: &Answer) -> String {
+fn status_text(answer: &Answer) -> String {
     let Answer {
         status, message, ..
     } = answer;
@@ -300,6 +311,28 @@ mod tests {
             reason(&stopped(None)),
             "API Error: The stream stopped before the reply was complete."
         );
+    }
+
+    /// A Provider that is none of the conversation's is named where it refuses the key: a person
+    /// has one for each. Its other answers and those of the conversation's own are as recorded.
+    #[test]
+    fn a_refused_key_names_a_provider_that_is_not_the_conversations() {
+        let told = |provider: Option<&str>, status, message: &str| {
+            let answer = Answer {
+                status,
+                message: message.into(),
+                provider: provider.map(str::to_owned),
+                ..Answer::default()
+            };
+            reason(&TurnError::Answered(Box::new(answer))).into_owned()
+        };
+        let there = Some("OpenAI");
+        for (status, message) in [(401, "Wrong key."), (403, ""), (403, "Not allowed.")] {
+            let own = told(None, status, message);
+            assert!(!own.contains("OpenAI"), "{own}");
+            assert_eq!(told(there, status, message), format!("OpenAI: {own}"));
+        }
+        assert_eq!(told(there, 429, "Slow."), told(None, 429, "Slow."));
     }
 
     /// The recorded text names Anthropic's policy, which holds for no other Provider's Model.

@@ -1357,7 +1357,7 @@ impl Outgoing {
             }
             None => self.helper_turn("agent-web-fetch"),
         };
-        dispatch(
+        let mut reply = dispatch(
             &*via.provider,
             &via.credential,
             &mut request,
@@ -1365,7 +1365,12 @@ impl Outgoing {
             delta,
             event,
             &interrupt.for_turn(turn),
-        )
+        );
+        if let Err(TurnError::Answered(answer)) = &mut reply {
+            let own = self.own.iter().any(|own| own == via.provider.id());
+            answer.provider = (!own).then(|| via.provider.name().to_owned());
+        }
+        reply
     }
 
     /// Sends a sub-agent's short helper `request` within `bounds`, after this Turn's client line
