@@ -1973,7 +1973,16 @@ impl Conversation {
             self.flat,
             self.classic,
         );
-        let (rows, _) = transcript(records, &mut points);
+        let (mut rows, _) = transcript(records, &mut points);
+        // The Model is told with the next prompt; the row stands at once.
+        for owed in &reopened.repairs {
+            if let Record::Message(Message::UserBlocks(blocks)) = owed {
+                rows.extend(blocks.iter().filter_map(|block| match block {
+                    Content::Text(text) => background::told_row(text),
+                    _ => None,
+                }));
+            }
+        }
         resolve_points(&mut points, reopened, &recorder);
         let checkpoints = recorder.checkpoints();
         let prompts = checkpoints.len();

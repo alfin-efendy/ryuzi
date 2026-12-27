@@ -904,6 +904,7 @@ impl<E: Effects> Actions<E> {
             };
             agents.keep_records(keeping.clone(), place);
         }
+        let shell = self.judged().entrypoint == Entrypoint::Shell;
         let effects = &mut self.effects;
         let output = |task: &str| {
             effects
@@ -920,13 +921,18 @@ impl<E: Effects> Actions<E> {
             output,
             reviewed,
         ) {
-            Ok(launch) => (
-                ToolResult::ran(&call.id, launch.text, Some(launch.error)),
-                Report::Workflow {
-                    grant,
-                    record: launch.record,
-                },
-            ),
+            Ok(mut launch) => {
+                if shell && !launch.error {
+                    launch.text.push_str(workflow::PANEL);
+                }
+                (
+                    ToolResult::ran(&call.id, launch.text, Some(launch.error)),
+                    Report::Workflow {
+                        grant,
+                        record: launch.record,
+                    },
+                )
+            }
             Err(text) => refused(text),
         }
     }

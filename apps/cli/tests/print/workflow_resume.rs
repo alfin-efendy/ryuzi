@@ -497,10 +497,7 @@ impl Played {
                     call.result
                 );
             }
-            // The comparator tells a reopened Session of a run its earlier process stopped;
-            // Ryuzi writes no such notice (R66's gap).
-            let told = recorded.get("notification");
-            let Some(told) = told.filter(|told| told["status"] != "stopped") else {
+            let Some(told) = recorded.get("notification") else {
                 assert_eq!(call.note, None, "{id}");
                 continue;
             };
@@ -509,9 +506,15 @@ impl Played {
                 .as_deref()
                 .unwrap_or_else(|| panic!("{id}: no note"));
             for name in ["status", "summary", "result"] {
-                assert_eq!(tag(note, name), told[name].as_str(), "{id} {name}");
+                let told = told[name].as_str();
+                let told = told.map(|told| told.replace("{runId}", self.run()));
+                assert_eq!(tag(note, name), told.as_deref(), "{id} {name}");
             }
-            let usage = told["usage"].as_str().unwrap();
+            // The notice of a run that did not finish counts nothing.
+            let Some(usage) = told["usage"].as_str() else {
+                assert_eq!(tag(note, "usage"), None, "{id}");
+                continue;
+            };
             for name in [
                 "agent_count",
                 "agents_done",
@@ -768,6 +771,61 @@ fn an_edited_saved_script_is_resumed_by_its_path() {
 #[test]
 fn a_started_call_runs_again_without_ending_the_reuse() {
     played("ceiling");
+}
+
+/// The Session whose process ended before its run did tells the Model of that run once: before the
+/// prompt it is reopened with, in no request of its own, and not again when it is reopened once
+/// more (ticket 99 AC3; the recording has the first reopening). The note is Ryuzi's own
+/// words; its recorded facts: the call that resumes the run and which results it takes over.
+#[test]
+fn a_reopened_session_tells_once_of_a_run_that_did_not_finish() {
+    let mut case = case("ceiling");
+    let queue = case["queue"].as_array_mut().unwrap();
+    queue.truncate(4);
+    for text in ["TOLD", "AGAIN"] {
+        queue.push(json!({ "text": text }));
+    }
+    let launches = case["launches"].as_array_mut().unwrap();
+    launches.push(launches[1].clone());
+    let played = Stage::new(case).play();
+    let bodies: Vec<&Value> = (played.bodies.iter())
+        .filter(|body| body.to_string().contains(OFFERS_WORKFLOW))
+        .collect();
+    assert_eq!(bodies.len(), 4, "the launch's two and one for each prompt");
+    let notices = |body: &Value| -> Vec<String> {
+        let messages = body["messages"].as_array().unwrap().iter();
+        let texts = messages.flat_map(|message| match &message["content"] {
+            Value::Array(blocks) => blocks.clone(),
+            content => vec![json!({"type": "text", "text": content})],
+        });
+        texts
+            .filter_map(|block| block["text"].as_str().map(str::to_owned))
+            .filter(|text| text.contains("<task-notification>") || text == "Resume the run.")
+            .collect()
+    };
+    assert_eq!(notices(bodies[1]), [""; 0]);
+    let told = notices(bodies[2]);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert_eq!(told[1], "Resume the run.");
+    let note = &told[0];
+    let used = played.launched()[0];
+    assert_eq!(tag(note, "task-id"), used["taskId"].as_str());
+    assert_eq!(tag(note, "tool-use-id"), Some("toolu_01"));
+    assert_eq!(tag(note, "status"), Some("stopped"));
+    let guidance = tag(note, "note").unwrap();
+    let script = used["scriptPath"].as_str().unwrap();
+    for fact in [
+        script,
+        played.run(),
+        "resumeFromRunId",
+        "same args",
+        "saved",
+    ] {
+        assert!(guidance.contains(fact), "{fact}: {guidance}");
+    }
+    let mut later = told.clone();
+    later.push("Resume the run.".to_owned());
+    assert_eq!(notices(bodies[3]), later, "nothing new but the prompt");
 }
 
 /// A Session reopened with --resume may resume its run; another Session of the project may not.

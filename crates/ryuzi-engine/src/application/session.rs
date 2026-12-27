@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use super::chat::CredentialMask;
+use super::tools::workflow::unfinished::unfinished;
 use crate::domain::action::Content;
 
 use crate::domain::context::Attachment;
@@ -429,8 +430,10 @@ pub fn open(
         return Ok(fresh(store, new_id(), persist));
     };
     if !persist {
+        let mut reopened = store.read(&saved);
+        owe_unfinished(&mut reopened, &saved.id);
         return Ok(Opened {
-            reopened: store.read(&saved),
+            reopened,
             id: saved.id,
             recorder: Recorder::new(Box::new(Unsaved)),
         });
@@ -441,7 +444,8 @@ pub fn open(
 /// Open exactly the journal the caller selected, without another project lookup.
 pub fn open_saved(store: &dyn Store, saved: Saved) -> Result<Opened, Refusal> {
     match store.open(&saved) {
-        Ok((journal, reopened)) => {
+        Ok((journal, mut reopened)) => {
+            owe_unfinished(&mut reopened, &saved.id);
             let recorder = Recorder::reopened(journal, &reopened);
             Ok(Opened {
                 id: saved.id,
@@ -454,6 +458,15 @@ pub fn open_saved(store: &dyn Store, saved: Saved) -> Result<Opened, Refusal> {
             id: saved.id,
             error,
         }),
+    }
+}
+
+/// The Session `id` owes the Model the workflow runs that did not finish before its process ended
+/// (F12 R66): the notice goes with its next prompt, which also writes it, so that it is told once.
+fn owe_unfinished(reopened: &mut Reopened, id: &str) {
+    if let Some(notice) = unfinished(reopened, id) {
+        reopened.history.push(notice.clone());
+        reopened.repairs.push(Record::Message(notice));
     }
 }
 

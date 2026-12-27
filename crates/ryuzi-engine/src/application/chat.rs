@@ -2738,10 +2738,8 @@ impl Chat {
 
     fn restore_context(&mut self, reopened: &crate::domain::journal::Reopened) {
         self.session.context_anchor = reopened.context_anchor;
-        if matches!(
-            reopened.repairs.last(),
-            Some(crate::domain::journal::Record::NoResponse)
-        ) {
+        let unanswered = crate::domain::journal::Record::NoResponse;
+        if reopened.repairs.contains(&unanswered) {
             self.session.context_anchor.observe(Default::default());
         }
         self.session

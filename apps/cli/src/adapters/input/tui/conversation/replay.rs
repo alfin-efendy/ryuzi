@@ -517,6 +517,10 @@ impl<'a> Replay<'a> {
             self.push(Entry::prompt(prompt.to_owned(), Vec::new()));
         } else if let Some(entry) = peers::replayed(text) {
             entry.into_iter().for_each(|entry| self.push(entry));
+        } else if text.contains(tools::workflow::unfinished::NOTICE) {
+            background::told_row(text)
+                .into_iter()
+                .for_each(|row| self.push(row));
         } else if let Some(path) = nested_path(text) {
             let root = self.source.places.and_then(Places::root);
             let shown = root.and_then(|root| path.strip_prefix(root).ok());

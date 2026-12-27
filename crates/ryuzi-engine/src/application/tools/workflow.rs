@@ -67,6 +67,7 @@ pub(super) mod paths;
 pub mod records;
 pub mod resume;
 pub mod stagger;
+pub mod unfinished;
 mod watch;
 
 pub use watch::{Seen, SeenAgent, SeenPhase, Standing, Watch};
@@ -1077,6 +1078,10 @@ fn launched_text(run: &Run) -> String {
     text.push_str("\n\nA notification arrives when the run has ended.");
     text
 }
+
+/// What the result of a launch says after that in the shell, where the panel is: the recorded
+/// result names it in print mode too.
+pub(super) const PANEL: &str = " Until then /workflows shows its progress.";
 
 /// A new run of `validated`, started by the call `call`, whose output file is `file` and whose
 /// agents' transcripts go to `transcripts`, under the ID `resumed` of the run it resumes, or a

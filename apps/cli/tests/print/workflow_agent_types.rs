@@ -968,7 +968,10 @@ fn the_workflow_tool_tells_the_model_of_the_options_that_narrow_an_agent() {
     let bash = |command: &str| json!({"command": command, "description": "Run"});
     let same = "git diff --no-index one.txt one.txt";
     let mut scenario = Scenario::unmeasured(
-        &[("told", &options), ("misspelt", "{ agentType: 'Reviewer' }")],
+        &[
+            ("told", &options),
+            ("misspelt", "{ agentType: 'Reviewer' }"),
+        ],
         &["Bash"],
         vec![
             calls("told", None, "toolu_in99", "Bash", &bash(same)),
