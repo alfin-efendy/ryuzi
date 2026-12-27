@@ -13,7 +13,7 @@ use crate::application::driver::launcher::{
     Asked, ChildRequest, Handed, Keep, Nesting, Resuming, Transcript,
 };
 use crate::application::tools::left_behind::{Kind, Work};
-use crate::application::tools::mcp_task::{is_moved_call, McpRow};
+use crate::application::tools::mcp_task::{is_moved_call, McpRow, StoppedByPerson};
 use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -56,6 +56,12 @@ impl Conversation {
             transcript,
             ended,
         );
+    }
+
+    /// What the person stopped or paused is told with the next prompt, under its row.
+    pub(super) fn stopped(&mut self, stopped: StoppedByPerson) {
+        self.chat.note_prompt_context(Message::System(stopped.note));
+        self.stop_rows.push(stopped.row);
     }
 
     /// The rows of the calls the person stopped, once a Turn started that tells the Model of
@@ -338,8 +344,7 @@ impl Conversation {
             }
             Input::Key(Key::Char('x')) if selected.is_some() => {
                 if let Some(stopped) = self.workflows.close_selected() {
-                    self.chat.note_prompt_context(Message::System(stopped.note));
-                    self.stop_rows.push(stopped.row);
+                    self.stopped(stopped);
                 }
                 true
             }
@@ -428,8 +433,7 @@ impl Conversation {
         let Some((stopped, left)) = stopped else {
             return;
         };
-        self.chat.note_prompt_context(Message::System(stopped.note));
-        self.stop_rows.push(stopped.row);
+        self.stopped(stopped);
         self.footer_mcp = left.into_iter().rev().collect();
         if let Some(Panel::Background(panel)) = &mut self.panel {
             panel.stopped_call(id);

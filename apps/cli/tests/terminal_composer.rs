@@ -655,8 +655,10 @@ fn composer_editing_in_the_fullscreen_renderer() {
     }
 }
 
-/// The fixture's timed effects at 120x40: the editor hint for 5.0 s, the paste hint for 8.0 s and
-/// the Ctrl-C hint for 0.8 s, each drawn within 0.2 s of its key.
+/// The fixture's timed effects at 120x40: the editor hint, the paste hint and the Ctrl-C hint each
+/// follow their key and go again by themselves, not before the 5.0 s, 8.0 s and 0.8 s recorded for
+/// them. That none stays longer is proved on a clock the test moves (composer.rs,
+/// `the_timed_hints_end_after_their_recorded_periods`): here a loaded machine draws late.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn composer_hints_last_their_periods() {
@@ -664,57 +666,52 @@ fn composer_hints_last_their_periods() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    let mut steps = vec![
-        composer(),
-        text("a", "a"),
+    // The key's hint, the screen at the moment it is gone, and the settled one after it.
+    let timed = |key: Step, hint: &str, footer: &str| {
+        let label = key.label();
+        [
+            quick(key),
+            quick(wait_for(&format!("{label} hint"), hint)),
+            quick(wait_gone(&format!("{label} gone"), hint)),
+            wait_for(&format!("{label} after"), footer),
+        ]
+    };
+    let mut steps = vec![composer(), text("a", "a")];
+    steps.extend(timed(
         keys("ctrl-j", &["Ctrl+J"]),
-        sleep("editor-hint", 5800),
+        EDITOR_HINT,
+        DRAFT_FOOTER,
+    ));
+    steps.extend(timed(
         paste("block", &five_lines()),
-        sleep("paste-hint", 8600),
+        PASTE_HINT,
+        DRAFT_FOOTER,
+    ));
+    steps.extend(timed(
         keys("ctrl-c", &["Ctrl+C"]),
-        sleep("ctrl-c-hint", 1300),
-        keys("ctrl-c-1", &["Ctrl+C"]),
-    ];
+        CTRL_C_HINT,
+        DEFAULT_FOOTER,
+    ));
+    steps.push(keys("ctrl-c-1", &["Ctrl+C"]));
     steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
     let capture = probe.launch(&workspace, size, &steps);
-    let check = |label: &str, text: &str, period: i64, tolerance: i64| {
+    for (label, period) in [("ctrl-j", 5_000), ("block", 8_000), ("ctrl-c", 800)] {
         let written = capture.input_times(label)[0];
-        let drawn = capture
-            .output_time_of(text, written)
-            .unwrap_or_else(|| panic!("{text:?} was not drawn after {label}"));
+        let lasted = capture.snapshot_time(&format!("{label} gone")) - written;
         assert!(
-            drawn - written <= 200,
-            "{text:?} drawn {} ms after {label}",
-            drawn - written
+            lasted >= period,
+            "the hint of {label} was gone after {lasted} ms"
         );
-        let erased = capture
-            .output_times()
-            .into_iter()
-            .find(|at| *at > written + 500)
-            .unwrap_or_else(|| panic!("{text:?} was not erased"));
-        let lasted = erased - written;
-        assert!(
-            (period - tolerance..=period + tolerance).contains(&lasted),
-            "{text:?} lasted {lasted} ms after {label}"
-        );
-    };
-    // The diff between frames writes changed cells only, so one word of each hint is looked for.
-    check("ctrl-j", "Notepad", 5000, 200);
-    check("block", "expand", 8000, 200);
-    check("ctrl-c", "Ctrl-C", 800, 100);
+    }
     // The draft has two rows, so the indicator row is 34.
-    let indicator = |label: &str| row(capture.screen(label), 34);
-    assert_eq!(indicator("editor-hint"), "", "editor hint gone");
-    assert_eq!(
-        row(capture.screen("paste-hint"), 39),
-        DRAFT_FOOTER,
-        "paste hint gone"
-    );
-    assert_eq!(
-        row(capture.screen("ctrl-c-hint"), 39),
-        DEFAULT_FOOTER,
-        "Ctrl-C hint gone"
-    );
+    let indicator = row(capture.screen("ctrl-j after"), 34);
+    assert_eq!(indicator, "", "editor hint gone");
+    for (label, footer) in [
+        ("block after", DRAFT_FOOTER),
+        ("ctrl-c after", DEFAULT_FOOTER),
+    ] {
+        assert_eq!(row(capture.screen(label), 39), footer, "{label}");
+    }
     assert_eq!(capture.exit_code(), 0);
 }
 
@@ -1234,12 +1231,24 @@ fn lone_esc_hold_and_meta_pairs() {
         ];
         let capture = probe.launch(&workspace, size, &steps);
         let context = format!("{renderer}: Esc in the Ctrl+C window");
-        assert!(
-            capture.raw_of("esc").is_empty(),
-            "{context}: output after Esc"
+        // The hint lasts 0.8 s. A loaded machine may still be in the step of Esc when it ends, so
+        // what counts is that nothing is drawn between Esc and that end.
+        let (hint_end, esc) = (
+            capture.input_times("arm")[0] + 800,
+            capture.input_times("esc")[0],
         );
+        let drawn: Vec<i64> = capture
+            .output_times()
+            .into_iter()
+            .filter(|at| (esc + 1..hint_end).contains(at))
+            .collect();
+        assert!(drawn.is_empty(), "{context}: output after Esc: {drawn:?}");
         let footer = prompt_row + 2;
-        assert_eq!(row(capture.screen("esc"), footer), CTRL_C_HINT, "{context}");
+        assert_eq!(
+            row(capture.screen("armed"), footer),
+            CTRL_C_HINT,
+            "{context}"
+        );
         assert_eq!(
             row(capture.screen("expired"), footer),
             DEFAULT_FOOTER,

@@ -567,6 +567,14 @@ fn stream_reply(
                         event = event.replace("{{plan_file}}", &escape(path));
                     }
                 }
+                // A queued Workflow call resumes the run a notice or a prompt named.
+                if event.contains("{{workflow_run}}") {
+                    if let Some((script, run)) = resumable_run(stream.body) {
+                        event = event
+                            .replace("{{workflow_script}}", &escape(script))
+                            .replace("{{workflow_run}}", run);
+                    }
+                }
                 // A queued Read needs the random path from Bash's preceding tool result.
                 // The request already escaped it once. partial_json adds a second layer.
                 if event.contains("{{task_output}}") {
@@ -685,6 +693,14 @@ fn plan_file(body: &str) -> Option<&str> {
             let rest = body.split_once(marker)?.1;
             Some(&rest[..rest.find(".md")? + ".md".len()])
         })
+}
+
+/// The script file and the run of the last `Workflow({scriptPath: '…', resumeFromRunId: '…'})`
+/// the request `body` holds, as the body escapes them.
+fn resumable_run(body: &str) -> Option<(&str, &str)> {
+    let (_, call) = body.rsplit_once("Workflow({scriptPath: '")?;
+    let (script, run) = call.split_once("', resumeFromRunId: '")?;
+    Some((script, run.split_once('\'')?.0))
 }
 
 /// Takes the first queued script whose directives accept a request with `body`, and gives its
@@ -1741,6 +1757,13 @@ data: {}"
         );
         assert!(child.contains("event: child") && !child.contains("@hold"));
         assert!(shared.queued.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_queued_workflow_call_resumes_the_run_the_request_names() {
+        let body = r#"{"text":"call Workflow({scriptPath: 'C:\\old.js', resumeFromRunId: 'wf_1'}) or Workflow({scriptPath: 'C:\\a b.js', resumeFromRunId: 'wf_2'})"}"#;
+        assert_eq!(resumable_run(body), Some((r"C:\\a b.js", "wf_2")));
+        assert_eq!(resumable_run("{}"), None);
     }
 
     #[test]

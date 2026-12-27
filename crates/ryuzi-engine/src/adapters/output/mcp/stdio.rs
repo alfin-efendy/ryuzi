@@ -609,6 +609,10 @@ mod tests {
             thread::sleep(Duration::from_secs(5));
             return;
         }
+        if mode == "late-stall" {
+            // As a server that a loaded computer starts late.
+            thread::sleep(Duration::from_secs(1));
+        }
         fs::write("started", std::process::id().to_string()).unwrap();
         if matches!(mode.as_str(), "cut" | "final-cut") {
             let offset: usize = env::var("OFFSET").unwrap().parse().unwrap();
@@ -767,12 +771,12 @@ mod tests {
                     }
                     json!({"tools":[], "nextCursor":"next"})
                 }
-                "tools/list" if mode == "stall" => {
+                "tools/list" if matches!(mode.as_str(), "stall" | "late-stall") => {
                     io::stdout().write_all(&vec![b' '; 500_000]).unwrap();
                     io::stdout().flush().unwrap();
                     eprintln!("waiting for newline");
                     fs::write("stalled", std::process::id().to_string()).unwrap();
-                    thread::sleep(Duration::from_secs(10));
+                    thread::sleep(Duration::from_secs(if mode == "stall" { 10 } else { 60 }));
                     return;
                 }
                 "tools/list" if mode == "ready" => {
@@ -2019,8 +2023,12 @@ mod tests {
             .unwrap()
     }
 
-    fn wait_for_peer(mut condition: impl FnMut() -> bool) {
-        let limit = Instant::now() + Duration::from_secs(3);
+    fn wait_for_peer(condition: impl FnMut() -> bool) {
+        wait_for_peer_within(Duration::from_secs(3), condition);
+    }
+
+    fn wait_for_peer_within(limit: Duration, mut condition: impl FnMut() -> bool) {
+        let limit = Instant::now() + limit;
         while !condition() {
             assert!(
                 Instant::now() < limit,
@@ -2173,22 +2181,48 @@ mod tests {
 
     #[test]
     fn mcp_deadline_without_poll() {
+        // A loaded computer can start the servers after a short deadline, which then has no stalled
+        // server to end: the test starts them once more with a longer one.
+        assert!(
+            [4, 30].into_iter().any(deadline_ends_a_stalled_peer),
+            "the servers did not write their pids"
+        );
+    }
+
+    /// Whether both servers wrote their pids in time for a deadline `seconds` from now. If they
+    /// did, checks that it ends the stalled one without a poll.
+    fn deadline_ends_a_stalled_peer(seconds: u64) -> bool {
         use crate::adapters::output::mcp::Startup;
         let scratch = Scratch::new("mcp-deadline");
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(seconds);
         let (mut startup, _shutdown) = Startup::begin_until(
             vec![
-                ("slow".into(), server("stall")),
+                ("slow".into(), server("late-stall")),
                 ("fast".into(), server("ready")),
             ],
             &scratch.0,
             deadline,
             thread::Builder::new(),
         );
+        let written = |file: &str| -> Option<u32> {
+            let text = fs::read_to_string(scratch.0.join(file)).ok()?;
+            text.parse().ok()
+        };
+        let (stalled, ready) = loop {
+            if let (Some(stalled), Some(ready)) = (written("stalled"), written("ready")) {
+                break (stalled, ready);
+            }
+            // The last second is for the answer of the server that is ready.
+            if Instant::now() + Duration::from_secs(1) >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert!(!process::gone(stalled));
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        let stalled = pid(&scratch, "stalled");
-        wait_for_peer(|| process::gone(stalled));
-        assert!(!process::gone(pid(&scratch, "ready")));
+        // The stalled server ends by itself 60 s after it wrote its pid, later than this wait.
+        wait_for_peer_within(Duration::from_secs(20), || process::gone(stalled));
+        assert!(!process::gone(ready));
         let (client, notices) = startup.poll().unwrap();
         assert_eq!(notices.len(), 1);
         assert!(
@@ -2197,6 +2231,7 @@ mod tests {
         );
         assert!(notices[0].contains("waiting for newline"));
         assert!(client.peers.contains_key("fast"));
+        true
     }
 
     #[test]

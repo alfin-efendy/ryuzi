@@ -82,8 +82,8 @@ fn check(
     );
 }
 
-// Without the bundled skills but /debug and /loop the description column is 23 and more entries
-// fit.
+// Without the bundled skills but /batch, /debug and /loop the description column is 23 and more
+// entries fit.
 fn builtins(entries: &[(&str, &str)], selected: usize) -> Vec<String> {
     entries
         .iter()
@@ -188,10 +188,9 @@ fn menu_keys_80x24() {
                         ("/hooks", "View hook configurations for tool events"),
                         HE[1],
                         (
-                            "/branch",
-                            "Create a branch of the current conversation at this",
+                            "/batch",
+                            "Plan a large change; background agents each open a PR",
                         ),
-                        ("", "point"),
                     ],
                     0,
                 ),
@@ -254,9 +253,9 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
             all.push(research(column));
             continue;
         }
-        // Of the bundled skills Ryuzi ships /debug (fixtures/terminal/debug-command-120x40.json)
-        // and /loop.
-        if !matches!(label, "/debug" | "/loop")
+        // Of the bundled skills Ryuzi ships /batch (batch-command-120x40.json), /debug
+        // (fixtures/terminal/debug-command-120x40.json) and /loop.
+        if !matches!(label, "/batch" | "/debug" | "/loop")
             && entry["rows"][0]
                 .as_str()
                 .unwrap()
@@ -287,6 +286,7 @@ fn entries(launch: &Value, width: usize) -> Vec<Vec<String>> {
             "/powerup" => "Learn Ryuzi features in short lessons",
             "/radio" => "Listen to the hosted lo-fi radio",
             "/stickers" => "Check Ryuzi sticker availability",
+            "/batch" => "Plan a large change; background agents each open a PR",
             "/debug" => "Turn on debug logging and investigate problems",
             "/init" => "Initialize a new AGENTS.md file with codebase documentation",
             "/insights" => "Generate a report analyzing your Ryuzi sessions",
@@ -488,7 +488,9 @@ fn narrow_commands(step: &Value) -> Vec<Vec<String>> {
             .find_map(|v| v.as_str()?.strip_prefix("  ❯ "))
             .unwrap();
         let label = line.split_whitespace().next().unwrap();
-        if line.contains("{bundledSkillDescription") && !matches!(label, "/debug" | "/loop") {
+        if line.contains("{bundledSkillDescription")
+            && !matches!(label, "/batch" | "/debug" | "/loop")
+        {
             continue;
         }
         if label == "/context" {
@@ -578,4 +580,40 @@ fn menu_and_mention_list_60x20() {
     }
     assert!(shell.transcript.is_empty());
     assert!(provider.requests().is_empty());
+}
+
+/// batch-command-120x40.json, menu and help: /batch and its argument hint in the menu, and its
+/// row in /help, between /background and /branch.
+#[test]
+fn batch_is_in_the_menu_and_in_help() {
+    let mut boot = Boot::default();
+    let provider = anthropic().shared();
+    let mut shell = slash_recordings::launch(&mut boot, &provider);
+    let case = slash_recordings::batch_recording("menu");
+    for step in &case["launches"][0]["steps"].as_array().unwrap()[1..] {
+        for input in step["input"].as_array().unwrap() {
+            match input["keys"][0].as_str() {
+                Some("Ctrl+U") => _ = shell.key(Key::CtrlU),
+                _ => _ = mention_recordings::input(&mut shell, input, WIDTH, HEIGHT),
+            }
+        }
+        // The hint of Ctrl+U was over when the recorded steps ended.
+        shell
+            .composer
+            .idle_until(Instant::now() + Duration::from_secs(6));
+        let mut expected = vec![String::new(); HEIGHT];
+        slash_recordings::update(&mut expected, &step["rows"]);
+        assert_eq!(shell.screen()[31..], expected[31..], "{}", step["label"]);
+    }
+
+    let mut boot = Boot::default();
+    let mut shell = slash_recordings::launch(&mut boot, &provider);
+    shell.enter("/help");
+    shell.key(Key::Right);
+    let case = slash_recordings::batch_recording("help");
+    let rows = &case["launches"][0]["steps"][2]["rows"];
+    assert!(rows["11"].as_str().unwrap().starts_with("    /batch "));
+    for (row, shown) in shell.screen().iter().enumerate().take(13).skip(7) {
+        assert_eq!(shown, rows[row.to_string()].as_str().unwrap());
+    }
 }

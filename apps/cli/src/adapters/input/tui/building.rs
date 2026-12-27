@@ -381,8 +381,9 @@ pub(super) fn session<P: Profile>(
         None => requested_folders(&workspace, home.as_deref(), &launch.permissions),
     };
     for folder in requested {
-        // The agent view's `--add-dir` is the answer (agent-view-options-120x40.json, `add-dir`).
-        if hosted.as_ref().is_some_and(|hosted| hosted.from_view) {
+        // The `--add-dir` of the agent view (agent-view-options-120x40.json, `add-dir`) or of a
+        // `--bg` launch, which checked its trust, is the answer.
+        if hosted.as_ref().is_some_and(|hosted| hosted.folders_agreed) {
             added.push(folder);
             continue;
         }
@@ -568,7 +569,7 @@ pub(super) fn session<P: Profile>(
         effects,
         &mut assembly_files::Disk.ports(&mut server_files),
     )
-    .map_err(|failure| io::Error::other(failure.message))?;
+    .map_err(|failure| io::Error::other(super::boot::NotOpened(failure.message)))?;
     mcp_notices.extend(notices.into_iter().filter_map(|notice| match notice {
         assembly::Notice::ToolServer(message) => Some(message),
         _ => None,

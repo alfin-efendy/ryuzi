@@ -299,7 +299,7 @@ impl Conversation {
                     self.panel = None;
                 }
             }
-            Some(Panel::Workflows(_)) => self.workflows_key(key),
+            Some(Panel::Workflows(_)) => self.workflows_key(key, transcript),
             // The Session is on its way: no key takes it back.
             Some(Panel::Backgrounding(_)) => {}
             Some(Panel::Mcp(panel)) => match panel.handle(key, &mut self.started_servers) {
@@ -930,6 +930,7 @@ impl Conversation {
             Some(Panel::ModelPicker(picker)) => picker.paste(text),
             Some(Panel::Accounts(panel)) => panel.paste(text),
             Some(Panel::Rewind(picker)) => picker.paste(text),
+            Some(Panel::Workflows(panel)) => panel.paste(text),
             Some(Panel::Connect(panel)) => panel.paste(text),
             Some(Panel::Collect(dialog)) => dialog.paste(text),
             Some(Panel::Key { secret, .. }) => {
@@ -956,6 +957,11 @@ impl Conversation {
 fn user_settings_shown() -> String {
     let file = crate::adapters::output::settings::user_settings_file()
         .unwrap_or_else(|| std::path::PathBuf::from("settings.json"));
+    home_shown(&file)
+}
+
+/// `file` as a person reads it, the home folder shown as `~`.
+pub(super) fn home_shown(file: &std::path::Path) -> String {
     let home = crate::adapters::output::profile::home_dir();
     match home
         .as_deref()

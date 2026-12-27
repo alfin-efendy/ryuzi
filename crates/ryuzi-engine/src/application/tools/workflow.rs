@@ -69,7 +69,7 @@ pub mod resume;
 pub mod stagger;
 mod watch;
 
-pub use watch::{Seen, SeenAgent, SeenPhase, Standing, Watch};
+pub use watch::{is_resume_prompt, Resume, Seen, SeenAgent, SeenPhase, Standing, Watch};
 
 /// The watches of the runs launched that the Session's Client has not taken up yet, in launch
 /// order: each is listed before its run starts, so that a question of its agents finds it.
@@ -528,6 +528,9 @@ pub enum State {
     /// Stopped by TaskStop ([`Runs::kill`]), from its row ([`Watch::stop_by_person`]) or by print
     /// mode's wait ceiling ([`Runs::stop_running`]): the reference's `killed`.
     Stopped,
+    /// Paused by the person ([`Watch::pause_by_person`]): stopped as well, but for a resume that
+    /// goes on after the agents that finished.
+    Paused,
 }
 
 /// A run of the Session's run list.
@@ -547,6 +550,8 @@ pub struct Run {
     transcripts: Option<PathBuf>,
     /// The `args` of its call.
     args: Option<Value>,
+    /// The script it runs, without the credentials no file may hold.
+    script: Arc<str>,
     /// The file of the script it runs: the one its call named, or the copy saved for it.
     script_file: Option<PathBuf>,
     started: Instant,
@@ -596,6 +601,8 @@ impl Run {
             ended: self.end.clone(),
             agents: self.agents.clone(),
             call: self.call.clone(),
+            script: self.script.clone(),
+            args: self.args.is_some(),
             resume: resume_call(self, single, self.args.as_ref()),
             resume_elsewhere: resume_call(self, json_text, self.args.as_ref()),
             stop: self.stop.clone(),
@@ -604,10 +611,12 @@ impl Run {
         }
     }
 
-    /// Whether it has not ended, or ended without its end taken up. One stopped from its row has
-    /// ended though its `state` does not say so yet: that stop holds no Actions.
+    /// Whether it has not ended, or ended without its end taken up. One the person stopped or
+    /// paused has ended though its `state` does not say so yet: that stop holds no Actions.
     fn running(&self) -> bool {
-        self.state == State::Running && !matches!(self.end.get(), Some((State::Stopped, _)))
+        let stopped =
+            |(state, _): &(State, Instant)| matches!(state, State::Stopped | State::Paused);
+        self.state == State::Running && !self.end.get().is_some_and(stopped)
     }
 
     /// What the notification counts of the run's agents.
@@ -1092,6 +1101,7 @@ fn new_run(
         file,
         transcripts,
         args: None,
+        script: "".into(),
         script_file: None,
         started: Instant::now(),
         stop: Stop::default(),
@@ -1205,6 +1215,8 @@ pub(super) fn launch(
             .unwrap_or_default(),
         (None, None) => input.script.clone().unwrap_or_default(),
     };
+    let kept = mask.map_or_else(|| script.clone(), |mask| mask.redact(&script));
+    run.script = kept.as_str().into();
     run.script_file = match (path, &reader, session) {
         (Some(path), Some(reader), _) => Some(reader.locate(path)),
         (None, Some(reader), Some(folder)) => {
@@ -1212,7 +1224,6 @@ pub(super) fn launch(
                 .join("workflows")
                 .join("scripts")
                 .join(scripts::file_name(&run.name, &run.id));
-            let kept = mask.map_or_else(|| script.clone(), |mask| mask.redact(&script));
             // A script that cannot be saved leaves the launch as it is, which still names the
             // file (chunk-xs8qwraz.js, `gcs`; workflow-paths-print.json, blocked).
             let _ = reader.files.save(&saved, &kept);

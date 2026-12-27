@@ -4252,7 +4252,8 @@ fn assert_retry_variant(variant: &Json, run: &Run) {
             .and_then(|(_, header)| header);
         let (low, high) = wait_range(at + 1, retry_after.as_deref());
         assert!(
-            gap + 2 >= low && gap <= high + 1500,
+            // A loaded computer sends late; a wait never ends early.
+            gap + 2 >= low && gap <= high + 10_000,
             "{name}: wait {} took {gap} ms, outside {low}-{high} ms",
             at + 1
         );

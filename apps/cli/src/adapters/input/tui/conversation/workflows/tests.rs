@@ -257,6 +257,22 @@ fn ends_told_together_are_each_a_row_in_a_reopened_session() {
     );
 }
 
+/// Nobody typed the prompt that has the Model resume a paused run: a reopened Session shows no row
+/// of it, as the shell showed none, only those of the command (workflow-panel-actions-120x40.json,
+/// wa-view-pause, resume).
+#[test]
+fn the_prompt_that_resumes_a_run_has_no_row_in_a_reopened_session() {
+    let watch = Watch::standing("w1", "flow", State::Running);
+    watch.pause_by_person().unwrap();
+    let asked = |text: String| Record::Prompt {
+        message: Message::User(text),
+        model: "anthropic::example".into(),
+    };
+    let resume = watch.resume_by_person().unwrap();
+    assert_eq!(preview(&[asked(resume.prompt)]), []);
+    assert_eq!(preview(&[asked(resume.call)]).len(), 1);
+}
+
 /// fixtures/background/workflow-shell-120x40.json, t-inline and t-two: Down selects the first
 /// run's row and then the next, the mode row says Enter views it, Up goes back and Escape leaves
 /// the rows; Enter opens the selected run's view in /workflows, from which Escape goes back to
@@ -470,4 +486,42 @@ fn the_row_after_one_that_left_is_selected() {
     runs.refresh(later, &mut []);
     assert_eq!(row(&runs), None);
     assert_eq!(runs.deadline(later), None);
+}
+
+/// wa-view-pause and wa-resume-turn (workflow-panel-actions-120x40.json): a run paused in
+/// /workflows has no row under the composer and nothing waits for it, while the panel lists it;
+/// the run that resumes it takes its place.
+#[test]
+fn a_paused_run_has_no_row_until_it_is_resumed() {
+    let mut runs = Workflows::default();
+    let launch = |runs: &mut Workflows, name: &str| {
+        let watch = Watch::standing(name, name, State::Running);
+        runs.launched.lock().unwrap().push(watch);
+        runs.take_up();
+    };
+    launch(&mut runs, "w1");
+    launch(&mut runs, "w2");
+    assert!(runs.select_next());
+    let paused = runs.pause("w1").expect("a running run");
+    assert_eq!(paused.row, "Task \"w1\" was paused by the user");
+    assert!(runs.pause("w1").is_none() && runs.stop("w1").is_none());
+    let resume = |runs: &Workflows, id: &str| runs.resume(id).map(|resume| resume.call);
+    let call = "Workflow({scriptPath: 'w1.js', resumeFromRunId: 'w1'})";
+    assert_eq!(resume(&runs, "w1").as_deref(), Some(call));
+    assert_eq!(resume(&runs, "w2"), None);
+    let listed = |runs: &Workflows| -> Vec<String> {
+        let listed = runs.listed().map(|run| run.watch.task.clone());
+        listed.collect()
+    };
+    assert_eq!(listed(&runs), ["w2"]);
+    assert_eq!(runs.selected().as_deref(), Some("w2"));
+    assert_eq!((runs.running().count(), runs.pending()), (1, 1));
+    let states: Vec<State> = runs.seen().iter().map(|run| run.state).collect();
+    assert_eq!(states, [State::Running, State::Paused]);
+
+    launch(&mut runs, "w1");
+    assert_eq!(listed(&runs), ["w2", "w1"]);
+    assert_eq!(runs.runs.len(), 2, "the paused run is not kept beside it");
+    assert!(runs.stop("w1").is_some());
+    assert_eq!(listed(&runs), ["w2", "w1"], "a stopped run keeps its row");
 }

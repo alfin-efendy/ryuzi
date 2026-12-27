@@ -43,10 +43,13 @@ use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
-use crate::adapters::output::{clipboard, commands, daemon, history, process, profile, settings};
+use crate::adapters::output::{
+    clipboard, commands, daemon, files, history, process, profile, settings,
+};
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
 use crate::application::tools::bash::AfterMove;
+use crate::domain::batch;
 use crate::domain::command::Catalog;
 use crate::domain::looping;
 use crate::domain::permission::{self, Mode, Source};
@@ -690,6 +693,11 @@ impl Shell<'_> {
                     self.scroll = 0;
                     return vec![Effect::Redraw];
                 }
+                if std::mem::take(&mut self.conversation.workflow_saved) {
+                    if let Some(skills) = &self.skills {
+                        skills.refresh();
+                    }
+                }
                 if let Some(invocation) = self.conversation.take_approved_command() {
                     if let Some(skills) = &mut self.skills {
                         skills.check(invocation, true);
@@ -732,8 +740,7 @@ impl Shell<'_> {
             // Submit the draft through the composer before replacing the running Turn.
             Input::Key(Key::SendNow) if !self.composer.draft().is_empty() => {}
             Input::Key(key @ (Key::Esc | Key::SendNow))
-                if self.conversation.turn_running()
-                    && matches!(self.queue.front(), Some(Effect::Submit(_))) =>
+                if self.conversation.turn_running() && self.turn_waits() =>
             {
                 if key == Key::Esc {
                     self.cancel_wake_up(now);
@@ -930,10 +937,7 @@ impl Shell<'_> {
                 effect => effects.push(effect),
             }
         }
-        if send_now
-            && self.conversation.turn_running()
-            && matches!(self.queue.front(), Some(Effect::Submit(_)))
-        {
+        if send_now && self.conversation.turn_running() && self.turn_waits() {
             self.send_waiting(false, now);
         }
         self.drain_queue(now);
@@ -955,6 +959,14 @@ impl Shell<'_> {
         self.begin_submission();
         self.conversation
             .send_now(&mut self.queue, interrupted, now, &mut self.transcript);
+        self.drain_queue(now);
+    }
+
+    /// Whether what waits first is a prompt or a command that starts a Turn, which Esc and
+    /// Ctrl+X Ctrl+S send in place of the running one.
+    fn turn_waits(&self) -> bool {
+        let first = self.queue.front();
+        matches!(first, Some(Effect::Submit(_) | Effect::SubmitCommand(_)))
     }
 
     fn dismissal(&self) -> Option<Dismiss> {
@@ -1726,7 +1738,7 @@ impl Shell<'_> {
                 // The bundled prompt commands, which have no file.
                 Effect::SubmitCommand(invocation) if invocation.command.file.is_none() => {
                     match invocation.command.name.as_str() {
-                        looping::NAME => self.run_loop(invocation, now),
+                        batch::NAME | looping::NAME => self.run_bundled(invocation, now),
                         _ => self.debug(invocation, now),
                     }
                 }
@@ -2066,12 +2078,23 @@ impl Shell<'_> {
     }
 
     /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
-    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json).
-    fn run_loop(&mut self, invocation: Invocation, now: Instant) {
-        let persistent = self.conversation.persistent_loops();
-        let tasks = || self.conversation.loop_tasks();
-        let body = looping::expansion(&invocation.args, persistent, tasks);
-        let metadata = commands::tags(looping::NAME, &invocation.args);
+    /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json), and /batch, whose
+    /// prompt depends on whether the folder the Session works in is in a git repository
+    /// (batch-command-120x40.json).
+    fn run_bundled(&mut self, invocation: Invocation, now: Instant) {
+        let body = match invocation.command.name.as_str() {
+            batch::NAME => {
+                let folder = self.conversation.moved_folder();
+                let folder = folder.as_deref().unwrap_or(&self.workspace);
+                batch::expansion(&invocation.args, files::repository_root(folder).is_some())
+            }
+            _ => {
+                let persistent = self.conversation.persistent_loops();
+                let tasks = || self.conversation.loop_tasks();
+                looping::expansion(&invocation.args, persistent, tasks)
+            }
+        };
+        let metadata = commands::tags(&invocation.command.name, &invocation.args);
         self.begin_submission();
         self.conversation
             .submit_command(invocation, metadata, body, now, &mut self.transcript);
@@ -2354,18 +2377,25 @@ impl Shell<'_> {
         self.composer_effects(effects, false, false, now)
     }
 
+    /// Whether Up has something to take back from the queue.
     pub(super) fn has_prompts(&self) -> bool {
         self.queue
             .iter()
-            .any(|effect| matches!(effect, Effect::Submit(_)))
+            .any(|effect| matches!(effect, Effect::Submit(_) | Effect::SubmitCommand(_)))
     }
 
+    /// Takes the waiting prompts back into the draft, and with them the commands that start a
+    /// Turn (fixtures/background/batch-command-120x40.json, busy-up and busy-up-both).
     fn recall_waiting(&mut self) {
         let queue = &mut self.queue;
         let mut prompts = Vec::new();
         queue.retain_mut(|effect| match effect {
             Effect::Submit(line) => {
                 prompts.push(std::mem::take(line));
+                false
+            }
+            Effect::SubmitCommand(invocation) => {
+                prompts.push(invocation.line.as_str().into());
                 false
             }
             _ => true,
@@ -3453,6 +3483,8 @@ impl Shell<'_> {
                 // or treating it as a prompt for the model.
                 Effect::Login { line, .. } if line == "/login" => line.clone(),
                 Effect::Background { line, .. } => line.clone(),
+                // fixtures/background/batch-command-120x40.json, busy.
+                Effect::SubmitCommand(invocation) => invocation.line.clone(),
                 _ => continue,
             };
             queued = true;
@@ -3566,7 +3598,10 @@ impl Shell<'_> {
                 .summary_notice
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
-                .or_else(|| self.conversation.dismissal())
+                .or_else(|| {
+                    let said = self.conversation.dismissal()?;
+                    Some(view::cut(&said, width.saturating_sub(4)))
+                })
                 .or_else(|| self.conversation.teammate_notice())
                 .map(printable::line),
             footer: self.prefilled(
