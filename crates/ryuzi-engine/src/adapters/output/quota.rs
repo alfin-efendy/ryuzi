@@ -86,6 +86,24 @@ impl ComboLimits for Deadlines {
         })
     }
 
+    fn until(&self, provider: &str, key: &Credential, model: &str) -> Option<u64> {
+        let at = now();
+        let path = self.path.as_ref();
+        let saved = path.and_then(|path| profile::read_cache(path, MAX_BYTES).ok().flatten());
+        let entries = self.entries.lock().unwrap();
+        // The last one seen, in this run or in another.
+        let last = |name: &String| {
+            let saved = saved.as_ref().and_then(|saved| saved.get(name));
+            let seen = |value: &&Value| value["at"].as_u64();
+            entries.get(name).into_iter().chain(saved).max_by_key(seen)
+        };
+        [None, Some(model)]
+            .into_iter()
+            .filter_map(|scope| deadline_key(provider, key, scope))
+            .filter_map(|name| last(&name).filter(|value| active(value, at))?["reset"].as_u64())
+            .max()
+    }
+
     fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64) {
         let Some(name) = deadline_key(provider, key, model) else {
             return;

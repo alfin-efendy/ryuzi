@@ -95,6 +95,15 @@ impl Effort {
         }
     }
 
+    /// Whether the Models listed now are those of the account of `key`.
+    pub(in crate::adapters::output) fn go_lists(&self, key: &Credential) -> bool {
+        let state = self.0.lock().unwrap();
+        let scope = Scope::of(key);
+        !state.go.is_empty()
+            && state.go_scope == scope
+            && key.authorization.is_some() == scope.is_some()
+    }
+
     pub fn refresh_go_for(&self, key: &Credential, models: Vec<Model>) {
         let mut state = self.0.lock().unwrap();
         state.go_scope = Scope::of(key);

@@ -12,20 +12,23 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
 use super::enrollment::GrantError;
 use crate::adapters::output::profile;
+use crate::application::chat::accounts::SavedAccounts;
 use crate::application::chat::Delta;
 use crate::application::chat::{Credential, CredentialStore, StoreError};
 use crate::application::retry::Interrupt;
 use crate::domain::turn::{Answer, Event, Reply, TurnError};
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Memory {
     limits: super::quota::Deadlines,
     credentials: Vec<(String, Credential)>,
+    saved: Option<Arc<dyn SavedAccounts>>,
 }
 
 impl Memory {
@@ -35,9 +38,20 @@ impl Memory {
         self.credentials.push((provider.to_owned(), credential));
         self
     }
+
+    /// The store of a run that keeps one credential for each Provider, and goes on at a limit with
+    /// the accounts of `saved`.
+    pub fn beside(mut self, saved: Option<Arc<dyn SavedAccounts>>) -> Memory {
+        self.saved = saved;
+        self
+    }
 }
 
 impl CredentialStore for Memory {
+    fn saved_accounts(&self) -> Option<Arc<dyn SavedAccounts>> {
+        self.saved.clone()
+    }
+
     fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
         Some(Box::new(self.limits.clone()))
     }
@@ -83,13 +97,14 @@ pub const FILE: &str = "credentials.json";
 
 /// What protects a secret on disk, bound to `scope`, so that a secret protected for one Provider
 /// does not unprotect for another.
-pub trait Protect: Send {
+pub trait Protect: Clone + Send + Sync + 'static {
     fn protect(&self, secret: &[u8], scope: &str) -> Result<Vec<u8>, String>;
     fn unprotect(&self, blob: &[u8], scope: &str) -> Result<Vec<u8>, String>;
 }
 
 /// Current-user DPAPI (ADR 0002): `CryptProtectData` with the scope as its entropy and no UI.
 /// Off Windows nothing can be protected, so every save fails.
+#[derive(Clone)]
 pub struct Dpapi;
 
 impl Protect for Dpapi {
@@ -103,6 +118,7 @@ impl Protect for Dpapi {
 }
 
 /// The credentials saved in `file`, one entry per Provider, each protected by `protector`.
+#[derive(Clone)]
 pub struct Protected<P: Protect = Dpapi> {
     file: Option<PathBuf>,
     protector: P,
@@ -1050,6 +1066,12 @@ impl<P: Protect> Protected<P> {
 }
 
 impl<P: Protect> CredentialStore for Protected<P> {
+    fn saved_accounts(&self) -> Option<Arc<dyn SavedAccounts>> {
+        let dir = self.file.as_ref()?.parent()?.to_owned();
+        let saved = super::saved_accounts::Saved::new(self.clone(), dir)?;
+        Some(Arc::new(saved))
+    }
+
     fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
         super::quota::combo_limits(self.file.as_ref()?.parent()?.to_owned())
     }
@@ -1806,6 +1828,7 @@ pub mod tests {
 
     /// A protector that refuses, as DPAPI does when it cannot protect.
     #[cfg(test)]
+    #[derive(Clone)]
     pub(crate) struct Refusing;
 
     #[cfg(test)]
@@ -1821,6 +1844,7 @@ pub mod tests {
 
     /// A reversible stand-in for DPAPI on any platform: each byte XORed with the scope's length
     /// and 0x5a, behind the scope itself.
+    #[derive(Clone)]
     pub struct Scrambling;
 
     impl Protect for Scrambling {

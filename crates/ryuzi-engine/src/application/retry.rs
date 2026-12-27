@@ -106,10 +106,18 @@ fn random() -> f64 {
 /// The user's interrupt of a running Turn, shared by whoever waits or reads for it: once set, it
 /// stays set, wakes every wait and closes the connection being read.
 #[derive(Clone, Default)]
-pub struct Interrupt(Arc<Shared>, Option<Arc<RequestTurn>>, Option<Open>);
+pub struct Interrupt(
+    Arc<Shared>,
+    Option<Arc<RequestTurn>>,
+    Option<Open>,
+    Option<Alive>,
+);
 
 /// Whether what a request goes out on is still open, and if not why.
 type Open = Arc<dyn Fn() -> Result<(), TurnError> + Send + Sync>;
+
+/// Tells who watches over a request's silence that it waits on purpose.
+type Alive = Arc<dyn Fn() + Send + Sync>;
 
 /// How often a request that waits to be sent again asks [`Interrupt::while_open`]'s question.
 const STEP: Duration = Duration::from_millis(50);
@@ -247,7 +255,30 @@ struct State {
 
 impl Interrupt {
     pub fn for_turn(&self, turn: Option<Arc<RequestTurn>>) -> Self {
-        Self(self.0.clone(), turn, self.2.clone())
+        Self(self.0.clone(), turn, self.2.clone(), self.3.clone())
+    }
+
+    /// This interrupt for a request that somebody gives up once it is silent for long: `alive` is
+    /// called while it waits for an account.
+    pub(crate) fn watched_by(&self, alive: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(
+            self.0.clone(),
+            self.1.clone(),
+            self.2.clone(),
+            Some(Arc::new(alive)),
+        )
+    }
+
+    /// The request waits for an account, which is no silence of its reply.
+    pub(crate) fn alive(&self) {
+        if let Some(alive) = &self.3 {
+            alive();
+        }
+    }
+
+    /// Whether `other` interrupts the same Turn.
+    pub(crate) fn is_same(&self, other: &Interrupt) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// This interrupt for a request on something that can end under it, as a person's consent
@@ -257,7 +288,12 @@ impl Interrupt {
         &self,
         open: impl Fn() -> Result<(), TurnError> + Send + Sync + 'static,
     ) -> Self {
-        Self(self.0.clone(), self.1.clone(), Some(Arc::new(open)))
+        Self(
+            self.0.clone(),
+            self.1.clone(),
+            Some(Arc::new(open)),
+            self.3.clone(),
+        )
     }
 
     /// Whether another attempt may go, or why not.

@@ -1,14 +1,97 @@
 //! Deterministic Provider adapters for tests: each records the requests it receives and the logins
 //! it answers, and replies with fixed text, released one part at a time when gated.
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::application::chat::accounts::SavedAccounts;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::Interrupt;
+use crate::domain::account_limit;
 use crate::domain::action::Content;
 use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
+
+/// Saved accounts of one Provider for a test, with the user's switch, the limits a Combo remembers
+/// and a clock that only the test moves.
+pub struct Wallet {
+    pub provider: &'static str,
+    pub accounts: Mutex<Vec<Credential>>,
+    pub on: AtomicBool,
+    pub clock: AtomicU64,
+    /// The account, the one Model it is about, and until when.
+    pub limits: Mutex<Vec<(String, Option<String>, u64)>>,
+}
+
+impl Wallet {
+    /// 2026-12-27 04:20 UTC, where the clock starts.
+    pub const START: u64 = 1_798_345_200;
+
+    /// The account of `provider` saved as `label`: its identifier is `id-<label>` and its secret
+    /// `secret-<label>`.
+    pub fn account(label: &str) -> Credential {
+        let mut key = Credential::api_key(format!("secret-{label}"));
+        key.account_id = Some(format!("id-{label}"));
+        key.account_label = Some(label.to_owned());
+        key.revision = Some("rev".to_owned());
+        key
+    }
+
+    pub fn new(provider: &'static str, labels: &[&str]) -> Arc<Wallet> {
+        Arc::new(Wallet {
+            provider,
+            accounts: Mutex::new(labels.iter().map(|label| Self::account(label)).collect()),
+            on: AtomicBool::new(true),
+            clock: AtomicU64::new(Self::START),
+            limits: Mutex::default(),
+        })
+    }
+
+    /// The clock goes on by `seconds`, as it does while a machine sleeps.
+    pub fn pass(&self, seconds: u64) {
+        self.clock.fetch_add(seconds, Ordering::SeqCst);
+    }
+}
+
+impl SavedAccounts for Wallet {
+    fn switches(&self, provider: &str) -> bool {
+        provider == self.provider && self.on.load(Ordering::SeqCst)
+    }
+
+    fn accounts(&self, provider: &str) -> Vec<Credential> {
+        match provider == self.provider {
+            true => self.accounts.lock().unwrap().clone(),
+            false => Vec::new(),
+        }
+    }
+
+    fn limited(&self, provider: &str, key: &Credential, model: &str) -> Option<u64> {
+        let limits = self.limits.lock().unwrap();
+        (limits.iter())
+            .filter(|(id, one, _)| {
+                provider == self.provider
+                    && key.account_id.as_ref() == Some(id)
+                    && one.as_deref().is_none_or(|one| one == model)
+            })
+            .map(|(_, _, until)| *until)
+            .filter(|until| *until > self.now())
+            .max()
+    }
+
+    fn remember(&self, _: &str, key: &Credential, model: Option<&str>, reset: u64) {
+        let id = key.account_id.clone().unwrap();
+        (self.limits.lock().unwrap()).push((id, model.map(str::to_owned), reset));
+    }
+
+    fn now(&self) -> u64 {
+        self.clock.load(Ordering::SeqCst)
+    }
+
+    fn when(&self, at: u64) -> String {
+        account_limit::when(at, self.now(), |_| 7 * 3_600_000)
+    }
+}
 
 /// One part of a scripted reply: what the Client is sent of it, or what the stream reports.
 pub enum Piece {
@@ -48,6 +131,8 @@ pub struct Recording {
     held: Mutex<std::collections::HashMap<String, Receiver<Vec<Content>>>>,
     /// What the request with each prompt fails with ([`Recording::fail_prompt`]).
     failing: Mutex<std::collections::HashMap<String, TurnError>>,
+    /// What each request on an account fails with ([`Recording::refuse`]).
+    refusing: Mutex<std::collections::HashMap<String, TurnError>>,
     requests: Mutex<Vec<Request>>,
     /// The secret of each credential a login used.
     logins: Mutex<Vec<String>>,
@@ -89,6 +174,7 @@ impl Recording {
             gate: Mutex::new(None),
             held: Mutex::default(),
             failing: Mutex::default(),
+            refusing: Mutex::default(),
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
             keys: Mutex::new(Vec::new()),
@@ -158,6 +244,14 @@ impl Recording {
     pub fn fail_prompt(&mut self, prompt: &str, error: TurnError) {
         let failing = self.failing.get_mut().unwrap();
         failing.insert(prompt.into(), error);
+    }
+
+    /// Every request on the account labelled `label` ([`Wallet::account`]) fails with `error`, or
+    /// without one is answered again.
+    pub fn refuse(&self, label: &str, error: Option<TurnError>) {
+        let mut refusing = self.refusing.lock().unwrap();
+        refusing.remove(&format!("id-{label}"));
+        refusing.extend(error.map(|error| (format!("id-{label}"), error)));
     }
 
     pub fn shared(self) -> Arc<Recording> {
@@ -263,6 +357,11 @@ impl Provider for Recording {
         if let Some(crate::domain::session::Message::User(prompt)) = request.messages.last() {
             if let Some(error) = self.failing.lock().unwrap().remove(prompt) {
                 return Err(error);
+            }
+        }
+        if let Some(id) = &credential.account_id {
+            if let Some(error) = self.refusing.lock().unwrap().get(id) {
+                return Err(error.clone());
             }
         }
         let held = match request.messages.last() {

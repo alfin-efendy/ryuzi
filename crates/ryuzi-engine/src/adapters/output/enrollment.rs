@@ -10,6 +10,7 @@ use super::{
     http::{self, Endpoint},
     loopback,
 };
+use crate::application::chat::accounts::SavedAccounts;
 use crate::application::chat::{Credential, CredentialStore, StoreError};
 use crate::application::retry::Interrupt;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
@@ -741,6 +742,10 @@ impl<P: Protect> Revoking<P> {
     }
 }
 impl<P: Protect> CredentialStore for Revoking<P> {
+    fn saved_accounts(&self) -> Option<std::sync::Arc<dyn SavedAccounts>> {
+        self.store.saved_accounts()
+    }
+
     fn combo_limits(&self) -> Option<Box<dyn crate::application::chat::ComboLimits>> {
         self.store.combo_limits()
     }

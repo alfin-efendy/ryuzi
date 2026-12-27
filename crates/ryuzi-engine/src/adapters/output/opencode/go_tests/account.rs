@@ -113,6 +113,27 @@ fn account_streams_all_four_routes_with_only_the_access_token() {
     );
 }
 
+/// The Models are listed for one account at a time. One that takes over at a limit has its own
+/// list read before its first request, and only then (ADR 0101).
+#[test]
+fn an_account_that_takes_over_has_its_models_listed_first() {
+    let (_dir, go, _, worker) = account(u64::MAX, json!({}), vec![listing(), sse(CHAT), sse(CHAT)]);
+    let personal = super::key();
+    assert!(send(&go, &personal, "m").is_err());
+    for _ in 0..2 {
+        go.takes_over(&personal, &Interrupt::default()).unwrap();
+        assert_eq!(send(&go, &personal, "m").unwrap().text, "Go!");
+    }
+    let lines: Vec<String> = (worker.join().unwrap()[3..].iter())
+        .map(|wire| wire.line.clone())
+        .collect();
+    assert!(
+        lines[0].starts_with("GET /inference/go/v1/models "),
+        "{lines:?}"
+    );
+    assert_eq!(lines.len(), 3);
+}
+
 fn rotation() -> Fixture {
     json_reply(
         json!({"access_token":"test-go-new","refresh_token":"test-go-new-refresh","expires_in":3600}),

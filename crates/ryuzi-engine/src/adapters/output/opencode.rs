@@ -311,6 +311,14 @@ impl Provider for OpenCodeGo {
             .unwrap_or_default()
     }
 
+    fn takes_over(&self, key: &Credential, stop: &Interrupt) -> Result<(), String> {
+        if !self.effort.go_lists(key) {
+            let models = self.effort.discover_go_for(key, stop)?;
+            self.effort.refresh_go_for(key, models);
+        }
+        Ok(())
+    }
+
     fn stream(
         &self,
         request: &Request,

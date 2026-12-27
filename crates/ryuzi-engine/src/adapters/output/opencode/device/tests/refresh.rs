@@ -686,6 +686,7 @@ fn go_refresh_timeout_stops_before_discovery() {
 
 #[test]
 fn go_refresh_failed_protection_keeps_the_saved_pair() {
+    #[derive(Clone)]
     struct ReadOnly;
     impl Protect for ReadOnly {
         fn protect(&self, _: &[u8], _: &str) -> Result<Vec<u8>, String> {

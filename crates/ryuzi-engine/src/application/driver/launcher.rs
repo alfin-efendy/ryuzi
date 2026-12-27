@@ -1068,6 +1068,14 @@ fn watched(
             }
         })
     };
+    // A request that waits for an account to be usable again is not silent.
+    let progress = Arc::new(progress);
+    let waits = Arc::downgrade(&progress);
+    let request = request.watched_by(move || {
+        if let Some(progress) = waits.upgrade() {
+            let _ = progress.send(());
+        }
+    });
     let reply = send(&request, &mut |_| {
         let _ = progress.send(());
     });
@@ -1299,6 +1307,31 @@ pub(super) fn shutdown(session: &SessionState) -> thread::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A background sub-agent that waits for an account to be usable again is not given up as
+    /// silent, however long it waits. One whose request is silent is (ADR 0101).
+    #[test]
+    fn a_wait_for_an_account_is_no_stall() {
+        let stall = Duration::from_millis(200);
+        for waits in [true, false] {
+            let result = watched(Some(stall), &Interrupt::default(), |interrupt, _| {
+                for _ in 0..30 {
+                    if waits {
+                        interrupt.for_turn(None).alive();
+                    }
+                    if interrupt.sleep_until(Instant::now() + Duration::from_millis(20)) {
+                        return Err(TurnError::Interrupted);
+                    }
+                }
+                Err(TurnError::Cut)
+            });
+            let stalled = TurnError::Failed(stalled_reason(stall));
+            assert_eq!(
+                result.unwrap_err(),
+                if waits { TurnError::Cut } else { stalled }
+            );
+        }
+    }
 
     /// A progress summary's short request may take 20 s in all.
     #[test]

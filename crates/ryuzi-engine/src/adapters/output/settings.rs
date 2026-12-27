@@ -203,6 +203,41 @@ fn set_variable_in(file: &Path, name: &str, value: Option<&str>) -> io::Result<(
     })
 }
 
+/// The member of the user's settings file that lets a limit move requests between the saved
+/// accounts of each Provider it holds `true` for (ADR 0101).
+const SWITCH_ACCOUNTS: &str = "switchAccountAtLimit";
+
+/// Whether the user's settings file in the data directory `dir` turns that on for `provider`.
+pub(super) fn switches_accounts_in(dir: &Path, provider: &str) -> bool {
+    let read = || -> Option<bool> {
+        let settings: Value =
+            serde_json::from_slice(&fs::read(user_settings_file_in(dir)).ok()?).ok()?;
+        settings.get(SWITCH_ACCOUNTS)?.get(provider)?.as_bool()
+    };
+    read().unwrap_or(false)
+}
+
+/// Turns it on for `provider`, or takes the Provider out again.
+pub fn switch_accounts_in(dir: &Path, provider: &str, on: bool) -> io::Result<()> {
+    change(&user_settings_file_in(dir), |settings| {
+        if read_through_schema(settings) {
+            *settings = in_schema_order(std::mem::take(settings));
+        }
+        let mut providers = match settings.remove(SWITCH_ACCOUNTS) {
+            Some(Value::Object(providers)) => providers,
+            _ => Map::new(),
+        };
+        match on {
+            true => providers.insert(provider.to_owned(), Value::Bool(true)),
+            false => providers.remove(provider),
+        };
+        if !providers.is_empty() {
+            settings.insert(SWITCH_ACCOUNTS.into(), Value::Object(providers));
+        }
+        Ok(true)
+    })
+}
+
 /// A single user settings edit. An empty selector restores the catalog default.
 /// The effort key is independent of the selector (which may be an alias).
 #[derive(Default)]

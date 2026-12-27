@@ -48,6 +48,40 @@ impl Reached {
     }
 }
 
+/// How many seconds after its reset an account is tried again: the Provider's clock and this one's
+/// are not the same.
+pub const MARGIN: u64 = 5;
+/// The wait after a refusal that told no reset, and after a reset that proved wrong. It doubles
+/// with each further refusal in a row, up to the longest.
+const FIRST_WAIT: u64 = 60;
+const LONGEST_WAIT: u64 = 1800;
+
+/// The refusals of an account in a row, at its limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Refusals {
+    refused: bool,
+    /// How many of them told no reset ahead, or came after one that proved wrong.
+    wrong: u32,
+}
+
+impl Refusals {
+    /// Counts one more refusal at `now`, whose limit resets at `reset` as far as the reply told, and
+    /// returns when the account is tried again.
+    pub fn due(&mut self, reset: Option<u64>, now: u64) -> u64 {
+        let ahead = reset.filter(|reset| *reset > now);
+        // The first refusal's reset is believed.
+        if self.refused || ahead.is_none() {
+            self.wrong = self.wrong.saturating_add(1);
+        }
+        self.refused = true;
+        let wait = match self.wrong {
+            0 => 0,
+            n => (FIRST_WAIT << (n - 1).min(5)).min(LONGEST_WAIT),
+        };
+        ahead.unwrap_or(now).max(now.saturating_add(wait)) + MARGIN
+    }
+}
+
 /// What the limit that a Provider claims as `claim` is called: Claude's claims, OpenCode Go's
 /// names, and the minutes a ChatGPT limit's window ends its claim with.
 pub fn window(claim: &str) -> Option<&'static str> {
@@ -164,6 +198,22 @@ mod tests {
         ] {
             assert_eq!(wait(seconds), said, "{seconds}");
         }
+    }
+
+    /// A known reset is believed once. After that, and without one, each try waits longer than the
+    /// one before, however soon the Provider says the next reset is.
+    #[test]
+    fn a_reset_that_is_missing_or_proves_wrong_leads_to_a_growing_wait() {
+        let mut known = Refusals::default();
+        assert_eq!(known.due(Some(NOW + HOUR), NOW), NOW + HOUR + MARGIN);
+        assert_eq!(known.due(Some(NOW + 1), NOW), NOW + 60 + MARGIN);
+        assert_eq!(known.due(Some(NOW + HOUR), NOW), NOW + HOUR + MARGIN);
+        assert_eq!(known.due(Some(NOW - 1), NOW), NOW + 240 + MARGIN);
+        let mut unknown = Refusals::default();
+        let waits: Vec<u64> = (0..7)
+            .map(|_| unknown.due(None, NOW) - NOW - MARGIN)
+            .collect();
+        assert_eq!(waits, [60, 120, 240, 480, 960, 1800, 1800]);
     }
 
     /// An error names what the reply gave, once, whatever the Provider's message ends with.

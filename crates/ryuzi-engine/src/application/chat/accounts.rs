@@ -1,0 +1,603 @@
+//! Going on with another saved account of the same Provider when the one in use reaches its limit,
+//! and waiting when all of them are used up (ADR 0101). Every request of a Session that no Combo
+//! routes goes out through here, on whatever thread it runs. What is known of the accounts lives in
+//! one place, under one lock, so that requests refused at the same moment make one move and one
+//! line. What a Combo remembers of a limit is read and written through [`SavedAccounts`].
+
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::PoisonError;
+use std::time::Instant;
+
+use super::*;
+use crate::domain::account_limit::{Reached, Refusals, MARGIN};
+
+/// How often a request that waits looks whether an account is usable again.
+const LOOK: Duration = match cfg!(test) {
+    true => Duration::from_millis(5),
+    false => Duration::from_secs(1),
+};
+
+/// The saved accounts as a limit needs them, on any thread: read anew each time, for another
+/// Ryuzi process changes them too.
+pub trait SavedAccounts: Send + Sync {
+    /// Whether the user lets a limit move requests between the accounts of `provider`.
+    fn switches(&self, provider: &str) -> bool;
+    /// The accounts of `provider` in the list's order, those whose credential can be read.
+    fn accounts(&self, provider: &str) -> Vec<Credential>;
+    /// Until when the account of `key` is known to be at a limit for `model`, in seconds since the
+    /// Unix epoch: by the levels last read for it or by a remembered limit.
+    fn limited(&self, provider: &str, key: &Credential, model: &str) -> Option<u64>;
+    /// Remembers a limit that resets at `reset`, of `model` alone when given, where a Combo does.
+    fn remember(&self, provider: &str, key: &Credential, model: Option<&str>, reset: u64);
+    /// Seconds since the Unix epoch.
+    fn now(&self) -> u64;
+    /// The moment `at` as a person reads it ([`crate::domain::account_limit::when`]).
+    fn when(&self, at: u64) -> String;
+}
+
+/// All accounts of a Provider are used up, and something waits for the first to be usable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pause {
+    /// The Provider's name.
+    pub provider: String,
+    /// When it goes on, as a person reads it, and how many seconds that is from now.
+    pub at: String,
+    pub left: u64,
+}
+
+/// What a Session knows of its Providers' accounts beside their credentials. Clones share it.
+#[derive(Clone, Default)]
+pub struct Accounts(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    saved: Option<Arc<dyn SavedAccounts>>,
+    mask: CredentialMask,
+    /// Whether a person sits at the client, so that a request may wait.
+    waits: AtomicBool,
+    waited: AtomicU64,
+    tell: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+    state: Mutex<State>,
+}
+
+/// A Provider's ID and the identifier of one of its accounts.
+type Place = (String, String);
+
+#[derive(Default)]
+struct State {
+    /// The account the Session uses on a Provider, once one was chosen or moved to.
+    in_use: Vec<(String, Credential)>,
+    /// The accounts the Session went on from. What still holds one takes up the one in use.
+    left: Vec<Place>,
+    /// The accounts that refused a request at their limit, or refused to take over.
+    spent: Vec<Spent>,
+    /// The accounts moved to that did not answer yet.
+    trials: Vec<Place>,
+    /// The accounts the person chose, tried whatever is known about them.
+    chosen: Vec<Place>,
+    /// The moves the chat did not take up yet.
+    moves: Vec<(String, Credential)>,
+    lines: Vec<String>,
+    waiting: Vec<Waiting>,
+}
+
+/// What an account's own refusals say: until when it serves nothing.
+struct Spent {
+    place: Place,
+    revision: Option<String>,
+    /// The one Model it is about.
+    model: Option<String>,
+    why: Why,
+    refusals: Refusals,
+    /// When the last one was noted.
+    noted: Instant,
+    /// When it is tried again, in seconds since the Unix epoch, or never in this run.
+    due: Option<u64>,
+}
+
+/// A request that waits.
+struct Waiting {
+    id: u64,
+    provider: String,
+    name: String,
+    model: String,
+    until: u64,
+    interrupt: Interrupt,
+    error: TurnError,
+}
+
+/// Which account takes a request over.
+enum Next {
+    Goes(Credential),
+    /// None before this moment.
+    Waits(u64),
+    Nobody,
+}
+
+/// Why a request goes on from its account.
+#[derive(Clone)]
+enum Why {
+    Limit(Reached),
+    /// The account just moved to refused to serve it at all.
+    Unusable,
+}
+
+fn place(provider: &str, key: &Credential) -> Option<Place> {
+    Some((provider.to_owned(), key.account_id.clone()?))
+}
+
+fn name_of(key: &Credential) -> &str {
+    // Never the identifier: a line of a move holds labels only.
+    key.account_label.as_deref().unwrap_or("The account")
+}
+
+impl State {
+    fn in_use(&self, provider: &str) -> Option<&Credential> {
+        let used = self.in_use.iter().find(|(id, _)| id == provider);
+        used.map(|(_, key)| key)
+    }
+
+    fn uses(&mut self, provider: &str, key: Option<&Credential>) {
+        self.in_use.retain(|(id, _)| id != provider);
+        let used = key.map(|key| (provider.to_owned(), key.clone()));
+        self.in_use.extend(used);
+    }
+
+    /// What the last refusal of the account said, of `model` alone when given.
+    fn record(&self, at: &Place, key: &Credential, model: Option<&str>) -> Option<&Spent> {
+        self.spent.iter().find(|spent| {
+            spent.place == *at && spent.revision == key.revision && spent.model.as_deref() == model
+        })
+    }
+
+    /// Until when the account serves no request to `model`, as far as its own refusals say:
+    /// `u64::MAX` for never.
+    fn refuses(&self, place: &Place, key: &Credential, model: &str, now: u64) -> Option<u64> {
+        (self.spent.iter())
+            .filter(|spent| spent.place == *place && spent.revision == key.revision)
+            .filter(|spent| spent.model.as_deref().is_none_or(|one| one == model))
+            .map(|spent| spent.due.unwrap_or(u64::MAX))
+            .filter(|due| *due > now)
+            .max()
+    }
+}
+
+/// Takes a request off the list of those that wait, however its wait ends.
+struct Seat<'a>(&'a Accounts, u64);
+
+impl Drop for Seat<'_> {
+    fn drop(&mut self) {
+        self.0
+            .state()
+            .waiting
+            .retain(|waiting| waiting.id != self.1);
+    }
+}
+
+impl Accounts {
+    pub(super) fn new(saved: Option<Arc<dyn SavedAccounts>>, mask: CredentialMask) -> Accounts {
+        Accounts(Arc::new(Shared {
+            saved,
+            mask,
+            ..Shared::default()
+        }))
+    }
+
+    /// A person sits at the client: when all accounts are used up a request waits.
+    pub fn wait_at_limits(&self) {
+        self.0.waits.store(true, Ordering::Relaxed);
+    }
+
+    /// Has `tell` told each move's line as it happens, in a client that does not ask for them
+    /// ([`Chat::follow_moves`]).
+    pub fn tell_moves(&self, tell: impl Fn(&str) + Send + Sync + 'static) {
+        let _ = self.0.tell.set(Box::new(tell));
+    }
+
+    /// The pause that a request on `turn`, a running Turn's interrupt, waits in, or without one
+    /// the pause of any request that ends first.
+    pub fn pause(&self, turn: Option<&Interrupt>) -> Option<Pause> {
+        let state = self.state();
+        if state.waiting.is_empty() {
+            return None;
+        }
+        let saved = self.0.saved.as_ref()?;
+        let waiting = (state.waiting.iter())
+            .filter(|waiting| turn.is_none_or(|turn| turn.is_same(&waiting.interrupt)))
+            .min_by_key(|waiting| waiting.until)?;
+        // The margin past the reset is no news to a person.
+        let until = waiting.until.saturating_sub(MARGIN);
+        Some(Pause {
+            provider: waiting.name.clone(),
+            at: saved.when(until),
+            left: until.saturating_sub(saved.now()),
+        })
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        (self.0.state.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What lets a limit move a request that holds `key`: none for a Combo's target, for a key
+    /// that is no saved account's and where the user did not turn it on.
+    fn lets(&self, provider: &str, key: &Credential) -> Option<&dyn SavedAccounts> {
+        let saved = self.0.saved.as_deref()?;
+        let one = !key.combo && key.account_id.is_some() && key.revision.is_some();
+        (one && saved.switches(provider)).then_some(saved)
+    }
+
+    /// The account a request that holds `key` goes out on: the one the Session uses now when it
+    /// went on from that of `key`.
+    pub(super) fn current(&self, provider: &str, key: &Credential) -> Credential {
+        let left = || {
+            let state = self.state();
+            let from = place(provider, key).filter(|from| state.left.contains(from))?;
+            (state.in_use(&from.0).cloned()).filter(|used| used.account_id != key.account_id)
+        };
+        match left() {
+            Some(used) if self.lets(provider, key).is_some() => used,
+            _ => key.clone(),
+        }
+    }
+
+    /// Sends a request to `model` that holds `key` with `attempt`, and again on the next account
+    /// after a refusal at the account's own limit before any content, or once one is usable. The
+    /// attempt is told whether another can follow it, and marks the content it got.
+    pub(super) fn send(
+        &self,
+        provider: &dyn Provider,
+        key: &Credential,
+        model: &str,
+        interrupt: &Interrupt,
+        attempt: &mut dyn FnMut(&Credential, bool, &Cell<bool>) -> Result<Reply, TurnError>,
+    ) -> Result<Reply, TurnError> {
+        let content = Cell::new(false);
+        let id = provider.id();
+        let Some(saved) = self.lets(id, key) else {
+            return attempt(key, false, &content);
+        };
+        let mut key = self.current(id, key);
+        // What ends the request when no account is left: its account's limit, not the refusal of
+        // one that was to take over.
+        let mut limit = self.joins(id, model);
+        if let Some(error) = &limit {
+            key = self.settle(saved, provider, &key, model, error, interrupt)?;
+        }
+        loop {
+            let sent = Instant::now();
+            let ready = match self.on_trial(id, &key) {
+                true => {
+                    (provider.takes_over(&key, interrupt)).map_err(|why| match interrupt.is_set() {
+                        true => TurnError::Interrupted,
+                        false => TurnError::Invalid(why),
+                    })
+                }
+                false => Ok(()),
+            };
+            let error = match ready.and_then(|()| attempt(&key, true, &content)) {
+                Ok(reply) => {
+                    self.answered(id, &key, model);
+                    return Ok(reply);
+                }
+                Err(error) => error,
+            };
+            let why = match content.get() || interrupt.is_set() {
+                true => None,
+                false => self.why(saved, id, &key, model, &error),
+            };
+            let Some(why) = why else {
+                return Err(error);
+            };
+            self.note(saved, id, &key, model, &why, sent);
+            let error = match (why, limit.take()) {
+                (Why::Unusable, Some(limit)) => limit,
+                _ => error,
+            };
+            limit = Some(error.clone());
+            // A short helper's request goes out no more often than its bounds allow.
+            if interrupt.spent() {
+                return Err(error);
+            }
+            key = self.settle(saved, provider, &key, model, &error, interrupt)?;
+        }
+    }
+
+    /// The error of a request to `model` that waits already: another one waits with it and does
+    /// not ask an account that is known to refuse.
+    fn joins(&self, provider: &str, model: &str) -> Option<TurnError> {
+        let state = self.state();
+        let mut waiting = state.waiting.iter();
+        let waiting = waiting.find(|one| one.provider == provider && one.model == model);
+        waiting.map(|one| one.error.clone())
+    }
+
+    fn on_trial(&self, provider: &str, key: &Credential) -> bool {
+        place(provider, key).is_some_and(|place| self.state().trials.contains(&place))
+    }
+
+    /// Why a request refused with `error` may go on elsewhere: its account's limit, as the answer
+    /// proves it or as the levels known for a subscription do, or that an account just moved to
+    /// does not serve at all.
+    fn why(
+        &self,
+        saved: &dyn SavedAccounts,
+        provider: &str,
+        key: &Credential,
+        model: &str,
+        error: &TurnError,
+    ) -> Option<Why> {
+        let trial = self.on_trial(provider, key);
+        match error {
+            TurnError::Answered(answer) if answer.is_service_restriction() => None,
+            TurnError::Answered(answer) if answer.reached.is_some() => {
+                answer.reached.clone().map(Why::Limit)
+            }
+            TurnError::Answered(answer) if answer.status == 429 && key.is_plan() => {
+                let reset = saved.limited(provider, key, model)?;
+                Some(Why::Limit(Reached {
+                    window: None,
+                    reset: Some(reset),
+                    at: Some(saved.when(reset)),
+                }))
+            }
+            TurnError::Answered(answer) => {
+                let refused = answer.account_refused || matches!(answer.status, 401 | 403 | 404);
+                (trial && refused).then_some(Why::Unusable)
+            }
+            // A sign-in that could not be renewed.
+            TurnError::Invalid(_) if trial => Some(Why::Unusable),
+            _ => None,
+        }
+    }
+
+    /// Notes that the account of `key` refused a request that went out at `sent`. Several that
+    /// were out at the same time count as one.
+    fn note(
+        &self,
+        saved: &dyn SavedAccounts,
+        provider: &str,
+        key: &Credential,
+        model: &str,
+        why: &Why,
+        sent: Instant,
+    ) {
+        let Some(at) = place(provider, key) else {
+            return;
+        };
+        let one = matches!(why, Why::Limit(reached) if reached.of_one_model()).then_some(model);
+        let now = saved.now();
+        let mut state = self.state();
+        state.chosen.retain(|chosen| *chosen != at);
+        let known = state.record(&at, key, one);
+        if known.is_some_and(|spent| spent.noted >= sent) {
+            return;
+        }
+        let mut refusals = known.map(|spent| spent.refusals).unwrap_or_default();
+        let due = match why {
+            Why::Limit(reached) => Some(refusals.due(reached.reset, now)),
+            Why::Unusable => None,
+        };
+        let noted = Instant::now();
+        state.spent.retain(|spent| {
+            spent.place != at || spent.revision != key.revision || spent.model.as_deref() != one
+        });
+        state.spent.push(Spent {
+            place: at,
+            revision: key.revision.clone(),
+            model: one.map(str::to_owned),
+            why: why.clone(),
+            refusals,
+            noted,
+            due,
+        });
+        drop(state);
+        if let Why::Limit(Reached {
+            reset: Some(reset), ..
+        }) = why
+        {
+            saved.remember(provider, key, one, *reset);
+        }
+    }
+
+    /// The account of `key` replied: what its refusals said is over.
+    fn answered(&self, provider: &str, key: &Credential, model: &str) {
+        let Some(at) = place(provider, key) else {
+            return;
+        };
+        let mut state = self.state();
+        state.trials.retain(|trial| *trial != at);
+        state.chosen.retain(|chosen| *chosen != at);
+        state.spent.retain(|spent| {
+            spent.place != at || spent.model.as_deref().is_some_and(|one| one != model)
+        });
+    }
+
+    /// The account that takes over from that of `key`, which refused: at once, or when the first is
+    /// usable again, as long as a person can wait and the switch stays on. Without one the request
+    /// ends with `error`.
+    fn settle(
+        &self,
+        saved: &dyn SavedAccounts,
+        provider: &dyn Provider,
+        key: &Credential,
+        model: &str,
+        error: &TurnError,
+        interrupt: &Interrupt,
+    ) -> Result<Credential, TurnError> {
+        let seat = Seat(self, self.0.waited.fetch_add(1, Ordering::Relaxed));
+        loop {
+            interrupt.goes()?;
+            if !saved.switches(provider.id()) {
+                return Err(error.clone());
+            }
+            let accounts = saved.accounts(provider.id());
+            let mut state = self.state();
+            match Self::next(&state, saved, provider.id(), &accounts, key, model) {
+                Next::Goes(next) => {
+                    let next = next.track_rotation(&self.0.mask);
+                    let line = self.goes_on(&mut state, provider.id(), key, &next);
+                    drop(state);
+                    if let (Some(line), Some(tell)) = (line, self.0.tell.get()) {
+                        tell(&line);
+                    }
+                    return Ok(next);
+                }
+                Next::Waits(until) if self.0.waits.load(Ordering::Relaxed) => {
+                    state.waiting.retain(|waiting| waiting.id != seat.1);
+                    state.waiting.push(Waiting {
+                        id: seat.1,
+                        provider: provider.id().to_owned(),
+                        name: provider.name().to_owned(),
+                        model: model.to_owned(),
+                        until,
+                        interrupt: interrupt.clone(),
+                        error: error.clone(),
+                    });
+                }
+                Next::Waits(_) | Next::Nobody => return Err(error.clone()),
+            }
+            drop(state);
+            interrupt.alive();
+            if interrupt.sleep_until(Instant::now() + LOOK) {
+                return Err(interrupt.goes().err().unwrap_or(TurnError::Interrupted));
+            }
+        }
+    }
+
+    /// Which of `accounts` serves `model` next: the one the Session uses when that is another than
+    /// the refused account of `key`, then the list from the one after that on, itself last.
+    fn next(
+        state: &State,
+        saved: &dyn SavedAccounts,
+        provider: &str,
+        accounts: &[Credential],
+        key: &Credential,
+        model: &str,
+    ) -> Next {
+        let now = saved.now();
+        let refused = accounts
+            .iter()
+            .position(|one| one.account_id == key.account_id);
+        let (before, from) = accounts.split_at(refused.map_or(0, |at| at + 1));
+        let used = state.in_use(provider).and_then(|used| {
+            let mut others = accounts
+                .iter()
+                .filter(|_| used.account_id != key.account_id);
+            others.find(|one| one.account_id == used.account_id)
+        });
+        let mut first = None;
+        for one in used.into_iter().chain(from).chain(before) {
+            let Some(at) = place(provider, one) else {
+                continue;
+            };
+            let chosen = state.chosen.contains(&at);
+            let known = saved.limited(provider, one, model);
+            let until = (state.refuses(&at, one, model, now))
+                .max(known.map(|until| until.saturating_add(MARGIN)))
+                .filter(|_| !chosen);
+            match until {
+                None => return Next::Goes(one.clone()),
+                Some(u64::MAX) => {}
+                Some(until) => first = Some(first.map_or(until, |first: u64| first.min(until))),
+            }
+        }
+        first.map_or(Next::Nobody, Next::Waits)
+    }
+
+    /// The Session goes on with `next` in the place of the account of `key`: the line of the move,
+    /// the first time it goes on from there.
+    fn goes_on(
+        &self,
+        state: &mut State,
+        provider: &str,
+        key: &Credential,
+        next: &Credential,
+    ) -> Option<String> {
+        let (from, to) = (place(provider, key)?, place(provider, next)?);
+        state.left.retain(|left| *left != to);
+        let used = state
+            .in_use(provider)
+            .and_then(|used| used.account_id.as_ref());
+        let moved = used.map_or(from != to, |used| *used != to.1);
+        if moved {
+            state.moves.push((provider.to_owned(), next.clone()));
+            state.trials.push(to.clone());
+        }
+        state.uses(provider, Some(next));
+        self.0.mask.include(provider, next);
+        if from == to || state.left.contains(&from) {
+            return None;
+        }
+        let why = (state.spent.iter().rev()).find(|spent| spent.place == from);
+        let why = why.map(|spent| spent.why.clone());
+        state.left.push(from);
+        let (from, to) = (name_of(key), name_of(next));
+        let line = match why {
+            Some(Why::Limit(reached)) => {
+                format!("{from} reached its {}. Going on with {to}.", reached.told())
+            }
+            Some(Why::Unusable) => {
+                format!("{from} could not take over, check it in /connect. Going on with {to}.")
+            }
+            None => format!("{from} is at its limit. Going on with {to}."),
+        };
+        state.lines.push(line.clone());
+        Some(line)
+    }
+
+    /// The person chose the account of `key` for `provider`, or its environment key: it is tried
+    /// whatever is known about it.
+    pub(super) fn chose(&self, provider: &str, key: Option<&Credential>) {
+        let mut state = self.state();
+        state.uses(provider, key);
+        state.moves.retain(|(id, _)| id != provider);
+        if let Some(at) = key.and_then(|key| place(provider, key)) {
+            state.left.retain(|left| *left != at);
+            state.spent.retain(|spent| spent.place != at);
+            state.trials.retain(|trial| *trial != at);
+            state.chosen.push(at);
+        }
+    }
+
+    /// The Session lost its account of `provider`.
+    pub(super) fn lost(&self, provider: &str) {
+        let mut state = self.state();
+        state.uses(provider, None);
+        state.moves.retain(|(id, _)| id != provider);
+    }
+
+    /// The moves since the last look, and their lines.
+    fn taken(&self) -> (Vec<(String, Credential)>, Vec<String>) {
+        let mut state = self.state();
+        let moves = std::mem::take(&mut state.moves);
+        (moves, std::mem::take(&mut state.lines))
+    }
+}
+
+impl Chat {
+    /// What the Session knows of its Providers' accounts.
+    pub fn accounts(&self) -> &Accounts {
+        &self.accounts
+    }
+
+    /// Takes up the accounts that a limit moved the Session to, as if the person had chosen each
+    /// for this Session, and returns the lines that tell of the moves.
+    pub fn follow_moves(&mut self) -> Vec<String> {
+        let (moves, lines) = self.accounts.taken();
+        for (provider, key) in moves {
+            self.subscriptions.retain(|(id, _)| *id != provider);
+            if key.authorization.is_some() {
+                let billing = key.plan_billing(&provider);
+                self.subscriptions.push((provider.clone(), billing));
+            }
+            let label = key.account_label.clone().unwrap_or_default();
+            self.selected_accounts.retain(|(id, _, _)| *id != provider);
+            self.selected_accounts.push((provider, label, key));
+        }
+        lines
+    }
+}
+
+#[cfg(test)]
+mod tests;

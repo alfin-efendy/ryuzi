@@ -1,0 +1,563 @@
+//! A limit that moves a Session between the saved accounts of one Provider, against a recording
+//! Provider whose answers depend on the account, and a clock that only the test moves (ADR 0101).
+
+use std::sync::atomic::Ordering::SeqCst;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+
+use super::*;
+use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::recording::{Recording, Wallet};
+use crate::domain::turn::Answer;
+
+const HOUR: u64 = 3600;
+
+/// A 429 at the account's own limit, which resets `hours` after the clock's start.
+fn weekly(hours: u64) -> TurnError {
+    limited(
+        Some("weekly"),
+        Some(Wallet::START + hours * HOUR),
+        "limited",
+    )
+}
+
+fn limited(window: Option<&'static str>, reset: Option<u64>, message: &str) -> TurnError {
+    let clock = Wallet::new("home", &[]);
+    TurnError::Answered(Box::new(Answer {
+        status: 429,
+        message: message.into(),
+        should_retry: Some("false".into()),
+        reached: Some(Reached {
+            window,
+            reset,
+            at: reset.map(|at| clock.when(at)),
+        }),
+        ..Answer::default()
+    }))
+}
+
+fn answered(status: u16) -> TurnError {
+    TurnError::Answered(Box::new(Answer {
+        status,
+        message: format!("status {status}"),
+        ..Answer::default()
+    }))
+}
+
+/// A Session on the Provider `home`, whose accounts are `labels` and whose default is the first.
+struct Fixture {
+    chat: Chat,
+    home: Arc<Recording>,
+    away: Arc<Recording>,
+    wallet: Arc<Wallet>,
+}
+
+fn session(labels: &[&str]) -> Fixture {
+    let home = Recording::new("home", "Home", &["main", "small"], Some("main")).shared();
+    let away = Recording::new("away", "Away", &["far"], None).shared();
+    let wallet = Wallet::new("home", labels);
+    let store = Memory::default()
+        .with("home", Wallet::account(labels[0]))
+        .with("away", Credential::api_key("away-secret"))
+        .beside(Some(wallet.clone()));
+    let mut chat = Chat::new(vec![home.clone(), away.clone()], Box::new(store));
+    chat.set_session_id("first");
+    chat.login("home").unwrap();
+    chat.login("away").unwrap();
+    Fixture {
+        chat,
+        home,
+        away,
+        wallet,
+    }
+}
+
+impl Fixture {
+    /// The accounts the requests went to, in order, by their labels.
+    fn went(&self) -> Vec<String> {
+        let keys = self.home.keys();
+        let label = |key: &String| key.trim_start_matches("secret-").to_owned();
+        keys.iter().map(label).collect()
+    }
+
+    fn turn(&mut self, prompt: &str) -> Result<Reply, TurnError> {
+        let outgoing = self.chat.submit(prompt).unwrap();
+        let reply = outgoing.run(&mut |_| {}, &Interrupt::default());
+        match &reply {
+            Ok(reply) => self.chat.finish(&reply.text),
+            Err(_) => self.chat.fail(),
+        }
+        reply
+    }
+
+    /// Sends a request on a thread of its own, once a Turn holds `outgoing`.
+    fn sends(
+        &self,
+        outgoing: &Arc<Outgoing>,
+        agent: Option<&AgentTurn>,
+        interrupt: &Interrupt,
+    ) -> Receiver<Result<Reply, TurnError>> {
+        let (outgoing, agent, interrupt) = (outgoing.clone(), agent.cloned(), interrupt.clone());
+        let (send, reply) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = send.send(match &agent {
+                Some(agent) => outgoing.isolated(task(), Some(agent), &mut |_| {}, &interrupt),
+                None => outgoing.run(&mut |_| {}, &interrupt),
+            });
+        });
+        reply
+    }
+
+    fn paused(&self) -> Pause {
+        for _ in 0..1000 {
+            if let Some(pause) = self.chat.accounts().pause(None) {
+                return pause;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("nothing waits");
+    }
+}
+
+fn task() -> Request {
+    Request {
+        model: String::new(),
+        messages: vec![Message::User("TASK".into())],
+        tools: Vec::new(),
+        context: Arc::default(),
+    }
+}
+
+const PROMPT: Duration = Duration::from_secs(20);
+
+/// The request goes out again with the same Model on the next account in the list's order, and the
+/// Session stays there. The line names both by their labels.
+#[test]
+fn a_limit_moves_the_session_to_the_next_account_with_one_line() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.home.refuse("work", Some(weekly(70)));
+    assert!(it.turn("One").is_ok());
+    assert_eq!(it.went(), ["work", "spare"]);
+    let models: Vec<String> = (it.home.requests().into_iter()).map(|r| r.model).collect();
+    assert_eq!(models, ["main", "main"]);
+    assert_eq!(
+        it.chat.follow_moves(),
+        ["work reached its weekly limit, which resets 30 Dec 09:20. Going on with spare."]
+    );
+    assert_eq!(it.chat.selected_label("home"), Some("spare"));
+    // The next Turn starts there, says nothing more, and leaves the saved default as it is.
+    assert!(it.turn("Two").is_ok());
+    assert_eq!(it.went(), ["work", "spare", "spare"]);
+    assert!(it.chat.follow_moves().is_empty());
+    assert_eq!(
+        it.wallet.accounts.lock().unwrap()[0].secret(),
+        "secret-work"
+    );
+    // From the one in use on: the next is the third, and only then the first again.
+    it.home.refuse("work", None);
+    it.home
+        .refuse("spare", Some(limited(None, None, "limited")));
+    assert!(it.turn("Three").is_ok());
+    assert_eq!(it.went()[3..], ["spare", "third"]);
+    assert_eq!(
+        it.chat.follow_moves(),
+        ["spare reached its limit. Going on with third."]
+    );
+}
+
+/// An account whose limit is known, from the levels or from a remembered limit, is passed over
+/// without a request, but not for a limit of another Model.
+#[test]
+fn an_account_with_a_known_limit_is_passed_over() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.wallet.limits.lock().unwrap().extend([
+        ("id-spare".to_owned(), None, Wallet::START + HOUR),
+        (
+            "id-third".to_owned(),
+            Some("small".into()),
+            Wallet::START + HOUR,
+        ),
+    ]);
+    it.home.refuse("work", Some(weekly(70)));
+    assert!(it.turn("One").is_ok());
+    assert_eq!(it.went(), ["work", "third"]);
+    // The refused one is remembered for every run and every Combo, as the store keeps it.
+    let work = Wallet::account("work");
+    let until = it.wallet.limited("home", &work, "small");
+    assert_eq!(until, Some(Wallet::START + 70 * HOUR));
+}
+
+/// The weekly limit of one Model family says nothing about the account's other Models.
+#[test]
+fn a_limit_of_one_model_is_remembered_for_it_alone() {
+    let mut it = session(&["work", "spare"]);
+    let opus = limited(Some("weekly Opus"), Some(Wallet::START + HOUR), "limited");
+    it.home.refuse("work", Some(opus));
+    assert!(it.turn("One").is_ok());
+    let work = Wallet::account("work");
+    assert!(it.wallet.limited("home", &work, "main").is_some());
+    assert_eq!(it.wallet.limited("home", &work, "small"), None);
+}
+
+/// With the switch off the request ends with its error after one try, and so does one of a key
+/// that is no saved account's.
+#[test]
+fn without_the_switch_a_limit_ends_the_request() {
+    let mut it = session(&["work", "spare"]);
+    it.chat.accounts().wait_at_limits();
+    it.wallet.on.store(false, SeqCst);
+    it.home.refuse("work", Some(weekly(70)));
+    assert_eq!(it.turn("One").unwrap_err(), weekly(70));
+    assert_eq!(it.went(), ["work"]);
+    assert!(it.chat.follow_moves().is_empty());
+    assert!(it.wallet.limits.lock().unwrap().is_empty());
+}
+
+/// A burst, an overload and a refused key end the request as before, with the switch on.
+#[test]
+fn a_refusal_that_is_no_account_limit_moves_nothing() {
+    for status in [429, 500, 529, 401, 403] {
+        let mut it = session(&["work", "spare"]);
+        it.home.refuse("work", Some(answered(status)));
+        assert_eq!(it.turn("One").unwrap_err(), answered(status));
+        assert_eq!(it.went(), ["work"], "{status}");
+    }
+}
+
+/// A subscription's 429 without a proof of its own is the account's limit when the levels last read
+/// for that account say so: all that Antigravity gives.
+#[test]
+fn the_known_levels_prove_the_limit_of_a_subscriptions_429() {
+    for full in [false, true] {
+        let mut it = session(&["work", "spare"]);
+        let grant = serde_json::json!({"plan_provider": "home", "access_token": "token"});
+        let mut plan = Credential::oauth(grant, Some("id-work".into())).unwrap();
+        plan.revision = Some("rev".into());
+        plan.account_label = Some("work".into());
+        it.chat.select_account("home", "work", plan).unwrap();
+        if full {
+            let level = ("id-work".to_owned(), None, Wallet::START + HOUR);
+            it.wallet.limits.lock().unwrap().push(level);
+        }
+        it.home.refuse("work", Some(answered(429)));
+        assert_eq!(it.turn("One").is_ok(), full);
+        let lines = it.chat.follow_moves();
+        let line = "work reached its limit, which resets at 12:20. Going on with spare.";
+        assert_eq!(lines, if full { vec![line] } else { Vec::new() });
+    }
+}
+
+/// Nothing goes to another Provider, whose account is connected too.
+#[test]
+fn no_request_reaches_another_provider() {
+    let mut it = session(&["work"]);
+    it.home.refuse("work", Some(weekly(70)));
+    assert_eq!(it.turn("One").unwrap_err(), weekly(70));
+    assert!(it.away.requests().is_empty());
+}
+
+/// Background agents that hold the account they started on: refused at the same moment, they move
+/// the Session once with one line, and one that held the account but sent nothing meanwhile goes to
+/// the new one with its next request, with its own Model.
+#[test]
+fn agents_refused_at_the_same_moment_make_one_move() {
+    let mut it = session(&["work", "spare"]);
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let late = AgentTurn::chosen("late".into(), Some("small".into()), None);
+    outgoing.start_agent(&late);
+    it.home.refuse("work", Some(weekly(70)));
+    let interrupt = Interrupt::default();
+    let agents: Vec<_> = (0..9)
+        .map(|n| {
+            let agent = AgentTurn::new(format!("a{n}"));
+            it.sends(&outgoing, Some(&agent), &interrupt)
+        })
+        .collect();
+    for agent in agents {
+        assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+    assert_eq!(it.chat.follow_moves().len(), 1);
+    let went = it.went();
+    assert_eq!(went.iter().filter(|label| *label == "spare").count(), 9);
+    let reply = it.sends(&outgoing, Some(&late), &interrupt);
+    assert!(reply.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went().len(), went.len() + 1);
+    assert_eq!(it.went().last().unwrap(), "spare");
+    assert_eq!(it.home.requests().last().unwrap().model, "small");
+    // What is told of an agent names its Model, and no account.
+    let told = format!("{:?}", late.ran().unwrap());
+    assert!(!told.contains("spare") && !told.contains("work"), "{told}");
+}
+
+/// The short helpers and a summary of the conversation go on too.
+#[test]
+fn a_helper_and_a_summary_move_as_the_conversation_does() {
+    let mut it = session(&["work", "spare"]);
+    assert!(it.turn("One").is_ok());
+    assert!(it.turn("Two").is_ok());
+    let summary = it.chat.compaction("").unwrap().unwrap();
+    let outgoing = it.chat.submit("Three").unwrap();
+    it.home.refuse("work", Some(weekly(70)));
+    let helper = outgoing.helper("PAGE").unwrap();
+    assert!(helper.send(&Interrupt::default()).is_ok());
+    assert!(summary.run(&mut |_| {}, &Interrupt::default()).is_ok());
+    assert_eq!(it.went(), ["work", "work", "work", "spare", "spare"]);
+    assert_eq!(it.chat.follow_moves().len(), 1);
+}
+
+/// Each account gets the conversation with its own reasoning alone, back and forth.
+#[test]
+fn reasoning_goes_only_to_the_account_it_came_from() {
+    let mut it = session(&["work", "spare"]);
+    let thought = |label: &str| Content::Thinking {
+        thinking: format!("thought on {label}"),
+        signature: "sig".into(),
+        origin: Some(["home".into(), format!("id-{label}")]),
+    };
+    it.chat.restore(vec![
+        Message::User("Earlier".into()),
+        Message::AssistantBlocks(vec![thought("work"), Content::Text("From work.".into())]),
+        Message::User("More".into()),
+        Message::AssistantBlocks(vec![thought("spare"), Content::Text("From spare.".into())]),
+    ]);
+    it.home.refuse("work", Some(weekly(70)));
+    assert!(it.turn("One").is_ok());
+    let sent = it.home.requests();
+    let carries = |at: usize, label: &str| {
+        let text = format!("{:?}", sent[at].messages);
+        assert!(text.contains("From work.") && text.contains("From spare."));
+        text.contains(&format!("thought on {label}"))
+    };
+    assert!(carries(0, "work") && !carries(0, "spare"));
+    assert!(carries(1, "spare") && !carries(1, "work"));
+}
+
+/// Neither a line nor an error holds an account's identifier or its secret.
+#[test]
+fn a_move_tells_labels_only() {
+    let mut it = session(&["work", "spare"]);
+    let mut bare = Wallet::account("spare");
+    bare.account_label = None;
+    it.wallet.accounts.lock().unwrap()[1] = bare;
+    it.home.refuse("work", Some(weekly(70)));
+    it.home.refuse("spare", Some(weekly(80)));
+    let error = it.turn("One").unwrap_err();
+    let told = format!("{:?} {error:?}", it.chat.follow_moves());
+    assert!(told.contains("Going on with The account."), "{told}");
+    assert!(!told.contains("id-") && !told.contains("secret-"), "{told}");
+}
+
+/// An account that refuses its sign-in as it takes over is passed over for the rest of the run,
+/// and the request ends with the limit when nobody waits.
+#[test]
+fn an_account_that_cannot_take_over_is_passed_over() {
+    for refusal in [answered(401), TurnError::Invalid("Sign in again.".into())] {
+        let mut it = session(&["work", "old", "spare"]);
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("old", Some(refusal.clone()));
+        assert!(it.turn("One").is_ok());
+        assert_eq!(it.went(), ["work", "old", "spare"]);
+        assert_eq!(
+            it.chat.follow_moves()[1],
+            "old could not take over, check it in /connect. Going on with spare."
+        );
+        it.home.refuse("spare", Some(weekly(80)));
+        assert_eq!(it.turn("Two").unwrap_err(), weekly(80));
+        assert_eq!(it.went()[3..], ["spare"]);
+
+        let mut it = session(&["work", "old"]);
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("old", Some(refusal));
+        assert_eq!(it.turn("One").unwrap_err(), weekly(70));
+    }
+}
+
+/// Without a person nothing waits: the run ends with the error.
+#[test]
+fn without_a_person_the_request_ends_when_all_accounts_are_used_up() {
+    let mut it = session(&["work", "spare"]);
+    it.home.refuse("work", Some(weekly(70)));
+    it.home.refuse("spare", Some(weekly(80)));
+    assert_eq!(it.turn("One").unwrap_err(), weekly(80));
+    assert_eq!(it.went(), ["work", "spare"]);
+}
+
+/// When all are used up the Turn and the agents wait for the earliest reset, by a clock that may
+/// have gone on while the machine slept, and go on by themselves on the account that resets first.
+#[test]
+fn a_pause_ends_at_the_earliest_reset() {
+    let mut it = session(&["work", "spare"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(70)));
+    it.home.refuse("spare", Some(weekly(2)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let (turn, agents) = (Interrupt::default(), Interrupt::default());
+    let main = it.sends(&outgoing, None, &turn);
+    it.paused();
+    let agent = AgentTurn::new("a".into());
+    let agent = it.sends(&outgoing, Some(&agent), &agents);
+    while it.chat.accounts().state().waiting.len() < 2 {
+        thread::yield_now();
+    }
+    let expected = Pause {
+        provider: "Home".into(),
+        at: "at 13:20".into(),
+        left: 2 * HOUR,
+    };
+    assert_eq!(it.chat.accounts().pause(Some(&turn)), Some(expected));
+    assert!(it.chat.accounts().pause(Some(&agents)).is_some());
+    assert_eq!(it.chat.accounts().pause(Some(&Interrupt::default())), None);
+    // The agent joined the pause without asking an account that is known to refuse.
+    assert_eq!(it.went(), ["work", "spare"]);
+    it.home.refuse("spare", None);
+    it.wallet.pass(2 * HOUR);
+    assert!(main.recv_timeout(Duration::from_millis(100)).is_err());
+    it.wallet.pass(MARGIN);
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went(), ["work", "spare", "spare", "spare"]);
+    assert_eq!(it.chat.accounts().pause(None), None);
+    assert_eq!(it.chat.follow_moves().len(), 1);
+}
+
+/// With one account alone the switch gives the pause.
+#[test]
+fn one_account_alone_waits_for_its_own_reset() {
+    let mut it = session(&["work"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let main = it.sends(&outgoing, None, &Interrupt::default());
+    assert_eq!(it.paused().at, "at 14:20");
+    it.home.refuse("work", None);
+    it.wallet.pass(3 * HOUR + MARGIN);
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert!(it.chat.follow_moves().is_empty());
+}
+
+/// An interrupt ends the wait of its own request alone, at once.
+#[test]
+fn an_interrupt_ends_its_own_wait() {
+    let mut it = session(&["work"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let (turn, other) = (Interrupt::default(), Interrupt::default());
+    let main = it.sends(&outgoing, None, &turn);
+    it.paused();
+    let agent = AgentTurn::new("a".into());
+    let agent = it.sends(&outgoing, Some(&agent), &other);
+    while it.chat.accounts().pause(Some(&other)).is_none() {
+        thread::yield_now();
+    }
+    turn.set();
+    let ended = main.recv_timeout(PROMPT).unwrap();
+    assert_eq!(ended.unwrap_err(), TurnError::Interrupted);
+    assert_eq!(it.chat.accounts().pause(Some(&turn)), None);
+    assert!(it.chat.accounts().pause(Some(&other)).is_some());
+    other.set();
+    let ended = agent.recv_timeout(PROMPT).unwrap();
+    assert_eq!(ended.unwrap_err(), TurnError::Interrupted);
+}
+
+/// An account that is signed in, or that the person chooses, ends the wait, also one whose limit is
+/// remembered. Turning the switch off ends it with the error.
+#[test]
+fn another_account_or_the_switch_ends_a_pause() {
+    let waits = || {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        it.home.refuse("work", Some(weekly(3)));
+        it.home.refuse("spare", Some(weekly(4)));
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let main = it.sends(&outgoing, None, &Interrupt::default());
+        it.paused();
+        (it, main)
+    };
+    let (mut it, main) = waits();
+    (it.wallet.accounts.lock().unwrap()).push(Wallet::account("new"));
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went(), ["work", "spare", "new"]);
+    assert_eq!(it.chat.follow_moves().len(), 2);
+
+    let (mut it, main) = waits();
+    it.home.refuse("work", None);
+    let work = Wallet::account("work");
+    it.chat.select_account("home", "work", work).unwrap();
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went(), ["work", "spare", "work"]);
+    it.chat.follow_moves();
+    assert_eq!(it.chat.selected_label("home"), Some("work"));
+
+    let (it, main) = waits();
+    it.wallet.on.store(false, SeqCst);
+    assert_eq!(main.recv_timeout(PROMPT).unwrap().unwrap_err(), weekly(4));
+}
+
+/// A reset that is missing or proves wrong leads to one more try after each longer wait, however
+/// many requests wait.
+#[test]
+fn a_wrong_or_missing_reset_is_tried_again_after_a_growing_wait() {
+    for reset in [None, Some(Wallet::START - 1), Some(Wallet::START + 60)] {
+        let mut it = session(&["work"]);
+        it.chat.accounts().wait_at_limits();
+        it.home
+            .refuse("work", Some(limited(None, reset, "limited")));
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let main = it.sends(&outgoing, None, &Interrupt::default());
+        it.paused();
+        for (tries, wait) in [(2, 60), (3, 120), (4, 240)] {
+            let wait = match reset {
+                // The first one is believed, so each later wait is one step behind.
+                Some(at) if at > Wallet::START && tries > 2 => wait / 2,
+                _ => wait,
+            };
+            it.wallet.pass(wait - 1);
+            thread::sleep(Duration::from_millis(40));
+            assert_eq!(it.went().len(), tries - 1, "{reset:?}, before {wait} s");
+            it.wallet.pass(1 + MARGIN);
+            while it.went().len() < tries {
+                thread::yield_now();
+            }
+            it.paused();
+        }
+        it.home.refuse("work", None);
+        it.wallet.pass(HOUR);
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+}
+
+/// A person's choice of another account leaves alone what works on the one before, and the next
+/// limit takes up the chosen one.
+#[test]
+fn a_chosen_account_pulls_no_working_agent_along() {
+    let mut it = session(&["work", "spare", "third"]);
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let agent = AgentTurn::new("a".into());
+    let sends = |it: &Fixture| {
+        let reply = it.sends(&outgoing, Some(&agent), &Interrupt::default());
+        assert!(reply.recv_timeout(PROMPT).unwrap().is_ok());
+    };
+    sends(&it);
+    let third = Wallet::account("third");
+    it.chat.select_account("home", "third", third).unwrap();
+    sends(&it);
+    assert_eq!(it.went(), ["work", "work"]);
+    it.home.refuse("work", Some(weekly(70)));
+    sends(&it);
+    assert_eq!(it.went(), ["work", "work", "work", "third"]);
+    assert_eq!(it.chat.follow_moves().len(), 1);
+    assert_eq!(it.chat.selected_label("home"), Some("third"));
+}
+
+/// A client that asks for no lines is told each as it happens.
+#[test]
+fn a_moves_line_is_told_as_it_happens() {
+    let mut it = session(&["work", "spare"]);
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let kept = told.clone();
+    (it.chat.accounts()).tell_moves(move |line| kept.lock().unwrap().push(line.to_owned()));
+    it.home.refuse("work", Some(weekly(70)));
+    assert!(it.turn("One").is_ok());
+    assert_eq!(told.lock().unwrap().len(), 1);
+}
