@@ -274,6 +274,40 @@ fn a_sub_agent_goes_to_another_provider_after_a_yes() {
     }
 }
 
+/// A question that comes while the /export dialog is open waits until it is closed: the dialog
+/// keeps its keys.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_question_waits_for_the_export_dialog() {
+    let script = "export const meta = { name: 'late', description: 'Late reviewer' };\n\
+                  await new Promise((done) => setTimeout(done, 5000));\n\
+                  return await agent('REVIEW_LATE', { label: 'late', model: 'openai::gpt-mock' });\n";
+    let mut run = Run::new();
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("WORKFLOW_LAUNCHED");
+    run.says("WORKFLOW_NOTED");
+    let left = run.launch(&[], &[], |_| {
+        asked(vec![
+            wait_for_within("launched", "WORKFLOW_LAUNCHED", 60_000),
+            text("type-export", "/export"),
+            sleep("typed-export", 400),
+            keys("open-export", &["Enter"]),
+            sleep("covered", 7_000),
+            keys("down", &["Down"]),
+            sleep("after-down", 500),
+            keys("close-export", &["Esc"]),
+            wait_for_within("asked", YES, 60_000),
+            sleep("asked-settled", 500),
+            keys("escape", &["Esc"]),
+            wait_for_within("noted", "WORKFLOW_NOTED", 60_000),
+        ])
+    });
+    assert!(!left.rows("after-down").join(" ").contains(QUESTION));
+    left.assert_shows("covered", "❯ Copy to clipboard");
+    left.assert_shows("after-down", "❯ Save to file");
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
+}
+
 /// The question takes a yes on a narrow screen too, where the row with the sub-agent and the Model
 /// wraps when their names are long.
 #[test]

@@ -2143,6 +2143,9 @@ impl Shell<'_> {
             self.conversation
                 .poll(now, &mut self.transcript, &mut self.queue, input_pending)
                 || expired;
+        // The export dialog keeps its keys: a question about another Provider waits for it.
+        let asks = self.export.is_none() && self.conversation.poll_release(now, input_pending);
+        let took = took || asks;
         // What the viewed sub-agent did since the last frame, or that its view closed.
         let took = self.follow_agent_view(viewed.as_deref()) || took;
         if let Some(mut draft) = self.conversation.blocked_draft.take() {

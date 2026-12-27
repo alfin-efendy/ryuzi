@@ -1058,7 +1058,7 @@ impl Conversation {
     /// Asks the question of a sub-agent that is to go to another Provider, once no other panel is
     /// open, the input read before it is handled and the person writes nothing, and closes it when
     /// no sub-agent waits for its answer anymore (ADR 0100). Whether the panel changed.
-    pub(super) fn poll_release(&mut self, now: Instant, input_pending: bool) -> bool {
+    pub(in super::super) fn poll_release(&mut self, now: Instant, input_pending: bool) -> bool {
         let asked = self.chat.elsewhere().question();
         let shown = match &self.panel {
             Some(Panel::Switch(Switch {
