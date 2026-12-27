@@ -317,21 +317,32 @@ fn batch_rows(shell: &Shell, step: &Value) {
     }
 }
 
-/// The message of a `/batch` the case sent: the recorded tags, and what print mode sends for it.
-fn batch_message(message: &Message, line: &str, tags: &Value, expansion: &str) {
+/// The message of a `/batch` the case sent with `tags`: them, and what print mode sends for it.
+fn batch_message(message: &Message, tags: &Value, expansion: &str) {
+    let tags = tags.as_str().unwrap();
+    let line = match batch_args(tags) {
+        "" => "/batch".to_owned(),
+        args => format!("/batch {args}"),
+    };
     assert_eq!(
         message,
         &Message::ExpandedPrompt {
-            line: line.into(),
-            metadata: tags.as_str().unwrap().into(),
+            line,
+            metadata: tags.into(),
             body: expansion.into(),
         }
     );
 }
 
+/// The arguments the command tags `tags` name.
+fn batch_args(tags: &str) -> &str {
+    let args = tags.split_once("<command-args>").map(|(_, args)| args);
+    args.map_or("", |args| args.split_once("</command-args>").unwrap().0)
+}
+
 /// Submits the `/batch` of a recorded case: the line, the rows after the reply and the one
-/// request, whose text is `expansion`.
-fn submit_batch(name: &str, expansion: &str) {
+/// request, whose text `expansion` makes of its arguments.
+fn submit_batch(name: &str, expansion: impl Fn(&str) -> String) {
     let case = batch_recording(name);
     let folder = batch_folder(name, &case);
     let places = Places {
@@ -343,10 +354,8 @@ fn submit_batch(name: &str, expansion: &str) {
     let (mut shell, record) =
         tool_shell_in(&mut boot, turns, Policy::default(), None, places, vec![]);
     let steps = case["launches"][0]["steps"].as_array().unwrap();
-    let mut line = "";
     for step in &steps[1..] {
         for input in step["input"].as_array().unwrap() {
-            line = input["text"].as_str().unwrap_or(line);
             press(&mut shell, input, &mut Vec::new());
         }
         batch_rows(&shell, step);
@@ -354,50 +363,47 @@ fn submit_batch(name: &str, expansion: &str) {
             break;
         }
     }
-    // Enter on the menu's row submits the name in full.
-    let line = if line == "/bat" { "/batch" } else { line };
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 1);
-    batch_message(
-        requests[0].messages.last().unwrap(),
-        line,
-        &case["requests"][0]["promptBlocks"][0],
-        expansion,
-    );
+    let tags = &case["requests"][0]["promptBlocks"][0];
+    let expansion = expansion(batch_args(tags.as_str().unwrap()));
+    batch_message(requests[0].messages.last().unwrap(), tags, &expansion);
 }
 
 /// batch-command-120x40.json, git: in a repository the shell sends the expansion of print mode.
 #[test]
 fn batch_in_a_repository_sends_the_expansion() {
-    submit_batch("git", &batch::prompt("migrate from react to vue"));
+    submit_batch("git", batch::prompt);
 }
 
 /// batch-command-120x40.json, usage: without an instruction nothing is refused on the screen;
 /// the Model is told to ask for one.
 #[test]
 fn batch_without_an_instruction_sends_the_usage() {
-    submit_batch("usage", batch::USAGE);
+    submit_batch("usage", |_| batch::USAGE.into());
 }
 
 /// batch-command-120x40.json, menu-enter: Enter on the menu's row submits the command.
 #[test]
 fn batch_chosen_in_the_menu_is_submitted() {
-    submit_batch("menu-enter", batch::USAGE);
+    submit_batch("menu-enter", |_| batch::USAGE.into());
 }
 
 /// batch-command-120x40.json, nogit: outside a repository the Model is told that no worktree can
 /// be made there.
 #[test]
 fn batch_outside_a_repository_sends_the_refusal() {
-    submit_batch("nogit", batch::NO_WORKTREES);
+    submit_batch("nogit", |_| batch::NO_WORKTREES.into());
 }
 
-/// batch-command-120x40.json, busy: during a Turn the line waits in the queue and is sent after
-/// it.
-#[test]
-fn batch_waits_for_the_running_turn() {
-    let case = batch_recording("busy");
-    let folder = batch_folder("busy", &case);
+/// Types what a case typed while the reply to "First." is held, then hands `then` the shell, the
+/// case, its requests and the reply's release.
+fn while_first_runs(
+    name: &str,
+    then: impl FnOnce(&mut Shell, &Value, &Recording, Sender<Vec<Content>>),
+) {
+    let case = batch_recording(name);
+    let folder = batch_folder(name, &case);
     let places = Places {
         working: vec![folder.0.clone()],
         home: None,
@@ -415,24 +421,104 @@ fn batch_waits_for_the_running_turn() {
         vec![],
         false,
     );
-    let line = "/batch migrate from react to vue";
-    shell.enter("First.");
-    shell.wait(|_| record.provider.requests().len() == 1);
-    shell.enter(line);
-    let steps = &case["launches"][0]["steps"];
-    batch_rows(&shell, &steps[1]);
-    first.send(replies[0].clone()).unwrap();
-    shell.wait(|shell| record.provider.requests().len() == 2 && !shell.conversation.busy());
-    let rows = steps[2]["rows"].as_object().unwrap();
-    let screen = shell.screen();
-    for row in ["6", "8", "12", "14"] {
-        assert_eq!(screen[row.parse::<usize>().unwrap()], rows[row], "{row}");
+    let step = &case["launches"][0]["steps"][1];
+    for input in step["input"].as_array().unwrap() {
+        match input["keys"][0].as_str() {
+            Some("Ctrl+X") => _ = shell.key(Key::SendNow),
+            _ => _ = mention_recordings::input(&mut shell, input, WIDTH, HEIGHT),
+        }
+        shell.wait(|shell| !shell.conversation.busy() || !record.provider.requests().is_empty());
     }
-    let requests = record.provider.requests();
-    batch_message(
-        requests[1].messages.last().unwrap(),
-        line,
-        &case["requests"][1]["promptBlocks"][0],
-        &batch::prompt("migrate from react to vue"),
-    );
+    then(&mut shell, &case, &record.provider, first);
+}
+
+/// The rows `rows` of `step`, whose Turns took no time here.
+fn batch_replies(shell: &Shell, step: &Value, rows: &[usize]) {
+    let screen = shell.screen();
+    for row in rows {
+        let expected = step["rows"][row.to_string()].as_str().unwrap();
+        assert_eq!(screen[*row], expected.replace("Claude", "Ryuzi"), "{row}");
+    }
+}
+
+/// batch-command-120x40.json, busy: during a Turn the line waits in the queue and is sent after
+/// it.
+#[test]
+fn batch_waits_for_the_running_turn() {
+    while_first_runs("busy", |shell, case, provider, first| {
+        let steps = &case["launches"][0]["steps"];
+        batch_rows(shell, &steps[1]);
+        first.send(text("FIRST-DONE")).unwrap();
+        shell.wait(|shell| provider.requests().len() == 2 && !shell.conversation.busy());
+        batch_replies(shell, &steps[2], &[6, 8, 12, 14]);
+        batch_message(
+            provider.requests()[1].messages.last().unwrap(),
+            &case["requests"][1]["promptBlocks"][0],
+            &batch::prompt("migrate from react to vue"),
+        );
+    });
+}
+
+/// batch-command-120x40.json, busy-up and busy-up-both: Up takes a waiting line back into the
+/// draft, with the prompt after it, and nothing of them is sent.
+#[test]
+fn up_takes_a_waiting_batch_back() {
+    for name in ["busy-up", "busy-up-both"] {
+        while_first_runs(name, |shell, case, provider, first| {
+            let mut up = case["launches"][0]["steps"][1].clone();
+            // Lines taken back bring no hint of the external editor, prompts neither (F02).
+            up["rows"]
+                .as_object_mut()
+                .unwrap()
+                .retain(|_, row| !row.as_str().unwrap().contains("ctrl+g to edit"));
+            batch_rows(shell, &up);
+            first.send(text("FIRST-DONE")).unwrap();
+            shell.wait(|shell| !shell.conversation.busy());
+            shell.tick(Instant::now());
+            assert!(!shell.conversation.busy());
+            assert_eq!(provider.requests().len(), 1, "{name}");
+        });
+    }
+}
+
+/// batch-command-120x40.json, busy-send and busy-esc: the chord the waiting line's row names, and
+/// Escape, end the Turn and send the line at once.
+#[test]
+fn a_waiting_batch_is_sent_at_once() {
+    for (name, rows) in [
+        ("busy-send", &[6, 8, 10][..]),
+        ("busy-esc", &[6, 8, 10, 12]),
+    ] {
+        while_first_runs(name, |shell, case, provider, _first| {
+            shell.wait(|shell| provider.requests().len() == 2 && !shell.conversation.busy());
+            batch_replies(shell, &case["launches"][0]["steps"][1], rows);
+            assert!(shell.composer.draft().is_empty(), "{name}");
+            let messages = &provider.requests()[1].messages;
+            let mut blocks = case["requests"][1]["promptBlocks"].clone();
+            if name == "busy-esc" {
+                // As at every Escape, no line break ends the prompt before the marker (F02).
+                blocks[0] = json!("First.");
+            }
+            let blocks = blocks.as_array().unwrap();
+            let (sent, before) = messages.split_last().unwrap();
+            let before: Vec<String> = (before.iter())
+                .flat_map(|message| match message {
+                    Message::User(text) => vec![text.clone()],
+                    Message::UserBlocks(blocks) => (blocks.iter())
+                        .map(|block| match block {
+                            Content::Text(text) => text.clone(),
+                            block => panic!("{block:?}"),
+                        })
+                        .collect(),
+                    message => panic!("{message:?}"),
+                })
+                .collect();
+            assert_eq!(json!(before), json!(blocks[..blocks.len() - 2]), "{name}");
+            batch_message(
+                sent,
+                &blocks[blocks.len() - 2],
+                &batch::prompt("migrate from react to vue"),
+            );
+        });
+    }
 }

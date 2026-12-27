@@ -701,8 +701,7 @@ impl Shell<'_> {
             // Submit the draft through the composer before replacing the running Turn.
             Input::Key(Key::SendNow) if !self.composer.draft().is_empty() => {}
             Input::Key(key @ (Key::Esc | Key::SendNow))
-                if self.conversation.turn_running()
-                    && matches!(self.queue.front(), Some(Effect::Submit(_))) =>
+                if self.conversation.turn_running() && self.turn_waits() =>
             {
                 if key == Key::Esc {
                     self.cancel_wake_up(now);
@@ -899,10 +898,7 @@ impl Shell<'_> {
                 effect => effects.push(effect),
             }
         }
-        if send_now
-            && self.conversation.turn_running()
-            && matches!(self.queue.front(), Some(Effect::Submit(_)))
-        {
+        if send_now && self.conversation.turn_running() && self.turn_waits() {
             self.send_waiting(false, now);
         }
         self.drain_queue(now);
@@ -924,6 +920,14 @@ impl Shell<'_> {
         self.begin_submission();
         self.conversation
             .send_now(&mut self.queue, interrupted, now, &mut self.transcript);
+        self.drain_queue(now);
+    }
+
+    /// Whether what waits first is a prompt or a command that starts a Turn, which Esc and
+    /// Ctrl+X Ctrl+S send in place of the running one.
+    fn turn_waits(&self) -> bool {
+        let first = self.queue.front();
+        matches!(first, Some(Effect::Submit(_) | Effect::SubmitCommand(_)))
     }
 
     fn dismissal(&self) -> Option<Dismiss> {
@@ -2313,18 +2317,25 @@ impl Shell<'_> {
         self.composer_effects(effects, false, false, now)
     }
 
+    /// Whether Up has something to take back from the queue.
     pub(super) fn has_prompts(&self) -> bool {
         self.queue
             .iter()
-            .any(|effect| matches!(effect, Effect::Submit(_)))
+            .any(|effect| matches!(effect, Effect::Submit(_) | Effect::SubmitCommand(_)))
     }
 
+    /// Takes the waiting prompts back into the draft, and with them the commands that start a
+    /// Turn (fixtures/background/batch-command-120x40.json, busy-up and busy-up-both).
     fn recall_waiting(&mut self) {
         let queue = &mut self.queue;
         let mut prompts = Vec::new();
         queue.retain_mut(|effect| match effect {
             Effect::Submit(line) => {
                 prompts.push(std::mem::take(line));
+                false
+            }
+            Effect::SubmitCommand(invocation) => {
+                prompts.push(invocation.line.as_str().into());
                 false
             }
             _ => true,
