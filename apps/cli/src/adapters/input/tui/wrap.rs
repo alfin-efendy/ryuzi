@@ -6,6 +6,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft;
+use super::own_colours;
 
 /// Breaks `text` at spaces into rows of at most `width` cells, filling each row greedily. A word
 /// wider than a row is broken by grapheme.
@@ -51,14 +52,15 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
 /// space-mod-1f3fb).
 pub fn hard(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
+    let rows = |line: &str| {
+        let mut rows = hard_line(line, width);
+        for row in rows.iter_mut().skip(1) {
+            *row = unseen_space(std::mem::take(row));
+        }
+        rows
+    };
     text.split('\n')
-        .flat_map(|line| {
-            let mut rows = hard_line(line, width);
-            for row in rows.iter_mut().skip(1) {
-                *row = unseen_space(std::mem::take(row));
-            }
-            rows
-        })
+        .flat_map(|line| own_colours::through(line, rows))
         .collect()
 }
 
@@ -66,7 +68,7 @@ pub fn hard(text: &str, width: usize) -> Vec<String> {
 /// after a full one drawn, as the comparator wraps a table's cell
 /// (fixtures/terminal/table-cell-wraps-120x40.json, two).
 pub fn kept(line: &str, width: usize) -> Vec<String> {
-    hard_line(line, width.max(1))
+    own_colours::through(line, |line| hard_line(line, width.max(1)))
 }
 
 fn hard_line(line: &str, width: usize) -> Vec<String> {
@@ -206,6 +208,10 @@ fn grapheme_cells(grapheme: &str) -> usize {
 /// fit starting the next row: a path in a dialog (the comparator's trust dialog at 120x40,
 /// evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case trust-cjk) or in the header.
 pub fn graphemes(text: &str, width: usize) -> Vec<String> {
+    own_colours::through(text, |text| by_grapheme(text, width))
+}
+
+fn by_grapheme(text: &str, width: usize) -> Vec<String> {
     let mut rows = vec![String::new()];
     let mut used = 0;
     for grapheme in text.graphemes(true) {

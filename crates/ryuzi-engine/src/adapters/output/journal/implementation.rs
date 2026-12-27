@@ -242,6 +242,11 @@ impl Journal for Writer {
             .map_err(|error| failure(&self.journal, error))
     }
 
+    fn keep_tasks(&mut self, tasks: &[serde_json::Value]) -> Result<(), String> {
+        self.copy_tasks(tasks)
+            .map_err(|error| failure(&self.journal, error))
+    }
+
     fn forget_unanswered(&mut self) {
         self.forget_unanswered_calls();
     }

@@ -1458,6 +1458,12 @@ impl Capture {
         &self.record(label)["screen"]
     }
 
+    /// The rows the step with this label sent to the scrollback, without their trailing blanks.
+    pub fn scrolled(&self, label: &str) -> Vec<String> {
+        let rows = self.record(label)["newScrollback"].strings();
+        rows.iter().map(|row| row.trim_end().to_owned()).collect()
+    }
+
     /// Every recorded screen, in order, including the two taken after exit.
     pub fn screens(&self) -> impl Iterator<Item = &Json> {
         self.records.iter().map(|record| &record["screen"])

@@ -254,6 +254,11 @@ pub trait Journal: Send {
         Ok(())
     }
 
+    /// Keeps `tasks`, another Session's, as this one's.
+    fn keep_tasks(&mut self, _tasks: &[serde_json::Value]) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Leaves out of a fork's copy, not yet kept, the reply that ended in calls with no result.
     fn forget_unanswered(&mut self) {}
 }
@@ -631,6 +636,11 @@ impl Recorder {
         self.owed.clear();
     }
 
+    /// Keeps the task list a shell handed over with the Session.
+    pub fn keep_tasks(&mut self, tasks: &[serde_json::Value]) -> Result<(), String> {
+        self.journal.keep_tasks(tasks)
+    }
+
     /// Keeps a fork's copy now, so that a Session handed over can be opened again before its
     /// first Turn.
     pub fn publish(&mut self) -> Result<(), String> {
@@ -792,16 +802,16 @@ impl Recorder {
                 mut task,
                 mut result,
             } => {
-                protect_input(None, &mut task, &self.mask);
-                protect_input(None, &mut result, &self.mask);
+                self.mask.redact_json(None, &mut task);
+                self.mask.redact_json(None, &mut result);
                 ToolRecord::Task { task, result }
             }
             ToolRecord::Mcp(grant, Some(mut content), blocks) => {
-                protect_input(None, &mut content, &self.mask);
+                self.mask.redact_json(None, &mut content);
                 ToolRecord::Mcp(grant, Some(content), blocks)
             }
             ToolRecord::Stop(mut value) => {
-                protect_input(None, &mut value, &self.mask);
+                self.mask.redact_json(None, &mut value);
                 // A stop's result is its object's JSON text, where a quoted secret is escaped
                 // out of the mask's reach: it is kept as the masked object's text instead.
                 if let (true, Record::Message(Message::UserBlocks(blocks))) =
@@ -817,7 +827,7 @@ impl Recorder {
             }
             // Masked as a stop's object; the result text stays as it is.
             ToolRecord::Used(mut value) => {
-                protect_input(None, &mut value, &self.mask);
+                self.mask.redact_json(None, &mut value);
                 ToolRecord::Used(value)
             }
             ToolRecord::Loaded(skill, decision) => {
@@ -1018,7 +1028,7 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
                     }
                     Content::ToolUse(call) => {
                         for (field, value) in &mut call.input {
-                            protect_input(Some(field), value, mask);
+                            mask.redact_json(Some(field), value);
                         }
                     }
                     Content::Image(_) => {}
@@ -1026,25 +1036,6 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
                 true
             })
         }
-    }
-}
-
-fn protect_input(field: Option<&str>, value: &mut serde_json::Value, mask: &CredentialMask) {
-    use serde_json::Value;
-    match value {
-        Value::String(s) => {
-            *s = match field {
-                Some(field) => mask.redact_field(field, s),
-                None => mask.redact(s),
-            };
-        }
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|value| protect_input(field, value, mask)),
-        Value::Object(fields) => fields
-            .iter_mut()
-            .for_each(|(field, value)| protect_input(Some(field), value, mask)),
-        _ => {}
     }
 }
 

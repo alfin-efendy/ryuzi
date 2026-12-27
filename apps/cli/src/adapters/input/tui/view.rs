@@ -23,6 +23,7 @@ use super::hidden;
 use super::markdown::{self, Marked};
 use super::menu::Menu;
 use super::mermaid;
+use super::own_colours;
 use super::printable;
 use super::result_clicks::{blank, Hover, Target};
 use super::rewind;
@@ -763,8 +764,10 @@ pub(super) const NOTICE: &str = "∷ ";
 /// An entry of the transcript above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
-    /// The manually compacted context is visible in the detailed transcript only.
+    /// The summary of a compaction, visible in the detailed transcript only.
     Summary(String),
+    /// The summary of a /rewind, under the label its own entry holds, visible likewise.
+    Summarized(String),
     /// Where the classic renderer's screen starts after a compaction, in place of the Turns that
     /// are no longer sent (fixtures/context/compact-classic-120x40.json): the banner and, for a
     /// Session with a journal, the line that names its file.
@@ -823,6 +826,13 @@ pub enum Entry {
     PeerMessage {
         name: String,
         summary: Option<String>,
+        body: String,
+    },
+    /// A message that this conversation's sub-agent `name` sent it: the row says only that, and
+    /// the detailed transcript adds what it says
+    /// (fixtures/background/sub-agent-messages-120x40.json).
+    AgentMessage {
+        name: String,
         body: String,
     },
     /// The report an observer sent under the name `from`, `text` being what the Model reads: a row
@@ -1050,6 +1060,10 @@ impl Entry {
                 result_rows(std::slice::from_ref(line), width)
             }
             Entry::Summary(summary) => {
+                let lines: Vec<String> = summary.lines().map(str::to_owned).collect();
+                compact_summary(&lines, width)
+            }
+            Entry::Summarized(summary) => {
                 let mut laid = Laid::default();
                 for line in summary.lines() {
                     laid.append(Laid::wrapped(line, width, "", ""));
@@ -1112,15 +1126,18 @@ impl Entry {
                 name,
                 summary: Some(_),
                 ..
-            } if !verbose => wrapped_at_words(
-                &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
-                width,
-            ),
-            Entry::PeerMessage {
-                name,
-                summary,
-                body,
-            } if verbose => {
+            }
+            | Entry::AgentMessage { name, .. }
+                if !verbose =>
+            {
+                wrapped_at_words(
+                    &format!("\u{203a} Message from @{name} (ctrl+o to expand)"),
+                    width,
+                )
+            }
+            Entry::PeerMessage { name, body, .. } | Entry::AgentMessage { name, body }
+                if verbose =>
+            {
                 let column = width.saturating_sub(2);
                 let prose = MAX_PROSE_WIDTH.get().unwrap_or(column);
                 let body = mermaid::shown(body, Some(width));
@@ -1130,15 +1147,20 @@ impl Entry {
                 };
                 let (body, _, soft) =
                     markdown::layout(&body, column, prose, false, code, markdown::Tables::Fitted);
-                let summary = summary.as_deref().unwrap_or_default();
-                let mut laid = wrapped_at_words(format!("@ {name}❯ {summary}").trim_end(), width);
+                let sender = match self {
+                    Entry::PeerMessage { summary, .. } => {
+                        format!("@ {name}❯ {}", summary.as_deref().unwrap_or_default())
+                    }
+                    _ => format!("\u{203a} Message from {name}"),
+                };
+                let mut laid = wrapped_at_words(sender.trim_end(), width);
                 // The body's rows start after their two cells, as a reply's do.
                 laid.copying.append(soft, laid.rows.len(), 2);
                 laid.rows
                     .extend(body.into_iter().map(|row| format!("  {row}")));
                 laid
             }
-            Entry::PeerMessage { name, body, .. } => {
+            Entry::PeerMessage { name, body, .. } | Entry::AgentMessage { name, body } => {
                 let line = body.lines().find(|line| !line.trim().is_empty());
                 let line = line.unwrap_or_default().split_whitespace();
                 let preview = cut(&line.collect::<Vec<_>>().join(" "), PEER_PREVIEW);
@@ -1601,6 +1623,7 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::PeerMessage {
             summary: Some(_), ..
         }
+        | Entry::AgentMessage { .. }
         | Entry::ObserverReport { .. }
         | Entry::Framed { .. }
         | Entry::Event { .. }
@@ -1608,9 +1631,32 @@ fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
         | Entry::OwnCall { .. }
         | Entry::Answered { .. } => roles.fill(Role::Calls),
         Entry::Refusal(_) | Entry::CallError { .. } => roles.fill(Role::Result),
+        Entry::Summary(_) => roles.fill(Role::Summary),
         _ => {}
     }
     roles
+}
+
+pub(super) const COMPACT_LABEL: &str = "● Compact summary";
+
+/// The label of a compaction's summary and its `lines` as the label's result, their markdown as it
+/// stands (compact-detail-120x40.json).
+pub(super) fn compact_summary(lines: &[String], width: usize) -> Laid {
+    let mut laid = Laid::from(vec![COMPACT_LABEL.to_owned()]);
+    laid.append(result_rows(lines, width));
+    laid
+}
+
+/// Gives the rows of the summary in a group, of `rows` drawn as `roles`, the role they have alone.
+fn mark_summary(rows: &[String], roles: &mut [Role]) {
+    let mut summary = false;
+    for (row, role) in rows.iter().zip(roles) {
+        summary = row == COMPACT_LABEL
+            || summary && (row.is_empty() || row.starts_with("  ⎿") || row.starts_with("     "));
+        if summary {
+            *role = Role::Summary;
+        }
+    }
 }
 
 /// The errors of missing tools that joined `entry`, a file change.
@@ -1634,7 +1680,9 @@ pub fn export(
     rows.push(String::new());
     for entry in transcript {
         let entry = match entry {
-            Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_) => continue,
+            Entry::Summary(_) | Entry::Summarized(_) | Entry::ToolError(_) | Entry::Folded(_) => {
+                continue
+            }
             // An export names no file and calls the earlier Turns history
             // (compact-classic-120x40.json, the exports).
             Entry::Compacted { .. } => Entry::Rows(vec![
@@ -1683,6 +1731,10 @@ pub fn export(
             } => Entry::PeerMessage {
                 name: redact(name),
                 summary: summary.as_deref().map(redact),
+                body: redact(body),
+            },
+            Entry::AgentMessage { name, body } => Entry::AgentMessage {
+                name: redact(name),
                 body: redact(body),
             },
             Entry::Rows(rows)
@@ -1903,6 +1955,72 @@ fn markdown_rows(text: &str, width: usize, max_prose: Option<usize>) -> Vec<Stri
     bulleted(markdown::layout(text, column, prose, false, code, markdown::Tables::Fitted).0)
 }
 
+/// The colours the text `raw` of a reply brings to its `rows`, which hold `marks`: from its marked
+/// copy, which `lay` lays out as the reply itself ([`own_colours`]). The columns are the screen's.
+fn reply_colours(
+    raw: &str,
+    (rows, marks): (&[String], &[Vec<Marked>]),
+    level: theme::Level,
+    lay: impl FnOnce(&str) -> Vec<String>,
+) -> Vec<Vec<own_colours::Run>> {
+    if !printable::holds_colour(raw) {
+        return vec![Vec::new(); rows.len()];
+    }
+    let copy = lay(&printable::coloured(raw, printable::Rule::Reply));
+    let mut runs = own_colours::runs(own_colours::Kind::Reply, &copy, rows, marks, level);
+    for (from, to, _) in runs.iter_mut().flatten() {
+        *from += 2;
+        *to += 2;
+    }
+    runs
+}
+
+/// `row` with the blank cells after its text that the colours `runs` show on.
+fn with_blanks(mut row: String, runs: &[own_colours::Run]) -> String {
+    let shows = |style: &Style| {
+        let drawn = Modifier::REVERSED | Modifier::UNDERLINED | Modifier::CROSSED_OUT;
+        style.bg.is_some_and(|bg| bg != Color::Reset) || style.add_modifier.intersects(drawn)
+    };
+    let shown = runs.iter().rev().find(|(_, _, style)| shows(style));
+    let end = shown.map_or(0, |&(_, to, _)| to);
+    row.push_str(&" ".repeat(end.saturating_sub(wrap::cells(&row))));
+    row
+}
+
+/// `row` as the classic renderer prints it with the colours `runs` its text brings.
+fn classic_own_row(row: String, runs: &[own_colours::Run]) -> String {
+    if runs.is_empty() {
+        return row;
+    }
+    let row = with_blanks(row, runs);
+    let Ok(columns) = u16::try_from(wrap::cells(&row)) else {
+        return row;
+    };
+    let area = Rect::new(0, 0, columns, 1);
+    let mut buf = Buffer::empty(area);
+    own_colours::paint(&mut buf, area, 0, runs, 0..0);
+    styled_row(&row, &buf, 0, 0, &[])
+}
+
+/// The rows the classic renderer prints of `entry`, neither a reply nor a submitted line, with the
+/// colours its text brings at colour `level`.
+pub(super) fn classic_entry_rows(
+    entry: &Entry,
+    width: usize,
+    verbose: bool,
+    level: theme::Level,
+) -> Vec<String> {
+    let rows = entry.transcript_rows(width, verbose, true);
+    let Some((kind, copy)) = printable::marked(entry) else {
+        return rows;
+    };
+    let copy = copy.laid_held(width, verbose, true, Alone::Commands).rows;
+    let own = own_colours::runs(kind, &copy, &rows, &[], level);
+    let rows = rows.into_iter().zip(own);
+    rows.map(|(row, runs)| classic_own_row(row, &runs))
+        .collect()
+}
+
 /// A reply's rows as the classic renderer prints them: the rows and cell styles the fullscreen
 /// frame draws, the bullet, a dim language name and highlighted code in `colours`, each style
 /// written with SGR (fixtures/terminal/mermaid-fences-120x40.json: `seed-classic-*` and
@@ -1920,10 +2038,17 @@ pub(super) fn classic_reply_rows(
         theme: (!plain_code).then(|| colours.theme_name()),
         level: colours.level,
     };
-    let text = printable::text(text, printable::Rule::Reply);
+    let lay = |text: &str| {
+        let tables = markdown::Tables::Fitted;
+        markdown::layout(text, column, prose, false, code, tables)
+    };
+    let raw = text;
+    let text = printable::text(raw, printable::Rule::Reply);
     let text = mermaid::shown(&text, Some(width));
-    let (rows, marks, _) =
-        markdown::layout(&text, column, prose, false, code, markdown::Tables::Fitted);
+    let (rows, marks, _) = lay(&text);
+    let own = reply_colours(raw, (&rows, &marks), colours.level, |copy| {
+        lay(&mermaid::shown(copy, Some(width))).0
+    });
     let Ok(columns) = u16::try_from(width) else {
         return bulleted(rows);
     };
@@ -1931,9 +2056,10 @@ pub(super) fn classic_reply_rows(
     let mut seen_diagram = false;
     bulleted(rows)
         .into_iter()
-        .zip(marks)
+        .zip(marks.into_iter().zip(own))
         .enumerate()
-        .map(|(index, (row, runs))| {
+        .map(|(index, (row, (runs, own)))| {
+            let row = with_blanks(row, &own);
             // One row at a time, as the frame paints it: the bullet, then the marks two cells in.
             let mut buf = Buffer::empty(area);
             buf.set_string(0, 0, &row, Style::default());
@@ -1970,6 +2096,7 @@ pub(super) fn classic_reply_rows(
                 }
                 seen_diagram = true;
             }
+            own_colours::paint(&mut buf, area, 0, &own, 0..0);
             styled_row(&row, &buf, 0, 0, &runs)
         })
         .collect()
@@ -1993,7 +2120,6 @@ pub(super) fn classic_submitted_rows(
         return rows;
     };
     let roles = entry_roles(&entry, rows.len(), width);
-    let area = Rect::new(0, 0, columns, 1);
     rows.into_iter()
         .zip(roles)
         .map(|(row, role)| {
@@ -2004,12 +2130,18 @@ pub(super) fn classic_submitted_rows(
                 "{row}{}",
                 " ".repeat(width.saturating_sub(wrap::cells(&row)))
             );
-            let mut buf = Buffer::empty(area);
-            buf.set_string(0, 0, &row, Style::default());
-            theme::paint(&mut buf, area, &[role], &[], colours, None);
-            styled_row(&row, &buf, 0, 0, &[])
+            painted_row(&row, role, columns, colours)
         })
         .collect()
+}
+
+/// `row` in the styles that the frame gives a row of `role`, written with SGR.
+fn painted_row(row: &str, role: Role, columns: u16, colours: Colours) -> String {
+    let area = Rect::new(0, 0, columns, 1);
+    let mut buf = Buffer::empty(area);
+    buf.set_string(0, 0, row, Style::default());
+    theme::paint(&mut buf, area, &[role], &[], colours, None);
+    styled_row(row, &buf, 0, 0, &[])
 }
 
 /// `text`, starting at `column` on row `y` of `buf`, with each grapheme in the style of its first cell there, a
@@ -2064,6 +2196,7 @@ fn full_sgr(style: Style) -> String {
         (Modifier::DIM, "2"),
         (Modifier::ITALIC, "3"),
         (Modifier::UNDERLINED, "4"),
+        (Modifier::SLOW_BLINK, "5"),
         (Modifier::REVERSED, "7"),
         (Modifier::CROSSED_OUT, "9"),
     ]
@@ -2228,10 +2361,31 @@ impl Widget for &Frame<'_> {
         let mut marks = std::borrow::Cow::Borrowed(above.marks.as_slice());
         self.mark_edits(usize::from(area.width), &mut roles, &mut marks);
         theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
+        self.paint_own(area, buf, &roles, above);
     }
 }
 
 impl Frame<'_> {
+    /// Draws the colours that the texts on the screen bring themselves over the theme's, but not
+    /// over what covers a text: the hint of a scrolled view and the prompt pinned on its first row
+    /// (fixtures/terminal/own-colours-120x40.json, scroll-full).
+    fn paint_own(&self, area: Rect, buf: &mut Buffer, roles: &[Role], above: Rc<Above>) {
+        let screen = (usize::from(area.width), usize::from(area.height));
+        let Some((skipped, shown)) = self.shown_rows(&above, screen.0, screen.1) else {
+            return;
+        };
+        let view = (above, skipped, shown);
+        let covered = self.first_row_is_covered(&view, screen) == Some(true);
+        let rows = view.0.own.iter().skip(skipped).zip(0..area.height);
+        for (runs, y) in rows.take(shown).skip(usize::from(covered)) {
+            let hint = match roles[usize::from(y)] {
+                Role::Jump(from, to, _) => from..to,
+                _ => 0..0,
+            };
+            own_colours::paint(buf, area, y, runs, hint);
+        }
+    }
+
     /// Compare whole Edit results, even when the first line is above the screen. Reuse the
     /// marks while the result, theme, highlighting setting and available width stay the same.
     fn mark_edits(
@@ -2704,6 +2858,8 @@ pub(super) struct Above {
     roles: Vec<Role>,
     /// The marked spans of each row.
     marks: Vec<Vec<Marked>>,
+    /// The colours the text of each row brings itself.
+    own: Vec<Vec<own_colours::Run>>,
 }
 
 /// The last fullscreen layout. Scroll, selection and hover only change which cells of it
@@ -2886,6 +3042,7 @@ impl Frame<'_> {
         let mut prompts = Vec::new();
         let mut entry_ends = Vec::new();
         let mut marks: Vec<Vec<Marked>> = Vec::new();
+        let mut own = Vec::new();
         let mut agent_label = None;
         let latest_shell = self
             .transcript
@@ -2964,12 +3121,13 @@ impl Frame<'_> {
                 }
                 (entry, _) => entry,
             };
-            let filtered = printable::entry(entry, printable::Place::Drawn { reveal });
+            let raw = entry;
+            let filtered = printable::entry(raw, printable::Place::Drawn { reveal });
             let entry = filtered.as_ref();
             roles.resize(above.len(), Role::Plain);
             if matches!(
                 entry,
-                Entry::Summary(_) | Entry::ToolError(_) | Entry::Folded(_)
+                Entry::Summary(_) | Entry::Summarized(_) | Entry::ToolError(_) | Entry::Folded(_)
             ) && !self.detailed
             {
                 continue;
@@ -3043,7 +3201,7 @@ impl Frame<'_> {
                         level: self.colours.level,
                     };
                     let struck = self.colours.struck;
-                    let (rows, mut row_marks, soft) = match self.layout {
+                    let lay = |text: &str| match self.layout {
                         Some(cache) => {
                             let mut replies = cache.replies.borrow_mut();
                             replies.rows(text, width, prose, struck, code)
@@ -3053,6 +3211,14 @@ impl Frame<'_> {
                             markdown::layout(text, width, prose, struck, code, tables)
                         }
                     };
+                    let (rows, mut row_marks, soft) = lay(text);
+                    if let (Entry::Reply { text: raw, .. }, false) = (raw, reveal) {
+                        let runs = reply_colours(raw, (&rows, &row_marks), code.level, |copy| {
+                            lay(&mermaid::shown(copy, Some(width + 2))).0
+                        });
+                        own.resize(above.len(), Vec::new());
+                        own.extend(runs);
+                    }
                     // The reply's rows start after its two cells.
                     copying.append(soft, above.len(), 2);
                     if revealed.is_some() {
@@ -3095,13 +3261,18 @@ impl Frame<'_> {
                         None
                     };
                     let entry = preview.as_ref().map_or(entry, |(preview, _)| preview);
+                    let copy = printable::marked(raw).map(|(kind, copy)| {
+                        let preview = preview.as_ref();
+                        let preview = preview.and_then(|_| results::shell_preview(&copy, width));
+                        (kind, preview.map_or(copy, |(preview, _)| preview))
+                    });
                     let file = matches!(entry, Entry::FileChange { .. } | Entry::FileError { .. });
                     // A missing tool's errors stand under the change, outside what a click opens.
                     let errors = match entry {
                         Entry::FileChange { rows, .. } => results::joined_errors(rows).len(),
                         _ => 0,
                     };
-                    let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
+                    let lay = |entry: &Entry| {
                         // Only the classic detailed transcript names a group's Task calls.
                         let named = classic && matches!(entry, Entry::Group(_));
                         // The fullscreen renderer groups no call in its detailed transcript, and
@@ -3121,20 +3292,41 @@ impl Frame<'_> {
                         if opened && in_summary.is_none_or(|(_, last)| index == last) {
                             laid.insert_blank(laid.rows.len() - errors);
                         }
+                        laid
+                    };
+                    let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
+                        let laid = lay(entry);
                         let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
                         match entry {
                             Entry::PeerMessage { .. } if verbose => {
                                 entry_roles.fill(Role::Plain);
                                 entry_roles[0] = Role::Sender;
                             }
+                            Entry::AgentMessage { .. } if verbose => {
+                                entry_roles.fill(Role::Plain);
+                            }
                             Entry::PeerMessage { summary: None, .. } => {
                                 entry_roles.fill(Role::Received);
+                            }
+                            Entry::Group(_) if self.detailed => {
+                                mark_summary(&laid.rows, &mut entry_roles);
                             }
                             _ => {}
                         }
                         (laid, entry_roles)
                     });
                     let rows = laid.rows;
+                    if let Some((kind, copy)) = copy {
+                        let copy = lay(&copy).rows;
+                        own.resize(above.len(), Vec::new());
+                        own.extend(own_colours::runs(
+                            kind,
+                            &copy,
+                            &rows,
+                            &[],
+                            self.colours.level,
+                        ));
+                    }
                     copying.append(laid.copying, above.len(), 0);
                     roles.resize(above.len(), Role::Plain);
                     let foldable = summarized.is_some()
@@ -3238,8 +3430,10 @@ impl Frame<'_> {
         }
         roles.resize(above.len(), Role::Plain);
         marks.resize(above.len(), Vec::new());
+        own.resize(above.len(), Vec::new());
         Above {
             copying,
+            own,
             rows: above,
             prompts,
             entry_ends,
@@ -3350,30 +3544,35 @@ impl Frame<'_> {
         width: usize,
         height: usize,
     ) -> Option<(Rc<Above>, usize, usize)> {
+        let above = self.above(width);
+        let (skipped, shown) = self.shown_rows(&above, width, height)?;
+        Some((above, skipped, shown))
+    }
+
+    /// [`Frame::transcript_view`] of the rows `above`.
+    fn shown_rows(&self, above: &Above, width: usize, height: usize) -> Option<(usize, usize)> {
         // A dialog leaves the transcript's last rows above it, where a kept selection is drawn
         // and copied from (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
         if let Some(panel) = &self.panel {
             let room = height.saturating_sub(panel.len());
-            let above = self.above(width);
             let mut skipped = above.rows.len().saturating_sub(room);
             if self.scroll_test.is_some() {
                 skipped = skipped.saturating_sub(self.scroll);
             }
-            return Some((above, skipped, room));
+            return Some((skipped, room));
         }
         let room = if self.detailed {
             height.saturating_sub(3)
         } else {
             self.room(width, height)?.1
         };
-        let above = self.above(width);
         let skipped = self.scroll_start(above.rows.len().saturating_sub(room));
         let shown = if let Some(menu) = &self.menu {
             room.saturating_sub(menu.fullscreen(width).len())
         } else {
             room
         };
-        Some((above, skipped, shown))
+        Some((skipped, shown))
     }
 
     /// Read the composer's or panel's actual cells, including its rules,
@@ -3472,15 +3671,16 @@ impl Frame<'_> {
         )
     }
 
-    /// Whether a prompt is pinned over the transcript's first row on the screen, or nothing
-    /// where the screen has no room for the composer.
+    /// Whether the transcript's first row on the screen is hidden, under a pinned prompt or left
+    /// blank, or nothing where the screen has no room for the composer.
     fn first_row_is_covered(
         &self,
         (above, skipped, shown): &(Rc<Above>, usize, usize),
         screen: (usize, usize),
     ) -> Option<bool> {
         if self.detailed {
-            return Some(false);
+            // No prompt is pinned there.
+            return Some(first_row_covered(above, *skipped, *skipped));
         }
         let room = match (&self.panel, &self.menu) {
             (None, Some(_)) => self.room(screen.0, screen.1)?.1,
@@ -3633,9 +3833,17 @@ impl Frame<'_> {
             if !joins(&entries[at]) {
                 return None;
             }
-            let before = entries[..at].iter().rev().take_while(|e| joins(e));
-            let after = entries[at + 1..].iter().take_while(|e| joins(e));
-            Some((at - before.count(), at + after.count()))
+            // The summary of a compaction between two calls draws nothing here.
+            let reach = |others: &mut dyn Iterator<Item = &Entry>| {
+                others
+                    .take_while(|e| joins(e) || matches!(e, Entry::Summary(_)))
+                    .enumerate()
+                    .filter(|(_, e)| joins(e))
+                    .last()
+                    .map_or(0, |(i, _)| i + 1)
+            };
+            let before = reach(&mut entries[..at].iter().rev());
+            Some((at - before, at + reach(&mut entries[at + 1..].iter())))
         };
         let (first, last) = run(|entry| sum(entry, &mut Default::default()).is_some())?;
         let mut counts = grouped::Counts::default();
@@ -3956,75 +4164,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     if frame.detailed {
-        // Classic caps messages, not the number of terminal rows (chunk-95501bc6.js, _l).
-        let messages = frame
-            .transcript
-            .iter()
-            .enumerate()
-            .rev()
-            .flat_map(|(index, entry)| {
-                let count = match entry {
-                    Entry::Group(members) => members.len(),
-                    Entry::Submitted { .. }
-                    | Entry::SlashPrompt { .. }
-                    | Entry::Reply { .. }
-                    | Entry::Tool { .. }
-                    | Entry::Workflow { .. }
-                    | Entry::Agent { .. } => 1,
-                    _ => 0,
-                };
-                (0..count).rev().map(move |offset| (index, offset))
-            })
-            .collect::<Vec<_>>();
-        let hidden = messages.len().saturating_sub(30);
-        let (start, offset) = if hidden > 0 && !frame.show_all {
-            messages[29]
-        } else {
-            (0, 0)
-        };
-        let mut transcript = std::borrow::Cow::Borrowed(&frame.transcript[start..]);
-        if offset > 0 {
-            if let Entry::Group(members) = &mut transcript.to_mut()[0] {
-                members.drain(..offset);
-            }
-        }
-        let capped = Frame {
-            transcript: &transcript,
-            ..frame.clone()
-        };
-        // The classic renderer's hidden characters are not measured: no markers there.
-        let mut rows = capped.above_with(width, false, true).rows;
-        rows.remove(0);
-        if hidden > 0 {
-            let action = if frame.show_all { "hide" } else { "show" };
-            // A titled divider across the screen (chunk-vxsfc8sq.js, vv).
-            let title = format!("ctrl+e to {action} {hidden} previous messages");
-            let spare = width.saturating_sub(wrap::cells(&title) + 2);
-            let left: String = std::iter::repeat_n(RULE, spare / 2).collect();
-            let right: String = std::iter::repeat_n(RULE, spare - spare / 2).collect();
-            let marker = format!("{left} {title} {right}");
-            let index = rows
-                .len()
-                .min(header(width, frame.workspace, frame.model.as_deref()).len());
-            rows.insert(index, marker);
-        }
-        rows.push(String::new());
-        let skip = rows.len().saturating_sub(height.saturating_sub(3));
-        rows.drain(..skip);
-        rows.push(rule(width));
-        let action = if frame.show_all {
-            "collapse"
-        } else {
-            "show all"
-        };
-        let mut footer = format!("{DETAILED_FOOTER} · ctrl+e to {action}");
-        let cells = wrap::cells(&footer);
-        if width >= cells + 9 {
-            footer.push_str(&" ".repeat(width - cells - 8));
-            footer.push_str("verbose");
-        }
-        rows.push(footer);
-        return rows;
+        return classic_detailed(width, height, frame).1;
     }
     // Waiting prompts are measured in fullscreen only. Keep the same group inline.
     let mut rows = frame.group.clone().unwrap_or_default().rows;
@@ -4093,6 +4233,101 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     rows.push(footer);
     rows.extend(panel);
     rows
+}
+
+/// The classic renderer's detailed transcript: its rows that do not fit on the screen, which go to
+/// the scrollback when it opens (compact-detail-120x40.json, classic-plain), and its frame.
+pub(super) fn classic_detailed(
+    width: usize,
+    height: usize,
+    frame: &Frame,
+) -> (Vec<String>, Vec<String>) {
+    // Classic caps messages, not the number of terminal rows (chunk-95501bc6.js, _l).
+    let messages = frame
+        .transcript
+        .iter()
+        .enumerate()
+        .rev()
+        .flat_map(|(index, entry)| {
+            let count = match entry {
+                Entry::Group(members) => members.len(),
+                Entry::Submitted { .. }
+                | Entry::SlashPrompt { .. }
+                | Entry::Reply { .. }
+                | Entry::Tool { .. }
+                | Entry::Workflow { .. }
+                | Entry::Agent { .. } => 1,
+                _ => 0,
+            };
+            (0..count).rev().map(move |offset| (index, offset))
+        })
+        .collect::<Vec<_>>();
+    let hidden = messages.len().saturating_sub(30);
+    let (start, offset) = if hidden > 0 && !frame.show_all {
+        messages[29]
+    } else {
+        (0, 0)
+    };
+    let mut transcript = std::borrow::Cow::Borrowed(&frame.transcript[start..]);
+    if offset > 0 {
+        if let Entry::Group(members) = &mut transcript.to_mut()[0] {
+            members.drain(..offset);
+        }
+    }
+    let capped = Frame {
+        transcript: &transcript,
+        ..frame.clone()
+    };
+    // The classic renderer's hidden characters are not measured: no markers there.
+    let Above {
+        mut rows,
+        roles,
+        own,
+        ..
+    } = capped.above_with(width, false, true);
+    let columns = u16::try_from(width).ok();
+    let columns = columns.filter(|_| frame.colours.panel_palette().is_some());
+    if let Some(columns) = columns {
+        for (row, role) in rows.iter_mut().zip(roles) {
+            if role == Role::Summary {
+                *row = painted_row(row, role, columns, frame.colours);
+            }
+        }
+    }
+    for (row, runs) in rows.iter_mut().zip(&own) {
+        *row = classic_own_row(std::mem::take(row), runs);
+    }
+    rows.remove(0);
+    if hidden > 0 {
+        let action = if frame.show_all { "hide" } else { "show" };
+        // A titled divider across the screen (chunk-vxsfc8sq.js, vv).
+        let title = format!("ctrl+e to {action} {hidden} previous messages");
+        let spare = width.saturating_sub(wrap::cells(&title) + 2);
+        let left: String = std::iter::repeat_n(RULE, spare / 2).collect();
+        let right: String = std::iter::repeat_n(RULE, spare - spare / 2).collect();
+        let marker = format!("{left} {title} {right}");
+        let index = rows
+            .len()
+            .min(header(width, frame.workspace, frame.model.as_deref()).len());
+        rows.insert(index, marker);
+    }
+    rows.push(String::new());
+    let skip = rows.len().saturating_sub(height.saturating_sub(3));
+    let scrolled = rows.drain(..skip).collect();
+    rows.push(rule(width));
+    let action = if frame.show_all {
+        "collapse"
+    } else {
+        "show all"
+    };
+    let mut footer = format!("{DETAILED_FOOTER} · ctrl+e to {action}");
+    let cells = wrap::cells(&footer);
+    if width >= cells + 9 {
+        footer.push_str(&" ".repeat(width - cells - 8));
+        footer.push_str("verbose");
+    }
+    rows.push(footer);
+    (scrolled, rows)
 }
 
 /// `text`, the draft's row `row`, with the selected `cells` on it in inverse video, a cell past

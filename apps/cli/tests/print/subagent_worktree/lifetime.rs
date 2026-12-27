@@ -870,6 +870,43 @@ fn a_resumed_sub_agent_is_told_the_folder_the_conversation_moved_to() {
     });
 }
 
+/// One that an isolated sub-agent resumes from within its call works where it did before, in the
+/// conversation's folder, and not in the checkout of that one.
+#[test]
+fn a_sub_agent_an_isolated_one_resumes_works_where_it_did() {
+    let test = "a_sub_agent_an_isolated_one_resumes_works_where_it_did";
+    checkout(test, |root, parent| {
+        *parent = Actions::new(Default::default(), parent.places(), local());
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        fs::write(root.join("README.md"), "parent only").unwrap();
+        let task = json!({"description":"Side task","prompt":"Check"});
+        let (id, _) = ends(parent, call("a", "Agent", task));
+        let asked: Arc<Mutex<Vec<Request>>> = Arc::default();
+        // It is resumed, and here runs to its end, at the send.
+        parent.start_agents_with(
+            |sender, asked| {
+                let asked = asked.downcast_ref::<Arc<Mutex<Vec<Request>>>>().unwrap();
+                let (resumed, stop) = sender.next_agent(local).unwrap();
+                let (id, end, requests) = reads(resumed, &stop);
+                asked.lock().unwrap().extend(requests);
+                sender.finish_agent(&id, end);
+            },
+            Box::new(asked.clone()),
+        );
+        let load = call("l", "ToolSearch", json!({"query":"select:SendMessage"}));
+        let again = json!({"to":id,"summary":"look again","message":"Look again."});
+        let mut calls = [agent("b", false), load, call("s", "SendMessage", again)].into_iter();
+        turn(parent, &Cancel::default(), |_| {
+            Ok(reply(calls.next().into_iter().collect()))
+        })
+        .unwrap();
+        assert_eq!(
+            answered(&asked.lock().unwrap()[1].messages),
+            "1\tparent only"
+        );
+    });
+}
+
 /// Runs a Turn of `parent` with the call `asks`, then the background sub-agent it launches or
 /// resumes, which reports at once: that sub-agent's ID and the messages of its request.
 fn ends(parent: &mut Actions<Local>, asks: Content) -> (String, Vec<Message>) {

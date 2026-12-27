@@ -12,6 +12,7 @@ use std::env;
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::net::SocketAddr;
+use std::path::Path;
 use std::process::{self, ExitCode};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -183,15 +184,18 @@ fn serve_stdio(mut peer: Peer, mut log: Log) -> ExitCode {
                     process::exit(code);
                 }
                 Action::Delay(ms) => thread::sleep(Duration::from_millis(ms)),
-                Action::Hold(file) => {
-                    while !file.exists() {
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                }
+                Action::Hold(file) => await_file(&file),
                 // parse_args refuses the HTTP-only faults without --listen.
                 Action::Status(_) | Action::Expire | Action::Drop => {}
             }
         }
+    }
+}
+
+/// Waits until `file` exists.
+fn await_file(file: &Path) {
+    while !file.exists() {
+        thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -269,8 +273,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             http: None,
         });
     };
-    if options.hold.is_some() {
-        return Err("--hold does not go with --listen".to_owned());
+    if options.faults.iter().any(|(_, f)| *f == Fault::After) {
+        return Err("the fault after does not go with --listen".to_owned());
     }
     let mut http = HttpOptions::new(addr);
     for (arg, value) in http_args {
@@ -454,6 +458,8 @@ mod tests {
         assert!(parse_args(&args(&["--fault", "1=status:500"])).is_err());
         assert!(parse_args(&args(&["--fault", "1=expire"])).is_err());
         assert!(parse_args(&args(&["--fault", "1=slow:10"])).is_ok());
+        assert!(parse_args(&args(&["--fault", "1=after"])).is_ok());
+        assert!(parse_args(&args(&["--listen", "127.0.0.1:0", "--fault", "1=after"])).is_err());
         assert!(parse_args(&args(&["--listen", "0.0.0.0:0"])).is_err());
         assert!(parse_args(&args(&["--listen", "localhost:0"])).is_err());
         assert!(parse_args(&args(&["--listen", "127.0.0.1:0", "--path", "mcp"])).is_err());

@@ -57,6 +57,7 @@ mod attached_files;
 mod authorization;
 mod background_footer;
 mod combo_carry;
+mod compact_detail;
 #[path = "tests/connect.rs"]
 mod connect_tests;
 mod default_footer;
@@ -88,6 +89,7 @@ mod one_transcript;
 mod option_clicks;
 mod option_hover;
 mod orchestration;
+mod own_colours;
 mod own_rows;
 mod panel;
 mod peer_messages;
@@ -496,6 +498,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         first_composer: true,
         announcement_layout: None,
         printed_errors: 0,
+        detailed_rows: 0,
         session_data: None,
         plugin_failures: Arc::default(),
         plugin_hooks: Vec::new(),
@@ -1935,7 +1938,30 @@ fn classic_shows_a_compacted_summary_only_in_detail_view() {
         let (_, frame) = shell.frame(None, WIDTH, 40);
         let rows = view::classic_frame(WIDTH, 40, &frame);
         assert_eq!(rows.iter().any(|row| row.contains("Prior work.")), show);
+        let label = rows.iter().position(|row| row == "● Compact summary");
+        assert_eq!(label.is_some(), show, "{rows:#?}");
+        if let Some(at) = label {
+            assert_eq!(rows[at + 1], "  ⎿ \u{a0}Prior work.");
+        }
         shell.key(Key::CtrlO);
+    }
+}
+
+/// The summary of a /rewind has the label of its own entry above it and no other.
+#[test]
+fn a_rewind_summary_keeps_its_rows_in_the_detailed_transcript() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = from_project(&mut boot, None);
+    let title = "● Summarized conversation";
+    shell.transcript.push(Entry::Rows(vec![title.into()]));
+    shell
+        .transcript
+        .push(Entry::Summarized("Prior work.".into()));
+    shell.key(Key::CtrlO);
+    let (_, frame) = shell.frame(None, WIDTH, 40);
+    for rows in [view::classic_frame(WIDTH, 40, &frame), shell.screen()] {
+        let at = rows.iter().position(|row| row == title).unwrap();
+        assert_eq!(rows[at + 1..at + 3], ["", "Prior work."], "{rows:#?}");
     }
 }
 
@@ -16006,6 +16032,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
     };
     let entries = [
         view::Entry::Summary(p()),
+        view::Entry::Summarized(p()),
         view::Entry::Compacted {
             path: Some(p()),
             command: Some(0),
@@ -16037,6 +16064,10 @@ fn every_kind_of_entry_loses_its_control_characters() {
         view::Entry::PeerMessage {
             name: p(),
             summary: None,
+            body: p(),
+        },
+        view::Entry::AgentMessage {
+            name: p(),
             body: p(),
         },
         view::Entry::AgentPrompt {

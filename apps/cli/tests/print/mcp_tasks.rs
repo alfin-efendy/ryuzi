@@ -1,12 +1,16 @@
 //! A tool server's long call in print mode (F12 R36), with the packaged binary against the mock
-//! Provider and tools/mcp-peer, replayed against the comparator's recording
-//! fixtures/background/bg-mcp-task-print.json. The recording's peer answers `slow done: <text>`
-//! six seconds after the call; tools/mcp-peer lists its echo tool as `slow` and answers
-//! `echo: <text>`, for a call that stays in the foreground as late (`--fault 1=slow:6000`), and
-//! for one that moves once the move's result has reached the mock Provider (`--hold`). It offers
-//! Tasks with `--declare-tasks` where the recording's peer did. A recording sets the comparator's
-//! `CLAUDE_*` names; a run here sets their `RYUZI_*` names (ADR 0004).
+//! Provider and tools/mcp-peer, replayed against the comparator's recordings
+//! fixtures/background/bg-mcp-task-print.json and, for servers over HTTP and for calls that go
+//! beside a moved one, mcp-move-servers-print.json and, where one of them fails,
+//! mcp-move-trouble-print.json. The recordings' peer answers
+//! `slow done: <text>` six seconds after the call; tools/mcp-peer lists its echo tool as `slow`
+//! and answers `echo: <text>`, for a call that stays in the foreground as late
+//! (`--fault 1=slow:6000`), and for one that moves once the results of the recorded calls have
+//! reached the mock Provider (`--hold`). It offers Tasks with `--declare-tasks` where the
+//! recording's peer did. A recording sets the comparator's `CLAUDE_*` names; a run here sets
+//! their `RYUZI_*` names (ADR 0004).
 
+use super::mcp_scopes::Listening;
 use super::monitor::{provider, workspace};
 use super::{feed, forward, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
@@ -31,22 +35,19 @@ id=$(grep -o 'background as task k[a-z0-9]*' "$(cygpath -u "$transcript")" | tai
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"task_id":"%s"}}}' "$id"
 "#;
 
-fn fixture() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../../tests/fixtures/background/bg-mcp-task-print.json"
-    ))
-    .unwrap()
-}
-
-/// The recorded case `name`.
+/// The recorded case `name`, of any of the recordings.
 fn case(name: &str) -> Value {
-    let fixture = fixture();
-    let cases = fixture["cases"].as_array().unwrap();
-    cases
-        .iter()
-        .find(|case| case["name"] == name)
-        .unwrap()
-        .clone()
+    let recordings = [
+        include_str!("../../../../tests/fixtures/background/bg-mcp-task-print.json"),
+        include_str!("../../../../tests/fixtures/background/mcp-move-servers-print.json"),
+        include_str!("../../../../tests/fixtures/background/mcp-move-trouble-print.json"),
+    ];
+    let found = recordings.iter().find_map(|recording| {
+        let recording: Value = serde_json::from_str(recording).unwrap();
+        let mut cases = recording["cases"].as_array().unwrap().iter();
+        cases.find(|case| case["name"] == name).cloned()
+    });
+    found.unwrap()
 }
 
 /// The Ryuzi name of a comparator variable a recording sets (ADR 0004).
@@ -121,8 +122,11 @@ impl Run {
 
     /// The messages the peer received, in order.
     fn received(&self) -> Vec<&Value> {
-        let log = self.peer.iter().filter(|entry| entry["type"] == "in");
-        log.map(|entry| &entry["msg"]).collect()
+        let received = |entry: &&Value| entry["type"] == "in" || entry["type"] == "request";
+        let log = self.peer.iter().filter(received);
+        log.map(|entry| &entry["msg"])
+            .filter(|message| message.is_object())
+            .collect()
     }
 
     /// Whether the peer was told that its one tools/call is cancelled.
@@ -154,10 +158,10 @@ fn replay(
 }
 
 /// Runs the recorded case `name` with tools/mcp-peer given `peer_args` as the recording's
-/// peer, `{release}` in them being a file made once the call's result has reached the Provider, its
-/// queue unless `queue` replaces it, its argv and its variables under their Ryuzi names,
-/// the permissions `allow`, the user settings `settings` and the variables `env` besides: the run
-/// and its stderr.
+/// peer, over its transport, `{release}` in them being a file made once the results of the
+/// recorded calls have reached the Provider, its queue unless `queue` replaces it, its argv and
+/// its variables under their Ryuzi names, the permissions `allow`, the user settings `settings`
+/// and the variables `env` besides: the run and its stderr.
 fn launch(
     name: &str,
     peer_args: &[&str],
@@ -181,8 +185,22 @@ fn launch(
         "{release}" => json!(release),
         arg => json!(arg),
     }));
-    // A call that is never answered fails after a minute rather than holding the run.
-    let server = json!({"command": peer(), "args": args, "timeout": 60000});
+    let over = case["server"].as_str().unwrap_or("stdio");
+    if over.contains("event-stream") {
+        args.extend(["--post-response", "sse"].map(|arg| json!(arg)));
+    }
+    let mut _listening = None;
+    let server = if over == "stdio" {
+        // A call that is never answered fails after a minute rather than holding the run.
+        json!({"command": peer(), "args": args, "timeout": 60000})
+    } else {
+        let (listening, address) = Listening::start(&strings(&json!(args)));
+        _listening = Some(listening);
+        match over {
+            "sse" => json!({"type": "sse", "url": format!("{address}/sse")}),
+            _ => json!({"type": "http", "url": format!("{address}/mcp")}),
+        }
+    };
     let config = json!({"mcpServers": {"peer": server}});
     fs::write(dirs.workspace.join("mcp.json"), config.to_string()).unwrap();
     if let Some(settings) = settings {
@@ -206,6 +224,8 @@ fn launch(
             })
             .collect()
     });
+    let mut calls = case["queue"].as_array().unwrap().clone();
+    calls.retain(|entry| entry.get("queuedToolUse").is_some());
     let mock = provider(&dirs, &[], &queue);
     let mut command = dirs.command(&strings(&case["argv"]));
     command
@@ -227,7 +247,7 @@ fn launch(
             let requests = log
                 .iter()
                 .filter(|record| record["type"].str() == "request");
-            if requests.count() > 1 {
+            if requests.count() > calls.len() {
                 fs::write(&release, "").unwrap();
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -305,56 +325,19 @@ fn check_moved(run: &Run, case: &Value, status: &str, answer: &str) -> String {
         run.bodies.len() as u64,
         expect["providerRequests"].as_u64().unwrap()
     );
-    // The move no sooner than the recorded two seconds (2044 ms recorded).
-    assert!(run.at(1) >= 2000, "{}", run.at(1));
     assert_eq!(run.kinds(), sequence(case));
     for kind in TASK_RECORDS {
         let subtype = kind.strip_prefix("system/").unwrap();
         assert!(run.system(subtype).is_empty(), "{kind}");
     }
-
-    // The call's result: one text block, the move's facts in Ryuzi's words, kept as the stream's
-    // tool_use_result (userRecords[0]).
-    let call = expect["stdout"]["userRecords"][0]["tool_use_id"]
-        .as_str()
-        .unwrap();
-    let user = run.user_record(call);
-    let block = &user["message"]["content"][0];
-    assert!(block.get("is_error").is_none(), "{block}");
-    assert_eq!(user["tool_use_result"], block["content"]);
-    assert_eq!(
-        user["tool_result_meta"],
-        expect["stdout"]["userRecords"][0]["tool_result_meta"]
-    );
-    assert_eq!(block["content"].as_array().unwrap().len(), 1);
-    let text = block["content"][0]["text"].as_str().unwrap();
-    let task = named_task(text);
-    assert!(is_task_id(&task), "{task}");
-    for fact in [
-        "\"peer/slow\"".to_owned(),
-        format!("TaskStop with task_id \"{task}\""),
-        "notification".to_owned(),
-        "this session".to_owned(),
-    ] {
-        assert!(text.contains(&fact), "{fact}: {text}");
-    }
-    // The whole seconds it ran: two as recorded, or what a busy machine added to them.
-    let (_, ran) = text.split_once("had run for ").unwrap();
-    let ran: i64 = ran.split_once("s ").unwrap().0.parse().unwrap();
-    assert!((2..=run.at(1) / 1000 + 1).contains(&ran), "{text}");
-    let sent = run.last(1);
-    assert_eq!(sent["content"][0]["tool_use_id"], call);
-    assert_eq!(sent["content"][0]["content"], text);
+    let task = check_move(run, case, 0);
 
     // The notification Turn's prompt: Ryuzi's notice, then the recorded element.
-    let last = run.last(2);
-    assert_eq!(last["role"], "user");
-    let prompt = match &last["content"] {
-        Value::String(text) => text.clone(),
-        blocks => blocks[0]["text"].as_str().unwrap().to_owned(),
-    };
+    let last = run.bodies.len() - 1;
+    let told = expect["requests"][last]["notifications"][0]["elements"][0].as_str();
     let element = expect["notificationTurn"]["taskNotification"]
         .as_str()
+        .or(told)
         .unwrap()
         .replace("{taskId}", &task)
         .replace("slow done: one", answer)
@@ -363,16 +346,8 @@ fn check_moved(run: &Run, case: &Value, status: &str, answer: &str) -> String {
         element.contains(&format!("<status>{status}</status>")),
         "{element}"
     );
-    assert_eq!(
-        prompt,
-        format!(
-            "<system-reminder>
-{NOTICE}
-
-{element}
-</system-reminder>"
-        )
-    );
+    assert_eq!(run.last(last)["role"], "user");
+    assert_eq!(texts(run.last(last)), [notice(&element)]);
 
     let results = run.results();
     let recorded = expect["stdout"]["resultRecords"].as_array().unwrap();
@@ -390,6 +365,96 @@ fn check_moved(run: &Run, case: &Value, status: &str, answer: &str) -> String {
     assert!(origin["runId"].is_string());
     assert_eq!(results[1]["origin"].to_string(), origin.to_string());
     task
+}
+
+/// The texts of `message`, one for each of its text blocks.
+fn texts(message: &Value) -> Vec<String> {
+    match &message["content"] {
+        Value::String(text) => vec![text.clone()],
+        blocks => (blocks.as_array().unwrap().iter())
+            .filter_map(|block| block["text"].as_str())
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
+/// What tells the Model a moved call's end: Ryuzi's notice, then the recorded `element`.
+fn notice(element: &str) -> String {
+    format!("<system-reminder>\n{NOTICE}\n\n{element}\n</system-reminder>")
+}
+
+/// Checks that the recorded call `index` of `case`, whose result is in the request after its own,
+/// moved after two seconds, and that its result holds the move's facts. Gives the task's ID.
+fn check_move(run: &Run, case: &Value, index: usize) -> String {
+    let expect = &case["expect"];
+    let ms = run.at(index + 1) - run.at(index);
+    // The move no sooner than the recorded two seconds (2044 ms recorded).
+    assert!(ms >= 2000, "{ms}");
+
+    // The call's result: one text block, the move's facts in Ryuzi's words, kept as the stream's
+    // tool_use_result (userRecords).
+    let recorded = &expect["stdout"]["userRecords"][index];
+    let call = recorded["tool_use_id"].as_str().unwrap();
+    let user = run.user_record(call);
+    let block = &user["message"]["content"][0];
+    assert!(block.get("is_error").is_none(), "{block}");
+    assert_eq!(user["tool_use_result"], block["content"]);
+    assert_eq!(user["tool_result_meta"], recorded["tool_result_meta"]);
+    assert_eq!(block["content"].as_array().unwrap().len(), 1);
+    let text = block["content"][0]["text"].as_str().unwrap();
+    let task = named_task(text);
+    assert!(is_task_id(&task), "{task}");
+    let queued = case["queue"][index]["queuedToolUse"]["name"].as_str();
+    let tool = queued.unwrap().strip_prefix("mcp__peer__").unwrap();
+    for fact in [
+        format!("\"peer/{tool}\""),
+        format!("TaskStop with task_id \"{task}\""),
+        "notification".to_owned(),
+        "this session".to_owned(),
+    ] {
+        assert!(text.contains(&fact), "{fact}: {text}");
+    }
+    // The whole seconds it ran: two as recorded, or what a busy machine added to them.
+    let (_, ran) = text.split_once("had run for ").unwrap();
+    let ran: i64 = ran.split_once("s ").unwrap().0.parse().unwrap();
+    assert!((2..=ms / 1000 + 1).contains(&ran), "{text}");
+    let sent = run.last(index + 1);
+    assert_eq!(sent["content"][0]["tool_use_id"], call);
+    assert_eq!(sent["content"][0]["content"], text);
+    task
+}
+
+/// Checks that the call `id` was answered with `text` in request `index`.
+fn check_answered(run: &Run, index: usize, id: &str, text: &str) {
+    let result = &run.last(index)["content"][0];
+    assert_eq!(result["tool_use_id"], id, "{result}");
+    assert!(result.get("is_error").is_none(), "{result}");
+    assert_eq!(result["content"], text);
+}
+
+/// The <task-notification> elements the last request holds, sorted.
+fn told(run: &Run) -> Vec<String> {
+    let messages = run.bodies.last().unwrap()["messages"].as_array().unwrap();
+    let element = |text: String| {
+        let (_, rest) = text.split_once("<task-notification>")?;
+        let (inner, _) = rest.split_once("</task-notification>")?;
+        Some(format!("<task-notification>{inner}</task-notification>"))
+    };
+    let texts = messages.iter().flat_map(texts);
+    let mut told: Vec<String> = texts.filter_map(element).collect();
+    told.sort();
+    told
+}
+
+/// The recorded `elements` of the moved calls `first` and `second`, answered by the peer, sorted.
+fn ends(elements: [&Value; 2], first: &str, second: &str) -> Vec<String> {
+    let mut ends = elements.map(|element| {
+        let element = element.as_str().unwrap();
+        let element = element.replace("{taskId}", first);
+        (element.replace("{taskId2}", second)).replace("slow done", "echo")
+    });
+    ends.sort();
+    ends.to_vec()
 }
 
 /// Checks that no Task was asked for: `initialize` declares no tasks capability, `tools/call`
@@ -444,6 +509,8 @@ const OFFERING: [&str; 3] = ["--declare-tasks", "--fault", "1=slow:6000"];
 /// Peers that answer once the call moved, with and without the offer of Tasks.
 const OFFERING_HELD: [&str; 3] = ["--declare-tasks", "--hold", "{release}"];
 const HELD: [&str; 2] = ["--hold", "{release}"];
+/// The tools of the recorded server, each of them the peer's echo.
+const NAMED: [&str; 2] = ["--list-names", "slow,quick,hold,quit"];
 
 /// AC1, move-tasks and move-ordinary (a peer that offers Tasks and one that offers them but
 /// answers as usual): a peer that offers Tasks for tools/call gets no Task request; with the
@@ -482,6 +549,110 @@ fn a_moved_call_that_fails_is_told_as_failed() {
         "failed",
         "Task failed: mcp-peer tool error",
     );
+}
+
+/// http, http-events and sse of mcp-move-servers-print.json: a slow call to an HTTP server that
+/// answers with JSON or with an event stream, or over the legacy SSE transport, moves as a stdio
+/// server's does, and its answer starts the notification Turn.
+#[test]
+fn an_http_servers_slow_call_moves_and_its_answer_starts_a_turn() {
+    for name in ["http", "http-events", "sse"] {
+        let run = replay(name, &HELD, None, json!([]), None);
+        check_moved(&run, &case(name), "completed", "echo: one");
+        check_no_task_asked(&run);
+    }
+}
+
+/// http-beside and sse-beside: a call to the same HTTP server goes beside the moved one and has
+/// its answer first.
+#[test]
+fn a_call_to_an_http_server_goes_beside_a_moved_one() {
+    let mut peer = NAMED.to_vec();
+    peer.extend(HELD);
+    peer.extend(["--fault", "2=free"]);
+    for name in ["http-beside", "sse-beside"] {
+        let run = replay(name, &peer, None, json!([]), None);
+        let case = case(name);
+        check_moved(&run, &case, "completed", "echo: one");
+        let quick = case["queue"][1]["queuedToolUse"]["id"].as_str().unwrap();
+        check_answered(&run, 2, quick, "echo: two");
+    }
+}
+
+/// sse-refused: a call whose POST the legacy server refuses fails alone. The stream stays, so the
+/// next call is answered on it, and so is the moved one.
+#[test]
+fn a_refused_legacy_call_fails_beside_a_moved_one() {
+    let mut peer = vec!["--list-names", "slow,refuse,quick"];
+    peer.extend(HELD);
+    peer.extend(["--fault", "2=status:500", "--fault", "3=free"]);
+    let run = replay("sse-refused", &peer, None, json!([]), None);
+    let case = case("sse-refused");
+    check_moved(&run, &case, "completed", "echo: one");
+    let recorded = &case["expect"]["stdout"]["userRecords"][1];
+    let refused = &run.user_record("toolu_ra_2")["message"]["content"][0];
+    assert_eq!(refused["is_error"], recorded["is_error"]);
+    let why = recorded["content"].as_str().unwrap();
+    assert_eq!(
+        refused["content"],
+        why.replace("refused", "mcp-peer status 500")
+    );
+    check_answered(&run, 3, "toolu_ra_3", "echo: three");
+}
+
+/// stdio-beside: a call to the same stdio server is sent at once and answered while the moved one
+/// is never answered.
+#[test]
+fn a_call_is_answered_beside_a_moved_one_that_never_is() {
+    let case = case("stdio-beside");
+    let mut peer = NAMED.to_vec();
+    peer.extend(["--fault", "1=hang"]);
+    let (run, stderr) = launch("stdio-beside", &peer, None, json!([]), None, &[]);
+    assert_eq!(run.bodies.len(), 3);
+    assert_eq!(run.kinds(), sequence(&case));
+    check_move(&run, &case, 0);
+    check_answered(&run, 2, "toolu_pq_2", "echo: two");
+    let recorded = case["expect"]["run"]["stderrUtf8"].as_str().unwrap();
+    assert_eq!(stderr, recorded.replace("CLAUDE_CODE_", "RYUZI_"));
+}
+
+/// stdio-reverse: two calls to one server both move, and the second's answer comes first. Each
+/// goes to its own task. The recorded peer answers them two seconds apart, this one at once, so
+/// that their ends may be told together.
+#[test]
+fn two_moved_calls_are_answered_in_reverse() {
+    let case = case("stdio-reverse");
+    let mut peer = HELD.to_vec();
+    peer.extend(["--fault", "1=after"]);
+    let run = replay("stdio-reverse", &peer, None, json!([]), None);
+    let first = check_move(&run, &case, 0);
+    let second = check_move(&run, &case, 1);
+    let requests = &case["expect"]["requests"];
+    let element = |request: usize| &requests[request]["notifications"][0]["elements"][0];
+    let recorded = ends([element(3), element(4)], &first, &second);
+    assert_eq!(told(&run), recorded);
+}
+
+/// stdio-quit: a server that ends fails the call it ended at and every moved call that waits.
+#[test]
+fn a_server_that_ends_fails_every_moved_call() {
+    let case = case("stdio-quit");
+    let mut peer = NAMED.to_vec();
+    for fault in ["1=hang", "2=hang", "3=exit"] {
+        peer.extend(["--fault", fault]);
+    }
+    let run = replay("stdio-quit", &peer, None, json!([]), None);
+    let first = check_move(&run, &case, 0);
+    let second = check_move(&run, &case, 1);
+    let recorded = &case["expect"]["requests"][3];
+    let ended = &recorded["newToolResults"][0];
+    let result = &run.user_record("toolu_px_3")["message"]["content"][0];
+    for member in ["is_error", "content"] {
+        assert_eq!(result[member], ended[member], "{member}");
+    }
+    let elements = &recorded["notifications"][0]["elements"];
+    let recorded = ends([&elements[0], &elements[1]], &first, &second);
+    assert_eq!(told(&run), recorded);
 }
 
 /// AC2, disable-tasks: RYUZI_DISABLE_MCP_TASKS changes nothing in print mode.
@@ -526,6 +697,26 @@ fn a_zero_delay_keeps_the_call_in_the_foreground() {
 fn the_background_switch_keeps_the_call_in_the_foreground() {
     let run = replay("disable-bg-tasks", &OFFERING, None, json!([]), None);
     check_foreground(&run, &case("disable-bg-tasks"));
+}
+
+/// http-no-auto, http-default, http-ms-zero and http-disable-bg: an HTTP server's call stays in
+/// the foreground under the same switches.
+#[test]
+fn an_http_servers_call_stays_in_the_foreground_alike() {
+    let names = [
+        "http-no-auto",
+        "http-default",
+        "http-ms-zero",
+        "http-disable-bg",
+    ];
+    std::thread::scope(|scope| {
+        for name in names {
+            scope.spawn(move || {
+                let run = replay(name, &["--fault", "1=slow:6000"], None, json!([]), None);
+                check_foreground(&run, &case(name));
+            });
+        }
+    });
 }
 
 /// AC3, after the move: TaskStop with the moved call's ID stops it (read from the source,
@@ -593,8 +784,9 @@ fn task_stop_ends_a_moved_call_and_no_notification_follows() {
 
 /// A moved call whose server never answers does not hold the run: print mode's wait ceiling stops
 /// it as it stops the other background work without a deadline (chunk-jweyq8hm.js `Hv.park` and
-/// `Nv`, chunk-mtjk75ex.js `I$a`; read from the source, not recorded). stderr names the call, the
-/// server is told it is cancelled, and no notification Turn follows.
+/// `Nv`, chunk-mtjk75ex.js `I$a`, and the recorded stdio-beside). stderr names the call and no
+/// notification Turn follows. The server is told that the call is cancelled, where the recorded
+/// one sees only the end of its input (R36's gap).
 #[test]
 fn the_wait_ceiling_ends_a_moved_call_that_is_never_answered() {
     let env = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "1000")];

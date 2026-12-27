@@ -1,0 +1,4141 @@
+{
+ "case": "mcp-move-servers-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/tip-t-f12-82/driver/f12_82_mcp.py",
+  "peerFile": "stock/tip-t-f12-82/driver/f12_82_peer.py",
+  "fixtureFile": "stock/tip-t-f12-82/driver/f12_82_fixture.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f12-82 -File driver/f12_82_mcp.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "runsPerCase": 1,
+  "date": "2026-12-26"
+ },
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-opus-5-5, every other request answered 'ok'); proxy variables name a dead loopback port; no sign-in; one launch at a time. stdin is a pipe closed at once.",
+  "The server is a scripted MCP server (f12_82_peer.py), named 'peer' in the workspace's mcp.json, passed with --mcp-config mcp.json. A stdio one is started by the comparator as the absolute py314 python.exe; an HTTP one listens on a loopback port and serves each connection on its own, answering a tools/call either with one JSON body once it is done (http, JSON answers), or with an event stream whose head goes at once and whose answer follows (event-stream answers), or on the GET stream of the legacy transport (sse). Its tools: slow answers 'slow done: <text>' after `ms` milliseconds (6000 without it), quick at once, hold never, quit ends the server. It logs what it receives and sends with milliseconds since it started, and the connection's number in the order they were opened.",
+  "The case's env is set under the reference's names (CLAUDE_CODE_*, CLAUDE_*); Ryuzi reads them under their RYUZI_ names (ADR 0004). CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ends the runs whose moved call is never answered."
+ ],
+ "summary": "A slow call to an HTTP server, whether it answers with JSON, on an event stream or over the legacy SSE transport, moves to the background as a call to a stdio server does (bg-mcp-task-print.json), under the same switches and with the same records and texts, and its answer starts a notification Turn. A moved call blocks no other call to its server: the next one, of the main conversation or of a sub-agent, is sent while the moved call waits and is answered at once (stdio-beside, stdio-child, sse-beside; http-beside on a connection of its own), and each answer reaches its own call when the later one is answered first (stdio-reverse, http-reverse). A stdio server that ends fails the call it ended at with 'Connection closed' and each moved call with 'Task failed: Connection closed' (stdio-quit). When the wait ceiling ends a run with a moved call waiting, the server's input closes and it is told nothing else.",
+ "coverage": "Recorded: print mode, stream-json, one run per case, real waits. Not recorded: a second call to an HTTP server whose answer moves on the same event stream; a moved call whose HTTP session expires; two servers at once; TaskStop by the Model (the mock cannot name a generated ID).",
+ "normalizations": [
+  "{root} stands for the run's folder, {temp} for its temporary directory, {hex16} for the workspace key folder, {sessionId} for the Session, {taskId}, {taskId2} and {runId}, {runId2} for the moved calls in the order they moved ({taskId:8} for the 8 characters a list row shows), {clock} for the time of a completion row, {startTime} and {endTime} for epoch milliseconds.",
+  "Prose the reference sends the Model (the move's result, the notification's preface and a stop's summary) is kept as its length and the facts it carries, never as text (ADR 0025 as amended by ADR 0079). A <task-notification> element is kept whole, but a stopped call's.",
+  "Each request keeps what is new in it; atSeconds counts from the first request. The peer's log starts at the first tools/call; what came before is named. Socket errors at the end of a run are left out.",
+  "Volatile record members (uuid, session_id, written_at, timestamp) are left out."
+ ],
+ "cases": [
+  {
+   "name": "http",
+   "about": "A slow call to an HTTP server that answers with JSON, after 6 s.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_ph_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 6.93,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_ph_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 6.1,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 981,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 6994,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_ph_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_ph_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_ph_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_ph_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "http-events",
+   "about": "As http, with an event-stream answer whose head comes at once.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "http, event-stream answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pe_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 6.88,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.0,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pe_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 6.1,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 933,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 6948,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pe_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pe_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_pe_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pe_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "sse",
+   "about": "As http, over the legacy SSE transport.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "sse",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_ps_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 6.92,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_ps_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 6.1,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 949,
+       "connection": 2,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 6951,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      },
+      {
+       "tMs": 7012,
+       "connection": 1,
+       "event": "closedByClient",
+       "what": "stream"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_ps_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_ps_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_ps_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_ps_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "http-no-auto",
+   "about": "As http without CLAUDE_AUTO_BACKGROUND_TASKS: the call stays in the foreground.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pn_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 7.44,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 6.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pn_1",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 1488,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 7494,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_pn_1",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "slow done: one"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pn_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Done.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "http-ms-zero",
+   "about": "As http with a delay of 0: the call stays in the foreground.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0"
+   },
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pz_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 7.02,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 6.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pz_1",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 1087,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 7097,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_pz_1",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "slow done: one"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pz_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Done.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "http-disable-bg",
+   "about": "As http with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1: the call stays in the foreground.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000",
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pd_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 8.05,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 6.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pd_1",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 2062,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 8071,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_pd_1",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "slow done: one"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pd_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Done.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "http-default",
+   "about": "As http with the automatic switch alone: the default delay keeps a 6 s call in the foreground.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1"
+   },
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pf_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 9.39,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 2,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 6.2,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pf_1",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "slow done: one"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 3342,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 9350,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [],
+     "userRecords": [
+      {
+       "index": 2,
+       "tool_use_id": "toolu_pf_1",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "slow done: one"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pf_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 2,
+       "result": "Done.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "http-beside",
+   "about": "A quick call to the same HTTP server while the moved one waits.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pb_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_pb_2",
+      "name": "mcp__peer__quick",
+      "input": {
+       "text": "two"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 6.95,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 4,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pb_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pb_2",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "quick done: two"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 6.1,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 1024,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 3062,
+       "connection": 2,
+       "received": "tools/call",
+       "id": 3,
+       "params": {
+        "name": "quick",
+        "arguments": {
+         "text": "two"
+        }
+       }
+      },
+      {
+       "tMs": 3063,
+       "connection": 2,
+       "answered": 3,
+       "text": "quick done: two"
+      },
+      {
+       "tMs": 7032,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pb_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 10,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pb_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 11,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_pb_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pb_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 6,
+       "tool_use_id": "toolu_pb_2",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "quick done: two"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pb_2",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 3,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "sse-beside",
+   "about": "As http-beside, over the legacy SSE transport.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "sse",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pt_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_pt_2",
+      "name": "mcp__peer__quick",
+      "input": {
+       "text": "two"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 6.8,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 4,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pt_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pt_2",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "quick done: two"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 6.1,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 851,
+       "connection": 2,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 2883,
+       "connection": 2,
+       "received": "tools/call",
+       "id": 3,
+       "params": {
+        "name": "quick",
+        "arguments": {
+         "text": "two"
+        }
+       }
+      },
+      {
+       "tMs": 2884,
+       "connection": 1,
+       "answered": 3,
+       "text": "quick done: two"
+      },
+      {
+       "tMs": 6852,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      },
+      {
+       "tMs": 6899,
+       "connection": 1,
+       "event": "closedByClient",
+       "what": "stream"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pt_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 10,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pt_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 11,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_pt_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pt_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 6,
+       "tool_use_id": "toolu_pt_2",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "quick done: two"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pt_2",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 3,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "stdio-beside",
+   "about": "A quick call to the same stdio server while a moved call is never answered.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000",
+    "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "4000"
+   },
+   "server": "stdio",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pq_1",
+      "name": "mcp__peer__hold",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_pq_2",
+      "name": "mcp__peer__quick",
+      "input": {
+       "text": "two"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 8.11,
+     "stderrUtf8": "Background tasks still running 4s after the last turn (MCP task \"peer/hold\"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\n"
+    },
+    "providerRequests": 3,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pq_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/hold",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pq_2",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "quick done: two"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 183,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "hold",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 2219,
+       "received": "tools/call",
+       "id": 3,
+       "params": {
+        "name": "quick",
+        "arguments": {
+         "text": "two"
+        }
+       }
+      },
+      {
+       "tMs": 2220,
+       "answered": 3,
+       "text": "quick done: two"
+      },
+      {
+       "tMs": 7332,
+       "event": "eof"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_notification",
+      "system/task_updated",
+      "system/background_tasks_changed"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/hold",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pq_1",
+        "description": "peer/hold",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 9,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pq_1",
+        "status": "stopped",
+        "output_file": "",
+        "summary": "peer/hold"
+       }
+      },
+      {
+       "index": 10,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "failed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 11,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_pq_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/hold",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pq_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 6,
+       "tool_use_id": "toolu_pq_2",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "quick done: two"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pq_2",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 3,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "stdio-child",
+   "about": "As stdio-beside, the quick call being a sub-agent's.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000",
+    "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "4000"
+   },
+   "server": "stdio",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pc_1",
+      "name": "mcp__peer__hold",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_pc_2",
+      "name": "Agent",
+      "input": {
+       "description": "Call the quick tool",
+       "prompt": "Call the quick tool.",
+       "subagent_type": "general-purpose",
+       "run_in_background": false
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_pc_3",
+      "name": "mcp__peer__quick",
+      "input": {
+       "text": "two"
+      }
+     }
+    },
+    {
+     "text": "Child done."
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 9.03,
+     "stderrUtf8": "Background tasks still running 4s after the last turn (MCP task \"peer/hold\"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\n"
+    },
+    "providerRequests": 5,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pc_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/hold",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 2.2,
+      "from": "sub-agent"
+     },
+     {
+      "request": 4,
+      "atSeconds": 2.3,
+      "from": "sub-agent",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pc_3",
+        "is_error": "no is_error member",
+        "content": [
+         {
+          "type": "text",
+          "text": "quick done: two"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "request": 5,
+      "atSeconds": 2.4,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pc_2",
+        "is_error": "no is_error member",
+        "content": "{the sub-agent's report}"
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 394,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "hold",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 2566,
+       "received": "tools/call",
+       "id": 3,
+       "params": {
+        "name": "quick",
+        "arguments": {
+         "text": "two"
+        }
+       }
+      },
+      {
+       "tMs": 2570,
+       "answered": 3,
+       "text": "quick done: two"
+      },
+      {
+       "tMs": 7782,
+       "event": "eof"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "system/task_started",
+      "user (sub-agent)",
+      "system/task_progress",
+      "assistant (sub-agent)",
+      "user (sub-agent)",
+      "system/task_updated",
+      "system/task_notification",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_notification",
+      "system/task_updated",
+      "system/background_tasks_changed"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/hold",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pc_1",
+        "description": "peer/hold",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 6,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "ae8858b47e3e8da9d",
+        "run_id": "0my4c1fuu-0a3d03a0",
+        "tool_use_id": "toolu_pc_2",
+        "description": "Call the quick tool",
+        "subagent_type": "general-purpose",
+        "is_backgrounded": false,
+        "spawn_depth": 1,
+        "task_type": "local_agent",
+        "prompt": "{prompt}"
+       }
+      },
+      {
+       "index": 8,
+       "record": {
+        "type": "system",
+        "subtype": "task_progress",
+        "task_id": "ae8858b47e3e8da9d",
+        "run_id": "0my4c1fuu-0a3d03a0",
+        "tool_use_id": "toolu_pc_2",
+        "description": "Call the quick tool",
+        "subagent_type": "general-purpose",
+        "usage": {
+         "total_tokens": 15,
+         "tool_uses": 1,
+         "duration_ms": 86
+        },
+        "last_tool_name": "mcp__peer__quick"
+       }
+      },
+      {
+       "index": 11,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "ae8858b47e3e8da9d",
+        "run_id": "0my4c1fuu-0a3d03a0",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 12,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "ae8858b47e3e8da9d",
+        "run_id": "0my4c1fuu-0a3d03a0",
+        "tool_use_id": "toolu_pc_2",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\ae8858b47e3e8da9d.output",
+        "summary": "Child done.",
+        "usage": {
+         "total_tokens": 17,
+         "tool_uses": 1,
+         "duration_ms": 244
+        }
+       }
+      },
+      {
+       "index": 16,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pc_1",
+        "status": "stopped",
+        "output_file": "",
+        "summary": "peer/hold"
+       }
+      },
+      {
+       "index": 17,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "failed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 18,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_pc_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/hold",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pc_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 10,
+       "tool_use_id": "toolu_pc_3",
+       "is_error": "no is_error member",
+       "content": [
+        {
+         "type": "text",
+         "text": "quick done: two"
+        }
+       ],
+       "tool_result_meta": [
+        {
+         "id": "toolu_pc_3",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 13,
+       "tool_use_id": "toolu_pc_2",
+       "is_error": "no is_error member",
+       "content": "{the sub-agent's report}",
+       "tool_result_meta": [
+        {
+         "id": "toolu_pc_2",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 3,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "stdio-reverse",
+   "about": "Two moved calls to one stdio server, the second answered first.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "stdio",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pr_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one",
+       "ms": 7500
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_pr_2",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "two",
+       "ms": 3500
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted two."
+    },
+    {
+     "text": "Noted one."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 10.06,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 5,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pr_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 4.2,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pr_2",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 5.8,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId2}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId2} (peer/slow) completed.</summary>\n<result>\nslow done: two\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     },
+     {
+      "request": 5,
+      "atSeconds": 7.6,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 402,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one",
+         "ms": 7500
+        }
+       }
+      },
+      {
+       "tMs": 2505,
+       "received": "tools/call",
+       "id": 3,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "two",
+         "ms": 3500
+        }
+       }
+      },
+      {
+       "tMs": 6015,
+       "answered": 3,
+       "text": "slow done: two"
+      },
+      {
+       "tMs": 7905,
+       "answered": 2,
+       "text": "slow done: one"
+      },
+      {
+       "tMs": 7966,
+       "event": "eof"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pr_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 6,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         },
+         {
+          "task_id": "{taskId2}",
+          "run_id": "{runId2}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "tool_use_id": "toolu_pr_2",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 11,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 12,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "tool_use_id": "toolu_pr_2",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 13,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 17,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 18,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pr_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 19,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_pr_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pr_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 8,
+       "tool_use_id": "toolu_pr_2",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pr_2",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 3,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted two.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId2}"
+       }
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted one.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 2,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "http-reverse",
+   "about": "Two moved calls to one HTTP server, the second answered first.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "http, JSON answers",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_pv_1",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "one",
+       "ms": 7500
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_pv_2",
+      "name": "mcp__peer__slow",
+      "input": {
+       "text": "two",
+       "ms": 3500
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted two."
+    },
+    {
+     "text": "Noted one."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 8.74,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 5,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pv_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 4.2,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_pv_2",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/slow",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 5.8,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId2}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId2} (peer/slow) completed.</summary>\n<result>\nslow done: two\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     },
+     {
+      "request": 5,
+      "atSeconds": 7.6,
+      "from": "main",
+      "notifications": [
+       {
+        "role": "user",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>completed</status>\n<summary>MCP task {taskId} (peer/slow) completed.</summary>\n<result>\nslow done: one\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 1258,
+       "connection": 1,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "one",
+         "ms": 7500
+        }
+       }
+      },
+      {
+       "tMs": 3353,
+       "connection": 2,
+       "received": "tools/call",
+       "id": 3,
+       "params": {
+        "name": "slow",
+        "arguments": {
+         "text": "two",
+         "ms": 3500
+        }
+       }
+      },
+      {
+       "tMs": 6871,
+       "connection": 2,
+       "answered": 3,
+       "text": "slow done: two"
+      },
+      {
+       "tMs": 8764,
+       "connection": 1,
+       "answered": 2,
+       "text": "slow done: one"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/init",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pv_1",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 6,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         },
+         {
+          "task_id": "{taskId2}",
+          "run_id": "{runId2}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "tool_use_id": "toolu_pv_2",
+        "description": "peer/slow",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 11,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 12,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "tool_use_id": "toolu_pv_2",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 13,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/slow",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 17,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "completed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 18,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_pv_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/slow",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 19,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_pv_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pv_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 8,
+       "tool_use_id": "toolu_pv_2",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/slow",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_pv_2",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 3,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted two.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 1,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId2}"
+       }
+      },
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 1,
+       "result": "Noted one.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 2,
+       "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "{runId}"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "stdio-quit",
+   "about": "A stdio server that ends at its third call, with two moved calls waiting.",
+   "argv": [
+    "-p",
+    "Run the tools.",
+    "--mcp-config",
+    "mcp.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__slow,mcp__peer__quick,mcp__peer__hold,mcp__peer__quit"
+   ],
+   "env": {
+    "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "2000"
+   },
+   "server": "stdio",
+   "queue": [
+    {
+     "queuedToolUse": {
+      "id": "toolu_px_1",
+      "name": "mcp__peer__hold",
+      "input": {
+       "text": "one"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_px_2",
+      "name": "mcp__peer__hold",
+      "input": {
+       "text": "two"
+      }
+     }
+    },
+    {
+     "queuedToolUse": {
+      "id": "toolu_px_3",
+      "name": "mcp__peer__quit",
+      "input": {
+       "text": "three"
+      }
+     }
+    },
+    {
+     "text": "Started."
+    },
+    {
+     "text": "Noted one."
+    },
+    {
+     "text": "Noted two."
+    },
+    {
+     "text": "Ack."
+    },
+    {
+     "text": "Ack."
+    }
+   ],
+   "expect": {
+    "run": {
+     "exitCode": 0,
+     "processesLeft": [],
+     "nonLoopback": [],
+     "seconds": 5.73,
+     "stderrUtf8": ""
+    },
+    "providerRequests": 4,
+    "requests": [
+     {
+      "request": 1,
+      "atSeconds": 0.0,
+      "from": "main"
+     },
+     {
+      "request": 2,
+      "atSeconds": 2.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_px_1",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/hold",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 3,
+      "atSeconds": 4.1,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_px_2",
+        "is_error": "no is_error member",
+        "movedCall": {
+         "characters": 317,
+         "facts": {
+          "names the call as server/tool": "peer/hold",
+          "seconds it had run": 2,
+          "server's task id": null,
+          "names the task id": true,
+          "a notification brings the result when it completes": true,
+          "TaskStop with task_id stops it": true,
+          "it does not survive exiting the session": true
+         }
+        }
+       }
+      ]
+     },
+     {
+      "request": 4,
+      "atSeconds": 4.2,
+      "from": "main",
+      "newToolResults": [
+       {
+        "tool_use_id": "toolu_px_3",
+        "is_error": true,
+        "content": "Connection closed"
+       }
+      ],
+      "notifications": [
+       {
+        "role": "system",
+        "elements": [
+         "<task-notification>\n<task-id>{taskId}</task-id>\n<status>failed</status>\n<summary>MCP task {taskId} (peer/hold) failed.</summary>\n<result>\nTask failed: Connection closed\n</result>\n</task-notification>",
+         "<task-notification>\n<task-id>{taskId2}</task-id>\n<status>failed</status>\n<summary>MCP task {taskId2} (peer/hold) failed.</summary>\n<result>\nTask failed: Connection closed\n</result>\n</task-notification>"
+        ]
+       }
+      ]
+     }
+    ],
+    "peer": {
+     "before the first call": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "log": [
+      {
+       "tMs": 371,
+       "received": "tools/call",
+       "id": 2,
+       "params": {
+        "name": "hold",
+        "arguments": {
+         "text": "one"
+        }
+       }
+      },
+      {
+       "tMs": 2411,
+       "received": "tools/call",
+       "id": 3,
+       "params": {
+        "name": "hold",
+        "arguments": {
+         "text": "two"
+        }
+       }
+      },
+      {
+       "tMs": 4474,
+       "received": "tools/call",
+       "id": 4,
+       "params": {
+        "name": "quit",
+        "arguments": {
+         "text": "three"
+        }
+       }
+      },
+      {
+       "tMs": 4475,
+       "event": "quit"
+      }
+     ]
+    },
+    "stdout": {
+     "sequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "assistant",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "user",
+      "assistant",
+      "result/success"
+     ],
+     "systemRecords": [
+      {
+       "index": 2,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/hold",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 3,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_px_1",
+        "description": "peer/hold",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 6,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId}",
+          "run_id": "{runId}",
+          "task_type": "mcp_task",
+          "description": "peer/hold",
+          "start_time": "{startTime}"
+         },
+         {
+          "task_id": "{taskId2}",
+          "run_id": "{runId2}",
+          "task_type": "mcp_task",
+          "description": "peer/hold",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 7,
+       "record": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "tool_use_id": "toolu_px_2",
+        "description": "peer/hold",
+        "task_type": "mcp_task"
+       }
+      },
+      {
+       "index": 10,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": {
+         "status": "failed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 11,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "toolu_px_1",
+        "status": "failed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "peer/hold",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 12,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+         {
+          "task_id": "{taskId2}",
+          "run_id": "{runId2}",
+          "task_type": "mcp_task",
+          "description": "peer/hold",
+          "start_time": "{startTime}"
+         }
+        ]
+       }
+      },
+      {
+       "index": 13,
+       "record": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "patch": {
+         "status": "failed",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 14,
+       "record": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId2}",
+        "run_id": "{runId2}",
+        "tool_use_id": "toolu_px_2",
+        "status": "failed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+        "summary": "peer/hold",
+        "mcp_task": {
+         "start_time": "{startTime}",
+         "end_time": "{endTime}"
+        }
+       }
+      },
+      {
+       "index": 15,
+       "record": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+       }
+      }
+     ],
+     "userRecords": [
+      {
+       "index": 4,
+       "tool_use_id": "toolu_px_1",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/hold",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_px_1",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 8,
+       "tool_use_id": "toolu_px_2",
+       "is_error": "no is_error member",
+       "movedCall": {
+        "characters": 317,
+        "facts": {
+         "names the call as server/tool": "peer/hold",
+         "seconds it had run": 2,
+         "server's task id": null,
+         "names the task id": true,
+         "a notification brings the result when it completes": true,
+         "TaskStop with task_id stops it": true,
+         "it does not survive exiting the session": true
+        }
+       },
+       "tool_result_meta": [
+        {
+         "id": "toolu_px_2",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      },
+      {
+       "index": 16,
+       "tool_use_id": "toolu_px_3",
+       "is_error": true,
+       "content": "Connection closed",
+       "tool_result_meta": [
+        {
+         "id": "toolu_px_3",
+         "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+         }
+        }
+       ]
+      }
+     ],
+     "resultRecords": [
+      {
+       "subtype": "success",
+       "is_error": false,
+       "num_turns": 4,
+       "result": "Started.",
+       "stop_reason": "end_turn",
+       "terminal_reason": "completed",
+       "permission_denials": [],
+       "result_index": 0
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

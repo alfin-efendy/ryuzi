@@ -1,4 +1,4 @@
-use super::super::background_exit::{self, Choice, Kind, Work};
+use super::super::background_exit::{self, Choice};
 use super::super::glyphs::glyphs;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, worktree_exit, Input};
@@ -10,8 +10,9 @@ use super::*;
 use crate::adapters::input::print;
 use crate::adapters::output::workflow::records;
 use crate::application::driver::launcher::{
-    Asked, ChildRequest, Handed, Keep, Nesting, Transcript,
+    Asked, ChildRequest, Handed, Keep, Nesting, Resuming, Transcript,
 };
+use crate::application::tools::left_behind::{Kind, Work};
 use crate::application::tools::mcp_task::{is_moved_call, McpRow};
 use crate::application::tools::RecordDetail;
 use std::collections::HashMap;
@@ -70,39 +71,63 @@ impl Conversation {
     /// (exit-dialog-kinds-120x40.json): what runs in the background, not what a call of the
     /// running Turn waits for (agent-front, call-keys).
     pub(super) fn ending_work(&self) -> Vec<Work> {
+        self.work_with(self.workflows.running())
+    }
+
+    /// What a background Session that takes this conversation over is told of: the work that ends
+    /// with the shell, the runs that ended and the sub-agents the person stopped with the Model
+    /// not told of it yet (slash-background-state-120x40.json, `untold-workflow` and
+    /// `untold-stopped`). A command or a sub-agent that ended runs until the Model is told.
+    pub(super) fn untold_work(&self) -> Vec<Work> {
+        let mut work = self.work_with(self.workflows.untold());
+        work.extend(self.agents.untold.iter().map(|agent| Work {
+            kind: Kind::Agent,
+            id: agent.task.id.clone(),
+            about: agent.shell.description.clone(),
+        }));
+        work
+    }
+
+    /// The work that runs in the background, with the workflow `runs`.
+    fn work_with<'a>(&self, runs: impl Iterator<Item = &'a tools::workflow::Watch>) -> Vec<Work> {
+        let work = |kind, id: &str, about: &str| Work {
+            kind,
+            id: id.to_owned(),
+            about: about.to_owned(),
+        };
         let posted = self.board.tasks();
         let posted = posted.iter().map(|task| {
             let kind = match task.kind {
-                tools::board::Kind::Command => Kind::Shell,
+                tools::board::Kind::Command => Kind::Command,
                 tools::board::Kind::Monitor => Kind::Monitor,
                 tools::board::Kind::Call => Kind::Call,
             };
-            (task.started, Work::task(kind, &task.description))
+            (task.started, work(kind, &task.id, &task.description))
         });
         let agents = (self.agents.active.iter())
-            .filter(|agent| !self.agents.awaited.contains(&agent.task.id))
-            .map(|agent| &agent.shell)
-            .map(|agent| (agent.started, Work::task(Kind::Agent, &agent.description)));
+            .filter(|agent| !self.agents.awaited.contains(&agent.task.id));
         // An observer at work is one more (observer-review-120x40.json, exit-move).
-        let observers = (self.agents.observers.rows.iter())
-            .filter(|row| row.runs())
-            .map(|row| &row.task.shell)
-            .map(|row| (row.started, Work::task(Kind::Agent, &row.description)));
+        let observers = self.agents.observers.rows.iter().filter(|row| row.runs());
+        let agents = agents.chain(observers.map(|row| &row.task));
+        let agents = agents.map(|tools::Background { task, shell, .. }| {
+            let agent = work(Kind::Agent, &task.id, &shell.description);
+            (shell.started, agent)
+        });
         // A teammate that waits for mail does no work.
         let mates = self.agents.mates.team.members();
-        let mates = (mates.iter().filter(|mate| !mate.idle))
-            .map(|mate| (mate.started, Work::task(Kind::Teammate, &mate.description)));
-        let runs = self.workflows.running();
-        let runs = runs.map(|(started, about)| (started, Work::task(Kind::Workflow, about)));
-        let tasks = posted
-            .chain(agents)
-            .chain(observers)
-            .chain(mates)
-            .chain(runs);
+        let mates = (mates.iter().filter(|mate| !mate.idle)).map(|mate| {
+            let member = work(Kind::Teammate, &mate.task, &mate.description);
+            (mate.started, member)
+        });
+        let runs = runs.map(|run| (run.since(), run.work()));
+        let tasks = posted.chain(agents).chain(mates).chain(runs);
         let zone = &crate::adapters::output::process::local_offset_ms;
         let now = crate::adapters::output::process::now_ms() as i64;
         let jobs = tools::judged(&self.judgement).ending_jobs(now, zone);
-        let jobs = jobs.iter().map(|job| Work::job(&job.schedule, &job.prompt));
+        let jobs = jobs.into_iter().map(|job| {
+            let schedule = job.schedule;
+            work(Kind::Job { schedule }, "", &job.prompt)
+        });
         background_exit::listed(tasks.collect(), jobs.collect())
     }
 
@@ -125,6 +150,7 @@ impl Conversation {
         if work.is_empty() {
             return false;
         }
+        let work = work.iter().map(background_exit::Work::of).collect();
         let dialog = background_exit::Dialog::open(work, asked, typed, self.can_move());
         self.panel = Some(Panel::BackgroundExit(dialog));
         true
@@ -486,7 +512,7 @@ pub(super) fn told_row(prompt: &str) -> Option<Entry> {
     }
     let summary = tools::monitor::unescape(bash::summary_of(prompt)?);
     if let Some(event) = bash::event_of(prompt) {
-        let event = tools::monitor::unescape(event);
+        let event = tools::monitor::shown_event(&tools::monitor::unescape(event));
         let named = summary.strip_prefix("Monitor event: \"");
         let description = named.and_then(|named| named.strip_suffix('"'));
         let shown = |text: &str| web_permission_text(text, false).into_owned();
@@ -694,9 +720,11 @@ pub(super) struct Agents {
     /// What the last agents were launched on, which one a message resumes outside a Turn is
     /// launched on too.
     outgoing: Option<Arc<Outgoing>>,
-    /// The background agents a Turn hands over at the calls that launch them, to launch at once
-    /// ([`Conversation::take_handed_agents`]).
+    /// The background agents a Turn hands over at the calls that launch them, and the agents that
+    /// another one's message resumes, to launch at once ([`Conversation::take_handed_agents`]).
     handed: Option<Receiver<Handed<Box<dyn Effects + Send>>>>,
+    /// What an agent hands over those with that its messages resume.
+    resuming: Option<Resuming<Box<dyn Effects + Send>>>,
     /// The description of each agent launched since their launch rows were last drawn.
     launched: Vec<String>,
     /// The Task ids of the agents whose calls wait for them, which may still go on in the
@@ -717,6 +745,7 @@ impl Default for Agents {
         let (send, events) = mpsc::channel();
         Self {
             handed: None,
+            resuming: None,
             launched: Vec::new(),
             awaited: Vec::new(),
             summaries: HashMap::new(),
@@ -836,8 +865,10 @@ impl Agents {
         self.factory.is_some()
     }
 
-    /// The agent `id` runs again: its ended row is not one of the finished ones anymore.
+    /// The agent `id` runs again: its ended row is not one of the finished ones anymore, nor one of
+    /// the running ones, where a Turn still kept its end from being taken up.
     fn runs_again(&mut self, id: &str) {
+        self.active.retain(|task| task.task.id != id);
         self.finished.retain(|task| task.task.id != id);
         self.stopped.retain(|(task, _)| task.task.id != id);
         self.failed_elapsed.remove(id);
@@ -848,6 +879,14 @@ impl Agents {
         // the person stopped has its row already.
         let launched = task.launched.as_ref();
         if launched.is_some_and(|agent| agent.continued.is_some() || agent.end.is_none()) {
+            return;
+        }
+        // One that a message resumed before that end was taken up has the row of its new run.
+        let later = |row: &tools::Background| {
+            let run = |task: &tools::Background| task.launched.as_ref().map(|agent| agent.run);
+            row.task.id == task.task.id && run(row) > run(&task)
+        };
+        if self.active.iter().any(later) {
             return;
         }
         // Its run had ended before the person's stop reached it.
@@ -1005,7 +1044,11 @@ impl Agents {
         }
         let earlier = (cancel.as_ref()).is_some_and(tools::Cancel::is_cancelled);
         let task = match actions {
-            Some(actions) => actions.agents.stop_by_person(&id)?,
+            Some(actions) => {
+                // It may have been handed over a moment ago.
+                actions.take_arrivals();
+                actions.agents.stop_by_person(&id)?
+            }
             None => {
                 if let Some(launched) = agent.launched.as_ref().filter(|_| !earlier) {
                     launched.inbox.stop_by_person();
@@ -1332,6 +1375,8 @@ impl Conversation {
     }
 
     fn stop_all_agents(&mut self, transcript: &mut Vec<Entry>, for_good: bool) -> bool {
+        // One that a message resumes now is stopped too.
+        self.take_handed_agents();
         let observers = self.agents.stop_observers(for_good);
         if self.agents.active.is_empty() && self.agents.mates.is_empty() && !observers {
             return false;
@@ -1589,8 +1634,7 @@ impl Conversation {
         // is answered while the main conversation's follow-up is held).
         let (hand, handed) = mpsc::channel();
         let effects = factory.clone();
-        self.turns
-            .hand_over_agents_at_launch(move || effects(), hand);
+        self.agents.resuming = (self.turns).hand_over_agents_at_launch(move || effects(), hand);
         self.agents.handed = Some(handed);
         let effects = factory.clone();
         self.agents.factory = Some(factory);
@@ -1654,9 +1698,9 @@ impl Conversation {
         }))
     }
 
-    /// Launches each background agent the running Turn handed over at its call, on the
-    /// `Outgoing` it came with: it runs from now on, beside the Turn, and the footer lists it.
-    /// Reports whether it launched any.
+    /// Launches each background agent the running Turn handed over at its call, and each that
+    /// another one's message resumed, on the `Outgoing` it came with: it runs from now on, beside
+    /// the Turn, and the footer lists it. Reports whether it launched any.
     pub(super) fn take_handed_agents(&mut self) -> bool {
         let handed: Vec<_> = (self.agents.handed.iter())
             .flat_map(Receiver::try_iter)
@@ -1676,26 +1720,23 @@ impl Conversation {
     /// Launches each background agent handed over or still queued, as /subtask's fork is, on
     /// `outgoing`, then draws the launch rows of the agents launched since they were last drawn.
     pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Vec<Entry>) {
-        let handed: Vec<_> = (self.agents.handed.iter())
-            .flat_map(Receiver::try_iter)
-            .map(|handed| (handed.child, handed.cancel))
-            .collect();
-        let queued = match (&self.actions, &self.agents.factory) {
+        self.take_handed_agents();
+        let queued: Vec<_> = match (&self.actions, &self.agents.factory) {
             (Some((shared, _)), Some(factory)) => {
                 let mut actions = shared.lock().unwrap_or_else(|p| p.into_inner());
                 std::iter::from_fn(|| ChildRequest::next(&mut actions, || factory())).collect()
             }
             _ => Vec::new(),
         };
-        for (child, cancel) in handed.into_iter().chain(queued) {
+        for (child, cancel) in queued {
             self.launch_agent(child, cancel, &outgoing);
         }
         self.draw_launches(transcript);
     }
 
     /// Launches `child`, stopped by `cancel`, whose requests go out on `outgoing`: the footer lists
-    /// it as running from now on. A message that resumes an agent outside a Turn launches it on
-    /// the same `outgoing`.
+    /// it as running from now on. A message of the main conversation that resumes an agent outside
+    /// a Turn launches it on the same `outgoing`; one of another agent resumes it on that one's.
     fn launch_agent(
         &mut self,
         child: ChildRequest<Box<dyn Effects + Send>>,
@@ -1708,7 +1749,6 @@ impl Conversation {
         };
         let launcher = self.turns.launcher(shared, outgoing.clone());
         let keep = self.agent_keeper(outgoing);
-        self.agents.outgoing = Some(outgoing.clone());
         // Its row comes before the teammates'.
         let on = self.agents.pointed();
         let task = child.task.clone();
@@ -1716,6 +1756,9 @@ impl Conversation {
         let journal = keep.as_ref().and_then(|keep| keep(&task));
         // A sub-agent a message resumed has no launch row of its own.
         let launched = task.launched.as_ref();
+        if launched.is_none_or(|agent| agent.resumer.is_none()) {
+            self.agents.outgoing = Some(outgoing.clone());
+        }
         let mut started = task.shell.started;
         if launched.is_some_and(|agent| agent.resumed.is_some()) {
             self.agents.runs_again(&id);
@@ -1756,10 +1799,12 @@ impl Conversation {
         self.agents.point(on);
         self.agents.cancels.insert(id.clone(), cancel.clone());
         // Its own sub-agents' ends come back to it, and it waits for them
-        // (nested-agents-120x40.json).
+        // (nested-agents-120x40.json). The runs its messages start have rows of their own, and go
+        // on without it (sub-agent-senders-120x40.json, t-sender-panel).
         let nesting = Nesting {
             effects: factory.clone(),
             main: None,
+            resumed: self.agents.resuming.clone(),
             keep: keep.clone(),
             ask: Some(self.agents.send.clone()),
         };
@@ -1855,12 +1900,14 @@ impl Conversation {
         let went = self.agents.refresh_observers(now) || went;
         let on = self.agents.pointed();
         let mut changed = self.agents.settle_awaited();
+        let mut noted = Vec::new();
         if let Some((shared, _)) = self
             .actions
             .as_ref()
             .filter(|_| !self.agents.active.is_empty())
         {
-            if let Ok(actions) = shared.try_lock() {
+            if let Ok(mut actions) = shared.try_lock() {
+                noted = actions.noted();
                 let count = self.agents.active.len();
                 self.agents
                     .active
@@ -1892,6 +1939,11 @@ impl Conversation {
                     self.agents.returning = on;
                 }
             }
+        }
+        // The agent whose message started a run hears of its end, not the main conversation.
+        for told in (noted.into_iter()).filter(|told| told.told == tools::Told::Ended) {
+            let elapsed = told.ended.shell.started.elapsed();
+            self.agents.finish(told.ended, elapsed);
         }
         // TaskStop or the stop chord may have removed a worker while its prompt was visible, and
         // a stopped run leaves its agent's question with nobody to answer it.

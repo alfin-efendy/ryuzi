@@ -202,8 +202,13 @@ fn struck(level: Level, var: impl Fn(&str) -> Option<String>) -> bool {
 impl Theme {
     #[cfg(test)]
     pub(super) fn true_colour() -> Self {
+        Self::at(Level::TrueColour)
+    }
+
+    #[cfg(test)]
+    pub(super) fn at(level: Level) -> Self {
         Self {
-            level: Level::TrueColour,
+            level,
             ..Self::default()
         }
     }
@@ -1416,6 +1421,8 @@ pub(super) enum Role {
     OpenedFile,
     ShellInput,
     ShellMore(usize),
+    /// The rows of a compaction's summary under its label.
+    Summary,
     /// A row of a message another Session sent.
     Received,
     /// Its sender's row in the detailed transcript.
@@ -1706,6 +1713,14 @@ fn paint_roles(
                 }
             }
             Role::ShellMore(_) => set(5, end, DIM),
+            Role::Summary => {
+                if text.starts_with("● ") {
+                    set(0, 1, fg(palette.text));
+                    set(2, end, Style::new().add_modifier(Modifier::BOLD));
+                } else if text.starts_with("  ⎿") {
+                    set(0, 5, palette.secondary);
+                }
+            }
             Role::Received => set(0, end, DIM),
             Role::Sender => set(0, end, fg(palette.rule(Some("cyan")))),
             Role::Submitted | Role::Command(_) => {

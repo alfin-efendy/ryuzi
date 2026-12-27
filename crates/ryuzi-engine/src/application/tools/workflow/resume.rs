@@ -19,7 +19,7 @@ use super::super::{Actions, Effects};
 use crate::application::workflow::journal::{self, Replay};
 
 /// The journal of the run `run` of the Session whose folder is `session`.
-pub(super) fn journal_file(session: &Path, run: &str) -> PathBuf {
+pub(crate) fn journal_file(session: &Path, run: &str) -> PathBuf {
     let workflows = session.join("subagents").join("workflows");
     workflows.join(run).join("journal.jsonl")
 }

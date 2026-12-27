@@ -221,13 +221,15 @@ impl Conversation {
                         // rewind summary removed needs a rebuild from the journal.
                         let replaced = super::super::rewind::starts_at_compaction(transcript);
                         let above = transcript.iter().take(point_transcript).next_back();
-                        let covered = !compacted && matches!(above, Some(Entry::Summary(_)));
+                        let summary =
+                            |e: &Entry| matches!(e, Entry::Summary(_) | Entry::Summarized(_));
+                        let covered = !compacted && above.is_some_and(summary);
                         self.reprint |= replaced;
                         if let Some(branch) = branch.as_ref().filter(|_| {
                             !compacted
                                 && (!replaced || covered)
                                 && point_history.is_none()
-                                && transcript.iter().any(|e| matches!(e, Entry::Summary(_)))
+                                && transcript.iter().any(summary)
                         }) {
                             let journal = self
                                 .journal

@@ -19,6 +19,7 @@ use super::*;
 use crate::adapters::output::daemon::{InboxHandle, LocalPeers};
 use crate::adapters::output::settings;
 use crate::application::tools::WaitingPrompt;
+use crate::domain::agent_message;
 use crate::domain::cross_session::{self, Cause, Class, Verdict};
 use crate::domain::peer::{self, Identity, IdleNotice};
 
@@ -76,13 +77,41 @@ pub(super) fn message_entry(content: &str) -> Entry {
     }
 }
 
-/// The rows a prompt the journal kept shows when it brought another Session's message or idle
-/// notice: the message's row, none for a notice; None for any other prompt.
-pub(super) fn replayed(text: &str) -> Option<Option<Entry>> {
+/// The rows of the message `text`, as the Model is sent it, when it comes and in a reopened
+/// Session: one of another Session's message, one of each of a sub-agent's messages and none of an
+/// idle notice. None for any other text.
+pub(super) fn replayed(text: &str) -> Option<Vec<Entry>> {
     if text.starts_with(cross_session::NOTICE) {
-        return Some(None);
+        return Some(Vec::new());
     }
-    cross_session::unframed(text).map(|content| Some(message_entry(content)))
+    let messages = agent_message::unframed(text).map(|(from, bodies)| {
+        let bodies = bodies.into_iter();
+        bodies.map(|body| agent_entry(from, body)).collect()
+    });
+    messages.or_else(|| Some(vec![message_entry(cross_session::unframed(text)?)]))
+}
+
+/// The row of the message `body` of this conversation's sub-agent `from`.
+fn agent_entry(from: &str, body: &str) -> Entry {
+    Entry::AgentMessage {
+        name: web_permission_text(from, false).into_owned(),
+        body: legible(body),
+    }
+}
+
+/// Whether the last row that ended a Turn says what the waiting row `row` says, and nobody typed
+/// a prompt since: the Turns that a sub-agent's message or end starts meanwhile do not tell the
+/// same wait again (fixtures/background/sub-agent-messages-120x40.json, t-main-idle, and
+/// sub-agent-senders-120x40.json, t-sender-panel).
+pub(super) fn still_waits(transcript: &[Entry], row: &str) -> bool {
+    let typed =
+        |entry: &Entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. });
+    let since = transcript.iter().rev().take_while(|entry| !typed(entry));
+    let mut ended = since.filter_map(|entry| match entry {
+        Entry::Row(row) if row.starts_with("✻ ") => Some(row),
+        _ => None,
+    });
+    ended.next().is_some_and(|before| before == row)
 }
 
 /// Why a message is held, as the row of a held message ends (chunk-7efwbsvy.js `Mko`).
