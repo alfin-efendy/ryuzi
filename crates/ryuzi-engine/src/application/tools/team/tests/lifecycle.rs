@@ -381,6 +381,9 @@ fn the_end_of_its_command_reaches_a_teammate_at_its_next_tool_round_once() {
     assert!(matches!(requests[3].last(), Some(Message::System(_))));
 }
 
+/// A recorded case, the answers to the requests of its Turn, and the text its notice tells.
+type Failing = (&'static str, Vec<Result<Reply, TurnError>>, Option<String>);
+
 /// t-fail-round: the notice of a Turn that failed carries the last text of its rounds, cut as a
 /// final message is.
 #[test]
@@ -399,7 +402,7 @@ fn the_notice_of_a_failed_turn_carries_what_it_wrote_last() {
     );
     let silent = || Ok(uses("toolu_c", "Read", r#"{"file_path":"none.txt"}"#));
     let long = "x".repeat(5_000);
-    let cases: Vec<(&str, Vec<Result<Reply, TurnError>>, Option<String>)> = vec![
+    let cases: Vec<Failing> = vec![
         ("t-fail-round", vec![one(), two()], Some("TEXT_TWO".into())),
         (
             "a round without a text",
@@ -488,8 +491,8 @@ fn listed(actions: &mut Actions<&mut Memory>) -> String {
 /// The ID in the result `made` of a CronCreate call.
 fn made_id(made: &str) -> String {
     let words = made.split_whitespace();
-    let id = words.skip_while(|word| !["task", "job"].contains(word));
-    id.skip(1).next().unwrap().to_owned()
+    let mut id = words.skip_while(|word| !["task", "job"].contains(word));
+    id.nth(1).unwrap().to_owned()
 }
 
 /// t-cron and t-cron-busy: a job a teammate makes runs in the teammate, as a prompt of its own
