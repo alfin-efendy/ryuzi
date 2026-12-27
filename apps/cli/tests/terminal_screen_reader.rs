@@ -2241,21 +2241,27 @@ fn background_run(
     (capture, ws)
 }
 
+/// The line of the draft, the last one a frame writes: a snapshot that waits for it has the whole
+/// frame, also on a loaded computer.
+const DRAFT: &str = "\n$";
+
 /// The end of a Turn that replies `reply`, as the step `label`.
-fn ended(label: &str, reply: &str) -> [Step; 2] {
+fn ended(label: &str, reply: &str) -> [Step; 3] {
     [
         wait_for_within(&format!("{label}-reply"), reply, 30_000),
-        wait_gone(label, "esc to interrupt"),
+        wait_gone(&format!("{label}-turn"), "esc to interrupt"),
+        wait_for(label, DRAFT),
     ]
 }
 
 /// Ctrl+O and Ctrl+O again, as the steps `<tag>detail` and `<tag>back`.
-fn toggle(tag: &str) -> [Step; 4] {
+fn toggle(tag: &str) -> [Step; 5] {
     [
         keys(&format!("{tag}open"), &["Ctrl+O"]),
         wait_for(&format!("{tag}detail"), DETAILED),
         keys(&format!("{tag}close"), &["Ctrl+O"]),
-        wait_gone(&format!("{tag}back"), DETAILED),
+        wait_gone(&format!("{tag}closed"), DETAILED),
+        wait_for(&format!("{tag}back"), DRAFT),
     ]
 }
 
@@ -2600,8 +2606,15 @@ fn plan_run(text: &str, answer: Vec<Step>) -> (Capture, PathBuf) {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_plans_table_is_read_in_its_dialog_and_its_transcript() {
     let plan = format!("# Plan\n\nFirst this.\n\n{TABLE}\n\nThen that.\n");
-    let mut approve = vec![keys("one", &["1"]), keys("yes", &["Enter"])];
-    approve.extend(done("done", "PLAN-DONE"));
+    // A key read before the program took the prompt as drawn does not answer it, which a loaded
+    // computer can do after its text is seen: the digit comes twice, the first taken back.
+    let mut approve = vec![
+        keys("early", &["1"]),
+        keys("taken-back", &["Backspace"]),
+        keys("one", &["1"]),
+        keys("yes", &["Enter"]),
+    ];
+    approve.extend(ended("done", "PLAN-DONE"));
     approve.extend(toggle(""));
     let (capture, ws) = plan_run(&plan, approve);
     // From the dialog's title to its second choice.
@@ -2616,8 +2629,8 @@ fn a_plans_table_is_read_in_its_dialog_and_its_transcript() {
         let mut steps = vec![
             keys("no", &["Escape"]),
             wait_gone("unasked", "Select with numbers"),
-            // The footer of a Turn that ended: the plan is read before that.
-            wait_for("done", "(shift+tab to cycle)"),
+            // While the Turn still runs, its footer goes on after these words.
+            wait_for("done", &format!("(shift+tab to cycle){DRAFT}")),
         ];
         steps.extend(toggle(""));
         steps
@@ -2778,7 +2791,7 @@ fn a_sub_agents_call_that_failed_is_read_as_a_tool_error() {
         wait_for("early", "Initializing…"),
         keys("stop", &["Escape"]),
         wait_for("stopped", "Interrupted · "),
-        wait_gone("ended", "esc to interrupt"),
+        wait_for("ended", &format!("manual mode on{DRAFT}")),
     ];
     steps.extend(toggle(""));
     let (capture, ws) = background_run(&replies, "Agent", &alone, steps);
