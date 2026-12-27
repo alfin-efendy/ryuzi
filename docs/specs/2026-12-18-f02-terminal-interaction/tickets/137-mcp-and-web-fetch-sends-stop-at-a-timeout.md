@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/137
 type: task
 title: "MCP and web fetch sends stop at a timeout"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: []
 areas: [engine/http-sends]
