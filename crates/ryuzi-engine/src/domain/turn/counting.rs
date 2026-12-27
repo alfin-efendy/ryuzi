@@ -474,6 +474,7 @@ mod tests {
             },
             content: Vec::new(),
             requests: 1,
+            cut_call: false,
         }
     }
 

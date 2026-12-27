@@ -273,7 +273,12 @@ impl Interrupt {
 
     /// The follow-up to send for `reply` ([`Reply::follow_up`]): none for a bounded request.
     pub(crate) fn follow_up_of(&self, reply: &Reply) -> Option<&'static str> {
-        reply.follow_up().filter(|_| self.bounds().is_none())
+        (reply.follow_up(self.of_child())).filter(|_| self.bounds().is_none())
+    }
+
+    /// Whether the request is a sub-agent's or a helper's, not the main conversation's.
+    pub(crate) fn of_child(&self) -> bool {
+        self.turn().is_some_and(|turn| turn.helper)
     }
 
     /// Interrupts the Turn: wakes its wait and closes its connection.

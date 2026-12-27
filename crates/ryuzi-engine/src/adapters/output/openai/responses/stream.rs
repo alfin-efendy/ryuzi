@@ -263,6 +263,10 @@ impl<'a> Stream<'a> {
     ) -> Result<(), TurnError> {
         match item["type"].as_str() {
             Some("function_call") if complete => self.call_item(index, item, true, sinks)?,
+            // One of a cut response is not read, only known ([`Reply::cut_call`]).
+            Some("function_call") => {
+                self.calls.entry(index).or_default();
+            }
             Some("message" | "reasoning") => {
                 if self.keep_encrypted && item["type"] == "reasoning" {
                     if let Some(encrypted) =
@@ -519,6 +523,7 @@ impl<'a> Stream<'a> {
             };
             blocks.push((index, block));
         }
+        let cut_call = stop != "end_turn" && !self.calls.is_empty();
         // Do not publish any calls until a terminal completion validates the entire batch.
         if stop == "end_turn" && !self.calls.is_empty() {
             let mut ids = BTreeSet::new();
@@ -593,6 +598,7 @@ impl<'a> Stream<'a> {
                 finished: now,
             },
             requests: 1,
+            cut_call,
             content,
         })
     }
@@ -659,6 +665,35 @@ fn a_filtered_response_is_refused_and_a_declining_one_is_not() {
         let reply = stream.finish(&mut sinks).unwrap();
         assert_eq!(reply.stop_reason.as_deref(), Some("refusal"));
         assert_eq!(reply.refused, refused);
+    }
+}
+
+/// No call of a response that the output limit cut is taken up: the reply says that it had one.
+#[test]
+fn a_response_cut_at_the_output_limit_tells_of_its_call() {
+    let request = Request {
+        model: "m".into(),
+        messages: Vec::new(),
+        tools: Vec::new(),
+        context: Default::default(),
+    };
+    let mut sinks = Sinks {
+        delta: &mut |_| {},
+        event: &mut |_| {},
+    };
+    let text = serde_json::json!({"type": "message",
+        "content": [{"type": "output_text", "text": "Now."}]});
+    let call = serde_json::json!({"type": "function_call", "status": "incomplete",
+        "call_id": "c1", "name": "Read", "arguments": "{\"file_pa"});
+    for (output, cut) in [(vec![text.clone()], false), (vec![text, call], true)] {
+        let event = serde_json::json!({"type": "response.incomplete", "response":
+            {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"},
+             "output": output}});
+        let mut stream = Stream::new(Instant::now(), &request, None, Access::Zen);
+        stream.apply(&event.to_string(), &mut sinks).unwrap();
+        let reply = stream.finish(&mut sinks).unwrap();
+        assert_eq!(reply.stop_reason.as_deref(), Some("max_tokens"));
+        assert_eq!((reply.cut_call, reply.text.as_str()), (cut, "Now."));
     }
 }
 

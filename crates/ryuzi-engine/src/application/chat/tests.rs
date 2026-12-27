@@ -4154,6 +4154,7 @@ fn agent_rounds_keep_one_identity_and_their_reasoning_origin() {
                     finished: now,
                 },
                 requests: 1,
+                cut_call: false,
                 content: vec![legacy_thinking(), Content::Text("ok".into())],
             })
         }

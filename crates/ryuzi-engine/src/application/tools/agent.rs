@@ -3233,18 +3233,21 @@ fn drive<E: Effects>(
         );
         // Replies that stopped before they were finished end the sub-agent as a failed request
         // does, not as one with nothing to say.
-        let result = result.and_then(|turn| {
+        let result = result.and_then(|mut turn| {
             let Some(why) = turn.unfinished else {
-                // Nor does one cut at the output limit with nothing to show, after its follow-up
-                // too (ADR 0039). One that owes a structured output is reminded of it below.
+                // Nor does one the output limit cut short, after its follow-up too; text alone is
+                // its result, told as cut (ADR 0039). One that owes a structured output is
+                // reminded of it below.
                 let stopped = turn.stopped || cancel.is_cancelled();
-                if stopped || structured.is_some() || !turn.reply.cut_blank() {
+                if stopped || structured.is_some() || !turn.reply.at_limit() {
+                    return Ok(turn);
+                }
+                if !turn.reply.cut_short() {
+                    turn.reply.text.push_str(failure::CUT_TEXT);
                     return Ok(turn);
                 }
                 terminated = Some("");
-                let told = (!turn.reply.usage.missing_output)
-                    .then(|| turn.reply.usage.context().output_tokens);
-                let reason = failure::cut_blank(told);
+                let reason = failure::cut_short(&turn.reply);
                 return Err(TurnError::Failed(format!("{TERMINATED}{reason}")));
             };
             terminated = Some(match why {

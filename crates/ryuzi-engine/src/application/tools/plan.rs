@@ -776,6 +776,7 @@ mod exit_plan_tests {
                 finished: now,
             },
             requests: 1,
+            cut_call: false,
             content,
         }
     }

@@ -215,6 +215,7 @@ fn reply(content: Vec<Content>, stop: &str) -> Reply {
             finished: now,
         },
         requests: 1,
+        cut_call: false,
         content,
     }
 }

@@ -27,6 +27,17 @@ The Anthropic-stream ticket's wave 7 cycle observed a case outside any fixture (
 
 **Amended 2026-12-27.** The follow-up's text goes out after a tool round too, in the message of the results, behind them. The Anthropic adapter left it out there: the request went out again unchanged, and a sub-agent of 2026-12-27 spent the output limit twice on thinking and was told as completed with an empty result. The recordings have no follow-up after tool use. A sub-agent or a workflow's agent whose follow-up's reply also stops at the output limit with no text has failed, as one whose replies stopped unfinished has: its result or its notification says so, with the output tokens of that reply, and a workflow's call gives `null` and counts as an error. A reply with no text that ended its turn stays an empty result, as recorded, and the main conversation's Turn ends as before.
 
+**Amended 2026-12-27, second time.** Every reply of a sub-agent, a workflow's agent or a teammate's that stops at the output limit is judged by what it holds, its calls before its text, because its caller cannot see that it was cut:
+
+| The reply holds | What follows |
+|---|---|
+| whole calls | They run, whatever tool and mode, through the hooks and permissions of any call, and the agent goes on with their results. |
+| a call the limit cut | One follow-up, whatever text stands before the call. When the next reply is cut in a call too, the agent has failed, as above, and nothing of the call ran. |
+| neither text nor a call | The same follow-up and the same failure, as above. |
+| text alone | The text is the agent's result, with a line of Ryuzi's own behind it: `[This reply was cut at the output limit.]` |
+
+Before, each of the first two ended the agent as completed, with a file it had announced never written, and text cut in the middle was handed back without a word. A call counts as cut when the Provider ended it before its input was whole JSON; the adapters of the Responses API and of Gemini, which take up no call of a cut reply, count any call as cut. One that owes a structured output is reminded of it as before.
+
 Rationale: an answered request with no visible output leaves the user with nothing. The comparator's follow-up turns that into a reply, and a script sees the same bytes and status from both programs. The text is a short instruction to the model, not prose that ADR 0025 has Ryuzi write itself. Bounding the follow-ups keeps F05's rule against duplicate chargeable requests until the repeated case is measured.
 
 ## Options not chosen

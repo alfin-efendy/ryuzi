@@ -417,6 +417,7 @@ impl crate::application::chat::Provider for Relay {
             content: vec![content],
             text: said,
             requests: 1,
+            cut_call: false,
         })
     }
 }

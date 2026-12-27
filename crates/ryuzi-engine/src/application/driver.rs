@@ -1389,6 +1389,7 @@ fn run<E: Effects>(
                                             finished: now,
                                         },
                                         requests: 1,
+                                        cut_call: false,
                                         content: Vec::new(),
                                     };
                                     reached = Some((

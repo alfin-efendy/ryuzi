@@ -1331,7 +1331,8 @@ impl Stream {
                 },
             );
         };
-        if stop_reason != "end_turn" {
+        let cut_call = stop_reason != "end_turn" && !self.calls.is_empty();
+        if cut_call {
             self.calls.clear();
         }
         for call in std::mem::take(&mut self.calls) {
@@ -1360,6 +1361,7 @@ impl Stream {
                 finished: Instant::now(),
             },
             requests: 1,
+            cut_call,
             content: self.content,
         })
     }
@@ -2141,7 +2143,9 @@ BETWEEN",
                 "{reason}"
             );
             if reason == "MAX_TOKENS" {
-                assert_eq!(result.unwrap().stop_reason.as_deref(), Some("max_tokens"));
+                let reply = result.unwrap();
+                assert_eq!(reply.stop_reason.as_deref(), Some("max_tokens"));
+                assert!(reply.cut_call);
             } else {
                 assert!(result.is_err(), "{reason}");
             }

@@ -155,6 +155,8 @@ pub(super) struct Stream {
     pub(super) tool_names: HashMap<String, String>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
+    /// Whether a tool use stopped before its input was whole.
+    cut_call: bool,
     stop_reason: Option<String>,
     /// Whether message_delta gave a stop reason after the last content event.
     stop_reason_last: bool,
@@ -222,6 +224,7 @@ impl Stream {
             tools: Vec::new(),
             tool_names: HashMap::new(),
             in_block: false,
+            cut_call: false,
             stop_reason: None,
             stop_reason_last: false,
             usage: Usage::unreported(),
@@ -408,7 +411,10 @@ impl Stream {
                             let input = match block.text.trim() {
                                 "" => input,
                                 text => serde_json::from_str::<Map<String, Value>>(text)
-                                    .unwrap_or_default(),
+                                    .unwrap_or_else(|_| {
+                                        self.cut_call = true;
+                                        Map::new()
+                                    }),
                             };
                             let call = kept(&ToolUse { id, name, input }, &self.tools);
                             delta(Delta::ToolUse(call.clone()));
@@ -556,9 +562,11 @@ impl Stream {
         if let Some(results) = self.search {
             self.text = results.finish(self.text);
         }
+        let open_call = |block: &OpenBlock| matches!(block.kind, Kind::Tool { .. });
         Ok(Reply {
             model: model.to_owned(),
             text: self.text,
+            cut_call: self.cut_call || self.block.as_ref().is_some_and(open_call),
             refused: self.stop_reason.as_deref() == Some("refusal"),
             stop_reason: self.stop_reason,
             usage: self.usage,

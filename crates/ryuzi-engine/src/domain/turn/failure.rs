@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::domain::turn::{Answer, Connection, TurnError, Unfinished};
+use crate::domain::turn::{Answer, Connection, Reply, TurnError, Unfinished};
 
 /// The comparator's message for a connection that ended after the response started
 /// (fixtures/print/connection-reset-after-response-start.json), or was closed or reset before it
@@ -119,15 +119,26 @@ pub fn unfinished(why: Unfinished, model: &str) -> String {
     }
 }
 
-/// Why a sub-agent whose last reply stopped at the output limit, after `tokens` output tokens where
-/// the Provider told them, left nothing: Ryuzi's own words, as the comparator's name a variable that
-/// Ryuzi does not read (f05-turns-and-streaming/R8).
-pub fn cut_blank(tokens: Option<u64>) -> String {
-    let after = tokens.map_or_else(String::new, |tokens| {
-        format!(", after {tokens} output tokens,")
-    });
-    format!("The last reply stopped at the output limit{after} before it had any text.")
+/// Why a sub-agent failed whose last `reply` was cut short at the output limit
+/// ([`Reply::cut_short`]), with its output tokens where the Provider told them: Ryuzi's own words,
+/// as the comparator's name a variable that Ryuzi does not read (f05-turns-and-streaming/R8).
+pub fn cut_short(reply: &Reply) -> String {
+    let after = match reply.usage.missing_output {
+        true => String::new(),
+        false => {
+            let tokens = reply.usage.context().output_tokens;
+            format!(", after {tokens} output tokens,")
+        }
+    };
+    let at = match reply.cut_call {
+        true => "in the middle of a tool call, which did not run",
+        false => "before it had any text",
+    };
+    format!("The last reply stopped at the output limit{after} {at}.")
 }
+
+/// The line behind a sub-agent's last text that the output limit cut, for its caller.
+pub const CUT_TEXT: &str = "\n[This reply was cut at the output limit.]";
 
 /// What the user is told as a Turn of `model` goes on from an unfinished reply: the comparator's
 /// notice for a refused one, and Ryuzi's own words for one without its call, which the
