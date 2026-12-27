@@ -70,6 +70,9 @@ pub(super) struct Running {
     pub(super) keep_prompt: bool,
     /// Whether a Cron job's prompt or a wake-up started the Turn, which the user did not type.
     pub(super) scheduled: bool,
+    /// Whether the Turn tells of work that ended with the shell this Session comes from, and the
+    /// journal does not hold its prompt yet.
+    pub(super) untold: bool,
     /// The prompt of the wake-up that started the Turn, which the keepalive gives again.
     pub(super) wake: Option<String>,
     /// The Turn's route, for a background Session to ask about it once it ends.
@@ -587,6 +590,11 @@ impl Calls {
                     call.result = Some(web_permission_text(&text, false).into_owned());
                     call.agent_calls = calls;
                 }
+            }
+            // It comes once every call of its round is over, whose row goes before its own.
+            Event::Messaged(text) => {
+                self.collapse_call(transcript);
+                transcript.extend(peers::replayed(&text).into_iter().flatten());
             }
             Event::AgentDone(done) => {
                 if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {

@@ -20,6 +20,8 @@ pub enum Kind {
 #[derive(Debug)]
 pub struct Posted {
     pub kind: Kind,
+    /// The ID of its task.
+    pub id: String,
     pub description: String,
     pub started: Instant,
 }
@@ -44,9 +46,16 @@ impl Board {
         }
     }
 
-    pub(super) fn post(&self, kind: Kind, description: &str, started: Instant) -> Arc<Posted> {
+    pub(super) fn post(
+        &self,
+        kind: Kind,
+        id: &str,
+        description: &str,
+        started: Instant,
+    ) -> Arc<Posted> {
         let posted = Arc::new(Posted {
             kind,
+            id: id.to_owned(),
             description: description.to_owned(),
             started,
         });
@@ -78,9 +87,9 @@ mod tests {
             let tasks = board.tasks();
             tasks.iter().map(|task| task.description.clone()).collect()
         };
-        let first = board.post(Kind::Command, "first", now);
-        let _own = agent.post(Kind::Command, "own", now);
-        let _call = board.post(Kind::Call, "call", now);
+        let first = board.post(Kind::Command, "b1", "first", now);
+        let _own = agent.post(Kind::Command, "b2", "own", now);
+        let _call = board.post(Kind::Call, "m1", "call", now);
         assert_eq!(listed(), ["first", "own", "call"]);
         drop(first);
         assert_eq!(listed(), ["own", "call"]);

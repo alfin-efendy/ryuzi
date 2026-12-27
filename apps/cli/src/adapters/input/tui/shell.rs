@@ -1571,11 +1571,16 @@ impl Shell<'_> {
     }
 
     fn can_drain(&self) -> bool {
+        !self.conversation.queue_paused && self.can_send()
+    }
+
+    /// Whether a Turn may start: the Session has its tool servers, nothing runs and nothing else
+    /// has the keys.
+    fn can_send(&self) -> bool {
         self.conversation
             .mcp_startup
             .as_ref()
             .is_none_or(|(startup, _)| !startup.waits_for_inventory())
-            && !self.conversation.queue_paused
             && !self.conversation.busy()
             && !self.conversation.modal()
             && self.conversation.departure.is_none()
@@ -2201,12 +2206,28 @@ impl Shell<'_> {
         true
     }
 
-    /// Takes the running Turn's events at `now`, reporting whether any were taken. A Cron job that
-    /// came due runs once nothing the user sent waits.
+    /// Takes the running Turn's events at `now`, reporting whether any were taken. Once nothing
+    /// the user sent waits, a background Session tells of the work that ended with its shell, and
+    /// a Cron job that came due runs.
     pub(super) fn tick(&mut self, now: Instant) -> bool {
         let took = self.poll(now, false);
         self.drain_queue(now);
-        self.fire_scheduled(now) || took
+        let told = self.tell_ended(now);
+        self.fire_scheduled(now) || told || took
+    }
+
+    /// Tells of ended work ([`Conversation::tell_ended`]), but not before what the user queued,
+    /// unless that queue is paused.
+    fn tell_ended(&mut self, now: Instant) -> bool {
+        let queued = !self.queue.is_empty() && !self.conversation.queue_paused;
+        if queued || !self.can_send() {
+            return false;
+        }
+        let told = self.conversation.tell_ended(now, &mut self.transcript);
+        if told {
+            self.composer.cancel_chord();
+        }
+        told
     }
 
     /// Runs a due Cron job, but not before what the user queued, unless that queue is paused, nor
@@ -2686,6 +2707,7 @@ impl Shell<'_> {
             self.conversation.note_restarted();
             self.conversation.note_mode(Instant::now());
             self.conversation.note_wake_up(Instant::now());
+            self.conversation.note_carried(Instant::now());
         }
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {

@@ -1743,7 +1743,7 @@ impl PageClock {
 
     /// Checks the clock before a step of a wait for received or sent bytes, and
     /// returns how long that step may last.
-    fn wait(&self, idle: Instant) -> io::Result<Duration> {
+    pub(super) fn wait(&self, idle: Instant) -> io::Result<Duration> {
         self.check(idle)?;
         Ok(idle
             .min(self.deadline)

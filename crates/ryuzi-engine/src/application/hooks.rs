@@ -440,7 +440,7 @@ pub fn stop_feedback(block: &str) -> String {
 
 /// Writes `&lt;` for a `<` before a reminder's name, and for one that only white space and at
 /// most one `/` follow to the end of `text`.
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     const NAME: &str = "system-reminder";
     let names = |rest: &str| {
         let rest = rest.strip_prefix('/').unwrap_or(rest);

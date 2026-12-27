@@ -8,6 +8,7 @@ use std::time::Instant;
 use super::keys::Key;
 use super::option_clicks::Options;
 use super::view;
+use crate::application::tools::left_behind;
 
 /// The kinds of work that end with the shell, under the names of the question's rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,14 +56,28 @@ fn first_line(text: &str) -> String {
 }
 
 impl Work {
+    pub fn of(work: &left_behind::Work) -> Work {
+        use left_behind::Kind as Left;
+        let kind = match &work.kind {
+            Left::Command => Kind::Shell,
+            Left::Monitor => Kind::Monitor,
+            Left::Call => Kind::Call,
+            Left::Agent => Kind::Agent,
+            Left::Teammate => Kind::Teammate,
+            Left::Workflow { .. } => Kind::Workflow,
+            Left::Job { schedule } => return Work::job(schedule, &work.about),
+        };
+        Work::task(kind, &work.about)
+    }
+
     /// The running task `description`.
-    pub fn task(kind: Kind, description: &str) -> Work {
+    fn task(kind: Kind, description: &str) -> Work {
         let row = format!("{} · {}", kind.label(), first_line(description));
         Work { kind, row }
     }
 
     /// The scheduled job that sends `prompt` as `schedule` says.
-    pub fn job(schedule: &str, prompt: &str) -> Work {
+    fn job(schedule: &str, prompt: &str) -> Work {
         let label = Kind::Job.label();
         let row = format!("{label} · {schedule} · {}", first_line(prompt));
         Work {
@@ -73,7 +88,7 @@ impl Work {
 }
 
 /// `tasks` in the order they started, then `jobs` (exit-dialog-kinds-120x40.json, two-kinds).
-pub(super) fn listed(mut tasks: Vec<(Instant, Work)>, jobs: Vec<Work>) -> Vec<Work> {
+pub(super) fn listed<T>(mut tasks: Vec<(Instant, T)>, jobs: Vec<T>) -> Vec<T> {
     tasks.sort_by_key(|(started, _)| *started);
     tasks
         .into_iter()

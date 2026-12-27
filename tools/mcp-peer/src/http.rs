@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::peer::{Action, Peer, Tool};
-use crate::Log;
+use crate::{await_file, Log};
 
 /// The only bearer token that `--auth` accepts. No endpoint ever issues it.
 pub const TOKEN: &str = "mcp-peer-token";
@@ -508,8 +508,7 @@ impl Server {
         for action in actions {
             match action {
                 Action::Delay(ms) => thread::sleep(Duration::from_millis(ms)),
-                // parse_args refuses --hold with --listen.
-                Action::Hold(_) => {}
+                Action::Hold(file) => await_file(&file),
                 Action::Send(line) => lines.push(line),
                 Action::Exit(code) => self.exit(code),
                 Action::Status(code) => return self.status(seq, w, code),
@@ -661,7 +660,7 @@ impl Server {
             return self.status(seq, w, code);
         }
         let actions = lock(&self.peer).handle(body).1;
-        let delayed = actions.iter().any(|a| matches!(a, Action::Delay(_)));
+        let delayed = (actions.iter()).any(|a| matches!(a, Action::Delay(_) | Action::Hold(_)));
         if message.get("method").and_then(Value::as_str) == Some("tools/call")
             && expects_answer(&message)
         {
@@ -692,6 +691,7 @@ impl Server {
             for action in actions {
                 match action {
                     Action::Delay(ms) => thread::sleep(Duration::from_millis(ms)),
+                    Action::Hold(file) => await_file(&file),
                     Action::Send(line) => server.send_legacy(&session, &line),
                     _ => {}
                 }

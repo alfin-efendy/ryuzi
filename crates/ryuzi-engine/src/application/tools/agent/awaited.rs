@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::super::messaging::{Listed, Status};
+use super::super::messaging::Status;
 use super::super::{
     Actions, Background, Cancel, Effects, Meta, Notification, Report, Step, ToolResult,
 };
@@ -236,8 +236,8 @@ impl Within {
 
 /// Runs `child`, which the Agent call `call` started in the foreground, on a thread of its own,
 /// and waits for its end, or, when it moves, until the delay has passed by `pace`, after which it
-/// goes on in the background. The listings have it as `listed`. What answers the call, nothing
-/// when the Turn was stopped, or why it could not be launched. In print mode a stop while a
+/// goes on in the background, where the listings show it. What answers the call, nothing when the
+/// Turn was stopped, or why it could not be launched. In print mode a stop while a
 /// request of the sub-agent is out interrupts the Turn, as it does one that asks within the Turn.
 /// The person's stop of the sub-agent alone answers the call, and the Turn goes on
 /// (fixtures/background/agent-switch-rows-120x40.json, row-x and view-esc).
@@ -246,7 +246,6 @@ pub(super) fn run<E: Effects>(
     actions: &mut Actions<E>,
     call: &ToolUse,
     mut child: Child,
-    listed: Listed,
     pace: Option<&dyn Pace>,
     cancel: &Cancel,
     denials: &mut Vec<ToolUse>,
@@ -255,6 +254,7 @@ pub(super) fn run<E: Effects>(
     let (tell, told) = mpsc::channel();
     let awaited = Awaited(Arc::new(Mutex::new(State::Waiting)), tell);
     child.awaited = Some(awaited.clone());
+    let inbox = child.inbox.clone();
     let started = child.subagent();
     let id = started.id.clone();
     let since = pace.map(|pace| (pace, pace.now()));
@@ -278,7 +278,7 @@ pub(super) fn run<E: Effects>(
     };
     let Some(within) = waited else {
         actions.agents.stats.launched += 1;
-        actions.agents.listed.push(listed);
+        inbox.show();
         return Ok(Some(ToolResult::ran(&call.id, launched, None)));
     };
     observe(Step::AgentSpent(&within.used), Meta::Ordinary);
@@ -299,7 +299,9 @@ pub(super) fn run<E: Effects>(
         actions.agents.totals = Some(end.totals());
     }
     let status = tell_end(&ended, print, observe);
-    actions.agents.finish(&id, status);
+    if let Some(at) = actions.agents.newest(&id) {
+        actions.agents.finish(at, status);
+    }
     let stats = &mut actions.agents.stats;
     match status {
         Status::Completed => stats.completed += 1,
@@ -310,9 +312,8 @@ pub(super) fn run<E: Effects>(
         stats.absorb(&launched.stats);
     }
     // One that left nothing to go on from, as one that was not started, is not known any more.
-    match listed.inbox().keeps() {
-        true => actions.agents.listed.push(listed.ended_within(status)),
-        false => actions.agents.names.remove(&id),
+    if !inbox.keeps() {
+        actions.agents.known.remove(&id);
     }
     Ok(Some(result))
 }

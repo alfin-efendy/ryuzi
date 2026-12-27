@@ -45,6 +45,8 @@ pub enum Step<'a> {
     AgentPart(&'a crate::domain::turn::Event),
     /// Such a sub-agent replied: its text and its blocks.
     AgentReply(&'a str, &'a [Content]),
+    /// This message of a sub-agent joined the main conversation's Turn, as the Model is sent it.
+    Messaged(&'a str),
     /// Such a sub-agent ended within its call, having used this in all.
     AgentSpent(&'a crate::domain::turn::Usage),
     /// The Turn goes on from a reply of this Model that stopped before it was finished.
@@ -1296,17 +1298,21 @@ pub fn run_with_hooks<E: Effects>(
                 record(&notice, None)?;
                 messages.push(notice);
             }
-            // The messages sent to this sub-agent since its last request.
+            // The messages sent to this conversation since its last request.
             for sent in actions.take_messages() {
+                let framed = sent.framed();
                 if let Some(tap) = &mut actions.tap {
                     tap.add(Item::Told {
-                        source: "coordinator",
-                        text: sent.clone(),
+                        source: sent.source(),
+                        text: framed.clone(),
                     });
                 }
-                let sent = Message::System(sent);
-                record(&sent, None)?;
-                messages.push(sent);
+                let message = Message::System(framed.clone());
+                record(&message, None)?;
+                messages.push(message);
+                if actions.agent_owner.is_none() {
+                    observe(Step::Messaged(&framed), Meta::Ordinary);
+                }
             }
             // The reports of this conversation's observers.
             for report in actions.take_reports() {

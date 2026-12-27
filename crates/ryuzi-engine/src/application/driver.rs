@@ -76,6 +76,8 @@ pub enum Event {
     AccountRefused(String, Sender<()>),
     /// A sub-agent's reply of the Turn: its text and its blocks.
     AgentReply(String, Vec<Content>),
+    /// This message of a sub-agent joined the Turn, as the Model is sent it.
+    AgentMessage(String),
     /// A foreground sub-agent's conversation starts with its prompt; what its stream reports
     /// and its answered calls follow, until the Agent call's own Answered, for print mode's
     /// records (fixtures/print/forward-subagent-text.json).
@@ -1817,6 +1819,7 @@ fn run<E: Effects>(
                         Step::AgentReply(text, content) => {
                             Event::AgentReply(text.to_owned(), content.to_vec())
                         }
+                        Step::Messaged(text) => Event::AgentMessage(text.to_owned()),
                         Step::AgentSpent(used) => {
                             waited.replace_with(|before| std::mem::take(before) + used.clone());
                             return;
@@ -2609,6 +2612,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
         let nesting = launcher::Nesting {
             effects: Arc::new(effects),
             main: Some((arrival.clone(), arrived)),
+            resumed: None,
             keep: None,
             ask: None,
         };
@@ -2650,21 +2654,26 @@ impl<E: Effects + Send + 'static> Handle<E> {
     /// Agent call that launches it, on Actions of its own on `effects`, with the `Outgoing` of the
     /// Provider, account and Model that answer the Turn then (the shell): its Client launches it
     /// at once, beside the Turn ([`Handle::launcher`]), and its end reaches the Actions under
-    /// their lock once no Turn holds them. A launch while no Turn has run yet stays queued.
+    /// their lock once no Turn holds them. A launch while no Turn has run yet stays queued. Gives
+    /// what a sub-agent's own launches need ([`launcher::Nesting`]) to hand over the runs that its
+    /// messages start the same way.
     pub fn hand_over_agents_at_launch(
         &self,
         effects: impl Fn() -> E + Send + Sync + 'static,
         to: Sender<launcher::Handed<E>>,
-    ) {
-        let Some(actions) = &self.actions else {
-            return;
+    ) -> Option<launcher::Resuming<E>> {
+        let mut actions = lock(self.actions.as_ref()?);
+        let resuming = launcher::Resuming {
+            main: actions.arrival(),
+            to: to.clone(),
         };
         let handing = launcher::HandingOver {
             session: self.owner.session.clone(),
             effects: Arc::new(effects),
             to,
         };
-        lock(actions).start_agents_with(launcher::hand_over::<E>, Box::new(handing));
+        actions.start_agents_with(launcher::hand_over::<E>, Box::new(handing));
+        Some(resuming)
     }
 
     /// Starts the agents of each workflow run of the Session's main conversation on the shared
