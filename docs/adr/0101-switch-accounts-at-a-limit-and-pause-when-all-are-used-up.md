@@ -6,7 +6,7 @@
 - Kind: deliberate difference
 - Deviates from reference: yes: the reference has one account at a time, so it neither goes on with another one nor waits for the first of several to reset
 - Spec: f04-provider-access-and-models/R68; f04-provider-access-and-models/R46
-- Amends: 0009
+- Amends: 0009; 0089
 - Amended by: none
 - Superseded by: none
 
@@ -26,7 +26,7 @@ A Combo passes over an account at its limit ([ADR 0062](0062-pass-over-a-refused
 
 Only `true` turns it on, and Off takes the Provider out again. It is a standing consent: the conversation, and the sub-agents' own, may go to the other saved accounts of this Provider. So it is read from the user's file alone, never from a project's, a local or a flag's settings, and it is read again when it matters, so that turning it off holds at once for every request that has not gone out. Settings that cannot be read or parsed are no answer: what this process last read holds, before any it is Off, and a file that is gone says Off. A person in the middle of an edit takes back no consent, and an edit of Ryuzi's own replaces the file whole.
 
-It goes from subscription to subscription only. An API key is billed by use, so a saved one is passed over without a line, and the help of the row says so. A Session that the person put on a key stays there, also while its sub-agents move between the subscriptions, and the key's errors keep their way. A key that the person chooses in `/connect` during a pause is for the conversation: the Turn or the summary that waits goes on with it, and the sub-agents wait on for a subscription. A personal key of OpenCode Go belongs to a subscription and takes part.
+It goes from subscription to subscription only. An API key is billed by use, so a saved one is passed over without a line, and the help of the row says so. A Session that the person put on a key stays there, also while its sub-agents move between the subscriptions, and the key's errors keep their way. A key that the person chooses in `/connect` during a pause is for the conversation: the Turn or the summary that waits goes on with it, and so does all that the Turn waits for, a sub-agent in its foreground and those that one waits for in turn. An agent or a workflow at work in the background waits on for a subscription. What starts or is resumed after the choice runs on what the Session uses then, as without the switch: another agent, one that a message wakes, an observer's delivery. A personal key of OpenCode Go belongs to a subscription and takes part.
 
 **What counts as the account's limit.** The proofs a Combo already takes, now carried by the answer itself (`Answer::reached`), and nothing else:
 
@@ -73,6 +73,16 @@ It takes one row where it fits and two where it does not. When only background a
 
 A sub-agent's watchdog against a silent request does not count the pause as silence.
 
+**Whose pause it is.** A sub-agent that a call waits for runs on a thread and an interrupt of its own. That interrupt knows who waits for it: the Turn of the call, as long as it does, or in the shell the sub-agent that launched it or whose message started it, which ends after it. So whatever the running Turn waits for shows its pause as the Turn's, with the row, the key and `/connect`. Esc ends the wait of all of it, and the stop of one agent that one's alone. An agent that goes on in the background by itself takes its pause along. No Turn waits for a workflow, whose call returns at once.
+
+**Leaving during a pause.** A pause is a point to hand over at. Left and `/background` leave the shell at once, during a paused summary too, and do not wait for the reset nor for the ten seconds that running work gets. The rules for running work hold ([ADR 0089](0089-run-background-sessions-under-one-transient-service-per-profile.md)): the background Session answers the paused Turn again, a sub-agent in its foreground begins again, and the agents in the background end and are told of. A prompt that waited for the summary goes along, and one given with `/background` follows the paused Turn.
+
+**The account goes with the Session.** A background Session starts on the account or the API key that its Session is on, not on the saved default, and waits there as the shell did. What goes along with a hand-over names it by its identifier in the credential store, never by a secret, and the Session's own process keeps it up to date in the job's folder, so that one started again stays on it. It is taken before the first request and nobody is asked about it, for nobody is there and the conversation went to that account before. It is no choice of the person's: the next limit moves the Session on. An account that is saved no longer leaves the default, and then the question comes as it did. All of this holds while the switch is on; without it a background Session starts on the saved default.
+
+**What wakes by itself.** A Turn that a message, a monitor or a scheduled wake-up starts, and an observer's delivery, move and wait as every other request. A delivery that waits is no Turn's: no Turn goes on for it, and the shell can be left.
+
+The tokens of a tool server's result are counted on the account in use. That request neither moves nor waits: without an answer the count is estimated, as before.
+
 **A reset that is missing or proves wrong.** The account is tried again after one minute, then two, four and so on, up to thirty, for each refusal in a row, or at the reset the reply names when that is later. Refusals of requests that went out before the last one was noted count as one. A reply resets the count.
 
 **Without a person** (print mode, stream-json) the move works where the user's settings turn it on, and its line goes to stderr. Nothing waits: when all accounts are used up the run ends with the error. A Session that a background worker hosts is a shell's, which a person can open, and waits.
@@ -91,7 +101,7 @@ This amends ADR 0009, whose retries stay with one destination: under the switch 
 
 ## Consequences
 
-- A Session taken up again starts on the saved default, as after a choice for one Session. When that is another account than the one that received it last, the shell asks and print mode refuses, as before.
+- A Session taken up again starts on the saved default, as after a choice for one Session. When that is another account than the one that received it last, the shell asks and print mode refuses, as before. So does the shell of `--bg --resume`, which takes up a Session that a shell left and did not hand over.
 - The reference's `autoContinueAtUsageLimit` (f04/R54) stays unmeasured. When it is built it takes the same wait.
 - A weekly limit of every account can mean a pause of days. The row says until when, and the person decides.
 - An account's remembered limit is trusted until its reset, as in a Combo (ADR 0062), or until the account gives a good reply. A reset credit that lifts it earlier is taken up by choosing the account in `/connect`.

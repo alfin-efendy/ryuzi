@@ -7,7 +7,7 @@
 - Deviates from reference: yes: the pipes, files and variables carry Ryuzi's name, the service is started directly as a detached process instead of through PowerShell and WMI, the lock is held by the operating system, the service writes the job on acceptance and withdraws it when its acknowledgement is not read, the failure messages are Ryuzi's own, a reply from the agent view goes to the Session's inbox instead of through the service, a job carries a seal for the conversation its Session went on to and one for a permission mode changed there, and what the person set in a shell that hands its Session over is in a private, sealed file of its own instead of the job's record, and a wake does not give again what the person took back
 - Spec: f12-background-and-delegated-work/R39; f12-background-and-delegated-work/R40
 - Amends: none
-- Amended by: none
+- Amended by: 0101
 - Superseded by: none
 
 ## Context
@@ -44,7 +44,7 @@ The profile is the folder that holds the user settings, `RYUZI_CONFIG_DIR` or `.
 | `daemon/pty-pids/<short>.pid` | the service | the worker's process id |
 | `jobs/<short>/state.json` | see "One writer" | the durable job |
 | `jobs/<short>/.pending-wakeup` | the Session process, see "One writer" | the wake-up a `/loop` of the Session waits for |
-| `jobs/<short>/carried.json` | the service, then the Session process, see "One writer" | what a shell sent along with the Session it handed over |
+| `jobs/<short>/carried.json` | the service, then the Session process, see "One writer" | what a shell sent along with the Session it handed over, and the account the Session is on |
 | `sessions/<pid>.json` | the Session process (ticket 63) | the Session process's registration |
 
 The two keys are written once, through a staged file that is published only when no key exists yet. The reference's `daemon/dispatch/` file path, `daemon/gateway-routed/`, `jobs/<short>/tmp/` and the provider environment it keeps in the roster are not part of this layout.
@@ -114,6 +114,7 @@ The Client waits up to 6 seconds for the answer. It prints `backgrounded · <sho
   - The Session tells of the work that ended once nothing the person sent waits, so after the prompt of `/background` and after those that were queued as Left was pressed. Work that had ended before the Model was told so, and a sub-agent the person stopped, is told of in the same way, as work that did not finish (`untold` to `untold-workflow`). The notice of a sub-agent names the worktree it left, which the reference does not ([ADR 0096](0096-run-a-sub-agent-on-what-was-chosen-for-it-and-record-what-it-ran-on.md)).
   - The Session's process asks no question about the folders: the person answered it in the shell.
   - The effort chosen for the Session leads the request's `options` as `--effort <level>` and stays in `respawnFlags` with them.
+- Amendment 2026-12-27 (see [0101](0101-switch-accounts-at-a-limit-and-pause-when-all-are-used-up.md)). `carried` also names the saved account or API key that the Session is on, for each Provider whose user lets a limit move it (`accounts`: pairs of the Provider's ID and the account's identifier in the credential store). It holds no secret. The member is left out where there is none, and a state without it is read as before. The Session's process keeps it up to date and writes the file for a Session that no shell handed over too, once a limit or its person put that on another account. Of such a file only the account counts.
 
 ### Job state and registration
 
