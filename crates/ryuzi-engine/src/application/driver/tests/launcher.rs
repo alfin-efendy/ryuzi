@@ -912,7 +912,7 @@ fn two_sub_agents_that_answer_each_other_go_on_until_one_is_stopped() {
         let input = serde_json::json!({"to": to, "message": format!("{from} {n}")});
         call(&format!("{from}-{n}"), "SendMessage", input)
     };
-    let replies = names.map(|(name, prompt, to)| {
+    let replies = names.map(|(name, prompt, _)| {
         let input = serde_json::json!({"name": name, "description": name, "prompt": prompt});
         main.send((vec![call(name, "Agent", input)], Usage::default()))
             .unwrap();
@@ -920,10 +920,6 @@ fn two_sub_agents_that_answer_each_other_go_on_until_one_is_stopped() {
         let search = serde_json::json!({"query": "select:SendMessage"});
         let search = call("find", "ToolSearch", search);
         replies.send((vec![search], Usage::default())).unwrap();
-        for n in 1..=MESSAGES {
-            let sent = (vec![sending(name, to, n)], Usage::default());
-            replies.send(sent).unwrap();
-        }
         replies
     });
     main.send((vec![text("Done.")], Usage::default())).unwrap();
@@ -942,6 +938,13 @@ fn two_sub_agents_that_answer_each_other_go_on_until_one_is_stopped() {
         Options::default(),
     );
     result.unwrap();
+    // Only now, for alpha runs before beta is launched.
+    for ((name, _, to), replies) in names.iter().zip(&replies) {
+        for n in 1..=MESSAGES {
+            let sent = (vec![sending(name, to, n)], Usage::default());
+            replies.send(sent).unwrap();
+        }
+    }
     // Each waits for its next reply once it has sent its last message.
     until(|| (names.iter()).all(|(_, prompt, _)| provider.sent(prompt) == MESSAGES + 2));
     let answered = |prompt: &str, call: &str| {
