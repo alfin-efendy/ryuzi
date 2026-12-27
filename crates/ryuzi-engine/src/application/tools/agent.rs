@@ -1950,13 +1950,19 @@ fn hand_back(
         true => " (to continue this sub-agent, call SendMessage with this ID as `to`)",
         false => "",
     };
-    let worktree = kept.map_or_else(String::new, |(path, branch)| {
+    let worktree = worktree_lines(kept);
+    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+}
+
+/// The lines that name the worktree `kept` for a sub-agent in the result of its call, each after a
+/// line feed (subagent-worktree-print.json, fg-write).
+fn worktree_lines(kept: Option<&(PathBuf, String)>) -> String {
+    kept.map_or_else(String::new, |(path, branch)| {
         format!(
             "\nworktreePath: {}\nworktreeBranch: {branch}",
             path.display()
         )
-    });
-    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+    })
 }
 
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
@@ -3676,6 +3682,8 @@ pub(super) fn run_with_questions<E: Effects>(
         }
         observe(Step::Delegated(&task), Meta::Ordinary);
     }
+    // One that did not complete left its work there too.
+    let left = worktree_lines(kept.as_ref());
     let result = match ended {
         Ended::Stopped => {
             return Ok((
@@ -3689,11 +3697,11 @@ pub(super) fn run_with_questions<E: Effects>(
         }
         Ended::Failed(reason) => ToolResult::ran(
             &call.id,
-            format!("The sub-agent ended without a final message: {reason}"),
+            format!("The sub-agent ended without a final message: {reason}{left}"),
             Some(true),
         ),
         Ended::Terminated(reason, advice) => {
-            ToolResult::ran(&call.id, format!("{reason}{advice}"), Some(true))
+            ToolResult::ran(&call.id, format!("{reason}{advice}{left}"), Some(true))
         }
     };
     // Kept for a message to resume it, hidden from the listings until then

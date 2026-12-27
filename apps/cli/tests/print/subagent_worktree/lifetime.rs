@@ -3,7 +3,7 @@
 use super::*;
 use ryuzi_engine::adapters::output::tools::Local;
 use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, TurnRequest};
-use ryuzi_engine::domain::action::{Content, ToolUse};
+use ryuzi_engine::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use ryuzi_engine::domain::permission::Places;
 use ryuzi_engine::domain::session::Message;
 use ryuzi_engine::domain::turn::{Reply, Timeline, TurnError};
@@ -438,6 +438,73 @@ fn a_refused_removal_keeps_the_worktree_and_the_session_leaves_it() {
             assert!(!lock.exists());
             assert!(root.join(".git/refs/heads/worktree-retry").exists());
         },
+    );
+}
+
+/// What the calling Model reads of a foreground sub-agent that wrote a file in its worktree and
+/// then got `end` for a reply: the call's result, and whether the result names the worktree and
+/// its branch.
+fn left_work(test: &str, end: fn() -> Result<Reply, TurnError>, reason: &str) {
+    checkout(test, |root, parent| {
+        let mut main = vec![agent("a", false)];
+        let mut name = String::new();
+        let turned = turn(parent, &Cancel::default(), |req| match req {
+            TurnRequest::Isolated(_, Some(child), _) => {
+                name = format!("agent-{}", child.id);
+                let path = root.join(".ryuzi/worktrees").join(&name);
+                fs::write(path.join("pending"), "work").unwrap();
+                end()
+            }
+            TurnRequest::Conversation(..) => Ok(reply(std::mem::take(&mut main))),
+            _ => unreachable!(),
+        })
+        .unwrap();
+        let kept = root.join(".ryuzi/worktrees").join(&name).join("pending");
+        assert!(kept.is_file());
+        let told = result_of(&turned.messages, "a");
+        assert_eq!(told.outcome, Outcome::Ran(Some(true)));
+        assert!(told.content.contains(reason), "{}", told.content);
+        let (_, worktree) = told.content.split_once("\nworktreePath: ").unwrap();
+        let named = format!("\\.ryuzi\\worktrees\\{name}\nworktreeBranch: worktree-{name}");
+        assert!(worktree.ends_with(&named), "{}", told.content);
+    });
+}
+
+/// The result of the call `id` in `messages`.
+fn result_of(messages: &[Message], id: &str) -> ToolResult {
+    let blocks = messages.iter().filter_map(|message| match message {
+        Message::UserBlocks(blocks) => Some(blocks),
+        _ => None,
+    });
+    let found = blocks.flatten().find_map(|block| match block {
+        Content::ToolResult(result) if result.tool_use_id == id => Some(result.clone()),
+        _ => None,
+    });
+    found.unwrap_or_else(|| panic!("no result of {id}: {messages:?}"))
+}
+
+#[test]
+fn a_failed_foreground_agent_names_the_worktree_it_left() {
+    left_work(
+        "a_failed_foreground_agent_names_the_worktree_it_left",
+        || Err(TurnError::Failed("provider failed".into())),
+        "The sub-agent ended without a final message: provider failed",
+    );
+}
+
+#[test]
+fn a_foreground_agent_cut_at_the_output_limit_names_the_worktree_it_left() {
+    left_work(
+        "a_foreground_agent_cut_at_the_output_limit_names_the_worktree_it_left",
+        || {
+            Ok(Reply {
+                text: String::new(),
+                content: Vec::new(),
+                stop_reason: Some("max_tokens".into()),
+                ..reply(Vec::new())
+            })
+        },
+        "The last reply stopped at the output limit",
     );
 }
 

@@ -4,7 +4,7 @@
 - Date: 2026-12-26
 - Decided by: under owner delegation (dogfood finding: the shell's agents ran on the Session's Model and effort whatever their calls named, and nothing told which)
 - Kind: parity and deliberate difference, given per part below (agent's call)
-- Deviates from reference: yes: a sub-agent's metadata names the effort its requests carry also when nothing asked for one, the `/tasks` rows name the effort beside the Model, a resumed sub-agent keeps the effort level it started on, and a failed sub-agent's notification names the worktree kept for it
+- Deviates from reference: yes: a sub-agent's metadata names the effort its requests carry also when nothing asked for one, the `/tasks` rows name the effort beside the Model, a resumed sub-agent keeps the effort level it started on, and what tells of a failed sub-agent names the worktree kept for it
 - Spec: f12-background-and-delegated-work/R12; f12-background-and-delegated-work/R13; f12-background-and-delegated-work/R61
 - Amends: 0066
 - Amended by: 0100
@@ -54,7 +54,7 @@ The reference writes `effort` only when the call named one (`subagent-scope-prin
 
 **A stopped sub-agent's worktree.** Making one may fetch origin's default branch, for up to ten minutes the first time. Stopping the sub-agent, or its workflow's run, ends the fetch, and nothing is made then, so that leaving the shell does not wait for an origin that never answers.
 
-**A failed sub-agent's worktree.** Its notification names the worktree and the branch kept for it, as a completed one's does (`subagent-worktree-print.json`, bg-write). The recordings have no failed one.
+**A failed sub-agent's worktree.** Its notification, or the result of its call where it ran within it, names the worktree and the branch kept for it, as a completed one's does (`subagent-worktree-print.json`, bg-write and fg-write). The recordings have no failed one.
 
 ## Options not chosen
 
@@ -76,5 +76,6 @@ A row recorded for `/tasks` differs from Ryuzi's by the effort where a request c
 - Another Provider, and a family it lacks: `a_resumed_agents_metadata_names_what_it_went_on_with` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`, and `the_metadata_names_the_model_that_ran_for_a_family_the_provider_lacks` in `apps/cli/tests/tool_loop/agent_model.rs`.
 - The last resort: `a_sub_agent_keeps_the_last_resort_it_was_told` in `crates/ryuzi-engine/src/adapters/output/anthropic/client.rs`.
 - The trusted folders: `a_repository_that_appears_above_the_trusted_folder_adds_no_agent` in `apps/cli/tests/terminal_agent_choices.rs`.
+- A failed foreground one's worktree: `a_failed_foreground_agent_names_the_worktree_it_left` and `a_foreground_agent_cut_at_the_output_limit_names_the_worktree_it_left` in `apps/cli/tests/print/subagent_worktree/lifetime.rs`.
 - A stop while a worktree is made: `the_shell_is_left_while_a_worktree_waits_for_an_origin_that_never_answers` in `apps/cli/tests/terminal_agent_choices.rs`, `a_stopped_agents_first_fetch_is_ended_and_no_worktree_is_made` in `crates/ryuzi-engine/src/adapters/output/git/worktree.rs`, and `stopping_the_run_ends_the_making_of_a_worktree` in `crates/ryuzi-engine/src/application/tools/workflow/agents/tests/isolation.rs`.
 - Not recorded: isolation in the reference's shell, and an agent file's `model`, `effort` and `isolation` there.
