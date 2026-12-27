@@ -2613,7 +2613,10 @@ mod tests {
         let (settled, by) = mpsc::channel();
         let hook = Box::new(move |killed: bool| settled.send(killed).unwrap());
         let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
+        let over = local.task_over(&task.id).unwrap();
+        assert!(!(over.0)());
         assert!(local.stop_task(&task.id));
+        assert!((over.0)());
         wait_for_writers(&local);
         assert_eq!(by.try_recv(), Ok(true));
         assert_eq!(fs::read(&task.file).unwrap(), b"\n[killed]\n");
