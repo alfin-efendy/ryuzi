@@ -956,6 +956,70 @@ fn neither_bypass_permissions_nor_an_allowing_hook_lifts_the_clamp() {
     clamp_as_recorded("clamp-hook", &[]);
 }
 
+/// The Workflow tool tells the Model of the three options in Ryuzi's words, with the facts the
+/// engine checks, and a script written with the forms it gives runs as it says (ticket 99 AC1).
+/// The comparator tells of them in a skill Ryuzi has not.
+#[test]
+fn the_workflow_tool_tells_the_model_of_the_options_that_narrow_an_agent() {
+    let taken = "['Write', 'Edit']";
+    let clamp = "['Bash(git diff *)']";
+    let options =
+        format!("{{ agentType: 'reviewer', disallowedTools: {taken}, bashCommandClamp: {clamp} }}");
+    let bash = |command: &str| json!({"command": command, "description": "Run"});
+    let same = "git diff --no-index one.txt one.txt";
+    let mut scenario = Scenario::unmeasured(
+        &[("told", &options), ("misspelt", "{ agentType: 'Reviewer' }")],
+        &["Bash"],
+        vec![
+            calls("told", None, "toolu_in99", "Bash", &bash(same)),
+            calls(
+                "told",
+                Some("toolu_in99"),
+                "toolu_out99",
+                "Bash",
+                &bash("echo OUTSIDE"),
+            ),
+            ends("told", Some("toolu_out99"), "TOLD-NINETY-NINE"),
+        ],
+    );
+    scenario.args = reviewer(json!({}));
+    scenario.files = vec![("one.txt", "one\n")];
+    let run = scenario.run();
+
+    let offers = run.requests[0]["tools"].as_array().unwrap();
+    let workflow = offers.iter().find(|tool| tool["name"] == "Workflow");
+    let description = workflow.unwrap()["description"].as_str().unwrap();
+    for fact in [
+        "`opts.agentType`",
+        "exact name",
+        "`opts.disallowedTools`",
+        taken,
+        "`opts.bashCommandClamp`",
+        clamp,
+        "every part",
+        "allows nothing",
+        "starts no agent",
+    ] {
+        assert!(description.contains(fact), "{fact:?} in {description}");
+    }
+
+    let agent = run.agent("told");
+    assert!(instructions(agent).contains("REVIEWER-PROMPT"));
+    let offered = tools(agent);
+    assert!(offered.contains(&"Bash".to_owned()), "{offered:?}");
+    for name in ["Write", "Edit"] {
+        assert!(!offered.contains(&name.to_owned()), "{offered:?}");
+    }
+    let (error, text) = run.result_of("toolu_in99");
+    assert!(!error, "{text}");
+    let (refused, text) = run.result_of("toolu_out99");
+    assert!(refused && text.contains("bashCommandClamp"), "{text}");
+    assert_eq!(run.returned()["told"], "TOLD-NINETY-NINE");
+    let misspelt = run.returned()["misspelt"].to_string();
+    assert!(misspelt.contains("Reviewer"), "{misspelt}");
+    assert_eq!(run.agents().len(), 3, "one agent's requests");
+}
+
 // agentType beside the other options of agent(): schema, model, effort and isolation. No case
 // records them together; they follow the reference's source (chunk-dy1shxyf.js, where the type
 // is built for the call, and chunk-apeq4vjx.js `Gjt` for the Model).
