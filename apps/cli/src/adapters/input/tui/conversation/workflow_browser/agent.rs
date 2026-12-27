@@ -427,6 +427,7 @@ impl Conversation {
             entries = self.settle_run_agent(opened);
             let run = Run {
                 after: opened.joined.as_ref(),
+                results: opened.journal.results(),
                 works: agent.standing == Standing::Running,
             };
             let mut rows;
@@ -486,6 +487,7 @@ impl Conversation {
         let records: Vec<Record> = opened.open.drain(..last).collect();
         let run = Run {
             after: opened.joined.as_ref(),
+            results: opened.journal.results(),
             works: false,
         };
         let (mut entries, _) = self.kept_conversation(&records, run);
