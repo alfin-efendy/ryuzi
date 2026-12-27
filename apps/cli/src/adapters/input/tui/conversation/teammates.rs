@@ -54,9 +54,11 @@ impl Mates {
     /// Reads the roster again: whether what the screen shows of it changed.
     pub(super) fn refresh(&mut self, now: Instant) -> bool {
         let members = self.team.members();
+        // One that a message started again has a new Task ID, and counts again
+        // (team-in-process-120x40.json, t-stop).
         let new = members
             .iter()
-            .filter(|member| !self.shown.iter().any(|seen| seen.id == member.id))
+            .filter(|member| !self.shown.iter().any(|seen| seen.task == member.task))
             .count();
         if new > 0 {
             if self.notice_over(now) {
@@ -66,7 +68,8 @@ impl Mates {
             self.shown_since.set(None);
         }
         let stopped = self.stopped.len();
-        self.stopped.retain(|_, row| now < row.until);
+        let back = |id: &String| members.iter().any(|member| member.id == *id);
+        (self.stopped).retain(|id, row| now < row.until && !back(id));
         if members == self.shown && stopped == self.stopped.len() {
             return false;
         }
@@ -227,7 +230,7 @@ pub(super) fn mail_entries(prompt: &str) -> Option<Vec<Entry>> {
 
 /// What the prompt of a teammate's Turn draws in its view: the messages it brought, under a blank
 /// row more than an entry has, or the line the person typed (teammate-view-tools-120x40.json,
-/// mate-turns-run-1).
+/// mate-turns-run-1), or a due job's prompt as such a line.
 pub(super) fn received(prompt: &str) -> Vec<Entry> {
     match team::received(prompt) {
         Some(told) => {
@@ -236,7 +239,7 @@ pub(super) fn received(prompt: &str) -> Vec<Entry> {
             std::iter::once(gap).chain(messages).collect()
         }
         None => {
-            let line = web_permission_text(prompt, true).into_owned();
+            let line = web_permission_text(team::typed(prompt), true).into_owned();
             vec![Entry::prompt(line, Vec::new())]
         }
     }
