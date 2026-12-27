@@ -1,0 +1,4779 @@
+{
+ "case": "screen-reader-yes-no-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "51eac591-6872-4925-a1db-05ffede0d699",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is set by the harness.",
+ "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "userSettings": {
+  "theme": "auto",
+  "disableAutoMode": "disable"
+ },
+ "placeholders": "{productName} v{version} is the reference's name and version; {home} is the run folder and {workspacePath} its working folder, each as a full Windows path (the screen spells it with backslashes); {pastVerb} is a random past-tense verb; {seconds} elapsed whole seconds; {clock} the local time as h:mm AM/PM. 'claude:' labels the reference's replies and 'Claude' names the assistant in prose.",
+ "recording": "driver/f02_135_cases.py of the comparator harness's case folder f02-135, one run per case with pwsh -NoProfile -File stock-run.ps1 -Dir <case folder> -File driver/f02_135_cases.py -Case <case>; smoke check pin 22c67de30d21ccd5; built by driver/f02_135_build.py. Every launch runs with --ax-screen-reader. inputs are the keys and texts written, atMs the time each step ended, from the launch. Snapshots, taken after a pause of 0.6 to 3 s, hold the non-blank rows (trimmed at the end) and the cursor.",
+ "coverage": "Recorded: the confirmation of a model switch, the trust question of /add-dir and of /permissions, the questions of /permissions that delete a rule and remove a directory, and the offer of the fullscreen renderer, each read as 'y.' and 'n.' with 'Enter y/n:'; the answers y, no, YeS after a space, N taken back, an empty Enter, x, Escape, a paste after a typed y and on an empty answer, text that arrives in one write, a paste on the review page of a question, and keys written before or as soon as a question is drawn. A paste, or a key refused because the question is too new, spoils the line: what is typed next shows nothing until Enter, which answers 'Answer y or n.'. None of these dialogs is a numbered list in this mode; the choices after the trust question and the lists of /permissions are. Not recorded: Yes to the questions of /permissions and to the offer; the question that trusts the folder at the launch, the warnings of the bypass mode and of a found API key, the prompt that enters plan mode, and the confirmations of /plugin, /effort, /config, /export and /usage, which the source builds on the same prompt (chunk-5evxgd5d.js Ts); and every size other than 120x40.",
+ "launches": [
+  {
+   "name": "switch-y",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "y (y), Enter (enter)",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6851,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 7507,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 7911,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 10241,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 10717,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 11121,
+     "waitFor": [
+      "Enter y/n",
+      "Switch model?"
+     ]
+    },
+    {
+     "label": "y-type",
+     "atMs": 13470,
+     "text": "y"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 15615,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6429,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 9824,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 13054,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "y",
+     "atMs": 15088,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: y",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 18026,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Sonnet 4.6 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Set model to Sonnet 4.6 and saved as your default for new sessions",
+      "9": "manual mode on",
+      "10": "effort: high · /effort",
+      "11": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 18584,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "switch-no",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "n (n), o (no), Enter (enter), then Escape on the composer (esc)",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6919,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 7742,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 8154,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 10638,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 11183,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 11589,
+     "waitFor": [
+      "Enter y/n",
+      "Switch model?"
+     ]
+    },
+    {
+     "label": "n-type",
+     "atMs": 13941,
+     "text": "n"
+    },
+    {
+     "label": "no-type",
+     "atMs": 16050,
+     "text": "o"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 18255,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 21179,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6454,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 10079,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 13515,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "n",
+     "atMs": 15565,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: n",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "no",
+     "atMs": 17670,
+     "cursor": {
+      "row": 13,
+      "col": 13,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: no",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 20677,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Kept model as Opus 5.5",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 24216,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "switch-empty",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "Enter on an empty answer (empty), y (y), Backspace (bs), Escape (esc)",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6865,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 7651,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 8057,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 10452,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 10953,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 11363,
+     "waitFor": [
+      "Enter y/n",
+      "Switch model?"
+     ]
+    },
+    {
+     "label": "empty-key",
+     "atMs": 13773,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "y-key",
+     "atMs": 15872,
+     "keys": [
+      "y"
+     ]
+    },
+    {
+     "label": "bs-key",
+     "atMs": 17950,
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 20088,
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "esc2-key",
+     "atMs": 22983,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6419,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 9990,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 13287,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "empty",
+     "atMs": 15389,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "y",
+     "atMs": 17478,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: y",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "bs",
+     "atMs": 19568,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 22510,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Kept model as Opus 5.5",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 26045,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "switch-x",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "x (x), Enter (x-enter), Enter (x-enter-again), then YES in one write (yes) and Enter (enter): text that arrives in one write at an empty answer is refused as a paste is",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6894,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 7613,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 8020,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 10416,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 10891,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 11312,
+     "waitFor": [
+      "Enter y/n",
+      "Switch model?"
+     ]
+    },
+    {
+     "label": "x-type",
+     "atMs": 13736,
+     "text": "x"
+    },
+    {
+     "label": "x-enter-key",
+     "atMs": 15842,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "x-enter-again-key",
+     "atMs": 17935,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "yes-type",
+     "atMs": 19964,
+     "text": "YES"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 22062,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6445,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 9938,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 13244,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "x",
+     "atMs": 15365,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: x",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "x-enter",
+     "atMs": 17451,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "x-enter-again",
+     "atMs": 19556,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "yes",
+     "atMs": 21584,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 24495,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 46003,
+    "code": 49374,
+    "terminatedByHarness": true
+   }
+  },
+  {
+   "name": "switch-y-keys",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "N (cap-n), Backspace (bs), Space (space), Y (cap-y), e (e), S (s), each a key of its own, Enter (enter)",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6871,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 8358,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 8776,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 11479,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 11950,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 12356,
+     "waitFor": [
+      "Enter y/n",
+      "Switch model?"
+     ]
+    },
+    {
+     "label": "cap-n-key",
+     "atMs": 14778,
+     "keys": [
+      "N"
+     ]
+    },
+    {
+     "label": "bs-key",
+     "atMs": 16909,
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "space-key",
+     "atMs": 19007,
+     "keys": [
+      "Space"
+     ]
+    },
+    {
+     "label": "cap-y-key",
+     "atMs": 21118,
+     "keys": [
+      "Y"
+     ]
+    },
+    {
+     "label": "e-key",
+     "atMs": 23229,
+     "keys": [
+      "e"
+     ]
+    },
+    {
+     "label": "s-key",
+     "atMs": 25333,
+     "keys": [
+      "S"
+     ]
+    },
+    {
+     "label": "enter-key",
+     "atMs": 27461,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6437,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 10706,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 14266,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "cap-n",
+     "atMs": 16416,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: N",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "bs",
+     "atMs": 18525,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "space",
+     "atMs": 20631,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "cap-y",
+     "atMs": 22745,
+     "cursor": {
+      "row": 13,
+      "col": 13,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:  Y",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "e",
+     "atMs": 24842,
+     "cursor": {
+      "row": 13,
+      "col": 14,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:  Ye",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "s",
+     "atMs": 26946,
+     "cursor": {
+      "row": 13,
+      "col": 15,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:  YeS",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 29870,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Sonnet 4.6 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Set model to Sonnet 4.6 and saved as your default for new sessions",
+      "9": "manual mode on",
+      "10": "effort: high · /effort",
+      "11": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 30386,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "switch-paste",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "y (y), a bracketed paste of 'es' (paste), n (then-n), Enter (enter), y (y2), Enter (enter2)",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6881,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 7585,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 7991,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 10451,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 10937,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 11346,
+     "waitFor": [
+      "Enter y/n",
+      "Switch model?"
+     ]
+    },
+    {
+     "label": "y-type",
+     "atMs": 13705,
+     "text": "y"
+    },
+    {
+     "label": "paste-paste",
+     "atMs": 15783,
+     "raw": "\u001b[200~es\u001b[201~"
+    },
+    {
+     "label": "then-n-type",
+     "atMs": 17812,
+     "text": "n"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 19904,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "y2-type",
+     "atMs": 21970,
+     "text": "y"
+    },
+    {
+     "label": "enter2-key",
+     "atMs": 24241,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6440,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 9932,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 13261,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "y",
+     "atMs": 15331,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: y",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "paste",
+     "atMs": 17397,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "then-n",
+     "atMs": 19438,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 21551,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "y2",
+     "atMs": 23592,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: y",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter2",
+     "atMs": 26671,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Sonnet 4.6 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Set model to Sonnet 4.6 and saved as your default for new sessions",
+      "9": "manual mode on",
+      "10": "effort: high · /effort",
+      "11": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 27355,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "switch-paste-empty",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "a bracketed paste of 'y' (paste), Enter (enter), n (n), Enter (enter2)",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6852,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 7571,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 7977,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 10308,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 10789,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 11196,
+     "waitFor": [
+      "Enter y/n",
+      "Switch model?"
+     ]
+    },
+    {
+     "label": "paste-paste",
+     "atMs": 13526,
+     "raw": "\u001b[200~y\u001b[201~"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 15626,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "n-type",
+     "atMs": 17649,
+     "text": "n"
+    },
+    {
+     "label": "enter2-key",
+     "atMs": 19737,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 22644,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6417,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 9888,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 13121,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "paste",
+     "atMs": 15141,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n:",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 17243,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "n",
+     "atMs": 19265,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: n",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter2",
+     "atMs": 22161,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Kept model as Opus 5.5",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 25628,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "switch-window",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "a Turn 'Hi.' answered REPLY-ONE, then /model claude-sonnet-4-6 asks 'Switch model?' (snapshot ask)",
+   "answers": "y and Enter as soon as 'Enter y/n' is on the screen (early), n (then-n), Enter (enter)",
+   "inputs": [
+    {
+     "label": "type-hi",
+     "atMs": 6855,
+     "text": "Hi."
+    },
+    {
+     "label": "submit-hi",
+     "atMs": 7494,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-hi",
+     "atMs": 7912,
+     "waitFor": "REPLY-ONE"
+    },
+    {
+     "label": "type-ask",
+     "atMs": 10241,
+     "text": "/model claude-sonnet-4-6"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 10316,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-early",
+     "atMs": 10318,
+     "waitFor": "Enter y/n"
+    },
+    {
+     "label": "early-y",
+     "atMs": 10394,
+     "keys": [
+      "y"
+     ]
+    },
+    {
+     "label": "early-enter",
+     "atMs": 10471,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "then-n-type",
+     "atMs": 13794,
+     "text": "n"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 15903,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6435,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "hi",
+     "atMs": 9823,
+     "cursor": {
+      "row": 9,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "manual mode on",
+      "8": "effort: medium · /effort",
+      "9": "$"
+     }
+    },
+    {
+     "label": "early",
+     "atMs": 13388,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "then-n",
+     "atMs": 15423,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Switch model?",
+      "9": "Your next response will be slower and use more tokens",
+      "10": "This conversation is cached for the current model. Switching to Sonnet 4.6 means the full history gets re-read.",
+      "11": "y. Yes, switch to Sonnet 4.6",
+      "12": "n. No, go back",
+      "13": "Enter y/n: n",
+      "14": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 18318,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Hi.",
+      "5": "claude: REPLY-ONE",
+      "6": "{pastVerb} for {seconds}s · done {clock}",
+      "7": "you: /model claude-sonnet-4-6",
+      "8": "Kept model as Opus 5.5",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 18829,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "review-paste",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "the review page of a question dialog: AskUserQuestion with two questions (Color: Red, Blue; Size: Small, Large), each answered 1 and Enter; reply REVIEW-DONE",
+   "answers": "y (y), a bracketed paste of 'es' (paste), Enter (enter), y (y2), Enter (enter2)",
+   "inputs": [
+    {
+     "label": "type-first-page",
+     "atMs": 6848,
+     "text": "Ask me twice."
+    },
+    {
+     "label": "submit-first-page",
+     "atMs": 7891,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-first-page",
+     "atMs": 8300,
+     "waitFor": "Which color?"
+    },
+    {
+     "label": "one-key",
+     "atMs": 10706,
+     "keys": [
+      "1"
+     ]
+    },
+    {
+     "label": "second-page-key",
+     "atMs": 12788,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "two-key",
+     "atMs": 14873,
+     "keys": [
+      "1"
+     ]
+    },
+    {
+     "label": "ask-key",
+     "atMs": 16967,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "y-type",
+     "atMs": 19002,
+     "text": "y"
+    },
+    {
+     "label": "paste-paste",
+     "atMs": 21045,
+     "raw": "\u001b[200~es\u001b[201~"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 23126,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "y2-type",
+     "atMs": 25170,
+     "text": "y"
+    },
+    {
+     "label": "enter2-key",
+     "atMs": 27278,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6430,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "first-page",
+     "atMs": 10213,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color, Size",
+      "6": "> Which color?",
+      "7": "1. Red — Red option",
+      "8": "2. Blue — Blue option",
+      "9": "3. Other",
+      "10": "4. Chat about this",
+      "11": "Select with numbers [1-4]. Then Enter to submit or Escape to cancel:"
+     }
+    },
+    {
+     "label": "one",
+     "atMs": 12317,
+     "cursor": {
+      "row": 11,
+      "col": 70,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color, Size",
+      "6": "> Which color?",
+      "7": "1. Red — Red option",
+      "8": "2. Blue — Blue option",
+      "9": "3. Other",
+      "10": "4. Chat about this",
+      "11": "Select with numbers [1-4]. Then Enter to submit or Escape to cancel: 1"
+     }
+    },
+    {
+     "label": "second-page",
+     "atMs": 14405,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color (answered), Size",
+      "6": "> Which size?",
+      "7": "1. Small — Small option",
+      "8": "2. Large — Large option",
+      "9": "3. Other",
+      "10": "4. Chat about this",
+      "11": "Select with numbers [1-4]. Then Enter to submit or Escape to cancel:"
+     }
+    },
+    {
+     "label": "two",
+     "atMs": 16501,
+     "cursor": {
+      "row": 11,
+      "col": 70,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color (answered), Size",
+      "6": "> Which size?",
+      "7": "1. Small — Small option",
+      "8": "2. Large — Large option",
+      "9": "3. Other",
+      "10": "4. Chat about this",
+      "11": "Select with numbers [1-4]. Then Enter to submit or Escape to cancel: 1"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 18585,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color (answered), Size (answered)",
+      "6": "Review your answers",
+      "7": "> Which color?",
+      "8": "→ Red",
+      "9": "> Which size?",
+      "10": "→ Small",
+      "11": "y. Submit answers",
+      "12": "n. Cancel",
+      "13": "Enter y/n:"
+     }
+    },
+    {
+     "label": "y",
+     "atMs": 20626,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color (answered), Size (answered)",
+      "6": "Review your answers",
+      "7": "> Which color?",
+      "8": "→ Red",
+      "9": "> Which size?",
+      "10": "→ Small",
+      "11": "y. Submit answers",
+      "12": "n. Cancel",
+      "13": "Enter y/n: y"
+     }
+    },
+    {
+     "label": "paste",
+     "atMs": 22660,
+     "cursor": {
+      "row": 13,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color (answered), Size (answered)",
+      "6": "Review your answers",
+      "7": "> Which color?",
+      "8": "→ Red",
+      "9": "> Which size?",
+      "10": "→ Small",
+      "11": "y. Submit answers",
+      "12": "n. Cancel",
+      "13": "Enter y/n:"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 24753,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color (answered), Size (answered)",
+      "6": "Review your answers",
+      "7": "> Which color?",
+      "8": "→ Red",
+      "9": "> Which size?",
+      "10": "→ Small",
+      "11": "y. Submit answers",
+      "12": "n. Cancel",
+      "13": "Answer y or n.",
+      "14": "Enter y/n:"
+     }
+    },
+    {
+     "label": "y2",
+     "atMs": 26782,
+     "cursor": {
+      "row": 13,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Questions: Color (answered), Size (answered)",
+      "6": "Review your answers",
+      "7": "> Which color?",
+      "8": "→ Red",
+      "9": "> Which size?",
+      "10": "→ Small",
+      "11": "y. Submit answers",
+      "12": "n. Cancel",
+      "13": "Enter y/n: y"
+     }
+    },
+    {
+     "label": "enter2",
+     "atMs": 29702,
+     "cursor": {
+      "row": 11,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: Ask me twice.",
+      "5": "Answered Claude's questions:",
+      "6": "· Which color? → Red",
+      "7": "· Which size? → Small",
+      "8": "claude: REVIEW-DONE",
+      "9": "{pastVerb} for {seconds}s · done {clock}",
+      "10": "manual mode on",
+      "11": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 30242,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "trust-esc",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "/add-dir {home}\\extraA asks about a folder that is outside the workspace and new to the profile (snapshot ask)",
+   "answers": "Escape (esc)",
+   "inputs": [
+    {
+     "label": "type-ask",
+     "atMs": 7044,
+     "text": "/add-dir {home}\\extraA"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 7632,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 8035,
+     "waitFor": [
+      "Enter y/n",
+      "Adding a new directory"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 10532,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6438,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 9966,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 12965,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Did not add {home}\\extraA as a working directory.",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 13524,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "trust-n",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "/add-dir {home}\\extraA asks about a folder that is outside the workspace and new to the profile (snapshot ask)",
+   "answers": "n (n), Enter (enter)",
+   "inputs": [
+    {
+     "label": "type-ask",
+     "atMs": 6992,
+     "text": "/add-dir {home}\\extraA"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 7798,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 8205,
+     "waitFor": [
+      "Enter y/n",
+      "Adding a new directory"
+     ]
+    },
+    {
+     "label": "n-type",
+     "atMs": 10567,
+     "text": "n"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 12883,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6470,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 10150,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "n",
+     "atMs": 12180,
+     "cursor": {
+      "row": 14,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n: n",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 15331,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Did not add {home}\\extraA as a working directory.",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 15913,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "trust-y",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "/add-dir {home}\\extraA asks about a folder that is outside the workspace and new to the profile (snapshot ask)",
+   "answers": "y (y), Enter (enter), then Escape on the choices that follow (esc)",
+   "inputs": [
+    {
+     "label": "type-ask",
+     "atMs": 7061,
+     "text": "/add-dir {home}\\extraA"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 7764,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-ask",
+     "atMs": 8174,
+     "waitFor": [
+      "Enter y/n",
+      "Adding a new directory"
+     ]
+    },
+    {
+     "label": "y-type",
+     "atMs": 10592,
+     "text": "y"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 12749,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 15723,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6451,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 10112,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "y",
+     "atMs": 12231,
+     "cursor": {
+      "row": 14,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n: y",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 15162,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Add directory to workspace",
+      "6": "{home}\\extraA",
+      "7": "Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+      "8": "1. Yes, for this session",
+      "9": "2. Yes, and remember this directory",
+      "10": "3. No",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "12": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 18157,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Did not add {home}\\extraA as a working directory.",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 19056,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "trust-early",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "/add-dir {home}\\extraA asks about a folder that is outside the workspace and new to the profile (snapshot ask)",
+   "answers": "y and Enter written right after the command's Enter, before the question is drawn (early), Escape (esc)",
+   "inputs": [
+    {
+     "label": "type-early",
+     "atMs": 7064,
+     "text": "/add-dir {home}\\extraA"
+    },
+    {
+     "label": "submit-early",
+     "atMs": 7144,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "early-y",
+     "atMs": 7146,
+     "text": "y"
+    },
+    {
+     "label": "early-enter",
+     "atMs": 7221,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 11032,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6441,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "early",
+     "atMs": 10139,
+     "cursor": {
+      "row": 15,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "you: y",
+      "6": "Permission Required: Adding a new directory:",
+      "7": "{home}\\extraA",
+      "8": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "9": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "10": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "11": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "12": "Security guide",
+      "13": "y. Yes, add it",
+      "14": "n. No, leave it out",
+      "15": "Enter y/n:",
+      "16": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 13451,
+     "cursor": {
+      "row": 10,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Did not add {home}\\extraA as a working directory.",
+      "6": "you: y",
+      "7": "claude: ok",
+      "8": "{pastVerb} for {seconds}s · done {clock}",
+      "9": "manual mode on",
+      "10": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 14075,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "trust-window",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "/add-dir {home}\\extraA asks about a folder that is outside the workspace and new to the profile (snapshot ask)",
+   "answers": "y and Enter as soon as 'Enter y/n' is on the screen (early), n (then-n), Enter (enter)",
+   "inputs": [
+    {
+     "label": "type-ask",
+     "atMs": 6892,
+     "text": "/add-dir {home}\\extraA"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 6970,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-early",
+     "atMs": 7034,
+     "waitFor": "Enter y/n"
+    },
+    {
+     "label": "early-y",
+     "atMs": 7112,
+     "keys": [
+      "y"
+     ]
+    },
+    {
+     "label": "early-enter",
+     "atMs": 7189,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "then-n-type",
+     "atMs": 10529,
+     "text": "n"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 12681,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6435,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "early",
+     "atMs": 10111,
+     "cursor": {
+      "row": 15,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Answer y or n.",
+      "15": "Enter y/n:",
+      "16": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "then-n",
+     "atMs": 12153,
+     "cursor": {
+      "row": 14,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n: n",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 15133,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Did not add {home}\\extraA as a working directory.",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 15711,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "trust-window-esc",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "/add-dir {home}\\extraA asks about a folder that is outside the workspace and new to the profile (snapshot ask)",
+   "answers": "Escape as soon as 'Enter y/n' is on the screen (early), n (then-n), Enter (enter), Escape (esc)",
+   "inputs": [
+    {
+     "label": "type-ask",
+     "atMs": 6898,
+     "text": "/add-dir {home}\\extraA"
+    },
+    {
+     "label": "submit-ask",
+     "atMs": 6976,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-early",
+     "atMs": 7025,
+     "waitFor": "Enter y/n"
+    },
+    {
+     "label": "early-esc",
+     "atMs": 7088,
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "then-n-type",
+     "atMs": 10425,
+     "text": "n"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 12523,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 15576,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6449,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "early",
+     "atMs": 10010,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "then-n",
+     "atMs": 12038,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 14939,
+     "cursor": {
+      "row": 15,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Answer y or n.",
+      "15": "Enter y/n:",
+      "16": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 18009,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /add-dir {home}\\extraA",
+      "5": "Did not add {home}\\extraA as a working directory.",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 18554,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "panel-trust",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "/permissions, then the tab by Right, Down into the list (list), the item's number (number) and Enter (ask); the item is 'Add directory…' of Workspace, whose form takes the path (path) and Enter (question)",
+   "answers": "Escape (esc), Escape (close)",
+   "inputs": [
+    {
+     "label": "type-panel",
+     "atMs": 6891,
+     "text": "/permissions"
+    },
+    {
+     "label": "submit-panel",
+     "atMs": 7386,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-panel",
+     "atMs": 7793,
+     "waitFor": [
+      "Permissions",
+      "Allow"
+     ]
+    },
+    {
+     "label": "right0-key",
+     "atMs": 10200,
+     "keys": [
+      "Right"
+     ]
+    },
+    {
+     "label": "right1-key",
+     "atMs": 11686,
+     "keys": [
+      "Right"
+     ]
+    },
+    {
+     "label": "right2-key",
+     "atMs": 13175,
+     "keys": [
+      "Right"
+     ]
+    },
+    {
+     "label": "list-key",
+     "atMs": 14676,
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "number-key",
+     "atMs": 16170,
+     "keys": [
+      "1"
+     ]
+    },
+    {
+     "label": "ask-key",
+     "atMs": 17669,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "path-type",
+     "atMs": 20102,
+     "text": "{home}\\extraA"
+    },
+    {
+     "label": "question-key",
+     "atMs": 22201,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 24639,
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "close-key",
+     "atMs": 27157,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6440,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "panel",
+     "atMs": 9721,
+     "cursor": {
+      "row": 5,
+      "col": 32,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "right0",
+     "atMs": 11215,
+     "cursor": {
+      "row": 5,
+      "col": 40,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code will always ask for confirmation before using these tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "right1",
+     "atMs": 12694,
+     "cursor": {
+      "row": 5,
+      "col": 46,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code will always reject requests to use denied tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "right2",
+     "atMs": 14204,
+     "cursor": {
+      "row": 5,
+      "col": 53,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "↓ to navigate · ←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "list",
+     "atMs": 15693,
+     "cursor": {
+      "row": 9,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "Select with numbers [1-1]. Then Enter to submit or Escape to cancel:",
+      "10": "←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "number",
+     "atMs": 17196,
+     "cursor": {
+      "row": 9,
+      "col": 70,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "Select with numbers [1-1]. Then Enter to submit or Escape to cancel: 1",
+      "10": "←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 19585,
+     "cursor": {
+      "row": 9,
+      "col": 28,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Add directory to workspace",
+      "6": "Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+      "7": "Directory path",
+      "8": ">",
+      "9": "Enter to add · Esc to cancel"
+     }
+    },
+    {
+     "label": "path",
+     "atMs": 21720,
+     "cursor": {
+      "row": 8,
+      "col": 77,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Add directory to workspace",
+      "6": "Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+      "7": "Directory path",
+      "8": "> {home}\\extraA",
+      "9": "extraA/     directory",
+      "10": "↑/↓ to navigate · Tab to complete · Enter to add · Esc to cancel"
+     }
+    },
+    {
+     "label": "question",
+     "atMs": 24121,
+     "cursor": {
+      "row": 14,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permission Required: Adding a new directory:",
+      "6": "{home}\\extraA",
+      "7": "This session hasn't worked here before. Is this a directory you created or one you trust?",
+      "8": "Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+      "9": "commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+      "10": "this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+      "11": "Security guide",
+      "12": "y. Yes, add it",
+      "13": "n. No, leave it out",
+      "14": "Enter y/n:",
+      "15": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 26562,
+     "cursor": {
+      "row": 9,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "Select with numbers [1-1]. Then Enter to submit or Escape to cancel:",
+      "10": "←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "close",
+     "atMs": 29067,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions dialog dismissed",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 29632,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "delete",
+   "run": 2,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "the workspace's local settings allow Bash(echo local-allow) and Bash(echo second); /permissions, then the tab by Right, Down into the list (list), the item's number (number) and Enter (ask) asks whether to delete rule 2 of Allow",
+   "answers": "Escape (esc), Escape (close)",
+   "inputs": [
+    {
+     "label": "type-panel",
+     "atMs": 6876,
+     "text": "/permissions"
+    },
+    {
+     "label": "submit-panel",
+     "atMs": 7362,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-panel",
+     "atMs": 7768,
+     "waitFor": [
+      "Permissions",
+      "Allow"
+     ]
+    },
+    {
+     "label": "list-key",
+     "atMs": 10176,
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "number-key",
+     "atMs": 11665,
+     "keys": [
+      "2"
+     ]
+    },
+    {
+     "label": "ask-key",
+     "atMs": 13147,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 15550,
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "close-key",
+     "atMs": 18000,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6437,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "panel",
+     "atMs": 9691,
+     "cursor": {
+      "row": 5,
+      "col": 32,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "list",
+     "atMs": 11195,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "12": "←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "number",
+     "atMs": 12677,
+     "cursor": {
+      "row": 11,
+      "col": 70,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel: 2",
+      "12": "←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 15065,
+     "cursor": {
+      "row": 12,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Delete allow rule?",
+      "6": "Bash(echo local-allow)",
+      "7": "The Bash command echo local-allow",
+      "8": "From project local settings",
+      "9": "Claude Code stops applying this rule.",
+      "10": "y. Yes, delete",
+      "11": "n. No, cancel",
+      "12": "Enter y/n:",
+      "13": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 17473,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "12": "←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "close",
+     "atMs": 19922,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions dialog dismissed",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 20468,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "delete-n",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "the workspace's local settings allow Bash(echo local-allow) and Bash(echo second); /permissions, then the tab by Right, Down into the list (list), the item's number (number) and Enter (ask) asks whether to delete rule 2 of Allow",
+   "answers": "n (n), Enter (enter), Escape (close)",
+   "inputs": [
+    {
+     "label": "type-panel",
+     "atMs": 6918,
+     "text": "/permissions"
+    },
+    {
+     "label": "submit-panel",
+     "atMs": 7435,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-panel",
+     "atMs": 7865,
+     "waitFor": [
+      "Permissions",
+      "Allow"
+     ]
+    },
+    {
+     "label": "list-key",
+     "atMs": 10268,
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "number-key",
+     "atMs": 11755,
+     "keys": [
+      "2"
+     ]
+    },
+    {
+     "label": "ask-key",
+     "atMs": 13301,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "n-key",
+     "atMs": 15702,
+     "keys": [
+      "n"
+     ]
+    },
+    {
+     "label": "enter-key",
+     "atMs": 17811,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "close-key",
+     "atMs": 20274,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6443,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "panel",
+     "atMs": 9791,
+     "cursor": {
+      "row": 5,
+      "col": 32,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "list",
+     "atMs": 11284,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "12": "←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "number",
+     "atMs": 12798,
+     "cursor": {
+      "row": 11,
+      "col": 70,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel: 2",
+      "12": "←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 15222,
+     "cursor": {
+      "row": 12,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Delete allow rule?",
+      "6": "Bash(echo local-allow)",
+      "7": "The Bash command echo local-allow",
+      "8": "From project local settings",
+      "9": "Claude Code stops applying this rule.",
+      "10": "y. Yes, delete",
+      "11": "n. No, cancel",
+      "12": "Enter y/n:",
+      "13": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "n",
+     "atMs": 17329,
+     "cursor": {
+      "row": 12,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Delete allow rule?",
+      "6": "Bash(echo local-allow)",
+      "7": "The Bash command echo local-allow",
+      "8": "From project local settings",
+      "9": "Claude Code stops applying this rule.",
+      "10": "y. Yes, delete",
+      "11": "n. No, cancel",
+      "12": "Enter y/n: n",
+      "13": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 19720,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "2. Bash(echo local-allow)",
+      "10": "3. Bash(echo second)",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "12": "←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "close",
+     "atMs": 22200,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions dialog dismissed",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 22768,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "remove",
+   "run": 2,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "the workspace's local settings list {home}\\extraA and {home}\\extraB as additional directories; /permissions, then the tab by Right, Down into the list (list), the item's number (number) and Enter (ask) asks whether to remove directory 2 of Workspace",
+   "answers": "Escape (esc), Escape (close)",
+   "inputs": [
+    {
+     "label": "type-panel",
+     "atMs": 6870,
+     "text": "/permissions"
+    },
+    {
+     "label": "submit-panel",
+     "atMs": 7358,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "wait-panel",
+     "atMs": 7769,
+     "waitFor": [
+      "Permissions",
+      "Allow"
+     ]
+    },
+    {
+     "label": "right0-key",
+     "atMs": 10175,
+     "keys": [
+      "Right"
+     ]
+    },
+    {
+     "label": "right1-key",
+     "atMs": 11680,
+     "keys": [
+      "Right"
+     ]
+    },
+    {
+     "label": "right2-key",
+     "atMs": 13184,
+     "keys": [
+      "Right"
+     ]
+    },
+    {
+     "label": "list-key",
+     "atMs": 14671,
+     "keys": [
+      "Down"
+     ]
+    },
+    {
+     "label": "number-key",
+     "atMs": 16175,
+     "keys": [
+      "2"
+     ]
+    },
+    {
+     "label": "ask-key",
+     "atMs": 17694,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 20088,
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "close-key",
+     "atMs": 22555,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "start",
+     "atMs": 6431,
+     "cursor": {
+      "row": 6,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "effort: medium · /effort",
+      "6": "$"
+     }
+    },
+    {
+     "label": "panel",
+     "atMs": 9693,
+     "cursor": {
+      "row": 5,
+      "col": 32,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code won't ask before using allowed tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "right0",
+     "atMs": 11193,
+     "cursor": {
+      "row": 5,
+      "col": 40,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code will always ask for confirmation before using these tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "right1",
+     "atMs": 12695,
+     "cursor": {
+      "row": 5,
+      "col": 46,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code will always reject requests to use denied tools.",
+      "7": "type to search",
+      "8": "1. Add a new rule…",
+      "9": "↓ to navigate · ←/→ to switch · / to search · Esc to close"
+     }
+    },
+    {
+     "label": "right2",
+     "atMs": 14199,
+     "cursor": {
+      "row": 5,
+      "col": 53,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "2. {home}\\extraA",
+      "10": "3. {home}\\extraB",
+      "11": "↓ to navigate · ←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "list",
+     "atMs": 15691,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "2. {home}\\extraA",
+      "10": "3. {home}\\extraB",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "12": "←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "number",
+     "atMs": 17211,
+     "cursor": {
+      "row": 11,
+      "col": 70,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "2. {home}\\extraA",
+      "10": "3. {home}\\extraB",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel: 2",
+      "12": "←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "ask",
+     "atMs": 19617,
+     "cursor": {
+      "row": 10,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Remove directory from workspace?",
+      "6": "{home}\\extraA",
+      "7": "Claude Code will no longer have access to files in this directory.",
+      "8": "y. Yes, remove",
+      "9": "n. No, cancel",
+      "10": "Enter y/n:",
+      "11": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 22006,
+     "cursor": {
+      "row": 11,
+      "col": 69,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions  Recently blocked   Allow   Ask   Deny   Workspace",
+      "6": "Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+      "7": "Started in: {workspacePath}",
+      "8": "1. Add directory…",
+      "9": "2. {home}\\extraA",
+      "10": "3. {home}\\extraB",
+      "11": "Select with numbers [1-3]. Then Enter to submit or Escape to cancel:",
+      "12": "←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "close",
+     "atMs": 24475,
+     "cursor": {
+      "row": 7,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "you: /permissions",
+      "5": "Permissions dialog dismissed",
+      "6": "manual mode on",
+      "7": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 25062,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "offer-n",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "tui \"default\" with CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL=1: the launch opens with the offer (snapshot ask)",
+   "answers": "n (n), Enter (enter)",
+   "inputs": [
+    {
+     "label": "wait-ask",
+     "atMs": 3839,
+     "waitFor": [
+      "Enter y/n",
+      "fullscreen renderer?"
+     ]
+    },
+    {
+     "label": "n-type",
+     "atMs": 5967,
+     "text": "n"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 8112,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "ask",
+     "atMs": 5466,
+     "cursor": {
+      "row": 10,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Try the new fullscreen renderer?",
+      "5": "· Flicker-free output",
+      "6": "· Mouse support: click to move your cursor or expand results",
+      "7": "· Selected text auto-copies to your clipboard",
+      "8": "y. Yes, try it",
+      "9": "n. Not now",
+      "10": "Enter y/n:",
+      "11": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "n",
+     "atMs": 7583,
+     "cursor": {
+      "row": 10,
+      "col": 12,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Try the new fullscreen renderer?",
+      "5": "· Flicker-free output",
+      "6": "· Mouse support: click to move your cursor or expand results",
+      "7": "· Selected text auto-copies to your clipboard",
+      "8": "y. Yes, try it",
+      "9": "n. Not now",
+      "10": "Enter y/n: n",
+      "11": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "enter",
+     "atMs": 11548,
+     "cursor": {
+      "row": 5,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 12448,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "offer-esc",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "tui \"default\" with CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL=1: the launch opens with the offer (snapshot ask)",
+   "answers": "Escape (esc)",
+   "inputs": [
+    {
+     "label": "wait-ask",
+     "atMs": 3799,
+     "waitFor": [
+      "Enter y/n",
+      "fullscreen renderer?"
+     ]
+    },
+    {
+     "label": "esc-key",
+     "atMs": 5940,
+     "keys": [
+      "Escape"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "ask",
+     "atMs": 5427,
+     "cursor": {
+      "row": 10,
+      "col": 11,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "Try the new fullscreen renderer?",
+      "5": "· Flicker-free output",
+      "6": "· Mouse support: click to move your cursor or expand results",
+      "7": "· Selected text auto-copies to your clipboard",
+      "8": "y. Yes, try it",
+      "9": "n. Not now",
+      "10": "Enter y/n:",
+      "11": "Enter to confirm · Esc to cancel"
+     }
+    },
+    {
+     "label": "esc",
+     "atMs": 9346,
+     "cursor": {
+      "row": 5,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 9884,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  },
+  {
+   "name": "offer-window",
+   "run": 1,
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "dialog": "tui \"default\" with CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL=1: the launch opens with the offer (snapshot ask)",
+   "answers": "n and Enter as soon as 'Enter y/n' is on the screen (early), which decline it; then n and Enter on the composer",
+   "inputs": [
+    {
+     "label": "wait-early",
+     "atMs": 3339,
+     "waitFor": "Enter y/n"
+    },
+    {
+     "label": "early-n",
+     "atMs": 3410,
+     "keys": [
+      "n"
+     ]
+    },
+    {
+     "label": "early-enter",
+     "atMs": 3488,
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "then-n-type",
+     "atMs": 6816,
+     "text": "n"
+    },
+    {
+     "label": "enter-key",
+     "atMs": 9069,
+     "keys": [
+      "Enter"
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "label": "early",
+     "atMs": 6394,
+     "cursor": {
+      "row": 5,
+      "col": 1,
+      "visible": true
+     },
+     "rows": {
+      "0": "[Screen Reader Mode: on via flag]",
+      "1": "{productName} v{version}",
+      "2": "Opus 5.5 · API Usage Billing",
+      "3": "~\\ws",
+      "4": "manual mode on",
+      "5": "$"
+     }
+    }
+   ],
+   "exit": {
+    "atMs": 13017,
+    "code": 0,
+    "terminatedByHarness": false
+   }
+  }
+ ]
+}
