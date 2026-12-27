@@ -8,6 +8,8 @@ use crate::application::tools::workflow::SeenPhase;
 use crate::application::workflow::scripts::Scope;
 use regex::Regex;
 
+mod agents;
+
 const FIXTURE: &str =
     include_str!("../../../../../../../../tests/fixtures/background/workflow-browser-120x40.json");
 
@@ -37,17 +39,10 @@ fn acted(case: &str, label: &str) -> serde_json::Value {
     screen.unwrap_or_else(|| panic!("no {label}")).clone()
 }
 
-/// The last row of the recorded panel, without the way to an agent, which a run's view does not
-/// have yet.
+/// The last row of the recorded panel.
 fn footer_of(case: &str, label: &str) -> String {
-    let footer = acted(case, label)["rows"]["39"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    match footer.contains("Enter to view") && !label.contains("list") {
-        true => footer.replace("Enter to view · ", ""),
-        false => footer,
-    }
+    let footer = &acted(case, label)["rows"]["39"];
+    footer.as_str().unwrap().to_owned()
 }
 
 fn agent(label: &str, standing: Standing) -> SeenAgent {
@@ -56,6 +51,7 @@ fn agent(label: &str, standing: Standing) -> SeenAgent {
         phase: Some("Fan".into()),
         standing,
         model: None,
+        id: None,
         isolated: false,
         tokens: matches!(standing, Standing::Done | Standing::Failed).then_some(0),
         time: (!matches!(standing, Standing::Queued | Standing::Stopped))
@@ -440,7 +436,7 @@ fn a_view_stops_pauses_and_resumes_its_run() {
     let runs = [bare];
     let mut panel = Browser::open(&runs, None);
     let footer = panel.rows(&runs, MODEL, 120, 40).pop().unwrap();
-    assert_eq!(footer, "  ↑/↓ to navigate · Esc to close");
+    assert_eq!(footer, "  ↑/↓ to navigate · Enter to view · Esc to close");
     for key in ['p', 's'] {
         assert_eq!(panel.key(Key::Char(key), &runs), Act::Stay);
     }
@@ -461,7 +457,7 @@ fn a_narrow_footer_leaves_keys_out() {
     for (width, footer) in [
         (
             80,
-            "  ↑/↓ to navigate · x to stop workflow · p to pause · s to save · Esc to close",
+            "  x to stop workflow · p to pause · s to save · Enter to view · Esc to close",
         ),
         (
             70,

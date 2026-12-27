@@ -365,7 +365,8 @@ impl Conversation {
     }
 
     /// Takes `key` in the /workflows panel, and does what it asks on a run
-    /// (fixtures/background/workflow-panel-actions-120x40.json).
+    /// (fixtures/background/workflow-panel-actions-120x40.json) or on one of its agents
+    /// (workflow-panel-agents-120x40.json).
     pub(super) fn workflows_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
         let runs = self.workflows.seen();
         let Some(Panel::Workflows(panel)) = &mut self.panel else {
@@ -381,6 +382,14 @@ impl Conversation {
             Act::Pause(id) => self.workflows.pause(&id),
             Act::Resume(id) => {
                 self.resume_workflow(&id, transcript);
+                None
+            }
+            Act::Restart(id, agent) => {
+                self.workflows.restart_agent(&id, &agent);
+                None
+            }
+            Act::Skip(id, agent) => {
+                self.workflows.skip_agent(&id, &agent);
                 None
             }
             Act::Save(saving) => {

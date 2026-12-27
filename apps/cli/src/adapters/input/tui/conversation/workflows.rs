@@ -280,6 +280,20 @@ impl Workflows {
         paused
     }
 
+    /// r on the running agent `agent` of the run `id` in /workflows.
+    pub(super) fn restart_agent(&self, id: &str, agent: &str) {
+        if let Some(run) = self.of(id) {
+            run.restart_agent(agent);
+        }
+    }
+
+    /// x on the running agent `agent` of the run `id` in /workflows, which goes on.
+    pub(super) fn skip_agent(&self, id: &str, agent: &str) {
+        if let Some(run) = self.of(id) {
+            run.skip_agent(agent);
+        }
+    }
+
     /// p on the paused run `id` in /workflows.
     pub(super) fn resume(&self, id: &str) -> Option<Resume> {
         self.of(id)?.resume_by_person()
