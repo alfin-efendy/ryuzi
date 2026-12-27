@@ -541,6 +541,18 @@ pub(super) fn told_row(prompt: &str) -> Option<Entry> {
     }))
 }
 
+/// The rows of what the blocks of `message` tell.
+pub(super) fn told_rows(message: &Message) -> Vec<Entry> {
+    let Message::UserBlocks(blocks) = message else {
+        return Vec::new();
+    };
+    let text = |block: &Content| match block {
+        Content::Text(text) => told_row(text),
+        _ => None,
+    };
+    blocks.iter().filter_map(text).collect()
+}
+
 /// The row of a call the person stopped, as the transcript shows it: its server named the tool,
 /// so a control character stays visible.
 fn stop_row(row: &str) -> Entry {

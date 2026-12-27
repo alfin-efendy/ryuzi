@@ -52,7 +52,8 @@ impl<'a> Launched<'a> {
             None => String::new(),
         };
         let note = format!(
-            "The run was stopped, or still going, when its process ended. To go on with it, call \
+            "The run was stopped, was still going when its process ended, or ended with nothing \
+             told here. To go on with it, call \
              Workflow({{{script}resumeFromRunId: \"{run}\"}}) with the same args if it had any. \
              Its agent() calls give their saved results up to the first one that failed, changed, \
              moved or never started; that call and every later one run anew."
@@ -116,6 +117,17 @@ pub fn unfinished(reopened: &Reopened, id: &str) -> Option<Message> {
         .map(|run| Content::Text(run.notice()))
         .collect();
     (!told.is_empty()).then_some(Message::UserBlocks(told))
+}
+
+/// The message of [`unfinished`] among the records `owed`, if it is there.
+pub fn owed(owed: &[Record]) -> Option<&Message> {
+    owed.iter().find_map(|record| match record {
+        Record::Message(message @ Message::UserBlocks(blocks)) => match blocks.first()? {
+            Content::Text(text) => text.contains(NOTICE).then_some(message),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// Whether `text` holds the notification of the task `task`.

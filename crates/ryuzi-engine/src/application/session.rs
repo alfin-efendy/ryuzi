@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use super::chat::CredentialMask;
-use super::tools::workflow::unfinished::unfinished;
+use super::tools::workflow::unfinished;
 use crate::domain::action::Content;
 
 use crate::domain::context::Attachment;
@@ -445,8 +445,9 @@ pub fn open(
 pub fn open_saved(store: &dyn Store, saved: Saved) -> Result<Opened, Refusal> {
     match store.open(&saved) {
         Ok((journal, mut reopened)) => {
-            owe_unfinished(&mut reopened, &saved.id);
-            let recorder = Recorder::reopened(journal, &reopened);
+            let owed = owe_unfinished(&mut reopened, &saved.id);
+            let mut recorder = Recorder::reopened(journal, &reopened);
+            recorder.unfinished = owed.then(|| saved.id.clone());
             Ok(Opened {
                 id: saved.id,
                 reopened,
@@ -463,11 +464,14 @@ pub fn open_saved(store: &dyn Store, saved: Saved) -> Result<Opened, Refusal> {
 
 /// The Session `id` owes the Model the workflow runs that did not finish before its process ended
 /// (F12 R66): the notice goes with its next prompt, which also writes it, so that it is told once.
-fn owe_unfinished(reopened: &mut Reopened, id: &str) {
-    if let Some(notice) = unfinished(reopened, id) {
-        reopened.history.push(notice.clone());
-        reopened.repairs.push(Record::Message(notice));
-    }
+/// Whether there is one.
+fn owe_unfinished(reopened: &mut Reopened, id: &str) -> bool {
+    let Some(notice) = unfinished::unfinished(reopened, id) else {
+        return false;
+    };
+    reopened.history.push(notice.clone());
+    reopened.repairs.push(Record::Message(notice));
+    true
 }
 
 /// A new Session `id`, kept in `store` when there is one and `persist` holds.
@@ -558,6 +562,8 @@ pub struct Recorder {
     mask: CredentialMask,
     journal: Box<dyn Journal>,
     owed: Vec<Record>,
+    /// The Session itself, while the notice of its unfinished workflow runs is owed.
+    unfinished: Option<String>,
     kept: bool,
 }
 
@@ -568,6 +574,7 @@ impl Recorder {
             mask: CredentialMask::default(),
             journal,
             owed: Vec::new(),
+            unfinished: None,
             kept: false,
         }
     }
@@ -579,6 +586,7 @@ impl Recorder {
             kept: journal.keeps(),
             journal,
             owed: reopened.repairs.clone(),
+            unfinished: None,
         }
     }
 
@@ -639,6 +647,7 @@ impl Recorder {
             kept: false,
             journal,
             owed: reopened.repairs.clone(),
+            unfinished: None,
         }
     }
 
@@ -647,6 +656,7 @@ impl Recorder {
     pub fn resume_unanswered(&mut self) {
         self.journal.forget_unanswered();
         self.owed.clear();
+        self.unfinished = None;
     }
 
     /// Keeps the task list a shell handed over with the Session.
@@ -718,6 +728,11 @@ impl Recorder {
         self.journal.rewind(index).is_some()
     }
 
+    /// The notice of the workflow runs that did not finish, until a prompt told it.
+    pub fn unfinished_notice(&self) -> Option<&Message> {
+        unfinished::owed(&self.owed)
+    }
+
     pub fn rewind(&mut self, index: usize) -> Option<Reopened> {
         let checkpoint = self.journal.checkpoints().get(index).copied();
         let mut restored = self.journal.rewind(index)?;
@@ -749,6 +764,9 @@ impl Recorder {
             carried.extend(pending);
             restored = journal::restore_prefixes(restored.records, carried);
             restored.results = results;
+        }
+        if let Some(id) = &self.unfinished {
+            owe_unfinished(&mut restored, id);
         }
         self.owed = std::mem::take(&mut restored.repairs);
         Some(restored)
@@ -887,6 +905,7 @@ impl Recorder {
             self.append(record.clone())?;
             self.owed.remove(0);
         }
+        self.unfinished = None;
         Ok(())
     }
 

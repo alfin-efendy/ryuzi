@@ -147,6 +147,8 @@ impl Conversation {
                     let mut failure = None;
                     let mut restored = None;
                     let mut branch = None;
+                    // What the next prompt tells still of the runs that did not finish.
+                    let mut notice = None;
                     // Nothing may follow the command: the history then stands as it is.
                     let mut stands = false;
                     if let Some(journal) = &self.journal {
@@ -162,6 +164,7 @@ impl Conversation {
                                 && at + 1 == self.points.len()
                                 && journal.checkpoints().len() <= index;
                             branch = journal.rewind(index);
+                            notice = journal.unfinished_notice().cloned();
                         }
                     }
                     // If the journal cannot supply an earlier turn, the successful
@@ -195,6 +198,9 @@ impl Conversation {
                             );
                             if let Some(branch) = &branch {
                                 self.chat.remember_context(branch.context_anchor);
+                            }
+                            if let Some(notice) = &notice {
+                                self.chat.append_local(notice.clone());
                             }
                         } else if let Some(branch) = &branch {
                             self.chat.restore_journal(branch);
@@ -269,6 +275,7 @@ impl Conversation {
                                 }
                             }
                         }
+                        transcript.extend(notice.iter().flat_map(background::told_rows));
                         self.placeholder = None;
                     }
                     if let Some(count) = failure {

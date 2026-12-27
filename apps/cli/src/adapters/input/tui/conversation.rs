@@ -86,6 +86,7 @@ use crate::application::hooks::Hook;
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder};
+use crate::application::tools::workflow::unfinished;
 use crate::application::tools::{
     self, bash, messaging, Actions, Answer, Cancel, Effects, Offer, Question, Report, INTERRUPTED,
     REJECTED,
@@ -1975,14 +1976,8 @@ impl Conversation {
         );
         let (mut rows, _) = transcript(records, &mut points);
         // The Model is told with the next prompt; the row stands at once.
-        for owed in &reopened.repairs {
-            if let Record::Message(Message::UserBlocks(blocks)) = owed {
-                rows.extend(blocks.iter().filter_map(|block| match block {
-                    Content::Text(text) => background::told_row(text),
-                    _ => None,
-                }));
-            }
-        }
+        let notice = unfinished::owed(&reopened.repairs);
+        rows.extend(notice.into_iter().flat_map(background::told_rows));
         resolve_points(&mut points, reopened, &recorder);
         let checkpoints = recorder.checkpoints();
         let prompts = checkpoints.len();

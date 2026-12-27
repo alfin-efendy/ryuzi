@@ -305,3 +305,46 @@ fn a_run_the_person_stopped_is_told_of_once_across_a_reopening() {
         assert_eq!(opened.reopened.repairs.is_empty(), prompted);
     }
 }
+
+/// The notice of a run that did not finish outlives a rewind before the first prompt, which would
+/// carry it, as long as the call that launched the run does.
+#[test]
+fn a_rewind_before_the_first_prompt_keeps_the_notice_of_an_unfinished_run() {
+    for (up, expected) in [(1, vec!["stopped"]), (2, Vec::new())] {
+        let scratch = Scratch::new("unfinished-run-rewound");
+        let store = one_transcript::store(&scratch);
+        launched_in(&store);
+        let opened = reopened(&store);
+        let mut boot = Boot::default();
+        let turns = vec![vec![Content::Text("FOUR.".into())]];
+        let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.transcript = shell
+            .conversation
+            .open_journal(opened.recorder, &opened.reopened);
+        let shown = |shell: &Shell<'_>| {
+            let row = "● Background workflow \"held\" (run w1) didn't finish before the previous \
+                       session ended";
+            let rows = shell.transcript.iter();
+            rows.filter(|entry| **entry == Entry::Wrapped(row.into()))
+                .count()
+        };
+        assert_eq!(shown(&shell), 1);
+        shell.enter("/rewind");
+        for _ in 0..up {
+            shell.key(Key::Up);
+        }
+        shell.key(Key::Enter);
+        shell.key(Key::Enter);
+        assert!(!shell.conversation.modal());
+        assert_eq!(shown(&shell), expected.len(), "{up}");
+        // The prompt that was gone back to is in the composer again.
+        shell.prompt("");
+        let requests = record.provider.requests();
+        assert_eq!(told(&requests.last().unwrap().messages), expected, "{up}");
+        drop(shell);
+
+        let opened = reopened(&store);
+        assert_eq!(told(&opened.reopened.history), expected, "{up}");
+        assert!(opened.reopened.repairs.is_empty());
+    }
+}
