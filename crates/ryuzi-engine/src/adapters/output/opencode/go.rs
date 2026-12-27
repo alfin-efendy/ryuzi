@@ -87,11 +87,8 @@ impl OpenCodeGo {
         };
         let reply = self.attempts(&call, None, delta, event, interrupt)?;
         // ADR 0039: a reply with no visible output is followed up once, as on every other route.
-        if reply
-            .content
-            .iter()
-            .any(|block| matches!(block, Content::ToolUse(_)))
-        {
+        let cut = reply.cut_call && interrupt.of_child();
+        if !cut && (reply.content.iter()).any(|block| matches!(block, Content::ToolUse(_))) {
             return Ok(reply);
         }
         let Some(follow_up) = interrupt.follow_up_of(&reply) else {
@@ -99,7 +96,7 @@ impl OpenCodeGo {
         };
         event(Event::FollowUp(follow_up));
         let next = self.attempts(&call, Some(follow_up), delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     fn attempts(

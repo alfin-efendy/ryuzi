@@ -46,7 +46,7 @@ The rest of the rule stays (ADR 0001): a family the conversation's own Model bel
 - The `anthropic-beta` value `per-turn-control-2026-07-01`, which a subscription's requests carry for Opus 5.5 and Fable 5.1. The API's documentation does not say which Models take it, and Ryuzi uses nothing it switches on.
 - The scale of 400,000 tokens that `/context` draws for Opus 5.5, which is measured on that Model alone.
 
-**What the metadata names.** The metadata of a sub-agent tells the family its call named only while its requests go to a Model of that family. A family the Provider has no Model of, and a run a message resumed on another Provider, are told with the Model ID that was sent, marked `modelNotNamed`.
+**What the metadata names.** The metadata of a sub-agent, of the Agent tool or of a workflow, tells the family its call named only while its requests go to a Model of that family, with that Model's ID beside it as `resolvedModel` (ADR 0096). A family the Provider has no Model of, and a run a message resumed on another Provider, are told with the Model ID that was sent, marked `modelNotNamed`.
 
 ## Options not chosen
 
@@ -58,7 +58,9 @@ The rest of the rule stays (ADR 0001): a family the conversation's own Model bel
 
 - A new Model of a family needs a change of the table, after the adapters know the Model.
 - The recorded cases of `sonnet` are compared with Sonnet 5.6 in the place of Sonnet 5.5 (`family_model` in `apps/cli/tests/common/mod.rs`).
-- On Opus 5.6 and Sonnet 5.6, as on Fable 5.2, the API refuses by default a request that sends a thinking block back after the system prompt, the tools or an earlier message changed ([Prefix checks on thinking blocks][prefix]). Ryuzi adds a tool that ToolSearch loaded to the request's `tools`, which is such a change. It was not tried against the API, and Ryuzi neither avoids the refusal nor answers it.
+- On Opus 5.6 and Sonnet 5.6, as on Fable 5.2, the API refuses by default a request that sends a thinking block back after the system prompt, the tools or an earlier message changed ([Prefix checks on thinking blocks][prefix]). Ryuzi neither sends the beta header that turns the refusal off nor answers one. Two of its requests made such a change:
+  - **A tool that ToolSearch loaded** joins the request's `tools`. In a Session of the owner's of 2026-12-26 on `claude-opus-5-6` with a Claude subscription, ToolSearch loaded a tool twice, after 152 and after 211 thinking blocks; thinking was sent back afterwards, and no request was refused. So this is no known fault, whatever the documentation says. That Session does not show how a request with an API key fares, nor one on Sonnet 5.6.
+  - **The follow-up's text after a tool round** (ADR 0039) was gone from the request after it, which sent back the thinking that came after that text. It stays in the history now, behind the results it was sent with, so that the next request starts with what the last one sent, also in a resumed Session. No transcript shows it.
 - Opus 5.6 needs an account with 30-day data retention or an exception from it ([What's new in Opus 5.6][opus-new]). Without either, the API refuses the requests of an agent whose call names `opus` in a Session on another family's Model; the full Model ID in an agent type or in `RYUZI_SUBAGENT_MODEL` names an older Opus.
 
 ## Evidence
@@ -66,6 +68,7 @@ The rest of the rule stays (ADR 0001): a family the conversation's own Model bel
 - Recording: `tests/fixtures/background/subagent-model-print.json` (summary; x-c-haiku, x-c-fable, x-bg-c), which this decision departs from for `sonnet` and `opus`. No recording has a 5.6 Model that the reference knows.
 - The families: `a_family_names_its_newest_model_on_a_provider_that_takes_any_id` in `crates/ryuzi-engine/src/domain/model.rs`; `a_background_call_naming_a_family_sends_its_newest_model_id` and `a_sub_agent_runs_on_the_model_the_recorded_order_gives` in `apps/cli/tests/tool_loop/agent_model.rs`; `a_background_sub_agents_family_goes_out_as_its_newest_model_id` in `apps/cli/tests/terminal_agent_commands.rs`.
 - The Models: `the_5_6_models_are_asked_as_they_are_documented` and the output limits `opus_5_6` and `sonnet_5_6` in `crates/ryuzi-engine/src/adapters/output/anthropic/client.rs`; `effort_default_of_an_anthropic_model_follows_the_comparator_rule` in `crates/ryuzi-engine/src/adapters/output/catalog.rs`.
+- The follow-up's text: `the_follow_ups_text_stays_before_the_thinking_it_led_to` in `apps/cli/tests/tool_loop/agent.rs`; `a_follow_up_after_a_tool_round_stays_in_the_history_and_out_of_the_transcript` in `apps/cli/src/adapters/input/tui/tests/unfinished_reply.rs`; `a_follow_up_joins_the_results_before_a_system_message` in `crates/ryuzi-engine/src/domain/journal.rs`.
 - The metadata: `the_metadata_names_the_model_that_ran_for_a_family_the_provider_lacks` in `apps/cli/tests/tool_loop/agent_model.rs`; `a_resumed_agents_metadata_names_what_it_went_on_with` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/choices.rs`.
 
 [models]: https://platform.claude.com/docs/en/about-claude/models/overview

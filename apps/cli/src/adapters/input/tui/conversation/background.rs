@@ -102,7 +102,8 @@ impl Conversation {
             .agents
             .active
             .iter()
-            .chain(self.agents.finished.iter().rev());
+            .chain(self.agents.finished.iter().rev())
+            .chain(self.agents.left.iter().filter_map(Left::kept));
         let panel = background_panel::Panel::open(shells)
             .with_agents(agents.cloned().collect(), &self.agents.known)
             .with_calls(calls);
@@ -436,6 +437,8 @@ pub(super) struct Agents {
     /// Each stopped row keeps the duration it showed at the stop, even while a Turn continues.
     stopped: Vec<(tools::Background, Duration)>,
     pub(super) finished: Vec<tools::Background>,
+    /// The stopped agents that worked in a worktree of their own.
+    left: Vec<Left>,
     // Failed agents remain selectable after their notification Turn. Freeze their
     // displayed duration when the notification arrives.
     failed_elapsed: HashMap<String, Duration>,
@@ -469,6 +472,23 @@ pub(super) struct Agents {
     pub(super) viewed: Viewed,
 }
 
+/// A stopped agent with a worktree of its own, which is kept when it changed something there:
+/// `/tasks` lists the agent then.
+struct Left {
+    task: tools::Background,
+    worktree: tools::agent::OwnWorktree,
+    /// Whether the transcript has yet to name the worktree, as it does where the person stopped
+    /// the agent: the result of a TaskStop call names it to the Model.
+    untold: bool,
+}
+
+impl Left {
+    fn kept(&self) -> Option<&tools::Background> {
+        let kept = self.worktree.settled() && self.worktree.folder().is_some();
+        kept.then_some(&self.task)
+    }
+}
+
 impl Default for Agents {
     fn default() -> Self {
         let (send, events) = mpsc::channel();
@@ -487,6 +507,7 @@ impl Default for Agents {
             view: None,
             stopped: Vec::new(),
             finished: Vec::new(),
+            left: Vec::new(),
             failed_elapsed: HashMap::new(),
             send,
             events,
@@ -551,8 +572,52 @@ impl Agents {
     /// The agent `id` runs again: its ended row is not one of the finished ones anymore.
     fn runs_again(&mut self, id: &str) {
         self.finished.retain(|task| task.task.id != id);
+        self.left.retain(|left| left.task.task.id != id);
         self.stopped.retain(|(task, _)| task.task.id != id);
         self.failed_elapsed.remove(id);
+    }
+
+    /// The agent of `task` was stopped. What becomes of its worktree, if it has one, is known once
+    /// its run has ended ([`Agents::tell_left`]).
+    fn leave(&mut self, task: tools::Background) {
+        let Some(agent) = &task.launched else {
+            return;
+        };
+        let worktree = agent.choices.worktree.clone();
+        if worktree.folder().is_some() {
+            self.left.push(Left {
+                worktree,
+                untold: agent.inbox.stopped_by_person(),
+                task,
+            });
+        }
+    }
+
+    /// Whether the run of an agent that was stopped has yet to end.
+    pub(super) fn leaving(&self) -> bool {
+        self.left.iter().any(|left| !left.worktree.settled())
+    }
+
+    /// Names the worktree each agent the person stopped has left, a row each, once its run has
+    /// ended. Whether there was one.
+    fn tell_left(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        let before = transcript.len();
+        self.left.retain_mut(|left| {
+            if !left.worktree.settled() {
+                return true;
+            }
+            let Some(folder) = left.worktree.folder() else {
+                return false;
+            };
+            if std::mem::take(&mut left.untold) {
+                let title = &left.task.shell.description;
+                let row = format!("  ⎿  {title} left its worktree: {}", folder.display());
+                let row = web_permission_text(&row, false).into_owned();
+                transcript.push(Entry::Wrapped(row));
+            }
+            true
+        });
+        transcript.len() > before
     }
 
     pub(super) fn finish(&mut self, task: tools::Background, elapsed: Duration) {
@@ -589,6 +654,7 @@ impl Agents {
         }
         self.failed_elapsed.clear();
         self.finished.clear();
+        self.left.clear();
         self.known.clear();
         self.mates = Mates::new(self.mates.team.clone());
     }
@@ -875,7 +941,7 @@ impl Conversation {
             return false;
         };
         let mut actions = shared.try_lock().ok();
-        for agent in self.agents.active.drain(..) {
+        for agent in std::mem::take(&mut self.agents.active) {
             let id = agent.task.id.clone();
             let task = match &mut actions {
                 Some(actions) => actions.agents.stop_by_person(&id),
@@ -893,6 +959,7 @@ impl Conversation {
                     known.status = "killed";
                 }
                 let elapsed = task.shell.started.elapsed();
+                self.agents.leave(task.clone());
                 self.agents.stopped.push((task, elapsed));
             }
         }
@@ -1382,22 +1449,30 @@ impl Conversation {
             .filter(|_| !self.agents.active.is_empty())
         {
             if let Ok(actions) = shared.try_lock() {
-                let count = self.agents.active.len();
-                self.agents
-                    .active
-                    .retain(|task| actions.agents.active().any(|a| a.task.id == task.task.id));
-                changed |= count != self.agents.active.len();
+                let runs = |task: &tools::Background| {
+                    actions.agents.active().any(|a| a.task.id == task.task.id)
+                };
+                let (active, gone): (Vec<_>, Vec<_>) = self.agents.active.drain(..).partition(runs);
+                self.agents.active = active;
+                changed |= !gone.is_empty();
                 let active = &self.agents.active;
                 self.agents
                     .cancels
                     .retain(|id, _| active.iter().any(|a| &a.task.id == id));
                 if changed {
                     // A stop removes a Task without queuing a notification.
+                    let mut killed = Vec::new();
                     for task in &mut self.agents.known {
                         if task.status == "running"
                             && !self.agents.active.iter().any(|a| a.task.id == task.id)
                         {
                             task.ended(actions.pending_agent(&task.id));
+                            killed.extend((task.status == "killed").then(|| task.id.clone()));
+                        }
+                    }
+                    for task in gone {
+                        if killed.contains(&task.task.id) {
+                            self.agents.leave(task);
                         }
                     }
                 }
@@ -1426,6 +1501,7 @@ impl Conversation {
             changed = true;
         }
         changed |= self.launch_resumed(transcript);
+        changed |= self.agents.tell_left(transcript);
         if self.panel.is_some() {
             return changed || mates;
         }

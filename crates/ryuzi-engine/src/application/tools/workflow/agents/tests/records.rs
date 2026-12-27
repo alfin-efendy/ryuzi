@@ -114,12 +114,21 @@ fn keep(agents: &Agents) -> Arc<Memory> {
     memory
 }
 
+/// The Model with this ID that an agent's requests go to.
+fn sent(id: &str) -> &'static ModelRef {
+    Box::leak(Box::new(ModelRef {
+        provider: "mock".into(),
+        id: id.into(),
+    }))
+}
+
 /// The agent `id` of the default type.
 pub(super) fn default_agent(id: &str) -> Began<'_> {
     Began {
         id,
         kind: NAME,
         built_in: true,
+        sent: sent("model-1"),
         model: "model-1",
         turn: "model-1",
         effort: None,
@@ -157,6 +166,43 @@ fn an_agents_metadata_names_the_effort_its_requests_carry() {
         told("careful")
     );
     assert!(!told("plain").contains("effort\":"), "{}", told("plain"));
+}
+
+/// The metadata of a workflow's agent says of its Model what the Agent tool's says: the family its
+/// call named with the ID that was sent while the agent runs on one of that family, else that ID,
+/// marked (ADR 0096, ADR 0099).
+#[test]
+fn an_agents_metadata_names_a_family_only_where_it_ran() {
+    for (id, told) in [
+        (
+            "claude-opus-5-6",
+            r#""model":"opus","resolvedModel":"claude-opus-5-6","pickedEffortModel""#,
+        ),
+        (
+            "gpt-mock",
+            r#""model":"gpt-mock","modelNotNamed":true,"pickedEffortModel""#,
+        ),
+    ] {
+        let start: Start = Arc::new(move |attempt: Attempt| {
+            let _ = (attempt.begin)(Began {
+                sent: sent(id),
+                model: id,
+                ..default_agent("a1")
+            });
+            Box::new(move || Spawned {
+                id: "a1".into(),
+                ..completed("done", 5, 1)
+            })
+        });
+        let agents = Agents::new(start, 1, None, None);
+        let memory = kept(&agents, Header::default());
+        let answer = call(&agents, "task", Some(json!({"model": "opus"})), None);
+        settled(&agents, 1);
+        drop(answer);
+        agents.stop();
+        let meta = memory.read("subagents/workflows/wf_1/agent-a1.meta.json");
+        assert!(meta.contains(told), "{meta}");
+    }
 }
 
 /// Waits until the `n` calls of `agents` ended.
@@ -888,13 +934,17 @@ fn an_agents_effort_is_told_once_it_starts_and_kept_in_the_snapshot() {
     assert_eq!(older.agents[0].label, "known");
 }
 
-/// A snapshot is a file, and what it holds is joined to a path only when it is a plain name: an ID
-/// with anything but letters, digits, `-` and `_` is none.
+/// What a snapshot or a journal holds is joined to a path only when it is a plain name: an ID with
+/// anything but letters, digits, `-` and `_` has no folder, no conversation and no metadata.
 #[test]
-fn a_snapshot_names_no_run_or_agent_by_a_path() {
+fn a_record_names_no_run_or_agent_by_a_path() {
     let session = Path::new("session");
     let run = "wf_0a1b2c3d-4e5";
-    assert_eq!(recorded_folder(session, run), Some(folder(session, run)));
+    let runs = folder(session, run);
+    assert_eq!(recorded_folder(session, run), Some(runs.clone()));
+    let file = |name: &str| Some(runs.join(name));
+    assert_eq!(conversation(&runs, "a1-B_2"), file("agent-a1-B_2.jsonl"));
+    assert_eq!(metadata(&runs, "a1-B_2"), file("agent-a1-B_2.meta.json"));
     for id in [
         "",
         ".",
@@ -909,18 +959,8 @@ fn a_snapshot_names_no_run_or_agent_by_a_path() {
         "a b",
     ] {
         assert_eq!(recorded_folder(session, id), None, "{id:?}");
-        let snapshot = json!({"runId": run, "workflowName": "one", "summary": "One",
-        "status": "completed", "workflowProgress": [
-            {"type": "workflow_agent", "label": "bad", "state": "done", "agentId": id},
-            {"type": "workflow_agent", "label": "good", "state": "done", "agentId": "a1-B_2"},
-        ]});
-        let seen = recorded(&snapshot.to_string()).unwrap();
-        let ids: Vec<_> = seen
-            .agents
-            .iter()
-            .map(|agent| agent.id.as_deref())
-            .collect();
-        assert_eq!(ids, [None, Some("a1-B_2")], "{id:?}");
+        assert_eq!(conversation(&runs, id), None, "{id:?}");
+        assert_eq!(metadata(&runs, id), None, "{id:?}");
     }
 }
 
@@ -948,11 +988,11 @@ fn an_agent_tells_where_its_conversation_is_and_what_came_of_it() {
     assert_eq!((one.error, one.cached), (None, false));
     assert_eq!(two.kind.as_deref(), Some("Explore"));
     assert_eq!(two.error.as_deref(), Some("API Error: 500 down"));
-    let meta = metadata(&folder, "a1");
+    let meta = metadata(&folder, "a1").unwrap();
     assert!(memory.0.lock().unwrap().contains_key(&meta), "{meta:?}");
     assert_eq!(
         conversation(&folder, "a1"),
-        meta.with_file_name("agent-a1.jsonl")
+        Some(meta.with_file_name("agent-a1.jsonl"))
     );
 }
 

@@ -348,7 +348,7 @@ impl Conversation {
         folder: Option<&Path>,
     ) -> bool {
         let kept = folder.zip(agent.id.as_deref());
-        let file = kept.map(|(folder, id)| records::conversation(folder, id));
+        let file = kept.and_then(|(folder, id)| records::conversation(folder, id));
         let written = match file.as_deref().map(Path::metadata) {
             Some(Ok(written)) => Ok(Some(written)),
             Some(Err(why)) if why.kind() != ErrorKind::NotFound => Err(why.to_string()),
@@ -374,7 +374,11 @@ impl Conversation {
         }
         let found = written.and_then(|written| match file.filter(|_| written.is_some()) {
             Some(file) => (opened.journal.read(&file)).map_err(|why| why.to_string()),
-            None => Ok(Found::All(Vec::new())),
+            // One that comes back is read from its start.
+            None => {
+                opened.journal = Follow::default();
+                Ok(Found::All(Vec::new()))
+            }
         });
         // A file that could not be read is tried again, and tells so once.
         let unread = found.as_ref().err().cloned();
@@ -453,13 +457,15 @@ impl Conversation {
 
         let meta: serde_json::Value = kept
             .filter(|_| agent.cached)
-            .and_then(|(folder, id)| std::fs::read(records::metadata(folder, id)).ok())
+            .and_then(|(folder, id)| records::metadata(folder, id))
+            .and_then(|file| std::fs::read(file).ok())
             .and_then(|meta| serde_json::from_slice(&meta).ok())
             .unwrap_or_default();
         let told = |name: &str| meta[name].as_str().map(str::to_owned);
         opened.earlier = Earlier {
             kind: told("agentType"),
-            model: told("model"),
+            // The ID that was sent, which an older record leaves out beside the call's word.
+            model: told("resolvedModel").or_else(|| told("model")),
             effort: told("effort"),
         };
         true

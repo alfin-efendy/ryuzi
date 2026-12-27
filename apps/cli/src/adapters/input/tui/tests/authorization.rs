@@ -491,6 +491,8 @@ fn max_tokens_tool() {
         content: vec![call.clone()],
         usage: Default::default(),
         requests: 1,
+        after: None,
+        cut_call: false,
         timeline: crate::domain::turn::Timeline {
             sent: now,
             first_event: now,
@@ -498,7 +500,7 @@ fn max_tokens_tool() {
             finished: now,
         },
     };
-    assert_eq!(reply.follow_up(), None);
+    assert_eq!(reply.follow_up(false), None);
     let mut boot = Boot::default();
     let mut policy = Policy::default();
     policy.mode = Mode::AcceptEdits;

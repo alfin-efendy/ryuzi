@@ -882,6 +882,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                 id: &id,
                 kind: &launched.kind,
                 built_in: launched.built_in,
+                sent: &route.model,
                 model: &outgoing.told(&route),
                 turn: &turn.id,
                 effort: route.effort.as_deref(),

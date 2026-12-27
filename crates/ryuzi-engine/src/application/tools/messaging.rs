@@ -21,7 +21,7 @@ mod local;
 
 pub use local::{sessions, Own, Peers, SharedPeers};
 
-use super::agent::{Kept, Scope};
+use super::agent::{Kept, Scope, WINDING_DOWN};
 use super::team::{self, Sender as From};
 use super::{
     bash, Actions, Cancel, Effects, Entrypoint, Grant, Report, ToolResult, ToolSpec, ToolUse,
@@ -200,7 +200,7 @@ impl Inbox {
         mail.waiting.clear();
     }
 
-    pub(super) fn stopped_by_person(&self) -> bool {
+    pub fn stopped_by_person(&self) -> bool {
         self.mail().stopped_by_person
     }
 
@@ -234,6 +234,15 @@ impl Inbox {
     pub(super) fn take_kept(&self, wait: Duration) -> Option<Box<Kept>> {
         let ended = (self.0.ended).wait_timeout_while(self.mail(), wait, |mail| !mail.closed);
         ended.unwrap_or_else(PoisonError::into_inner).0.kept.take()
+    }
+
+    /// The lines that name the worktree its last run, which was stopped, left. The run is waited
+    /// for, at most `wait`.
+    fn left_worktree(&self, wait: Duration) -> String {
+        let ended = (self.0.ended).wait_timeout_while(self.mail(), wait, |mail| !mail.closed);
+        let mail = ended.unwrap_or_else(PoisonError::into_inner).0;
+        let kept = mail.kept.as_ref();
+        kept.map_or_else(String::new, |kept| kept.worktree())
     }
 
     fn take(&self) -> Vec<String> {
@@ -802,11 +811,11 @@ const NOT_RESUMED: &str = "\" was stopped and was not resumed.";
 
 /// The answer to a send to `to`, which the person stopped: the recorded first sentence, then
 /// Ryuzi's words (ADR 0025; facts: treat its work as cancelled, start a new agent only if the
-/// user asks for it).
-fn stopped_by_person(to: &str) -> String {
+/// user asks for it), and the lines of the `worktree` it left.
+fn stopped_by_person(to: &str, worktree: &str) -> String {
     let message = format!(
         "Agent \"{to}{NOT_RESUMED} Its work is cancelled: start a new agent for it only if the \
-         user asks for that."
+         user asks for that.{worktree}"
     );
     json!({"success": false, "message": message}).to_string()
 }
@@ -1209,7 +1218,8 @@ impl<E: Effects> Actions<E> {
             _ => &agent.id,
         };
         if agent.inbox.stopped_by_person() {
-            return Some((stopped_by_person(to), false));
+            let worktree = agent.inbox.left_worktree(WINDING_DOWN);
+            return Some((stopped_by_person(to, &worktree), false));
         }
         let reached = self.agents.reached.entry(to.to_owned());
         let before = reached.or_insert_with(|| agent.id.clone());

@@ -53,6 +53,8 @@ pub(super) struct Panel {
     calls: Vec<McpRow>,
     /// The Model and the effort each agent runs on, by Task id.
     runs_on: Vec<(String, String)>,
+    /// The Task ids of the agents that were stopped.
+    stopped: Vec<String>,
     /// The row the pointer is on: the number of rows for the one of earlier work, which the
     /// pointer reaches only past a moved call.
     selected: usize,
@@ -69,6 +71,7 @@ impl Panel {
             agents: Vec::new(),
             calls: Vec::new(),
             runs_on: Vec::new(),
+            stopped: Vec::new(),
             selected: 0,
             runtime: None,
             lines: Vec::new(),
@@ -79,16 +82,18 @@ impl Panel {
     pub fn with_agents(mut self, agents: Vec<Background>, known: &[AgentTask]) -> Self {
         let runs_on = known.iter().map(|task| (task.id.clone(), task.runs_on()));
         self.runs_on = runs_on.collect();
+        let stopped = known.iter().filter(|task| task.status == "killed");
+        self.stopped = stopped.map(|task| task.id.clone()).collect();
         self.shells.extend(agents.iter().map(|a| a.shell.clone()));
         self.agents = agents;
-        self.detail = self.shells.len() == 1 && !self.completed(0);
+        self.detail = self.shells.len() == 1 && !self.ended(0);
         self
     }
 
     /// Lists `calls` too; one task alone opens its detail.
     pub fn with_calls(mut self, calls: Vec<McpRow>) -> Self {
         self.calls = calls;
-        self.detail = self.len() == 1 && !self.completed(0);
+        self.detail = self.len() == 1 && !self.ended(0);
         self
     }
 
@@ -140,6 +145,14 @@ impl Panel {
         self.agent(index).is_some_and(|a| a.end.is_some())
     }
 
+    fn stopped(&self, index: usize) -> bool {
+        (self.shells.get(index)).is_some_and(|shell| self.stopped.contains(&shell.id))
+    }
+
+    fn ended(&self, index: usize) -> bool {
+        self.completed(index) || self.stopped(index)
+    }
+
     pub fn key(&mut self, key: Key) -> Action {
         // A moved call's detail goes back to the list, even of one
         // (bg-mcp-task-tty-120x40.json, detail-keys).
@@ -160,14 +173,14 @@ impl Panel {
                 }
                 self.back_to_list();
             }
-            Key::Char('x') if self.detail && !self.completed(self.selected) => {
+            Key::Char('x') if self.detail && !self.ended(self.selected) => {
                 return self.stop_selected();
             }
             // The list that holds a moved call stops the task the pointer is on.
             Key::Char('x')
                 if !self.calls.is_empty()
                     && self.selected < self.len()
-                    && !self.completed(self.selected) =>
+                    && !self.ended(self.selected) =>
             {
                 return self.stop_selected();
             }
@@ -248,15 +261,15 @@ impl Panel {
             for (index, shell) in self.shells.iter().enumerate() {
                 let mark = if index == self.selected { "❯" } else { " " };
                 if self.agent(index).is_some() {
-                    let done = self.completed(index);
-                    if index == 0 || self.completed(index - 1) != done {
-                        rows.push(if done { "    Completed" } else { "    Running" }.into());
-                    }
-                    let (icon, status) = if done {
-                        ("✔", "done")
-                    } else {
-                        ("◯", "running")
+                    let standing = |index| match () {
+                        _ if self.completed(index) => ("    Completed", "✔", "done"),
+                        _ if self.stopped(index) => ("    Stopped", "✘", "stopped"),
+                        _ => ("    Running", "◯", "running"),
                     };
+                    let (heading, icon, status) = standing(index);
+                    if index == 0 || standing(index - 1).0 != heading {
+                        rows.push(heading.into());
+                    }
                     let label = plain(&shell.description);
                     let runs_on = self.runs_on(index);
                     rows.push(format!("  {mark} {icon} {label}   {status} · {runs_on}"));
@@ -316,7 +329,19 @@ impl Panel {
             let kind = plain(&agent.kind);
             let elapsed = duration(self.runtime.unwrap_or_default());
             let runs_on = self.runs_on(self.selected);
-            rows.push(format!("  {kind} · {elapsed} · {runs_on}"));
+            let ended = self.ended(self.selected);
+            rows.push(match self.stopped(self.selected) {
+                true => format!("  {kind} · stopped · {runs_on}"),
+                false => format!("  {kind} · {elapsed} · {runs_on}"),
+            });
+            if let Some(folder) = agent.choices.worktree.folder() {
+                let where_it_is = match ended {
+                    true => format!("Left its worktree: {}", folder.display()),
+                    false => format!("Works in a worktree: {}", folder.display()),
+                };
+                let parts = wrap::hard(&plain(&where_it_is), width.saturating_sub(2));
+                rows.extend(parts.into_iter().map(|part| format!("  {part}")));
+            }
             rows.push(String::new());
             rows.push("  Prompt".into());
             for line in agent.prompt.lines() {
@@ -325,7 +350,14 @@ impl Panel {
                 }
             }
             rows.push(String::new());
-            rows.push("  ← to go back · x to stop · f to foreground · Enter/Space to close · Esc to close".into());
+            let stop = if self.stopped(self.selected) {
+                ""
+            } else {
+                "x to stop · "
+            };
+            rows.push(format!(
+                "  ← to go back · {stop}f to foreground · Enter/Space to close · Esc to close"
+            ));
             return rows;
         }
         rows.push("  shell".into());

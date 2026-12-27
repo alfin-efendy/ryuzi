@@ -43,6 +43,7 @@
 ## Evidence
 
 - Recordings: `tests/fixtures/background/workflow-model-print.json` (the order, and probe 17, a number), `workflow-journal-print.json` (keys: k3 and k4), `workflow-agent-records-print.json` (typed-model), `subagent-scope-print.json` (the Agent tool's `effort`).
+- The Model beside the level: `an_agents_metadata_names_a_family_only_where_it_ran` in `crates/ryuzi-engine/src/application/tools/workflow/agents/tests/records.rs` (ADR 0096).
 - Requests and metadata, end to end: `apps/cli/tests/print/workflow_effort.rs`, `apps/cli/tests/print/workflow_resume.rs` (`a_call_that_runs_anew_asks_for_its_effort_again`).
 - Each adapter: `a_sub_agents_request_carries_the_level_it_asks_for` in `crates/ryuzi-engine/src/adapters/output/anthropic/client.rs`, `openai/provider_tests.rs` and `opencode/go_tests.rs`; `a_codex_sub_agent_asks_for_a_level_of_the_saved_listing_until_one_is_read` and `a_codex_body_names_the_level_that_is_told`.
 - Plugins: `apps/cli/tests/print/workflow_plugins.rs`; `a_plugins_workflow_is_listed_reviewed_and_run_by_its_name` in `apps/cli/tests/terminal_workflow.rs`; `a_plugins_workflows_are_found_under_its_name` in `crates/ryuzi-engine/src/adapters/output/workflows.rs`; `a_loaded_plugins_workflows_are_commands_while_workflows_are_on` in `plugins.rs`. No recording covers a plugin's workflow.

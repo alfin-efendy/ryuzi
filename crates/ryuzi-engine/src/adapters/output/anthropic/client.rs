@@ -351,7 +351,7 @@ impl Anthropic {
         event(Event::FollowUp(follow_up));
         exchange.follow_up = Some(follow_up);
         let next = self.attempts(&exchange, delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     /// Sends `request` with the retries ADR 0009 allows before response content, reporting each

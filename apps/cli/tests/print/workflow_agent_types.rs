@@ -591,6 +591,29 @@ fn an_agent_cut_at_the_output_limit_failed() {
     assert!(usage.contains("<agents_empty_result>0<"), "{usage}");
 }
 
+/// The text of an agent's last reply that the output limit cut is what its call gives, with a
+/// line that says so; a whole call at the limit runs, and the agent goes on with its result.
+#[test]
+fn an_agents_reply_at_the_output_limit_is_judged_by_what_it_holds() {
+    let limited = |script: String| {
+        let limit = "\"stop_reason\":\"max_tokens\"";
+        let ended =
+            |script: String, stop| script.replace(&format!("\"stop_reason\":\"{stop}\""), limit);
+        ended(ended(script, "end_turn"), "tool_use")
+    };
+    let input = json!({"file_path": "none.txt"});
+    let called = calls("called", None, "toolu_limit", "Read", &input);
+    let agents = vec![
+        limited(says("text", "Half a report")),
+        limited(called),
+        ends("called", Some("toolu_limit"), "It read."),
+    ];
+    let named = [("text", "{}"), ("called", "{}")];
+    let run = Scenario::unmeasured(&named, &[], agents).run();
+    let text = "Half a report\n[This reply was cut at the output limit.]";
+    assert_eq!(run.returned(), json!({"text": text, "called": "It read."}));
+}
+
 /// A name no active type has exactly is refused with the types there are, and starts no agent:
 /// an unknown name, a wrongly cased one, the default type's own, `fork`, an empty one, a number
 /// and a padded one. Each refusal counts as an agent that failed.

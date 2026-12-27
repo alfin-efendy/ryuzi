@@ -109,7 +109,7 @@ impl Opening {
 
     /// Records the task the agent is given, and then what it says and does.
     fn asked(&mut self, task: &str) {
-        let file = records::conversation(&self.folder(), "a1");
+        let file = records::conversation(&self.folder(), "a1").unwrap();
         let mut journal = Recorder::new(Disk.conversation(file, &self.scratch.0));
         let model = ModelRef {
             provider: "anthropic".into(),
@@ -265,7 +265,7 @@ fn a_cached_agent_opens_the_conversation_its_result_came_from() {
     let mut view = Opening::of("run-agent-cached", cached.clone());
     assert_eq!(view.at(120, 40)[2], "  done · cached · claude-sonnet-5-5");
     view.asked("Read the notes.");
-    let meta = records::metadata(&view.folder(), "a1");
+    let meta = records::metadata(&view.folder(), "a1").unwrap();
     let told = json!({"agentType": "Explore", "model": MODEL, "modelNotNamed": true,
         "effort": "low"});
     std::fs::write(meta, told.to_string()).unwrap();
@@ -275,6 +275,34 @@ fn a_cached_agent_opens_the_conversation_its_result_came_from() {
         "  done · cached · Explore · Opus 5.5 · low effort"
     );
     assert_eq!(view.shown(), ["❯ Read the notes.", "", "● Read."]);
+}
+
+/// A cached agent whose call named a family tells the Model that its requests went to, and the
+/// family where its metadata is of before that was kept.
+#[test]
+fn a_cached_agent_of_a_family_tells_the_model_it_ran_on() {
+    let cached = SeenAgent {
+        effort: None,
+        tokens: None,
+        time: None,
+        cached: true,
+        ..agent(Standing::Done)
+    };
+    for (kept, shown) in [
+        (json!({"resolvedModel": "claude-sonnet-5-6"}), "Sonnet 5.6"),
+        (json!({}), "sonnet"),
+    ] {
+        let mut view = Opening::of("run-agent-family", cached.clone());
+        view.asked("Read the notes.");
+        let mut told = json!({"agentType": agents::NAME, "model": "sonnet", "effort": "medium"});
+        let members = kept.as_object().unwrap().clone();
+        told.as_object_mut().unwrap().extend(members);
+        let meta = records::metadata(&view.folder(), "a1").unwrap();
+        std::fs::write(meta, told.to_string()).unwrap();
+        view.replied(vec![text("Read.")]);
+        let row = format!("  done · cached · workflow-subagent · {shown} · medium effort");
+        assert_eq!(view.at(120, 40)[2], row);
+    }
 }
 
 /// The view opens at the end and follows it; once scrolled up it keeps its rows while the
@@ -591,7 +619,7 @@ fn a_conversation_that_cannot_be_read_says_so_and_is_tried_again() {
     let mut view = Opening::of("run-agent-unreadable", agent(Standing::Done));
     view.asked("Read the notes.");
     view.key(Key::Esc);
-    let file = records::conversation(&view.folder(), "a1");
+    let file = records::conversation(&view.folder(), "a1").unwrap();
     let kept = file.with_extension("kept");
     std::fs::rename(&file, &kept).unwrap();
     // A folder in its place cannot be read as a file.
@@ -705,6 +733,54 @@ fn the_view_keeps_to_every_size_of_the_screen() {
     assert!(rows[4].contains("word"), "{rows:#?}");
 }
 
+/// Keeps the conversation and the metadata of an agent `other` in `folder`.
+fn another_conversation(folder: &Path) {
+    let file = folder.join("agent-other.jsonl");
+    let mut journal = Recorder::new(Disk.conversation(file, folder));
+    let model = ModelRef {
+        provider: "anthropic".into(),
+        id: MODEL.into(),
+    };
+    let other = Message::User("ANOTHER-CONVERSATION".into());
+    journal.prompt_message(&[], &other, &model, None).unwrap();
+    let meta = json!({"agentType": "ANOTHER-TYPE"}).to_string();
+    std::fs::write(folder.join("agent-other.meta.json"), meta).unwrap();
+}
+
+/// A conversation whose file was gone for a look shows again once it is back as it was.
+#[test]
+fn a_conversation_whose_file_comes_back_shows_again() {
+    let mut view = Opening::of("run-agent-back", agent(Standing::Done));
+    view.asked("Read the notes.");
+    view.replied(vec![text("All read.")]);
+    let before = view.shown();
+    let file = records::conversation(&view.folder(), "a1").unwrap();
+    let kept = file.with_extension("kept");
+    std::fs::rename(&file, &kept).unwrap();
+    view.conversation.follow_workflows();
+    assert_ne!(view.shown(), before);
+    std::fs::rename(&kept, &file).unwrap();
+    view.conversation.follow_workflows();
+    assert_eq!(view.shown(), before);
+}
+
+/// The ID of a live run's agent, which a run that is resumed takes from its journal, leads out of
+/// the run's folder no more than one of a snapshot does.
+#[test]
+fn an_id_of_a_live_run_cannot_lead_out_of_the_runs_folder() {
+    let outside = SeenAgent {
+        id: Some("x/../../../../agent-other".into()),
+        cached: true,
+        ..agent(Standing::Done)
+    };
+    let mut view = Opening::of("run-agent-live-outside", outside);
+    std::fs::create_dir_all(view.folder().join("agent-x")).unwrap();
+    another_conversation(&view.scratch.0);
+    view.conversation.follow_workflows();
+    let shown = view.at(120, 40).concat();
+    assert!(!shown.contains("ANOTHER-"), "{shown}");
+}
+
 /// An ID of a snapshot that is no plain name opens nothing outside the run's folder: neither the
 /// run's nor an agent's, neither the conversation nor the metadata.
 #[test]
@@ -715,16 +791,7 @@ fn an_id_of_a_snapshot_cannot_lead_out_of_the_runs_folder() {
     std::fs::create_dir_all(&workflows).unwrap();
     // The folder the paths below start in is there, so that each of them could be followed.
     std::fs::create_dir_all(records::folder(&session, "wf_1").join("agent-x")).unwrap();
-    let file = scratch.0.join("agent-other.jsonl");
-    let mut journal = Recorder::new(Disk.conversation(file, &scratch.0));
-    let model = ModelRef {
-        provider: "anthropic".into(),
-        id: MODEL.into(),
-    };
-    let other = Message::User("ANOTHER-CONVERSATION".into());
-    journal.prompt_message(&[], &other, &model, None).unwrap();
-    let meta = json!({"agentType": "ANOTHER-TYPE"}).to_string();
-    std::fs::write(scratch.0.join("agent-other.meta.json"), meta).unwrap();
+    another_conversation(&scratch.0);
     for (run, id) in [
         ("wf_1", "x/../../../../../agent-other"),
         ("wf_1", "x\\..\\..\\..\\..\\..\\agent-other"),

@@ -399,6 +399,8 @@ fn answered(request: &Request, text: String, sent: Instant) -> Reply {
         content: vec![Content::Text(text.clone())],
         text,
         requests: 1,
+        after: None,
+        cut_call: false,
     }
 }
 

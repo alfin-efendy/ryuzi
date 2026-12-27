@@ -759,7 +759,7 @@ fn transcript(
                             call.keep_result(&result.content);
                             call.record_run(&mut entries);
                         }
-                        Outcome::NotRun if result.content != REJECTED => {
+                        Outcome::NotRun if !result.content.starts_with(REJECTED) => {
                             entries.push(Entry::Rows(call.not_run()));
                         }
                         Outcome::NotRun => entries.push(match tool_marker(records, at) {
@@ -3117,6 +3117,8 @@ impl Conversation {
             || self.job_reports.is_open()
             || self.mcp_startup.is_some()
             || self.notification_pending() != Some(false)
+            // What a stopped agent leaves is known once its run has ended.
+            || self.agents.leaving()
             // A teammate's row, its messages and its questions come from its own thread.
             || !self.agents.mates.is_empty()
             || self.agents.mates.deadline(now).is_some()

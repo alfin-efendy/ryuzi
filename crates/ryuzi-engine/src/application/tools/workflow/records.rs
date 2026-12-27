@@ -72,20 +72,22 @@ pub fn recorded_folder(session: &Path, run: &str) -> Option<PathBuf> {
 }
 
 /// Whether `id` can only name something in the folder it is joined to: it is made of letters,
-/// digits, `-` and `_`, as every ID a run gives is. A snapshot can hold any other.
+/// digits, `-` and `_`, as every ID a run gives is. A run's snapshot or its journal can hold any
+/// other, and a run that is resumed takes its agents' from there.
 fn plain(id: &str) -> bool {
     let allowed = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
     !id.is_empty() && id.bytes().all(allowed)
 }
 
-/// The conversation of the agent `id` of a run, in the run's [`folder`].
-pub fn conversation(folder: &Path, id: &str) -> PathBuf {
-    folder.join(format!("agent-{id}.jsonl"))
+/// The conversation of the agent `id` of a run, in the run's [`folder`], or none for an ID that is
+/// not [`plain`].
+pub fn conversation(folder: &Path, id: &str) -> Option<PathBuf> {
+    plain(id).then(|| folder.join(format!("agent-{id}.jsonl")))
 }
 
-/// The metadata of the agent `id` of a run, in the run's [`folder`].
-pub fn metadata(folder: &Path, id: &str) -> PathBuf {
-    folder.join(format!("agent-{id}.meta.json"))
+/// The metadata of the agent `id` of a run, as its [`conversation`].
+pub fn metadata(folder: &Path, id: &str) -> Option<PathBuf> {
+    plain(id).then(|| folder.join(format!("agent-{id}.meta.json")))
 }
 
 /// The records of one run.
@@ -147,15 +149,13 @@ impl Book {
     /// one of its own, else the Session's.
     pub fn agent(&self, id: &str, meta: &Value, folder: Option<&Path>) -> Option<Recorder> {
         let records = &self.keeping.records;
-        let file = metadata(&self.folder(), id);
+        let file = metadata(&self.folder(), id)?;
         let _ = records.write(&file, &self.keeping.mask.redact(&meta.to_string()));
-        self.place.persisted.then(|| {
-            let file = conversation(&self.folder(), id);
-            let cwd = folder.unwrap_or(&self.place.cwd);
-            let mut recorder = Recorder::new(records.conversation(file, cwd));
-            recorder.protect(&self.keeping.mask);
-            recorder
-        })
+        let file = conversation(&self.folder(), id).filter(|_| self.place.persisted)?;
+        let cwd = folder.unwrap_or(&self.place.cwd);
+        let mut recorder = Recorder::new(records.conversation(file, cwd));
+        recorder.protect(&self.keeping.mask);
+        Some(recorder)
     }
 
     /// Writes the run's snapshot, `workflows/<runId>.json` in the Session's folder.
@@ -552,7 +552,7 @@ pub fn recorded(text: &str) -> Option<Seen> {
             tokens: entry["tokens"].as_u64(),
             time: entry["durationMs"].as_u64().map(Duration::from_millis),
             idle: Duration::ZERO,
-            id: text(&entry["agentId"]).filter(|id| plain(id)),
+            id: text(&entry["agentId"]),
             kind: text(&entry["agentType"]),
             task: text(&entry["promptPreview"]),
             result: text(&entry["resultPreview"]),

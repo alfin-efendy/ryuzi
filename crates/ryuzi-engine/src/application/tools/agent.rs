@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -27,6 +27,7 @@ use crate::application::driver::launcher::Transcript;
 use crate::domain::action::Content;
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
 use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::model::ModelRef;
 use crate::domain::permission::{parsed_entry, Mode, Policy};
 use crate::domain::release::Picked;
 use crate::domain::session::Entrypoint;
@@ -46,7 +47,7 @@ pub use progress::{
 };
 pub(in crate::application) use progress::{BOUNDS, TIMEOUT};
 mod resume;
-pub(super) use resume::{run_within, Kept};
+pub(super) use resume::{run_within, Kept, WINDING_DOWN};
 
 /// The shell's Agent tool, whose every call launches a background agent, with print mode's
 /// members but run_in_background (subagent-run-120x40, expected.toolDefinitions.Agent: the
@@ -1074,20 +1075,63 @@ pub struct Choices {
     pub worktree: OwnWorktree,
 }
 
-/// The folder of the worktree made for a sub-agent alone, shared by whoever tells where it works:
-/// none before it is made, without one, and once it was removed.
+/// Says in a sub-agent's metadata `meta` which Model it runs on, whose requests go to `sent`: as its
+/// call `named` it, while that names the Model, with the ID beside it when the word is another,
+/// else by the ID, marked (subagent-scope-print.json, entriesAfterExit.metadata;
+/// workflow-journal-print.json, keys; ADR 0096, ADR 0099). `elsewhere` names it with its Provider
+/// when that is another one than the conversation's, which goes before the call's word (ADR 0100).
+pub fn tell_model(meta: &mut Value, named: Option<&str>, sent: &ModelRef, elsewhere: Option<&str>) {
+    let named = named.filter(|named| sent.is_named_by(named));
+    let told = elsewhere.or(named).unwrap_or(&sent.id);
+    meta["model"] = told.into();
+    let members = meta.as_object_mut().expect("an object");
+    if elsewhere.is_none() && told != sent.id {
+        members.insert("resolvedModel".to_owned(), sent.id.clone().into());
+    } else {
+        members.shift_remove("resolvedModel");
+    }
+    if named.is_none() {
+        members.insert("modelNotNamed".to_owned(), true.into());
+    } else {
+        members.shift_remove("modelNotNamed");
+    }
+}
+
+/// The worktree made for a sub-agent alone, shared by whoever tells where it works: none before it
+/// is made, without one, and once it was removed.
 #[derive(Debug, Clone, Default)]
-pub struct OwnWorktree(Arc<Mutex<Option<PathBuf>>>);
+pub struct OwnWorktree(Arc<(Mutex<Made>, Condvar)>);
+
+#[derive(Debug, Default)]
+struct Made {
+    /// Its folder and its branch.
+    place: Option<(PathBuf, String)>,
+    /// Whether the run it was made for has ended: one that is there then is kept.
+    settled: bool,
+}
 
 impl OwnWorktree {
     pub fn folder(&self) -> Option<PathBuf> {
-        self.held().clone()
+        let made = self.held();
+        made.place.as_ref().map(|(folder, _)| folder.clone())
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, Option<PathBuf>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// Whether the sub-agent's run has ended, after which one that is still there is kept.
+    pub fn settled(&self) -> bool {
+        self.held().settled
+    }
+
+    /// Its folder and its branch once the run of a sub-agent that was stopped has ended, which is
+    /// waited for, at most `wait`.
+    pub(super) fn left(&self, wait: Duration) -> Option<(PathBuf, String)> {
+        let running = |made: &mut Made| made.place.is_some() && !made.settled;
+        let made = self.0 .1.wait_timeout_while(self.held(), wait, running);
+        let made = made.unwrap_or_else(PoisonError::into_inner).0;
+        made.place.clone()
+    }
+
+    fn held(&self) -> MutexGuard<'_, Made> {
+        self.0 .0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -1953,13 +1997,19 @@ fn hand_back(
         true => " (to continue this sub-agent, call SendMessage with this ID as `to`)",
         false => "",
     };
-    let worktree = kept.map_or_else(String::new, |(path, branch)| {
+    let worktree = worktree_lines(kept);
+    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+}
+
+/// The lines that name the worktree `kept` for a sub-agent in the result of its call, each after a
+/// line feed (subagent-worktree-print.json, fg-write).
+fn worktree_lines(kept: Option<&(PathBuf, String)>) -> String {
+    kept.map_or_else(String::new, |(path, branch)| {
         format!(
             "\nworktreePath: {}\nworktreeBranch: {branch}",
             path.display()
         )
-    });
-    format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
+    })
 }
 
 /// The result of an Agent call that launched sub-agent `id` in the background, `file` its output
@@ -2853,7 +2903,8 @@ fn isolate<E: Effects>(
             worktree::Unmade::Failed(detail) => detail,
         })?;
     enter(actions, child, &checkout.session.path);
-    *child.choices.worktree.held() = Some(checkout.session.path.clone());
+    let branch = checkout.session.branch.clone().unwrap_or_default();
+    child.choices.worktree.held().place = Some((checkout.session.path.clone(), branch));
     Ok(Some(checkout))
 }
 
@@ -2999,8 +3050,12 @@ fn settle_own<E: Effects>(
     ended: &mut Result<Ended, TurnError>,
 ) -> Option<(PathBuf, String)> {
     let kept = settle(actions, &child.turn.id, made, ended);
-    let mut folder = child.choices.worktree.held();
-    folder.take_if(|folder| kept.is_none() && !actions.effects.exists(folder));
+    let own = &child.choices.worktree;
+    let mut made = own.held();
+    (made.place).take_if(|(folder, _)| kept.is_none() && !actions.effects.exists(folder));
+    made.settled = true;
+    own.0 .1.notify_all();
+    drop(made);
     kept
 }
 
@@ -3238,18 +3293,21 @@ fn drive<E: Effects>(
         );
         // Replies that stopped before they were finished end the sub-agent as a failed request
         // does, not as one with nothing to say.
-        let result = result.and_then(|turn| {
+        let result = result.and_then(|mut turn| {
             let Some(why) = turn.unfinished else {
-                // Nor does one cut at the output limit with nothing to show, after its follow-up
-                // too (ADR 0039). One that owes a structured output is reminded of it below.
+                // Nor does one the output limit cut short, after its follow-up too; text alone is
+                // its result, told as cut (ADR 0039). One that owes a structured output is
+                // reminded of it below.
                 let stopped = turn.stopped || cancel.is_cancelled();
-                if stopped || structured.is_some() || !turn.reply.cut_blank() {
+                if stopped || structured.is_some() || !turn.reply.at_limit() {
+                    return Ok(turn);
+                }
+                if !turn.reply.cut_short() {
+                    turn.reply.text.push_str(failure::CUT_TEXT);
                     return Ok(turn);
                 }
                 terminated = Some("");
-                let told = (!turn.reply.usage.missing_output)
-                    .then(|| turn.reply.usage.context().output_tokens);
-                let reason = failure::cut_blank(told);
+                let reason = failure::cut_short(&turn.reply);
                 return Err(TurnError::Failed(format!("{TERMINATED}{reason}")));
             };
             terminated = Some(match why {
@@ -3682,12 +3740,12 @@ pub(super) fn run_with_questions<E: Effects>(
         }
         observe(Step::Delegated(&task), Meta::Ordinary);
     }
+    // One that did not complete left its work there too.
+    let left = worktree_lines(kept.as_ref());
     let result = match ended {
         Ended::Stopped => {
-            return Ok((
-                ToolResult::not_run(&call.id, super::REJECTED),
-                Report::Rejected,
-            ))
+            let rejected = format!("{}{left}", super::REJECTED);
+            return Ok((ToolResult::not_run(&call.id, rejected), Report::Rejected));
         }
         Ended::Completed(text, tokens, calls) => {
             let text = hand_back(&text, &child, tokens, calls, kept.as_ref());
@@ -3695,11 +3753,11 @@ pub(super) fn run_with_questions<E: Effects>(
         }
         Ended::Failed(reason) => ToolResult::ran(
             &call.id,
-            format!("The sub-agent ended without a final message: {reason}"),
+            format!("The sub-agent ended without a final message: {reason}{left}"),
             Some(true),
         ),
         Ended::Terminated(reason, advice) => {
-            ToolResult::ran(&call.id, format!("{reason}{advice}"), Some(true))
+            ToolResult::ran(&call.id, format!("{reason}{advice}{left}"), Some(true))
         }
     };
     // Kept for a message to resume it, hidden from the listings until then

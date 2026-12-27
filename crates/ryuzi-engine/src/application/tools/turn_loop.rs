@@ -201,8 +201,8 @@ pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks
 /// another request. Words the user adds to a Yes follow the reply's results in the same message,
 /// and words added to a No are the reason the refused call is given; either way the Turn goes on.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
-/// stopped for another reason ends the Turn with [`MISSING`] for each, except for a complete
-/// interactive Write at the output limit in acceptEdits mode.
+/// stopped for another reason ends the Turn with [`MISSING`] for each, except at the output limit
+/// for a complete interactive Write in acceptEdits mode and for a sub-agent's whole calls.
 ///
 /// A reply that stopped before it was finished ([`Unfinished`]) never ends the Turn as a finished
 /// one: the Turn sends the note about it with the next request, and fails once its tries are
@@ -347,6 +347,15 @@ pub fn run_with_hooks<E: Effects>(
             crate::domain::journal::compact(&mut wire, summary.clone());
             added.push(Message::Summary(summary));
         }
+        // The next request starts with what this one sent, a follow-up's text behind the results
+        // included: thinking that is sent back is bound to it (ADR 0099).
+        let sent = (wire.iter()).rfind(|message| !matches!(message, Message::System(_)));
+        if let (Some(text), Some(Message::UserBlocks(_))) = (reply.after, sent) {
+            let told = turn::follow_up_message(text);
+            record(&told, None)?;
+            push_message(&mut added, told.clone());
+            push_message(&mut wire, told);
+        }
         let model = reply.model.clone();
         let unfinished = reply.unfinished();
         if let Some(why) = unfinished {
@@ -362,13 +371,18 @@ pub fn run_with_hooks<E: Effects>(
             .collect();
         // max-tokens-tool-120x40.json covers only the interactive acceptEdits
         // case. Dispatch through the ordinary hooks, checks and permissions.
-        let tool_use = reply.stop_reason.as_deref() == Some("tool_use")
-            || (reply.complete_write_at_limit() && {
-                let judged = actions.judged();
-                judged.entrypoint == Entrypoint::Shell
-                    && judged.shell_mode() == Mode::AcceptEdits
-                    && !matches!(judged.agents, agent::Scope::Child(_))
-            });
+        // A sub-agent makes any whole call: its caller cannot tell it to go on (ADR 0039).
+        let tool_use = reply.stop_reason.as_deref() == Some("tool_use") || {
+            let judged = actions.judged();
+            match judged.agents {
+                agent::Scope::Child(_) => reply.whole_calls_at_limit(),
+                _ => {
+                    reply.complete_write_at_limit()
+                        && judged.entrypoint == Entrypoint::Shell
+                        && judged.shell_mode() == Mode::AcceptEdits
+                }
+            }
+        };
         if tool_use && !calls.is_empty() {
             cancel.start(Worker::Tools);
         }

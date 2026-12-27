@@ -163,7 +163,11 @@ impl Left {
 
     /// The metadata of `agent` as the comparator writes it ([`without_effort`]).
     fn recorded_meta(&self, agent: &str, effort: &str) -> String {
-        without_effort(&self.meta(agent), effort)
+        let meta = without_effort(&self.meta(agent), effort);
+        // Nor does it record the ID beside a family the call named (ADR 0096).
+        let mut meta: Value = serde_json::from_str(&meta).unwrap();
+        meta.as_object_mut().unwrap().shift_remove("resolvedModel");
+        meta.to_string()
     }
 
     fn transcript(&self, agent: &str) -> String {
@@ -859,6 +863,14 @@ fn a_calls_own_model_is_in_its_agents_records_and_its_key() {
             recorded["meta"].to_string()
         );
     }
+    let resolved: Vec<Value> = (left.agents().iter())
+        .map(|agent| serde_json::from_str::<Value>(&left.meta(agent)).unwrap())
+        .map(|meta| meta["resolvedModel"].clone())
+        .collect();
+    assert_eq!(
+        resolved,
+        [json!(null), json!(null), json!("claude-haiku-5-5")]
+    );
     let turn = "claude-opus-5-5";
     let models: Vec<Vec<String>> = (left.agents().iter())
         .map(|agent| transcript_models(&left, agent))

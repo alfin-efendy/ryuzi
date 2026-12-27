@@ -3,7 +3,7 @@
 use super::*;
 use ryuzi_engine::adapters::output::tools::Local;
 use ryuzi_engine::application::tools::{self, Actions, Answer, Cancel, TurnRequest};
-use ryuzi_engine::domain::action::{Content, ToolUse};
+use ryuzi_engine::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use ryuzi_engine::domain::permission::Places;
 use ryuzi_engine::domain::session::Message;
 use ryuzi_engine::domain::turn::{Reply, Timeline, TurnError};
@@ -71,6 +71,8 @@ fn reply(calls: Vec<Content>) -> Reply {
         model: "m".into(),
         text: text.clone(),
         requests: 1,
+        after: None,
+        cut_call: false,
         stop_reason: Some(if done { "end_turn" } else { "tool_use" }.into()),
         refused: false,
         usage: Default::default(),
@@ -436,6 +438,285 @@ fn a_refused_removal_keeps_the_worktree_and_the_session_leaves_it() {
             assert!(!lock.exists());
             assert!(root.join(".git/refs/heads/worktree-retry").exists());
         },
+    );
+}
+
+/// What the calling Model reads of a foreground sub-agent that wrote a file in its worktree and
+/// then got `end` for a reply: the call's result, and whether the result names the worktree and
+/// its branch.
+fn left_work(test: &str, end: fn() -> Result<Reply, TurnError>, reason: &str) {
+    checkout(test, |root, parent| {
+        let mut main = vec![agent("a", false)];
+        let mut name = String::new();
+        let turned = turn(parent, &Cancel::default(), |req| match req {
+            TurnRequest::Isolated(_, Some(child), _) => {
+                name = format!("agent-{}", child.id);
+                let path = root.join(".ryuzi/worktrees").join(&name);
+                fs::write(path.join("pending"), "work").unwrap();
+                end()
+            }
+            TurnRequest::Conversation(..) => Ok(reply(std::mem::take(&mut main))),
+            _ => unreachable!(),
+        })
+        .unwrap();
+        let kept = root.join(".ryuzi/worktrees").join(&name).join("pending");
+        assert!(kept.is_file());
+        let told = result_of(&turned.messages, "a");
+        assert_eq!(told.outcome, Outcome::Ran(Some(true)));
+        assert!(told.content.contains(reason), "{}", told.content);
+        let (_, worktree) = told.content.split_once("\nworktreePath: ").unwrap();
+        let named = format!("\\.ryuzi\\worktrees\\{name}\nworktreeBranch: worktree-{name}");
+        assert!(worktree.ends_with(&named), "{}", told.content);
+    });
+}
+
+/// A stopped background sub-agent that wrote a file is told of with the worktree it left: by the
+/// result of the TaskStop that stopped it, and by the refusal of a message to one the person
+/// stopped.
+#[test]
+fn a_stopped_background_agent_names_the_worktree_it_left() {
+    let test = "a_stopped_background_agent_names_the_worktree_it_left";
+    checkout(test, |root, parent| {
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        for by_person in [false, true] {
+            let mut calls = vec![agent("a", true)];
+            turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            })
+            .unwrap();
+            let (mut worker, cancel) = parent.next_agent(local).unwrap();
+            let id = parent.agents.active().next().unwrap().task.id.clone();
+            let name = format!("agent-{id}");
+            let pending = root.join(".ryuzi/worktrees").join(&name).join("pending");
+            let (tool, input) = match by_person {
+                false => ("TaskStop", json!({"task_id": id})),
+                true => ("SendMessage", json!({"to": id, "message": "Go on."})),
+            };
+            let search = json!({"query": format!("select:{tool}")});
+            let mut calls = [
+                vec![call("load", "ToolSearch", search)],
+                vec![call("then", tool, input)],
+                Vec::new(),
+            ]
+            .into_iter();
+            let (wrote, written) = std::sync::mpsc::channel();
+            let told = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let note = worker.run_agent(
+                        &cancel,
+                        &mut |_, _, _| {
+                            fs::write(&pending, "work").unwrap();
+                            wrote.send(()).unwrap();
+                            while !cancel.stopped() {
+                                std::thread::sleep(std::time::Duration::from_millis(5));
+                            }
+                            Err(TurnError::Interrupted)
+                        },
+                        &mut |_, _| Ok(()),
+                        &mut |_, _| Answer::Yes,
+                        &mut |_, _, _| None,
+                    );
+                    assert!(note.is_none());
+                });
+                written.recv().unwrap();
+                if by_person {
+                    parent.agents.stop_by_person(&id).unwrap();
+                }
+                let turned = turn(parent, &Cancel::default(), |_| {
+                    Ok(reply(calls.next().unwrap()))
+                });
+                result_of(&turned.unwrap().messages, "then").content
+            });
+            assert!(pending.is_file());
+            let told: Value = serde_json::from_str(&told).unwrap();
+            let folder = format!("\\.ryuzi\\worktrees\\{name}");
+            if by_person {
+                let told = told["message"].as_str().unwrap();
+                let (first, worktree) = told.split_once("\nworktreePath: ").unwrap();
+                assert!(first.contains("was stopped and was not resumed."), "{told}");
+                let branch = format!("{folder}\nworktreeBranch: worktree-{name}");
+                assert!(worktree.ends_with(&branch), "{told}");
+            } else {
+                assert_eq!(told["task_id"], *id);
+                assert!(told["worktreePath"].as_str().unwrap().ends_with(&folder));
+                assert_eq!(told["worktreeBranch"], format!("worktree-{name}"));
+            }
+        }
+    });
+}
+
+/// So is a foreground one, by the rejected result of its call.
+#[test]
+fn a_stopped_foreground_agent_names_the_worktree_it_left() {
+    let test = "a_stopped_foreground_agent_names_the_worktree_it_left";
+    checkout(test, |root, parent| {
+        let mut calls = vec![agent("a", false)];
+        let mut name = String::new();
+        let cancel = Cancel::default();
+        let turned = turn(parent, &cancel, |req| match req {
+            TurnRequest::Isolated(_, Some(child), _) => {
+                name = format!("agent-{}", child.id);
+                let path = root.join(".ryuzi/worktrees").join(&name);
+                fs::write(path.join("pending"), "work").unwrap();
+                cancel.stop();
+                Ok(reply(Vec::new()))
+            }
+            _ => Ok(reply(std::mem::take(&mut calls))),
+        })
+        .unwrap();
+        assert!(turned.stopped);
+        let told = result_of(&turned.messages, "a");
+        assert_eq!(told.outcome, Outcome::NotRun);
+        let (rejected, worktree) = told.content.split_once("\nworktreePath: ").unwrap();
+        assert_eq!(rejected, tools::REJECTED);
+        let named = format!("\\.ryuzi\\worktrees\\{name}\nworktreeBranch: worktree-{name}");
+        assert!(worktree.ends_with(&named), "{}", told.content);
+    });
+}
+
+/// A foreground sub-agent stopped while its worktree is made never started: its call is rejected as
+/// one stopped later is, and is no failure of making the worktree.
+#[test]
+fn a_foreground_agent_stopped_before_its_worktree_is_made_is_rejected() {
+    let test = "a_foreground_agent_stopped_before_its_worktree_is_made_is_rejected";
+    checkout(test, |root, parent| {
+        let mut calls = vec![agent("a", false)];
+        let cancel = Cancel::default();
+        let turned = tools::run_with_hooks(
+            parent,
+            &[Message::User("Check".into())],
+            &mut |request| match request {
+                TurnRequest::Isolated(..) => panic!("the sub-agent sent a request"),
+                _ => Ok(reply(std::mem::take(&mut calls))),
+            },
+            &mut |_, _| Answer::Yes,
+            &mut |step, _| {
+                if matches!(step, tools::Step::Running("a")) {
+                    cancel.stop();
+                }
+            },
+            &cancel,
+            &mut |_, _| Ok(()),
+            &mut |_, _, _| None,
+            &mut 0,
+        )
+        .unwrap();
+        assert!(turned.stopped);
+        let told = result_of(&turned.messages, "a");
+        assert_eq!(told, ToolResult::not_run("a", tools::REJECTED));
+        assert_eq!(parent.agents.stats.failed, 0);
+        assert!(!root.join(".ryuzi/worktrees").exists());
+    });
+}
+
+/// Nor is a background one: nothing is told of it, as of one stopped later.
+#[test]
+fn a_background_agent_stopped_before_its_worktree_is_made_is_not_told_as_failed() {
+    let test = "a_background_agent_stopped_before_its_worktree_is_made_is_not_told_as_failed";
+    checkout(test, |root, parent| {
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        let mut calls = vec![agent("a", true)];
+        turn(parent, &Cancel::default(), |_| {
+            Ok(reply(std::mem::take(&mut calls)))
+        })
+        .unwrap();
+        let (mut worker, cancel) = parent.next_agent(local).unwrap();
+        cancel.stop();
+        let note = worker.run_agent(
+            &cancel,
+            &mut |_, _, _| panic!("the sub-agent sent a request"),
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::Yes,
+            &mut |_, _, _| None,
+        );
+        assert!(note.is_none(), "{note:?}");
+        assert_eq!(worker.agents.stats.failed, 0);
+        assert!(!root.join(".ryuzi/worktrees").exists());
+    });
+}
+
+/// A sub-agent that is stopped while its last reply comes was stopped, also when that reply was cut
+/// at the output limit: it has not failed there.
+#[test]
+fn a_stopped_agent_whose_reply_was_cut_is_not_told_as_failed() {
+    let test = "a_stopped_agent_whose_reply_was_cut_is_not_told_as_failed";
+    checkout(test, |_, parent| {
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        let cut = || Reply {
+            text: String::new(),
+            content: Vec::new(),
+            stop_reason: Some("max_tokens".into()),
+            ..reply(Vec::new())
+        };
+        let cancel = Cancel::default();
+        let mut calls = vec![agent("a", false)];
+        let turned = turn(parent, &cancel, |request| match request {
+            TurnRequest::Isolated(..) => {
+                cancel.stop();
+                Ok(cut())
+            }
+            _ => Ok(reply(std::mem::take(&mut calls))),
+        })
+        .unwrap();
+        let told = result_of(&turned.messages, "a");
+        assert_eq!(told, ToolResult::not_run("a", tools::REJECTED));
+
+        let mut calls = vec![agent("b", true)];
+        turn(parent, &Cancel::default(), |_| {
+            Ok(reply(std::mem::take(&mut calls)))
+        })
+        .unwrap();
+        let (mut worker, cancel) = parent.next_agent(local).unwrap();
+        let note = worker.run_agent(
+            &cancel,
+            &mut |_, _, _| {
+                cancel.stop();
+                Ok(cut())
+            },
+            &mut |_, _| Ok(()),
+            &mut |_, _| Answer::Yes,
+            &mut |_, _, _| None,
+        );
+        assert!(note.is_none(), "{note:?}");
+        assert_eq!(parent.agents.stats.failed + worker.agents.stats.failed, 0);
+    });
+}
+
+/// The result of the call `id` in `messages`.
+fn result_of(messages: &[Message], id: &str) -> ToolResult {
+    let blocks = messages.iter().filter_map(|message| match message {
+        Message::UserBlocks(blocks) => Some(blocks),
+        _ => None,
+    });
+    let found = blocks.flatten().find_map(|block| match block {
+        Content::ToolResult(result) if result.tool_use_id == id => Some(result.clone()),
+        _ => None,
+    });
+    found.unwrap_or_else(|| panic!("no result of {id}: {messages:?}"))
+}
+
+#[test]
+fn a_failed_foreground_agent_names_the_worktree_it_left() {
+    left_work(
+        "a_failed_foreground_agent_names_the_worktree_it_left",
+        || Err(TurnError::Failed("provider failed".into())),
+        "The sub-agent ended without a final message: provider failed",
+    );
+}
+
+#[test]
+fn a_foreground_agent_cut_at_the_output_limit_names_the_worktree_it_left() {
+    left_work(
+        "a_foreground_agent_cut_at_the_output_limit_names_the_worktree_it_left",
+        || {
+            Ok(Reply {
+                text: String::new(),
+                content: Vec::new(),
+                stop_reason: Some("max_tokens".into()),
+                ..reply(Vec::new())
+            })
+        },
+        "The last reply stopped at the output limit",
     );
 }
 
