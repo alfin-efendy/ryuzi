@@ -113,7 +113,7 @@ fn recorded(snapshot: &Value) -> Vec<String> {
 }
 
 /// What `renderer` shows of `shell`.
-fn shown(shell: &Shell, renderer: &str) -> Vec<String> {
+pub(super) fn shown(shell: &Shell, renderer: &str) -> Vec<String> {
     let now = Instant::now();
     let conversation = &shell.conversation;
     match renderer {

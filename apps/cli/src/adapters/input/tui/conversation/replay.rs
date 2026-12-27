@@ -745,7 +745,7 @@ impl<'a> Replay<'a> {
         if let Some(shown) = self.calls.select(&call.id, &mut self.entries) {
             shown.done = (said.as_ref())
                 .map(|_| Call::agent_done(tools::agent::totals(kept.used.as_ref(), content)));
-            shown.result = said.map(|text| web_permission_text(&text, shown.flat).into_owned());
+            shown.result = said.map(|text| Call::agent_text(&text, shown.flat));
         }
     }
 }

@@ -98,6 +98,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod reader_agents;
 mod replayed_results;
 mod replies;
 mod reply_links;

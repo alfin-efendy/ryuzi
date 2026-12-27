@@ -1180,7 +1180,8 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
 }
 
 /// The lines of the table that starts at `at` in a quote or a list's item, and the line after it.
-/// None of its rows is only counted when it is read.
+/// Read as sentences, it reads every row: only a table outside them counts the rows after the
+/// first [`fit::ROWS`].
 fn held_table(lines: &[&str], at: usize, tables: Tables) -> (Vec<String>, usize) {
     match tables {
         Tables::Sentences => sentences(lines, at, usize::MAX),

@@ -584,7 +584,7 @@ impl Calls {
             }
             Event::AgentReply(text, calls) => {
                 if let Some(call) = self.call.as_mut().filter(|call| call.tool == "Agent") {
-                    call.result = Some(web_permission_text(&text, call.flat).into_owned());
+                    call.result = Some(Call::agent_text(&text, call.flat));
                     call.agent_calls = calls;
                 }
             }
@@ -668,8 +668,12 @@ impl Calls {
         shown.describe(call, context.places);
         shown.flat = context.flat;
         if call.name == "Agent" {
-            let prompt = web_permission_text(call.text("prompt").unwrap_or(""), true);
-            shown.agent = Some((prompt.into_owned(), (context.label)()));
+            let prompt = call.text("prompt").unwrap_or("");
+            let prompt = match context.flat {
+                true => Call::agent_text(prompt, true),
+                false => web_permission_text(prompt, true).into_owned(),
+            };
+            shown.agent = Some((prompt, (context.label)()));
         }
         // A pending Write can be rejected before it gets a prompt of its own.
         if call.name == "Write" {
@@ -936,7 +940,7 @@ impl Calls {
         let ran = matches!(report, Report::Ran { .. });
         if let Some((prompt, label)) = call.agent.take_if(|_| ran) {
             let result = if failed {
-                let shown = web_permission_text(content, call.flat);
+                let shown = Call::agent_text(content, call.flat);
                 Some(match content {
                     // The person stopped the sub-agent alone (fixtures/background/
                     // agent-switch-rows-120x40.json, row-x).
@@ -944,7 +948,7 @@ impl Calls {
                     // A teammate that wanted a pane shows as the error it is
                     // (fixtures/background/teammate-mode-120x40.json, t-tmux and t-iterm2).
                     _ if tools::team::pane_refused(content) => format!("Error: {shown}"),
-                    _ => shown.into_owned(),
+                    _ => shown,
                 })
             } else {
                 // One that went on in the background replied before, too.
@@ -1522,7 +1526,9 @@ impl Call {
         if let Some(title) = &self.own {
             return super::super::reader::own_title(title);
         }
-        if self.tool == "Agent" {
+        // Without its description, as while its block streams, it is read by its tool alone
+        // (chunk-d6s07s7y.js `JCc`).
+        if self.tool == "Agent" && self.description.is_some() {
             return super::super::reader::own_title(&self.agent_title());
         }
         let target = [
@@ -1721,6 +1727,16 @@ impl Call {
         format!("{kind}({description})")
     }
 
+    /// A text of a sub-agent, its prompt, its answer or a command's output. The screen-reader mode
+    /// reads its lines, and leaves its tabs and control characters to the entry's filter
+    /// ([`printable`]), as those of any call's output.
+    pub(super) fn agent_text(text: &str, flat: bool) -> String {
+        match flat {
+            true => permission_rows::result_text(text).into_owned(),
+            false => web_permission_text(text, false).into_owned(),
+        }
+    }
+
     /// The result a sub-agent that completed within its call shows under it, with those of its
     /// tokens, tool uses and milliseconds, its `totals`, that come to something
     /// (fixtures/background/agent-switches-120x40.json, disable-agent; without a call,
@@ -1759,16 +1775,25 @@ impl Call {
         lines.join("\n")
     }
 
-    /// The lines of a sub-agent's own call and what answered it.
+    /// The lines of a sub-agent's own call and what answered it. One that failed or did not run
+    /// reads why, as any call's error is read, and one the user refused or stopped reads the
+    /// interruption (chunk-d6s07s7y.js `Jt`, chunk-kg3gryd5.js `yE`; no recording shows either).
     pub(super) fn agent_answered(
         call: &ToolUse,
-        content: &str,
-        failed: bool,
+        result: &ToolResult,
+        report: &Report,
     ) -> Option<Vec<String>> {
         let title = Self::agent_progress(&Content::ToolUse(call.clone()))?;
-        let output = match failed || call.name == "Bash" {
-            true => web_permission_text(unwrapped(content), true),
-            false => "".into(),
+        let content = result.content.as_str();
+        let failed = !matches!(result.outcome, Outcome::Ran(None | Some(false)));
+        let output = match report {
+            Report::Rejected | Report::Declined => INTERRUPTION.to_owned(),
+            _ if failed => {
+                let error = unwrapped(content);
+                tool_error(error.strip_prefix("Error: ").unwrap_or(error))
+            }
+            _ if call.name == "Bash" => Self::agent_text(content, true),
+            _ => String::new(),
         };
         Some(super::super::reader::child_lines(&title, &output, failed))
     }

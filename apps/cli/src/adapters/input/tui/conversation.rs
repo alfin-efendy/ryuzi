@@ -563,13 +563,8 @@ impl Event {
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),
             ),
-            driver::Event::AgentAnswered(called, _) => {
-                let failed = called.result.outcome == Outcome::Ran(Some(true));
-                Event::AgentAnswered(Call::agent_answered(
-                    &called.call,
-                    &called.result.content,
-                    failed,
-                )?)
+            driver::Event::AgentAnswered(called, report) => {
+                Event::AgentAnswered(Call::agent_answered(&called.call, &called.result, &report)?)
             }
             driver::Event::Ask(call, question, reply) => Event::Ask(call, question, reply),
             driver::Event::Collect(items, reply) => Event::Collect(Dialog::new(&items, reply)),
