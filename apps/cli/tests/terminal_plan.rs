@@ -1717,7 +1717,8 @@ fn run_plan_keys(classic: bool, clipped: bool) {
             resize("short", 120, 6),
             keys("answer", &["Enter"]),
             resize("restore", 120, 40),
-            wait_for("again", "Would you like to proceed?"),
+            // The question stands on the short screen too, the plan does not.
+            wait_for("again", "marker directory"),
             keys("approve", &["Enter"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
