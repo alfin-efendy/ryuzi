@@ -2018,7 +2018,7 @@ fn the_keyword_and_the_setting_add_their_texts_to_typed_turns() {
 const EFFORT: &str = " · medium effort";
 
 /// A recorded row as Ryuzi draws it (ADR 0098): the footer without the actions Ryuzi has not built
-/// (ticket 89), the restart and the filter of agents, and without `Enter to view` where the chosen
+/// (ticket 89), the stop, the restart and the filter of agents, and without `Enter to view` where the chosen
 /// phase has no agent; an agent's row with its effort after its Model, unless it waits, cut
 /// before its time where the pane is too narrow for that.
 fn built(row: &str, no_agent: bool) -> String {
@@ -2041,9 +2041,11 @@ fn built(row: &str, no_agent: bool) -> String {
         return row.to_owned();
     }
     let unbuilt = ["f to filter", "r to restart"];
+    // Among a run's agents x stops the chosen one; in the list it stops the run.
+    let agents = hints.ends_with("to go back");
     let hints: Vec<&str> = hints
         .split(" · ")
-        .filter(|hint| !unbuilt.contains(hint))
+        .filter(|hint| !unbuilt.contains(hint) && !(agents && *hint == "x to stop"))
         .filter(|hint| !(no_agent && *hint == "Enter to view"))
         .collect();
     format!("  {}", hints.join(" · "))
