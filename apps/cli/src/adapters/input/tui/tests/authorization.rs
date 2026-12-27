@@ -491,6 +491,7 @@ fn max_tokens_tool() {
         content: vec![call.clone()],
         usage: Default::default(),
         requests: 1,
+        after: None,
         cut_call: false,
         timeline: crate::domain::turn::Timeline {
             sent: now,

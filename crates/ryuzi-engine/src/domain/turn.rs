@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::action::{Content, ToolUse};
 use super::retry::Retrying;
+use super::session::Message;
 
 /// What follows up a reply that ended normally with no visible output (ADR 0039,
 /// fixtures/print/no-content-block-follow-up.json): a short functional message to the Model,
@@ -189,6 +190,8 @@ pub struct Reply {
     pub timeline: Timeline,
     /// How many requests the reply took: two after a follow-up.
     pub requests: u64,
+    /// The follow-up's text it came after, if one was sent ([`Reply::followed_up`]).
+    pub after: Option<&'static str>,
     /// Whether the input of a call in it ended before it was whole. `content` leaves such a call
     /// out, or has it with the input it could not read.
     pub cut_call: bool,
@@ -254,6 +257,14 @@ impl Reply {
             _ if self.refused => Some(Unfinished::Refused),
             Some("tool_use") if !self.has_call() => Some(Unfinished::NoCall),
             _ => None,
+        }
+    }
+
+    /// This reply followed by `next`, the reply to the follow-up with the text `text`.
+    pub fn followed_up(self, text: &'static str, next: Reply) -> Reply {
+        Reply {
+            after: Some(text),
+            ..self.followed_by(next)
         }
     }
 
@@ -357,6 +368,22 @@ pub fn duration(elapsed: Duration) -> String {
 /// How a follow-up's text is sent: as a system reminder of its own.
 pub fn reminder(text: &str) -> String {
     format!("<system-reminder>\n{text}\n</system-reminder>")
+}
+
+/// The message that keeps a follow-up's text in the history.
+pub fn follow_up_message(text: &str) -> Message {
+    Message::UserBlocks(vec![Content::Text(reminder(text))])
+}
+
+/// Whether `message` is one of [`follow_up_message`]'s.
+pub fn is_follow_up(message: &Message) -> bool {
+    let told = |text: &str| {
+        [NO_VISIBLE_OUTPUT, OUTPUT_LIMIT]
+            .iter()
+            .any(|follow_up| text == reminder(follow_up))
+    };
+    matches!(message, Message::UserBlocks(blocks)
+        if matches!(blocks.as_slice(), [Content::Text(text)] if told(text)))
 }
 
 /// Whether `text` is only whitespace; an empty text is.
@@ -597,6 +624,7 @@ mod tests {
                 finished: now,
             },
             requests: 1,
+            after: None,
             cut_call: false,
             content: Vec::new(),
         }

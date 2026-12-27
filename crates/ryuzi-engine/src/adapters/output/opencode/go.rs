@@ -96,7 +96,7 @@ impl OpenCodeGo {
         };
         event(Event::FollowUp(follow_up));
         let next = self.attempts(&call, Some(follow_up), delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     fn attempts(

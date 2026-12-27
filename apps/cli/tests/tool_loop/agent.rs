@@ -895,6 +895,48 @@ fn a_sub_agents_text_cut_at_the_output_limit_says_so() {
     assert!(text.contains(&told), "{text}");
 }
 
+/// The request after a followed-up reply starts with what the follow-up's request sent, its text
+/// behind the tool results included: the thinking that came after it goes back, and a Model that
+/// checks what stood before its thinking finds that unchanged (ADR 0099).
+#[test]
+fn the_follow_ups_text_stays_before_the_thinking_it_led_to() {
+    let read = r#"{"file_path":"none.txt"}"#;
+    let thinks = |id: &str, signature: &str| {
+        let blocks = [("thinking", signature, true), ("Read", read, true)];
+        stopped_script(id, &blocks, "tool_use")
+    };
+    let child = [
+        thinks("one", "c2lnMQ=="),
+        stopped_script("cut", &[("thinking", "c2lnMg==", true)], "max_tokens"),
+        thinks("two", "c2lnMw=="),
+        text_script("msg_end", "SUB_ALPHA done"),
+    ];
+    let mut input = unset();
+    input["model"] = json!("sonnet");
+    let run = launched(ARGS, &Setup::default(), input, &child);
+    let sent: Vec<Vec<Value>> = (0..run.requests.len())
+        .filter(|n| !run.requests[*n]["bodyUtf8"].str().contains(MAIN))
+        .map(|n| {
+            let mut messages = body(&run, n)["messages"].as_array().unwrap().clone();
+            // The cache breakpoint moves with the last message.
+            for block in (messages.iter_mut())
+                .flat_map(|message| message["content"].as_array_mut())
+                .flatten()
+            {
+                block.as_object_mut().unwrap().remove("cache_control");
+            }
+            messages
+        })
+        .collect();
+    let [_, _, followed, next] = sent.as_slice() else {
+        panic!("{} requests", sent.len())
+    };
+    let told = followed.last().unwrap().to_string();
+    assert!(told.contains("Output token limit hit."), "{told}");
+    assert_eq!(followed[..], next[..followed.len()]);
+    assert!(next[followed.len()].to_string().contains("c2lnMw=="));
+}
+
 /// A mock started with `options` whose queue is a launch's: the Agent call without the
 /// run_in_background member, the main conversation's MAIN_DONE, the sub-agent's SUB_ALPHA done
 /// and, for the notification, NOTIFIED.

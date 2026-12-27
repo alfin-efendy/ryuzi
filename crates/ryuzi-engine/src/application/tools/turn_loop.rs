@@ -347,6 +347,15 @@ pub fn run_with_hooks<E: Effects>(
             crate::domain::journal::compact(&mut wire, summary.clone());
             added.push(Message::Summary(summary));
         }
+        // The next request starts with what this one sent, a follow-up's text behind the results
+        // included: thinking that is sent back is bound to it (ADR 0099).
+        let sent = (wire.iter()).rfind(|message| !matches!(message, Message::System(_)));
+        if let (Some(text), Some(Message::UserBlocks(_))) = (reply.after, sent) {
+            let told = turn::follow_up_message(text);
+            record(&told, None)?;
+            push_message(&mut added, told.clone());
+            push_message(&mut wire, told);
+        }
         let model = reply.model.clone();
         let unfinished = reply.unfinished();
         if let Some(why) = unfinished {

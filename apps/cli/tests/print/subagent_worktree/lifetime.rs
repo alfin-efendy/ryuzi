@@ -71,6 +71,7 @@ fn reply(calls: Vec<Content>) -> Reply {
         model: "m".into(),
         text: text.clone(),
         requests: 1,
+        after: None,
         cut_call: false,
         stop_reason: Some(if done { "end_turn" } else { "tool_use" }.into()),
         refused: false,

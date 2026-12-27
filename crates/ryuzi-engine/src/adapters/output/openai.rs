@@ -110,7 +110,7 @@ impl OpenAi {
         event(Event::FollowUp(follow_up));
         exchange.follow_up = Some(follow_up);
         let next = self.attempts(exchange, delta, event, interrupt)?;
-        Ok(reply.followed_by(next))
+        Ok(reply.followed_up(follow_up, next))
     }
 
     /// Retries the same request with ADR 0009's shared policy.
@@ -1058,6 +1058,7 @@ impl<'a> Stream<'a> {
             },
             cut_call: self.cut_call,
             requests: 1,
+            after: None,
         })
     }
 }

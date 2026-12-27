@@ -173,7 +173,7 @@ fn send(
     };
     event(Event::FollowUp(follow_up));
     let next = attempts(call, Some(follow_up), &mut first, delta, event, interrupt)?;
-    Ok(reply.followed_by(next))
+    Ok(reply.followed_up(follow_up, next))
 }
 
 fn attempts(
@@ -1361,6 +1361,7 @@ impl Stream {
                 finished: Instant::now(),
             },
             requests: 1,
+            after: None,
             cut_call,
             content: self.content,
         })

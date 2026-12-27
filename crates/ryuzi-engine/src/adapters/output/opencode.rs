@@ -649,6 +649,7 @@ mod tests {
                 finished: now,
             },
             requests: 1,
+            after: None,
             cut_call: false,
             content: vec![
                 Content::ToolUse(call("ReadFile")),

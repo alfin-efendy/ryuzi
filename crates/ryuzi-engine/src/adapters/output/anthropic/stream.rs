@@ -577,6 +577,7 @@ impl Stream {
                 finished: Instant::now(),
             },
             requests: 1,
+            after: None,
             content: self.content,
         })
     }

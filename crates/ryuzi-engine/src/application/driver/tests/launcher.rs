@@ -550,6 +550,7 @@ impl Provider for Loopback {
                 finished: now,
             },
             requests: 1,
+            after: None,
             cut_call: false,
             content,
         })
