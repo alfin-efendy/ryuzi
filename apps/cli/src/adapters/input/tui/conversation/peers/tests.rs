@@ -343,7 +343,7 @@ fn what_became_of_a_sent_message_draws_a_row_and_is_kept_for_the_model() {
     let (row, prompt) = receipt::said(&[told]).remove(0);
     assert_eq!(receiver.notices(), [row]);
     let desk = receiver.view.peers.as_ref().unwrap();
-    assert_eq!(desk.notices, [prompt.clone()]);
+    assert_eq!(desk.notices, std::slice::from_ref(&prompt));
     assert!(replayed(&prompt).is_some_and(|rows| rows.is_empty()));
 }
 
