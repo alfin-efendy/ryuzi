@@ -28,6 +28,9 @@ pub trait SavedAccounts: Send + Sync {
     /// The limits that keep `model` off the account of `key` as far as anything was kept of them:
     /// the levels last read for it, and what it is remembered to have refused for.
     fn limits(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known>;
+    /// Reads the levels of the account anew where its replies carry none, for a refusal that proves
+    /// nothing by itself: at most once a minute for one account.
+    fn read_levels(&self, provider: &str, key: &Credential, stop: &Interrupt);
     /// Remembers that a request to `model` reached a limit, where a Combo does.
     fn remember(&self, provider: &str, key: &Credential, model: &str, reached: &Reached);
     /// Seconds since the Unix epoch.
@@ -351,7 +354,7 @@ impl Accounts {
             };
             let why = match content.get() || interrupt.is_set() {
                 true => None,
-                false => self.why(saved, id, &key, model, &error, limit.is_some()),
+                false => self.why(saved, ask, &key, &error, limit.is_some()),
             };
             let Some(why) = why else {
                 return Err(error);
@@ -395,28 +398,23 @@ impl Accounts {
     fn why(
         &self,
         saved: &dyn SavedAccounts,
-        provider: &str,
+        ask: &Ask<'_>,
         key: &Credential,
-        model: &str,
         error: &TurnError,
         went_on: bool,
     ) -> Option<Why> {
+        let (provider, model) = (ask.provider.id(), ask.model);
         let trial = self.on_trial(provider, key, model);
         match error {
             TurnError::Answered(answer) if answer.is_service_restriction() => None,
             TurnError::Answered(answer) if answer.reached.is_some() => {
                 answer.reached.clone().map(Why::Limit)
             }
-            // Neither a remembered limit nor levels from before its last reply prove anything.
             TurnError::Answered(answer) if answer.status == 429 && key.is_plan() => {
-                let (at, now) = (place(provider, key)?, saved.now());
-                let known = saved.limits(provider, key, model).into_iter();
-                let state = self.state();
-                let proof = known
-                    .filter(|known| known.levels && known.until > now)
-                    .filter(|known| state.holds(&at, model, known));
-                let reset = proof.map(|known| known.until).max()?;
-                drop(state);
+                let reset = self.used_up(saved, provider, key, model).or_else(|| {
+                    saved.read_levels(provider, key, ask.interrupt);
+                    self.used_up(saved, provider, key, model)
+                })?;
                 Some(Why::Limit(Reached {
                     window: None,
                     reset: Some(reset),
@@ -438,6 +436,25 @@ impl Accounts {
             TurnError::Invalid(_) if trial => Some(Why::Lacks),
             _ => None,
         }
+    }
+
+    /// Until when the account's levels say that it is used up. Neither a remembered limit nor levels
+    /// from before its last reply prove anything.
+    fn used_up(
+        &self,
+        saved: &dyn SavedAccounts,
+        provider: &str,
+        key: &Credential,
+        model: &str,
+    ) -> Option<u64> {
+        let (at, now) = (place(provider, key)?, saved.now());
+        let known = saved.limits(provider, key, model).into_iter();
+        let state = self.state();
+        known
+            .filter(|known| known.levels && known.until > now)
+            .filter(|known| state.holds(&at, model, known))
+            .map(|known| known.until)
+            .max()
     }
 
     /// Notes that the account of `key` refused a request that went out at `sent`. Several that

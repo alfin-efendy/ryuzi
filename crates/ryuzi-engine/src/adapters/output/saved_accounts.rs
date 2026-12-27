@@ -4,13 +4,16 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::sync::{Mutex, PoisonError};
-use std::time::UNIX_EPOCH;
+use std::sync::{Mutex, PoisonError, TryLockError};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use super::antigravity::Antigravity;
 use super::credentials::{Protect, Protected};
-use super::{plan, process, quota, settings};
+use super::plan::{self, AccountUsage};
+use super::{process, quota, settings};
 use crate::application::chat::accounts::{Known, SavedAccounts};
 use crate::application::chat::{ComboLimits, Credential, CredentialStore};
+use crate::application::retry::Interrupt;
 use crate::domain::account_limit::{self, Reached};
 
 pub(super) struct Saved<P: Protect> {
@@ -18,6 +21,24 @@ pub(super) struct Saved<P: Protect> {
     limits: Box<dyn ComboLimits>,
     /// The user's switch of each Provider as it was last read.
     switches: Mutex<HashMap<String, bool>>,
+    /// Reads an account's levels ([`antigravity_levels`]), and when it last did for each account.
+    levels: fn(&Credential, &Interrupt),
+    asked: Mutex<HashMap<String, Instant>>,
+}
+
+/// The shortest time between two readings of one account's levels.
+const LEVELS_EVERY: Duration = Duration::from_secs(60);
+/// How often one that waits for another's reading looks whether it is over.
+const TURN: Duration = Duration::from_millis(25);
+
+/// Reads the levels of an Antigravity account as `/usage` does, which keeps them.
+fn antigravity_levels(key: &Credential, stop: &Interrupt) {
+    let provider = Antigravity::ID;
+    let label = key.account_label.as_deref().unwrap_or_default();
+    if let Ok(key) = Protected::open().plan_key(provider, key, stop) {
+        // Without an answer there is no proof, and the refusal ends the request as any other.
+        let _ = plan::fetch(AccountUsage::new(provider, label, true), &key, stop);
+    }
 }
 
 impl<P: Protect> Saved<P> {
@@ -27,6 +48,8 @@ impl<P: Protect> Saved<P> {
             store,
             limits,
             switches: Mutex::default(),
+            levels: antigravity_levels,
+            asked: Mutex::default(),
         })
     }
 }
@@ -79,6 +102,26 @@ impl<P: Protect> SavedAccounts for Saved<P> {
             of_model: true,
         }));
         known
+    }
+
+    /// Only Antigravity tells its levels in no reply. Those refused while one reads them wait for
+    /// what it finds.
+    fn read_levels(&self, provider: &str, key: &Credential, stop: &Interrupt) {
+        let Some(id) = (key.account_id.as_ref()).filter(|_| provider == Antigravity::ID) else {
+            return;
+        };
+        let mut asked = loop {
+            match self.asked.try_lock() {
+                Ok(asked) => break asked,
+                Err(TryLockError::Poisoned(asked)) => break asked.into_inner(),
+                Err(TryLockError::WouldBlock) if stop.sleep_until(Instant::now() + TURN) => return,
+                Err(TryLockError::WouldBlock) => {}
+            }
+        };
+        if (asked.get(id)).is_none_or(|last| last.elapsed() >= LEVELS_EVERY) {
+            asked.insert(id.clone(), Instant::now());
+            (self.levels)(key, stop);
+        }
     }
 
     fn remember(&self, provider: &str, key: &Credential, model: &str, reached: &Reached) {
@@ -218,6 +261,37 @@ mod tests {
                 assert!(saved.switches("anthropic"));
             }
         });
+    }
+
+    /// Antigravity's levels are read for a refusal, once a minute for each account, however many
+    /// were refused at the same moment. Every other Provider's replies carry them.
+    #[test]
+    fn levels_are_read_at_most_once_a_minute_for_an_account() {
+        use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+        static READ: AtomicU32 = AtomicU32::new(0);
+        let (_scratch, mut saved) = saved("saved-levels");
+        saved.levels = |_, stop| {
+            READ.fetch_add(1, SeqCst);
+            stop.sleep_until(Instant::now() + Duration::from_millis(50));
+        };
+        let accounts = saved.accounts("anthropic");
+        let stop = Interrupt::default();
+        saved.read_levels("anthropic", &accounts[0], &stop);
+        assert_eq!(READ.load(SeqCst), 0);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| saved.read_levels("antigravity", &accounts[0], &stop));
+            }
+        });
+        assert_eq!(READ.load(SeqCst), 1);
+        saved.read_levels("antigravity", &accounts[1], &stop);
+        assert_eq!(READ.load(SeqCst), 2);
+        let last = Instant::now().checked_sub(LEVELS_EVERY).unwrap();
+        *saved.asked.lock().unwrap().values_mut().next().unwrap() = last;
+        for account in &accounts[..2] {
+            saved.read_levels("antigravity", account, &stop);
+        }
+        assert_eq!(READ.load(SeqCst), 3);
     }
 
     /// A limit is remembered in a Combo's file, and one that a Combo or another run wrote there is

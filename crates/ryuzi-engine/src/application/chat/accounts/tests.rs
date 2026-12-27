@@ -264,6 +264,24 @@ fn the_known_levels_prove_the_limit_of_a_subscriptions_429() {
     }
 }
 
+/// Where the replies carry no levels, those read for a refusal that proves nothing decide: all that
+/// Antigravity gives. Used up, the Session moves on; else the refusal ends the request.
+#[test]
+fn levels_read_for_a_refusal_decide_whether_it_is_the_limit() {
+    for used_up in [true, false] {
+        let mut it = session(&["work", "spare"]);
+        if used_up {
+            let level = ("work".to_owned(), Wallet::START + HOUR);
+            it.wallet.levels.lock().unwrap().push(level);
+        }
+        it.home.refuse("work", Some(answered(429)));
+        assert_eq!(it.turn("One").is_ok(), used_up);
+        let line = "work reached its limit, which resets at 12:20. Going on with spare.";
+        let lines = it.lines();
+        assert_eq!(lines, if used_up { vec![line] } else { Vec::new() });
+    }
+}
+
 /// A limit that was only remembered proves nothing: it may have been lifted early, as by a reset
 /// credit. A burst on an account that the person took up again ends as any other, and so does one
 /// after levels that the account's own reply took back.

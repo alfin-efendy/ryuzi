@@ -22,6 +22,8 @@ pub struct Wallet {
     pub clock: AtomicU64,
     /// What was kept of limits: the account's identifier, the one Model it is about, and the limit.
     pub limits: Mutex<Vec<(String, Option<String>, Known)>>,
+    /// The levels that a reading finds: the account's label, and until when it is used up.
+    pub levels: Mutex<Vec<(String, u64)>>,
 }
 
 impl Wallet {
@@ -56,6 +58,7 @@ impl Wallet {
             on: AtomicBool::new(true),
             clock: AtomicU64::new(Self::START),
             limits: Mutex::default(),
+            levels: Mutex::default(),
         })
     }
 
@@ -101,6 +104,14 @@ impl SavedAccounts for Wallet {
             .map(|(_, _, known)| known.clone())
             .filter(|known| known.until > self.now())
             .collect()
+    }
+
+    fn read_levels(&self, _: &str, key: &Credential, _: &Interrupt) {
+        for (label, until) in self.levels.lock().unwrap().iter() {
+            if key.account_label.as_ref() == Some(label) {
+                self.knows(label, None, *until, true);
+            }
+        }
     }
 
     fn remember(&self, _: &str, key: &Credential, model: &str, reached: &Reached) {
