@@ -504,12 +504,12 @@ fn an_observers_view_names_the_model_of_each_reply() {
 }
 
 /// A shell with access to `second` too, whose conversation runs as lead: two Turns in, its observer,
-/// of a type that names `model`, has answered its first digest.
+/// of a type that names `model`, was sent its first digest, which the sender answers.
 fn observed_beside<'a>(
     boot: &'a mut Boot,
     second: &Arc<Recording>,
     model: Option<&str>,
-) -> (Shell<'a>, ToolRecord) {
+) -> (Shell<'a>, ToolRecord, Sender<Queued>) {
     let run = Watched::new("main-silent");
     let mut first = anthropic().turns(run.main(2));
     let observer = first.hold_tool(SPEC.name);
@@ -529,8 +529,7 @@ fn observed_beside<'a>(
     shell.prompt("Say hello.");
     shell.prompt("Say one.");
     sent(&mut shell, &record, 1);
-    answered(&mut shell, &observer, "OBS_ONE");
-    (shell, record)
+    (shell, record, observer)
 }
 
 /// Whether `request` is an observer's.
@@ -550,7 +549,9 @@ fn observing_there(shell: &mut Shell, second: &Recording) -> Request {
 #[test]
 fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
     let (mut boot, second) = (Boot::default(), openai().shared());
-    let (mut shell, record) = observed_beside(&mut boot, &second, Some("anthropic-other"));
+    let model = Some("anthropic-other");
+    let (mut shell, record, observer) = observed_beside(&mut boot, &second, model);
+    answered(&mut shell, &observer, "OBS_ONE");
     assert_eq!(observing(&record)[0].model, "anthropic-other");
 
     shell.enter("/model openai::openai-default");
@@ -562,13 +563,33 @@ fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
     assert_eq!(observing(&record).len(), 1);
 }
 
+/// An observer still at work as the person moves the conversation away gets what the conversation
+/// does after that where it went, and no longer where the observer is at work (ADR 0100).
+#[test]
+fn a_digest_that_waited_goes_where_the_conversation_went() {
+    let (mut boot, second) = (Boot::default(), openai().shared());
+    let (mut shell, record, observer) = observed_beside(&mut boot, &second, None);
+    shell.enter("/model openai::openai-default");
+    shell.key(Key::Enter);
+    shell.prompt("Say two.");
+    assert_eq!(second.requests().len(), 1);
+
+    observer.send(Ok(text("OBS_ONE"))).unwrap();
+    shell.wait(|_| observing(&record).len() == 2 || second.requests().iter().any(watches));
+    let there = second.requests().into_iter().find(watches);
+    let digests = digests(&there.expect("it went where the conversation was before"));
+    assert!(digests.len() == 1 && digests[0].contains("Say two."));
+    assert_eq!(observing(&record).len(), 1);
+}
+
 /// A rewind to before the first prompt empties the conversation, which then goes to another
 /// Provider with no question. What its observer was told does not go there: the conversation gets a
 /// new one, as after /clear (ADR 0100).
 #[test]
 fn an_emptied_conversation_takes_no_observer_to_another_provider() {
     let (mut boot, second) = (Boot::default(), openai().shared());
-    let (mut shell, record) = observed_beside(&mut boot, &second, None);
+    let (mut shell, record, observer) = observed_beside(&mut boot, &second, None);
+    answered(&mut shell, &observer, "OBS_ONE");
     shell.enter("/rewind");
     for key in [Key::Home, Key::Enter, Key::Enter, Key::CtrlU] {
         shell.key(key);

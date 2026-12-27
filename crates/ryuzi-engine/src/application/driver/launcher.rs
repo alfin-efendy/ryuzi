@@ -1080,9 +1080,9 @@ pub struct ShowObservers {
 
 /// What runs the deliveries of a Session's observers (F12 R64): each observer with something
 /// waiting on a thread of its own, one delivery after another, on the shared child runner as a
-/// sub-agent of its own type, on the Effects `effects` gives, on the Provider, account and Model
-/// that answered the Session's last Turn, a sub-agent's on no Provider that came since
-/// ([`Pairing::outgoing`]), with that Turn's tool hooks. Without a Client that
+/// sub-agent of its own type, on the Effects `effects` gives, each on the Provider, account and
+/// Model that answered the Session's last Turn by then, a sub-agent's on no Provider that came
+/// since ([`Pairing::outgoing`]), with that Turn's tool hooks. Without a Client that
 /// `shows` them nobody answers their questions, as in print mode. An observer's end goes to
 /// nobody: what it reports it says itself.
 pub(super) fn observer_delivery<E: Effects + Send + 'static>(
@@ -1091,20 +1091,29 @@ pub(super) fn observer_delivery<E: Effects + Send + 'static>(
     stall: Option<Duration>,
     shows: Option<Arc<ShowObservers>>,
 ) -> Deliver {
+    // None between the start of a Combo's Turn and its first answer.
+    let answers = |session: &SessionState, observer: &Pairing| {
+        let launching = lock(&session.launching);
+        let launching = launching.as_ref()?;
+        Some((
+            observer.outgoing(launching.outgoing.clone()),
+            launching.hooks.clone(),
+        ))
+    };
     Arc::new(move |observing: Observing, observer: Arc<Pairing>| {
-        let launching = lock(&session.launching)
-            .as_ref()
-            .map(|launching| (launching.outgoing.clone(), launching.hooks.clone()));
-        let Some((outgoing, hooks)) = launching else {
+        let Some((mut outgoing, mut hooks)) = answers(&session, &observer) else {
             observer.abandon(&observing);
             return;
         };
-        let outgoing = observer.outgoing(outgoing);
         let (held, effects, shows) = (session.clone(), effects.clone(), shows.clone());
         let thread = thread::spawn(move || {
-            while let Some((worker, task, cancel)) =
-                observer.next(&observing, effects(), &outgoing.answered_by())
-            {
+            while let Some((worker, task, cancel)) = observer.next(&observing, effects(), || {
+                // The conversation can have moved while the last delivery was under way.
+                if let Some(now) = answers(&held, &observer) {
+                    (outgoing, hooks) = now;
+                }
+                outgoing.answered_by()
+            }) {
                 let kept = (shows.as_ref()).map(|shows| (shows.keep)(&task, &outgoing));
                 let mut child =
                     ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());

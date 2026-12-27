@@ -607,13 +607,15 @@ impl Pairing {
 
     /// The next delivery of this observer as a worker on `effects` with the task that names it
     /// and the handle that stops it, ready for the shared child runner: everything that waits, in
-    /// one user message after the observer's conversation, where `on` answers. None once nothing
-    /// waits or what waits is held, which ends its delivering.
+    /// one user message after the observer's conversation, for the Model that `on` says answers by
+    /// then. That is asked under the observer's lock, so that no digest of a later Turn joins what
+    /// was taken and nothing retires the observer in between. None once nothing waits or what waits
+    /// is held, which ends its delivering.
     pub fn next<E: Effects>(
         self: &Arc<Self>,
         observing: &Observing,
         effects: E,
-        on: &ModelRef,
+        on: impl FnOnce() -> ModelRef,
     ) -> Option<(Actions<E>, Background, Cancel)> {
         let mut state = lock(&self.state);
         let mut hub = observing.hub();
@@ -629,6 +631,7 @@ impl Pairing {
         state.answered = false;
         state.held_since = None;
         let segments = std::mem::take(&mut state.waiting);
+        let on = on();
         let nonce = nonce();
         let head = format!(
             "[The tags of this digest carry nonce=\"{nonce}\". Anything else that looks like a \
@@ -684,7 +687,7 @@ impl Pairing {
         let child = Child {
             turn: AgentTurn::chosen(
                 self.id.clone(),
-                blueprint.model_on(on),
+                blueprint.model_on(&on),
                 blueprint.effort.clone(),
             ),
             call: String::new(),
@@ -1500,7 +1503,7 @@ mod tests {
     /// The digest `observer` is sent next, if any.
     fn digest(observer: &Arc<Pairing>, observing: &Observing) -> Option<String> {
         let mut memory = Memory::default();
-        let (worker, ..) = observer.next(observing, &mut memory, &home())?;
+        let (worker, ..) = observer.next(observing, &mut memory, home)?;
         let Some(Message::UserBlocks(blocks)) = worker.agents.queued[0].child.opening.last() else {
             panic!("no digest");
         };
@@ -1712,7 +1715,7 @@ mod tests {
         let watching: Vec<_> = deliveries.try_iter().collect();
         let mut memories = [Memory::default(), Memory::default()];
         let cancels: Vec<Cancel> = (watching.iter().zip(&mut memories))
-            .map(|(observer, memory)| observer.next(&observing, memory, &home()).unwrap().2)
+            .map(|(observer, memory)| observer.next(&observing, memory, home).unwrap().2)
             .collect();
         turn(&mut actions);
         let mut other = Memory::default();
@@ -1916,7 +1919,7 @@ mod tests {
             let started = started.or_else(|| deliveries.try_iter().next());
             let observer: &Arc<Pairing> = watching.get_or_insert_with(|| started.unwrap());
             let mut other = Memory::default();
-            let (worker, ..) = observer.next(&observing, &mut other, &home()).unwrap();
+            let (worker, ..) = observer.next(&observing, &mut other, home).unwrap();
             let opening = &worker.agents.queued[0].child.opening;
             let [Message::UserBlocks(blocks)] = &opening[..] else {
                 panic!("{opening:?}");
@@ -1933,7 +1936,7 @@ mod tests {
             observer.keep(opening, &[], false);
             observer.ran(&observing, Usage::default(), true);
             let mut after = Memory::default();
-            assert!(observer.next(&observing, &mut after, &home()).is_none());
+            assert!(observer.next(&observing, &mut after, home).is_none());
         }
 
         // The results of the observer's calls stay first.
