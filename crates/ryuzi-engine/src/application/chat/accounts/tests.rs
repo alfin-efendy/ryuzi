@@ -126,6 +126,18 @@ impl Fixture {
         panic!("{} wait, not {count}", waiting());
     }
 
+    /// Until the pause of any request is as `wanted` says.
+    fn lasts(&self, wanted: impl Fn(Option<Pause>) -> bool) {
+        let pause = || self.chat.accounts().pause(None);
+        for _ in 0..1000 {
+            if wanted(pause()) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("{:?}", pause());
+    }
+
     fn paused(&self) -> Pause {
         for _ in 0..1000 {
             if let Some(pause) = self.chat.accounts().pause(None) {
@@ -807,8 +819,64 @@ fn an_account_that_cannot_be_reached_for_now_is_tried_again() {
     assert_eq!(it.lines().len(), 1);
 }
 
+/// A pause says why the account that is due first is out: one that was not reached is not used up,
+/// and the person has to know that something is down. When a limit ends sooner than the next try, the
+/// limit is what counts.
+#[test]
+fn a_pause_tells_an_outage_and_not_used_up_accounts() {
+    let offline = || TurnError::Unreachable(crate::domain::turn::Connection::Refused);
+    for error in [offline(), signed_out(false)] {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("spare", Some(error));
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let main = it.sends(&outgoing, None, &Interrupt::default());
+        let pause = it.paused();
+        assert_eq!((pause.left, pause.unreached), (60, true));
+        // It is there again, and at its limit.
+        it.home.refuse("spare", Some(weekly(60)));
+        it.wallet.pass(60 + MARGIN);
+        it.lasts(|pause| pause.is_some_and(|pause| pause.left > HOUR && !pause.unreached));
+        it.home.refuse("spare", None);
+        it.wallet.pass(60 * HOUR);
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+    let mut it = session(&["work", "spare"]);
+    it.chat.accounts().wait_at_limits();
+    let soon = limited(Some("five-hour"), Some(Wallet::START + 30), "limited");
+    it.home.refuse("work", Some(soon));
+    it.home.refuse("spare", Some(offline()));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let stop = Interrupt::default();
+    let main = it.sends(&outgoing, None, &stop);
+    let pause = it.paused();
+    assert_eq!((pause.left, pause.unreached), (30, false));
+    stop.set();
+    assert!(main.recv_timeout(PROMPT).unwrap().is_err());
+}
+
+/// Without a person a request ends with what came last: that nothing was reached after the limit,
+/// or the limit of the account that was tried after one that was not reached.
+#[test]
+fn without_a_person_an_outage_ends_the_request_in_its_own_words() {
+    let offline = TurnError::Unreachable(crate::domain::turn::Connection::Refused);
+    let no_sign_in = TurnError::Invalid("No sign-in.".into());
+    for (error, told) in [(offline.clone(), offline), (signed_out(false), no_sign_in)] {
+        let mut it = session(&["work", "spare"]);
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("spare", Some(error.clone()));
+        assert_eq!(it.turn("One").unwrap_err(), told);
+        assert_eq!(it.went(), ["work", "spare"]);
+        let mut it = session(&["work", "spare", "third"]);
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("spare", Some(error));
+        it.home.refuse("third", Some(weekly(80)));
+        assert_eq!(it.turn("One").unwrap_err(), weekly(80));
+    }
+}
+
 /// A free account takes over from one that cannot be reached for now, with a line that says so.
-/// Without a person the run ends with the limit and not with the sign-in service.
 #[test]
 fn an_account_that_cannot_be_reached_for_now_is_passed_over() {
     let mut it = session(&["work", "spare", "third"]);
@@ -1002,6 +1070,7 @@ fn a_pause_ends_at_the_earliest_reset() {
         at: "at 13:20".into(),
         left: 2 * HOUR,
         alone: false,
+        unreached: false,
     };
     assert_eq!(it.chat.accounts().pause(Some(&turn)), Some(expected));
     assert!(it.chat.accounts().pause(Some(&agents)).is_some());

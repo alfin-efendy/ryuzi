@@ -66,6 +66,8 @@ pub struct Pause {
     pub left: u64,
     /// Whether it is the Provider's only account.
     pub alone: bool,
+    /// Whether the account that is due first is no more than not reached, and tried again then.
+    pub unreached: bool,
 }
 
 /// What a Session knows of its Providers' accounts beside their credentials. Clones share it.
@@ -166,6 +168,7 @@ struct Waiting {
     model: String,
     until: u64,
     alone: bool,
+    unreached: bool,
     interrupt: Interrupt,
     error: TurnError,
 }
@@ -185,8 +188,9 @@ enum Next {
     Goes(Credential),
     /// It answers on extra usage, and no account is free.
     Extra(Credential),
-    /// None before this moment.
-    Waits(u64),
+    /// None before this moment, and whether the first is out for no more than that it was not
+    /// reached.
+    Waits(u64, bool),
     Nobody,
 }
 
@@ -260,13 +264,22 @@ impl State {
     }
 
     /// Until when the account serves no request to `model`, as far as its own refusals say:
-    /// `u64::MAX` for never.
-    fn refuses(&self, place: &Place, key: &Credential, model: &str, now: u64) -> Option<u64> {
+    /// `u64::MAX` for never. And whether for more than that it was not reached.
+    fn refuses(
+        &self,
+        place: &Place,
+        key: &Credential,
+        model: &str,
+        now: u64,
+    ) -> Option<(u64, bool)> {
         (self.spent.iter())
             .filter(|spent| spent.place == *place && spent.revision == key.revision)
             .filter(|spent| spent.model.as_deref().is_none_or(|one| one == model))
-            .map(|spent| spent.due.unwrap_or(u64::MAX))
-            .filter(|due| *due > now)
+            .map(|spent| {
+                let refused = !matches!(spent.why, Why::Unready);
+                (spent.due.unwrap_or(u64::MAX), refused)
+            })
+            .filter(|(due, _)| *due > now)
             .max()
     }
 }
@@ -307,10 +320,10 @@ impl Accounts {
     /// the pause of any request that ends first.
     pub fn pause(&self, turn: Option<&Interrupt>) -> Option<Pause> {
         let saved = self.0.saved.as_ref()?;
-        let (provider, until, alone) = (self.state().waiting.iter())
+        let (provider, until, alone, unreached) = (self.state().waiting.iter())
             .filter(|waiting| turn.is_none_or(|turn| turn.is_same(&waiting.interrupt)))
             .min_by_key(|waiting| waiting.until)
-            .map(|waiting| (waiting.name.clone(), waiting.until, waiting.alone))?;
+            .map(|one| (one.name.clone(), one.until, one.alone, one.unreached))?;
         // The margin past the reset is no news to a person.
         let until = until.saturating_sub(MARGIN);
         Some(Pause {
@@ -318,6 +331,7 @@ impl Accounts {
             at: saved.when(until),
             left: until.saturating_sub(saved.now()),
             alone,
+            unreached,
         })
     }
 
@@ -427,8 +441,8 @@ impl Accounts {
         };
         let put = self.state().put_on(id, interrupt);
         let mut key = put.unwrap_or_else(|| self.current(id, key));
-        // What ends the request when no account is left: its account's limit, not the refusal of
-        // one that was to take over.
+        // What ends the request when no account is left: the last limit, or that an account was not
+        // reached, and not that one which was to take over does not serve it.
         let mut limit = self.joins(id, model).filter(|_| !is_apart(id, &key));
         if let Some(error) = &limit {
             key = self.settle(saved, ask, &key, error)?;
@@ -465,7 +479,7 @@ impl Accounts {
             };
             self.note(saved, id, &key, model, &why, sent);
             let error = match (why, limit.take()) {
-                (Why::Limit(_), _) | (_, None) => error,
+                (Why::Limit(_) | Why::Unready, _) | (_, None) => error,
                 // The account was in use: that it is signed out is what the person has to know.
                 (Why::SignedOut, _) if !trial => error,
                 (_, Some(limit)) => limit,
@@ -727,7 +741,7 @@ impl Accounts {
                     let why = state.why(provider.id(), key, model);
                     return Ok(self.takes_over(state, ask, key, next, why, true));
                 }
-                Next::Waits(until) if waits => {
+                Next::Waits(until, unreached) if waits => {
                     state.waiting.retain(|waiting| waiting.id != seat.1);
                     state.waiting.push(Waiting {
                         id: seat.1,
@@ -736,11 +750,12 @@ impl Accounts {
                         model: model.to_owned(),
                         until,
                         alone: look.accounts.len() == 1,
+                        unreached,
                         interrupt: interrupt.clone(),
                         error: error.clone(),
                     });
                 }
-                Next::Waits(_) | Next::Nobody => return Err(error.clone()),
+                Next::Waits(..) | Next::Nobody => return Err(error.clone()),
             }
             drop(state);
             fresh = false;
@@ -782,18 +797,22 @@ impl Accounts {
             .map(|known| known.until)
             .max();
             let until = (state.refuses(&at, one, model, now))
-                .max(known.map(|until| until.saturating_add(MARGIN)))
+                .max(known.map(|until| (until.saturating_add(MARGIN), true)))
                 .filter(|_| !chosen);
             match until {
                 None if candidate.extra && !chosen => on_extra = on_extra.or(Some(one)),
                 None => return Next::Goes(one.clone()),
-                Some(u64::MAX) => {}
-                Some(until) => first = Some(first.map_or(until, |first: u64| first.min(until))),
+                Some((u64::MAX, _)) => {}
+                // Of two at the same moment the limit is told.
+                Some((until, refused)) => {
+                    let one = (until, !refused);
+                    first = Some(first.map_or(one, |first: (u64, bool)| first.min(one)));
+                }
             }
         }
         match (on_extra, first) {
             (Some(one), _) => Next::Extra(one.clone()),
-            (None, Some(until)) => Next::Waits(until),
+            (None, Some((until, unreached))) => Next::Waits(until, unreached),
             (None, None) => Next::Nobody,
         }
     }
