@@ -19,8 +19,9 @@ use std::path::{Path, PathBuf};
 use common::json::{quote, Json};
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    acting, exit_by_ctrl_c_twice, inverse_cells, keys, post, quick, resize, sleep, text, wait_for,
-    wait_for_within, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+    acting, exit_by_ctrl_c_twice, inverse_cells, keys, keys_apart, paste, post, quick, raw, resize,
+    sleep, text, wait_for, wait_for_within, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT,
+    VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -2479,4 +2480,273 @@ fn ctrl_o_reads_a_wait_while_it_waits_and_after_it_ended() {
     }
     let detail = ("waiting", "detail");
     assert_span(&capture, "detail", detail, PROMPT, 14, &ws);
+}
+
+// Questions of two answers in the screen-reader mode (ticket 135), compared with
+// fixtures/terminal/screen-reader-yes-no-120x40.json.
+
+const YES_NO: &str = "terminal/screen-reader-yes-no-120x40.json";
+/// The answer line of such a question.
+const YES_OR_NO: &str = "Enter y/n:";
+
+/// The lines from `title` down that are not blank, the words of the trust question that break
+/// where the product's name lets them on one line, and how far above the last one the cursor
+/// stands and its column.
+fn question(rows: &[String], title: &str, (row, column): (usize, usize)) -> Asked {
+    let start = rows.iter().position(|line| line == title);
+    let start = start.unwrap_or_else(|| panic!("no {title:?} on {rows:#?}"));
+    let shown = rows[start..].iter().take_while(|line| !line.is_empty());
+    let count = shown.clone().count();
+    let mut lines: Vec<String> = Vec::new();
+    for line in shown {
+        let rest = (lines.last()).is_some_and(|last| last.contains("'ll be able to read, edit"));
+        match lines.last_mut() {
+            Some(last) if rest && line != "Security guide" => {
+                last.push(' ');
+                last.push_str(line);
+            }
+            _ => lines.push(line.clone()),
+        }
+    }
+    (lines, start + count - row, column)
+}
+
+type Asked = (Vec<String>, usize, usize);
+
+/// A wait for the question whose answer line shows `typed`, its hint below it drawn too.
+fn asks(label: &str, typed: &str) -> Step {
+    let answer = format!("{YES_OR_NO} {typed}");
+    let hint = "Enter to confirm \u{b7} Esc to cancel";
+    wait_for(label, &format!("{}\n{hint}", answer.trim_end()))
+}
+
+/// `step`, whose snapshot is taken once the answer line shows `typed`.
+fn answering(step: Step, typed: &str) -> [Step; 2] {
+    let label = step.label();
+    [acting(step), asks(&label, typed)]
+}
+
+/// The screen after each step of `labels` shows the question that starts with `title` as the
+/// snapshot of the same label in the recorded launch `name` does, `words` standing for the
+/// recording's own, with the cursor on the same line and column.
+fn assert_asked(
+    capture: &Capture,
+    name: &str,
+    title: &str,
+    labels: &[(&str, &str)],
+    words: &[(&str, &str)],
+) {
+    let recording = common::fixture(YES_NO);
+    let launch = question_launch(&recording, name);
+    for (step, label) in labels {
+        let recorded = snapshot(&launch, label);
+        let mut rows = vec![String::new(); SIZE.1];
+        for (row, line) in expected_rows(recorded, Path::new("")) {
+            let line = line.replace("Claude Code", PRODUCT);
+            rows[row] = (words.iter()).fold(line, |line, (from, to)| line.replace(from, to));
+        }
+        let (row, column, visible) = recorded_cursor(recorded);
+        let want = question(&rows, title, (row, column));
+        let screen = capture.screen(step);
+        let shown: Vec<String> = (screen["rows"].array().iter())
+            .map(|row| row.str().trim_end().to_owned())
+            .collect();
+        let (row, column, our_visible) = cursor(screen);
+        assert_eq!(
+            question(&shown, title, (row, column)),
+            want,
+            "{name} {step}"
+        );
+        assert_eq!(our_visible, visible, "{name} {step}");
+    }
+}
+
+/// Runs `steps` in the screen-reader mode in a workspace with `local` settings, with `extra` in
+/// the environment.
+fn asking(probe: &Probe, local: &str, steps: &[Step], extra: &[(&'static str, String)]) -> Capture {
+    let ws = workspace(probe);
+    fs::create_dir_all(ws.join(".ryuzi")).unwrap();
+    fs::write(ws.join(".ryuzi/settings.local.json"), local).unwrap();
+    let capture = probe.launch_with(&["--ax-screen-reader"], &ws, SIZE, steps, extra);
+    assert_eq!(capture.exit_code(), 0);
+    capture
+}
+
+/// The trust question of /add-dir: keys written with the command, before the question is drawn,
+/// answer nothing; n and Enter decline, y and Enter go on to the numbered choices, and Escape
+/// declines.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_trust_question_asks_y_or_n() {
+    let probe = Probe::new();
+    let folder = probe.dir("extraA").display().to_string();
+    let command = format!("/add-dir {folder}\r");
+    let kept = format!("Did not add {folder} as a working directory.");
+    let mut steps = vec![
+        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
+        raw("early", &format!("{command}y\r")),
+        asks("ask", ""),
+    ];
+    steps.extend(answering(keys("n", &["n"]), "n"));
+    steps.extend([
+        keys("n-enter", &["Enter"]),
+        wait_for("declined", &kept),
+        raw("again", &command),
+        asks("asked-again", ""),
+    ]);
+    steps.extend(answering(keys("y", &["y"]), "y"));
+    steps.extend([
+        keys("y-enter", &["Enter"]),
+        wait_for("choices", "Select with numbers [1-3]"),
+        keys("esc", &["Escape"]),
+        wait_gone("left", ANSWER),
+        raw("last", &command),
+        asks("last-ask", ""),
+        keys("last-esc", &["Escape"]),
+        wait_gone("last-left", YES_OR_NO),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = asking(&probe, "{}", &steps, &[]);
+    let title = "Permission Required: Adding a new directory:";
+    let words = [("{home}\\extraA", folder.as_str())];
+    let labels = [
+        ("ask", "ask"),
+        ("n", "n"),
+        ("asked-again", "ask"),
+        ("last-ask", "ask"),
+    ];
+    assert_asked(&capture, "trust-n", title, &labels, &words);
+    assert_asked(&capture, "trust-y", title, &[("y", "y")], &words);
+    let rows = capture.screen("last-left")["rows"].strings();
+    let declined = rows.iter().filter(|row| row.trim_end() == kept).count();
+    assert_eq!(declined, 3, "{rows:#?}");
+}
+
+/// The questions of /permissions that delete a rule and remove a directory.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_permissions_questions_ask_y_or_n() {
+    let probe = Probe::new();
+    let folders = ["extraA", "extraB"].map(|name| probe.dir(name).display().to_string());
+    let local = format!(
+        r#"{{"permissions":{{"allow":["Bash(echo local-allow)","Bash(echo second)"],"additionalDirectories":[{},{}]}}}}"#,
+        quote(&folders[0]),
+        quote(&folders[1])
+    );
+    let mut steps = vec![
+        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
+        raw("open", "/permissions\r"),
+        wait_for("panel", "Bash(echo second)"),
+        keys_apart("to-rule", &["Down", "Down", "Enter"], 100),
+        asks("ask", ""),
+    ];
+    steps.extend(answering(keys("n", &["n"]), "n"));
+    steps.extend([
+        keys("enter", &["Enter"]),
+        wait_gone("kept", YES_OR_NO),
+        // The list kept the focus, on its first item.
+        keys_apart("to-folder", &["Right", "Right", "Right"], 100),
+        wait_for("folders", &folders[1]),
+        keys_apart("choose", &["Down", "Enter"], 100),
+        asks("remove", ""),
+        keys("esc", &["Escape"]),
+        wait_gone("stays", YES_OR_NO),
+        keys("close", &["Escape"]),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = asking(&probe, &local, &steps, &[]);
+    let labels = [("ask", "ask"), ("n", "n")];
+    assert_asked(&capture, "delete-n", "Delete allow rule?", &labels, &[]);
+    let title = "Remove directory from workspace?";
+    let words = [("{home}\\extraA", folders[0].as_str())];
+    assert_asked(&capture, "remove", title, &[("remove", "ask")], &words);
+    for (label, kept) in [
+        ("kept", "Bash(echo local-allow)"),
+        ("stays", folders[0].as_str()),
+    ] {
+        let rows = capture.screen(label)["rows"].strings();
+        assert!(
+            rows.iter().any(|row| row.contains(kept)),
+            "{label}: {rows:#?}"
+        );
+    }
+}
+
+/// The offer of the fullscreen renderer takes keys as soon as its words are written.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_fullscreen_offer_asks_y_or_n() {
+    let forced = [("RYUZI_FORCE_FULLSCREEN_UPSELL", "1".to_owned())];
+    let title = "Try the new fullscreen renderer?";
+    let probe = Probe::new();
+    probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    let mut steps = vec![asks("ask", "")];
+    steps.extend(answering(keys("n", &["n"]), "n"));
+    steps.extend([keys("enter", &["Enter"]), wait_gone("closed", YES_OR_NO)]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = asking(&probe, "{}", &steps, &forced);
+    let labels = [("ask", "ask"), ("n", "n")];
+    assert_asked(&capture, "offer-n", title, &labels, &[]);
+
+    let probe = Probe::new();
+    probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    let mut steps = vec![
+        quick(wait_for("ask", YES_OR_NO)),
+        quick(keys("early-n", &["n"])),
+        keys("early-enter", &["Enter"]),
+        wait_gone("closed", YES_OR_NO),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    asking(&probe, "{}", &steps, &forced);
+}
+
+/// The confirmation of a model switch: a paste clears the typed answer and spoils its line, which
+/// Enter ends without an answer; y and Enter then switch.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_model_switch_asks_y_or_n() {
+    let probe = Probe::new();
+    let proxy = MockProvider::start(&probe.dir("proxy"), "unused");
+    probe.write_settings(r#"{"theme":"auto","model":"anthropic::other"}"#);
+    let mock = MockProvider::start_with(&probe.dir("mock"), &["--respond", "reply:First reply."]);
+    let ws = workspace(&probe);
+    let mut steps = vec![
+        wait_for("start", "original"),
+        raw("first", "First prompt.\r"),
+        wait_for("answered", "First reply."),
+        raw("open", "/model\r"),
+        wait_for("picker", "Select model"),
+        wait_gone("loaded", "Reloading catalogs"),
+        keys("choose", &["Down", "Enter"]),
+        asks("ask", ""),
+    ];
+    steps.extend(answering(keys("y", &["y"]), "y"));
+    steps.extend(answering(paste("paste", "es"), ""));
+    steps.extend(answering(keys("then-n", &["n"]), ""));
+    steps.extend([
+        acting(keys("enter", &["Enter"])),
+        wait_for("enter", &format!("Answer y or n.\n{YES_OR_NO}")),
+        // The Enter that ends a spoiled line refuses the keys right after it.
+        sleep("rested", 400),
+    ]);
+    steps.extend(answering(keys("y2", &["y"]), "y"));
+    steps.extend([
+        keys("enter2", &["Enter"]),
+        wait_for("set", "Set model to other"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--model", "anthropic::original", "--ax-screen-reader"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("HTTPS_PROXY", proxy.base_url()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let labels = ["ask", "y", "paste", "then-n", "enter", "y2"].map(|label| (label, label));
+    let words = [("Sonnet 4.6", "other")];
+    assert_asked(&capture, "switch-paste", "Switch model?", &labels, &words);
 }

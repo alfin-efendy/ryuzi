@@ -298,4 +298,9 @@ impl Composer {
     pub fn set_typing(&mut self, more: bool) {
         self.typing = more;
     }
+
+    /// Whether more characters typed in the same write follow the key being read.
+    pub fn typing(&self) -> bool {
+        self.typing
+    }
 }

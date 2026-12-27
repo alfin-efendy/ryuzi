@@ -74,6 +74,7 @@ mod wheel;
 mod workflow_warning;
 mod worktree_exit;
 mod wrap;
+mod yes_no;
 
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;

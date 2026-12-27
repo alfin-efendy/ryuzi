@@ -121,6 +121,7 @@ mod window_activation;
 mod workflow_rows;
 #[cfg(windows)]
 mod worktree;
+mod yes_no;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
