@@ -6,8 +6,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, exit_by_ctrl_c_twice, fixture_rows, inverse_cells, keys, post, quick, row,
-    text, tree, wait_for, Probe, Step, PRODUCT, VERSION,
+    acting, assert_drawn_cursor, exit_by_ctrl_c_twice, fixture_rows, inverse_cells, keys, post,
+    quick, row, text, tree, wait_for, wait_gone, Probe, Step, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -18,6 +18,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
 const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+/// What the footer adds while a Turn runs. The reply is drawn before the Turn ends.
+const TURN_RUNS: &str = "esc to interrupt";
 
 fn footer(text: &str) -> &str {
     text.trim_end_matches("{agentsSuffix}")
@@ -1225,9 +1227,11 @@ fn plan_dialog_empty_shift_tab() {
         text("prompt", "Plan the marker."),
         keys("submit", &["Enter"]),
         wait_for("dialog", "Would you like to proceed?"),
-        keys("focus3", &["Down", "Down"]),
+        acting(keys("focus3", &["Down", "Down"])),
+        wait_for("focus3", "❯ 3. Tell Ryuzi what to change"),
         keys("answer", &["Shift+Tab"]),
-        wait_for("done", "Coding done."),
+        wait_for("reply", "Coding done."),
+        wait_gone("done", TURN_RUNS),
     ];
     steps.extend(exit_by_ctrl_c_twice());
     let cap = probe.launch_with(
@@ -1316,7 +1320,8 @@ fn plan_dialog_no_auto_outcomes() {
             keys("reject", &["Enter"]),
             wait_for("dialog2", "2. Add a test step."),
             keys("approve", &["Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -1426,7 +1431,8 @@ fn plan_dialog_no_auto_outcomes() {
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
             keys("reject", answer_keys),
-            wait_for("stopped", "plan mode on"),
+            wait_for("closed", "plan mode on"),
+            wait_gone("stopped", TURN_RUNS),
             text("next", "Second."),
             keys("submit2", &["Enter"]),
             wait_for("after", "After stop."),
@@ -1501,7 +1507,8 @@ fn plan_dialog_no_auto_outcomes() {
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
             keys("choose2", &["Down", "Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
             text("followup", "Write note."),
             keys("submit2", &["Enter"]),
             wait_for("asks", "Do you want to create note.txt?"),
@@ -1604,7 +1611,8 @@ fn plan_dialog_without_plan_file() {
             keys("submit", &["Enter"]),
             wait_for("dialog", "Exit plan mode?"),
             keys("yes", &["Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -1657,7 +1665,8 @@ fn plan_dialog_without_plan_file() {
             keys("submit", &["Enter"]),
             wait_for("dialog", "Exit plan mode?"),
             keys("esc", &["Esc"]),
-            wait_for("stopped", "Rejected Ryuzi's plan:"),
+            wait_for("rejected", "Rejected Ryuzi's plan:"),
+            wait_for("stopped", PLAN),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -1710,11 +1719,13 @@ fn run_plan_keys(classic: bool, clipped: bool) {
             resize("restore", 120, 40),
             wait_for("again", "Would you like to proceed?"),
             keys("approve", &["Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
         ]);
     } else {
         // The Left sequence ends the parser's hold on Esc in this same read.
-        steps.push(raw("answer", "\x1b[6~\x1b\x1b[D"));
+        steps.push(acting(raw("answer", "\x1b[6~\x1b\x1b[D")));
+        steps.push(wait_for("answer", "plan mode on"));
         steps.push(keys("cleanup", &["Esc"]));
     }
     steps.extend(exit_by_ctrl_c_twice());
@@ -1816,7 +1827,8 @@ fn plan_dialog_ignores_digit_sent_before_frame() {
         quick(raw("early", "\x1b[201~1")),
         wait_for("dialog", "Would you like to proceed?"),
         keys("approve", &["Enter"]),
-        wait_for("done", "Coding done."),
+        wait_for("reply", "Coding done."),
+        wait_gone("done", TURN_RUNS),
     ];
     steps.extend(exit_by_ctrl_c_twice());
     let cap = probe.launch_with(
