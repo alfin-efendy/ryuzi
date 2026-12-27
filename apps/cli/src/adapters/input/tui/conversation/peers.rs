@@ -368,7 +368,7 @@ impl Conversation {
             match setting.admit(class, sender, own_child) {
                 Verdict::Accept => match desk.passes(&message, message.at) {
                     Ok(()) => desk.messages.push_back(message.content),
-                    Err(reason) => desk.inbox.tell(&message, Status::Dropped(Some(reason))),
+                    Err(reason) => desk.inbox.dropped(&message, reason),
                 },
                 Verdict::Hold(cause) => {
                     if desk.held.len() >= HELD {

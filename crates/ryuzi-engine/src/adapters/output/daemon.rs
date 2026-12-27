@@ -1272,6 +1272,12 @@ mod elsewhere {
             _: crate::domain::peer::receipt::Status,
         ) {
         }
+        pub fn dropped(
+            &self,
+            _: &crate::domain::peer::Delivery,
+            _: crate::domain::peer::guard::DropReason,
+        ) {
+        }
         pub fn hop(&self) -> String {
             String::new()
         }

@@ -307,6 +307,50 @@ fn an_approved_message_without_room_is_dropped_and_says_so() {
     assert_eq!(receiver.receipts(), [(full, 1)]);
 }
 
+/// chunk-cktbc012.js `B`: the sender of a held message was told to expect its end, so that is
+/// told at once and does not count among the receipts of what is dropped as it comes.
+#[test]
+fn the_end_of_a_held_message_is_told_whatever_else_was_dropped() {
+    let mut receiver = Receiver::new("peers-flood");
+    receiver.set(Some("hold"));
+    receiver.send("prompting", "SAME", 1);
+    assert_eq!(receiver.receipts(), [(Status::Held, 1)]);
+    receiver.send("prompting", "SAME", 2);
+    assert_eq!(receiver.receipts(), [(Status::Held, 2)]);
+    let desk = receiver.view.peers.as_mut().unwrap();
+    for n in 0..60 {
+        let flood = Delivery {
+            content: "x".into(),
+            from: peer::address(&peer::default_path(&format!("{n:032x}"))),
+            msg_id: Some(message_id(100 + n)),
+            identity: Identity::Peer,
+            priority: "next".into(),
+            pid: Some(1),
+            at: 0,
+        };
+        desk.inbox.dropped(&flood, DropReason::RateLimited);
+    }
+    // One the setting releases, and one a person approves.
+    receiver.set(None);
+    let mut told = receiver.receipts();
+    while told.len() < 2 {
+        told.extend(receiver.receipts());
+    }
+    told.sort_by_key(|(_, n)| *n);
+    let repeated = Status::Dropped(Some(DropReason::Duplicate));
+    assert_eq!(told, [(Status::Delivered, 1), (repeated, 2)]);
+    receiver.send("bypass", "APPROVED", 3);
+    assert_eq!(receiver.receipts(), [(Status::Held, 3)]);
+    let desk = receiver.view.peers.as_mut().unwrap();
+    let id = desk.held[0].id;
+    while desk.messages.len() < peer::QUEUED {
+        desk.messages.push_back("x".into());
+    }
+    (receiver.view).reviewed(id, true, &mut receiver.transcript);
+    let full = Status::Dropped(Some(DropReason::QueueFull));
+    assert_eq!(receiver.receipts(), [(full, 3)]);
+}
+
 /// chunk-5xd2qzrg.js `d2i`: the Session that sent the message shows a row and tells its Model
 /// once it is idle, and a reopened transcript draws no second row for that.
 #[test]

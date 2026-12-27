@@ -124,17 +124,23 @@ impl State {
 
     /// Owes the sender of `delivery` the receipt that it is `status`, from the inbox at `own`.
     fn tell(&mut self, own: &str, delivery: &Delivery, status: Status) {
-        let Some(origin) = Origin::of(delivery, own) else {
-            return;
-        };
-        let receipts = match status {
-            Status::Dropped(Some(reason)) => self.drops.note(origin, reason, process::now_ms()),
-            _ => vec![Receipt {
-                origin,
-                status,
-                others: Vec::new(),
-            }],
-        };
+        self.owe(Origin::of(delivery, own).map(|origin| Receipt {
+            origin,
+            status,
+            others: Vec::new(),
+        }));
+    }
+
+    /// Owes the sender of `delivery` that it was dropped for `reason` as it came, which is told
+    /// together with others like it.
+    fn dropped(&mut self, own: &str, delivery: &Delivery, reason: DropReason) {
+        if let Some(origin) = Origin::of(delivery, own) {
+            let receipts = self.drops.note(origin, reason, process::now_ms());
+            self.owe(receipts);
+        }
+    }
+
+    fn owe(&mut self, receipts: impl IntoIterator<Item = Receipt>) {
         self.receipts.extend(receipts);
         self.receipts.truncate(RECEIPTS);
     }
@@ -355,6 +361,14 @@ impl Handle {
     /// Tells the sender of `delivery` that it is `status`, when it left an address to tell.
     pub fn tell(&self, delivery: &Delivery, status: Status) {
         self.0.state().tell(self.path(), delivery, status);
+        self.0.changed.notify_all();
+    }
+
+    /// Tells the sender of `delivery` that it was dropped for `reason` as it came. A held one
+    /// that is dropped after all is told with [`Handle::tell`]: its sender waits for that word
+    /// (chunk-cktbc012.js `B`).
+    pub fn dropped(&self, delivery: &Delivery, reason: DropReason) {
+        self.0.state().dropped(self.path(), delivery, reason);
         self.0.changed.notify_all();
     }
 
@@ -913,8 +927,7 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity, pid: Option<u32>) 
                     state.deliveries.push_back(delivery);
                     state.wake();
                 } else {
-                    let full = Status::Dropped(Some(DropReason::QueueFull));
-                    state.tell(&shared.path, &delivery, full);
+                    state.dropped(&shared.path, &delivery, DropReason::QueueFull);
                 }
             }
         }
