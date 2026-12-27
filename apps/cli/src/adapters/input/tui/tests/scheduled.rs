@@ -9,6 +9,7 @@ const PROMPT: &str = "Say the fire word.";
 pub(super) fn job(prompt: &str, next: f64) -> Job {
     Job {
         wake_up: None,
+        agent: None,
         id: "0123abcd".into(),
         cron: "7 * * * *".into(),
         prompt: prompt.into(),

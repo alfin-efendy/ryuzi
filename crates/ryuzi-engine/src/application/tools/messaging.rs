@@ -1183,18 +1183,13 @@ impl<E: Effects> Actions<E> {
         shown.into_iter().chain(members).collect()
     }
 
-    /// Delivers the SendMessage `call` to the teammate or, from a teammate or its sub-agent, the
-    /// lead it names: the answer, or None when it names nobody on the team. The first sentence is
+    /// Delivers the SendMessage `call` to the teammate `to` or, from a teammate or its sub-agent, the
+    /// lead: the answer, or None when `to` names nobody on the team. The first sentence is
     /// the comparator's, which a program parses; the rest is Ryuzi's own
     /// (team-in-process-120x40.json, t-life and t-message).
-    fn deliver_to_team(&mut self, call: &ToolUse) -> Option<String> {
+    fn deliver_to_team(&mut self, call: &ToolUse, to: &str) -> Option<String> {
         let teammate = self.judged().teammate.clone();
-        let from = match (&self.agent_owner, &teammate) {
-            (None, _) => From::Lead,
-            (Some(own), Some(name)) if self.agents.team.is(&own.id, name) => From::Teammate(name),
-            (Some(own), of) => From::SubAgent(&own.id, of.as_deref()),
-        };
-        let to = call.text("to")?;
+        let from = self.team_sender(teammate.as_deref());
         // Only a Session takes notify_when_idle (chunk-nkgzbsyw.js `as`): nothing is delivered.
         if asks_of_idle(call) {
             let name = self.agents.team.reaches(from, to)?;
@@ -1210,6 +1205,75 @@ impl<E: Effects> Actions<E> {
         );
         let (to, routing) = self.agents.team.send(from, to, summary, text)?;
         Some(left_in_inbox(&to, &team::message_id(), &routing))
+    }
+
+    /// Who a message of these Actions' conversation comes from, for the team; `teammate` is the one
+    /// whose calls these are ([`super::Judgement::teammate`]).
+    fn team_sender<'a>(&'a self, teammate: Option<&'a str>) -> From<'a> {
+        match (&self.agent_owner, teammate) {
+            (None, _) => From::Lead,
+            (Some(own), Some(name)) if self.agents.team.is(&own.id, name) => From::Teammate(name),
+            (Some(own), of) => From::SubAgent(&own.id, of),
+        }
+    }
+
+    /// Starts the teammate that left the team, and that `to` names, again with the message of the
+    /// SendMessage `call`: it goes on from its history, with the message as its next prompt
+    /// (fixtures/background/team-in-process-120x40.json, t-stop). The answer, whose sentence is the
+    /// comparator's with Ryuzi's count of the messages it had, or None when `to` names no such
+    /// teammate. The message goes to the inbox of one that another message started again meanwhile,
+    /// and of another teammate that has the name now (team-lifecycle-120x40.json, t-renamed).
+    fn start_again(&mut self, call: &ToolUse, to: &str) -> Option<String> {
+        let team = self.agents.team.clone();
+        let _turn = team.starting_again();
+        if let Some(answer) = self.deliver_to_team(call, to) {
+            return Some(answer);
+        }
+        let (mate, run) = team.left(to)?;
+        if let Some(answer) = self.deliver_to_team(call, &mate.name) {
+            return Some(answer);
+        }
+        let (name, text) = (&mate.name, call.text("message").unwrap_or_default());
+        let teammate = self.judged().teammate.clone();
+        let from = self.team_sender(teammate.as_deref());
+        let prompt = team::Team::starting_prompt(from, &mate.description, text);
+        let ready = match self.starts_nobody() {
+            Some(why) => Err(why),
+            None => self.rejoining(&mate.id, &run, prompt, &call.id),
+        };
+        let (queued, cancel, prior) = match ready {
+            Ok(ready) => ready,
+            Err(why) => {
+                let refused = format!("Failed to resume teammate \"{name}\": {why}.");
+                return Some(local::failed(&refused));
+            }
+        };
+        // Back on the roster before it runs, since it may send a message at once.
+        let from = self.team_sender(teammate.as_deref());
+        team.rejoin(&mate.id, from, (call.text("summary"), text), cancel);
+        self.agents.mates.push_back(queued);
+        self.start_teammates();
+        let history = match prior {
+            0 => " (no prior transcript) with".to_owned(),
+            _ => format!(" with {prior} prior messages and"),
+        };
+        let message = format!(
+            "Teammate \"{name}\" was not running; resumed it as an in-process teammate{history} \
+             your message as its next prompt."
+        );
+        let answer = json!({"success": true, "message": message, "pin": pin(name, &mate.id)});
+        Some(answer.to_string())
+    }
+
+    /// Why this conversation can start no agent again, if it cannot.
+    fn starts_nobody(&self) -> Option<&'static str> {
+        // A workflow's agent has no inbox, and nobody starts what it queues.
+        let starts = self.agent_owner.is_none() || self.inbox().is_some() || self.agents.foreground;
+        match self.agents.is_stopped() {
+            // What it starts would go on without it.
+            true => Some("you were stopped"),
+            false => (!starts).then_some("a workflow's agent resumes none"),
+        }
     }
 
     /// Delivers the SendMessage `call` of a teammate launched alone, or of one of its sub-agents,
@@ -1336,7 +1400,7 @@ impl<E: Effects> Actions<E> {
         let sub_agents = self.agents.known.sub_agents();
         let sub_agent = lookup(&sub_agents, to).is_some();
         if !observer && (!sub_agent || self.team_first(to)) {
-            if let Some(answer) = self.deliver_to_team(call) {
+            if let Some(answer) = self.deliver_to_team(call, to) {
                 return answer;
             }
         }
@@ -1349,13 +1413,11 @@ impl<E: Effects> Actions<E> {
         let address = to.starts_with("uds:") || peer::pipe_name(to).is_some();
         let known = address || sub_agent;
         if !observer && !known && self.agents.known.hold(to) {
-            return local::failed(&match asks_of_idle(call) {
-                true => no_idle_notice(to, TEAMMATE),
-                false => format!(
-                    "{}\nIt was {TEAMMATE} and has left its team, and Ryuzi cannot resume it yet.",
-                    unreachable(to)
-                ),
-            });
+            if asks_of_idle(call) {
+                return local::failed(&no_idle_notice(to, TEAMMATE));
+            }
+            let answer = self.start_again(call, to);
+            return answer.unwrap_or_else(|| local::failed(&unreachable(to)));
         }
         let port = self.agents.peers.clone().filter(|_| !observer);
         let Some(port) = port else {
@@ -1473,14 +1535,10 @@ impl<E: Effects> Actions<E> {
     ) -> String {
         let id = &agent.id;
         let sender = self.agent_owner.as_ref().map(|own| own.id.clone());
-        // A workflow's agent has no inbox, and nobody starts what it queues.
-        let starts = sender.is_none() || self.inbox().is_some() || self.agents.foreground;
         let started = agent.parent == sender;
-        let queued = match self.agents.is_stopped() {
-            // What it starts would go on without it.
-            true => Err("you were stopped"),
-            false if !starts => Err("a workflow's agent resumes none"),
-            false => {
+        let queued = match self.starts_nobody() {
+            Some(why) => Err(why),
+            None => {
                 let modes = self.modes_handed_on(started);
                 self.resumption(id, &agent.inbox, message, Some(call), modes)
             }

@@ -140,6 +140,7 @@ fn now() -> i64 {
 pub(super) fn job(cron: &str, prompt: &str) -> Job {
     Job {
         wake_up: None,
+        agent: None,
         id: "0123abcd".into(),
         cron: cron.into(),
         prompt: prompt.into(),

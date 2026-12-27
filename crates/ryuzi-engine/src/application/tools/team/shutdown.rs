@@ -116,9 +116,7 @@ impl Team {
         if !roster.asked.iter().any(sent) {
             return false;
         }
-        roster.asked.retain(|(_, to)| to != name);
-        let member = roster.members.remove(at);
-        member.cancel.stop();
+        let mate = roster.leave(at);
         let approved = frame([
             ("type", "shutdown_approved".into()),
             ("requestId", request.into()),
@@ -130,7 +128,7 @@ impl Team {
         ]);
         roster.lead.push(Mail {
             from: name.to_owned(),
-            colour: Some(member.shown.colour),
+            colour: Some(mate.colour),
             summary: None,
             text: approved,
             shutdown: false,

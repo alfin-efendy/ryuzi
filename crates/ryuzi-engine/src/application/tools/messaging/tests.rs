@@ -1128,6 +1128,7 @@ fn an_observers_send_reaches_no_session() {
         description: "Mate".into(),
         prompt: "wait.".into(),
         call: "toolu_t".into(),
+        run: Default::default(),
     };
     team.join(mate, Cancel::default());
     for to in ["mate", "beta", &format!("uds:{BETA_PIPE}")] {

@@ -7,12 +7,13 @@ use std::collections::HashMap;
 use super::*;
 use crate::application::chat::{Catalog, Request};
 use crate::application::driver::launcher::{
-    Asked, ChildRequest, Completion, Handed, Launcher, Nesting, Outcome, Resuming, Transcript,
+    Asked, ChildRequest, Completion, Follows, Handed, Launcher, Nesting, Outcome, Resuming,
+    Transcript,
 };
 use crate::application::tools::messaging::{Inbox, Status};
 use crate::application::tools::RecordDetail;
 use crate::domain::permission::{Kind, Source};
-use crate::domain::turn::Timeline;
+use crate::domain::turn::{self, Timeline};
 
 /// A reply's blocks and its usage.
 type Replied = (Vec<Content>, Usage);
@@ -1687,4 +1688,118 @@ fn a_parked_sub_agents_next_turn_starts_without_a_refusal() {
         end.outcome
     );
     assert_eq!(provider.sent("Outer."), 5);
+}
+
+/// A Provider whose reply breaks off once its text came, when the text says so.
+struct Breaking(Arc<Loopback>);
+
+impl Provider for Breaking {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        self.0.connect(key)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Part),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let reply = self.0.stream(request, key, delta, event, interrupt)?;
+        if !reply.text.contains("BREAKS_OFF") {
+            return Ok(reply);
+        }
+        event(Part::Block(Box::new(turn::Part {
+            message_id: "msg_broken".into(),
+            model: reply.model.clone(),
+            request_id: None,
+            usage: reply.usage.clone(),
+            started_usage: None,
+            block: turn::Block::Text(reply.text),
+        })));
+        Err(TurnError::Dropped {
+            usage: Box::new(reply.usage),
+            gateway: "",
+        })
+    }
+}
+
+/// A transcript that keeps nothing.
+struct Unkept;
+
+impl Transcript for Unkept {
+    fn open(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn record(&mut self, _: &Message, _: Option<RecordDetail<'_>>) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn ended(&mut self, _: bool) {}
+}
+
+/// The notice of a teammate's Turn whose last reply breaks off carries the text of the finished
+/// reply before it, and nothing of the broken one, although its text block had come
+/// (fixtures/background/team-lifecycle-120x40.json, t-fail-cut).
+#[test]
+fn a_teammates_broken_off_reply_is_told_with_what_it_wrote_before() {
+    let provider = Arc::new(Loopback::default());
+    let main = provider.conversation("Launch.");
+    let mate = provider.conversation("Report ready.");
+    let mut chat = signed_in_to(Arc::new(Breaking(provider.clone())));
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = shell_actions(&ran);
+    let switches = Switches {
+        teams: true,
+        ..Switches::default()
+    };
+    (actions.lock().unwrap()).enable_agents_with(&Default::default(), Vec::new(), None, switches);
+    let team = actions.lock().unwrap().agents.team.clone();
+    let says = |sender: &Replies, reply| sender.send((reply, Usage::default())).unwrap();
+    let spawn = serde_json::json!({
+        "description": "Worker Alpha", "prompt": "Report ready.", "name": "alpha"
+    });
+    says(&main, vec![call("toolu_a", "Agent", spawn)]);
+    says(&main, vec![text("Spawned.")]);
+    says(&mate, vec![text("TEXT_ONE"), bash("toolu_b", "echo")]);
+    says(&mate, vec![text("TEXT_BREAKS_OFF")]);
+    let journal = Arc::new(Mutex::new(Recorder::new(Box::new(Kept::default()))));
+    let (ask, asked) = mpsc::channel();
+    let turn = turn_of(
+        &mut chat,
+        "Launch.",
+        Some((actions.clone(), None)),
+        Some(journal),
+    );
+    handle.actions = Some(actions.clone());
+    let keep =
+        |_: &_, _: &_| -> (Box<dyn Transcript>, Follows) { (Box::new(Unkept), Box::new(|_| {})) };
+    handle.start_teammates_at_launch(move || ran.clone(), Box::new(keep), ask);
+    let submitted = handle.submit(turn);
+    let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+    result.unwrap();
+    let mut mail = None;
+    until(|| {
+        while let Ok((_, Event::Ask(_, _, reply))) = asked.try_recv() {
+            reply.send(Answer::Yes).unwrap();
+        }
+        mail = mail.take().or_else(|| team.take_mail());
+        mail.is_some()
+    });
+    let mail = mail.unwrap();
+    assert!(mail.contains(r#""idleReason":"failed""#), "{mail}");
+    assert!(mail.contains(r#""result":"TEXT_ONE""#), "{mail}");
+    assert!(!mail.contains("BREAKS_OFF"), "{mail}");
+    team.stop("alpha");
 }

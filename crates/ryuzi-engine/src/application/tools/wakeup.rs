@@ -328,6 +328,7 @@ impl<E: Effects> Actions<E> {
             last_fired_at: None,
             next: Some(at as f64),
             wake_up: Some(unchanged),
+            agent: None,
         };
         self.judged().cron.jobs().push(job);
     }
