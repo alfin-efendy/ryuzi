@@ -1175,6 +1175,10 @@ fn usage_limit_keeps_the_window_and_reset_of_the_console_envelope() {
             panic!("{error:?}")
         };
         assert_eq!(answer.kind.as_deref(), Some("GoUsageLimitError"));
+        let reached = answer.reached.clone().unwrap();
+        let window = crate::domain::account_limit::window(name);
+        assert_eq!((reached.window, reached.reset), (window, expected));
+        assert!(window.is_some());
         assert_eq!(
             answer.limit,
             Some(Limit {

@@ -208,6 +208,9 @@ fn status_text(answer: &Answer) -> String {
                 let unit = if seconds == 1 { "second" } else { "seconds" };
                 reason.push_str(&format!(" Retry after {seconds} {unit}."));
             }
+            if let Some(reached) = &answer.reached {
+                reason.push_str(&reached.sentence(message));
+            }
             reason
         }
         500.. => format!(
@@ -465,6 +468,25 @@ mod tests {
             gateway: Some("127.0.0.1:9".into()),
             ..Answer::default()
         })
+    }
+
+    /// At a limit of the account the message goes on with the limit and its reset. Another 429 with
+    /// the same words does not (ADR 0101).
+    #[test]
+    fn a_failure_at_the_accounts_limit_names_it_and_its_reset() {
+        let message = "This request would exceed your account's rate limit.";
+        let mut limited = answer(429, message);
+        let recorded = format!("API Error: Request rejected (429) · {message}");
+        assert_eq!(reason(&TurnError::Answered(limited.clone())), recorded);
+        limited.reached = Some(crate::domain::account_limit::Reached {
+            window: Some("five-hour"),
+            reset: Some(1),
+            at: Some("at 13:30".into()),
+        });
+        assert_eq!(
+            reason(&TurnError::Answered(limited)),
+            format!("{recorded} The account's five-hour limit is reached. It resets at 13:30.")
+        );
     }
 
     /// The comparator's messages, as the print fixtures record them with the mock's bodies.

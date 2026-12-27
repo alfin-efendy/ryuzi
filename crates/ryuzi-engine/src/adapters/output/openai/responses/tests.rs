@@ -1715,6 +1715,11 @@ fn codex_usage_limit_stops() {
         panic!("{result:?}")
     };
     assert_eq!(answer.kind.as_deref(), Some("usage_limit_reached"));
+    let reached = answer.reached.unwrap();
+    assert_eq!(
+        (reached.window, reached.reset),
+        (Some("five-hour"), Some(reset))
+    );
     assert_eq!(answer.limit.unwrap().reset, Some(reset));
     assert!((1..=3600).contains(&answer.retry_after.unwrap().parse::<u64>().unwrap()));
     assert_eq!(
@@ -2103,6 +2108,9 @@ fn codex_usage_outside_the_plan_and_an_exhausted_quota_are_final() {
         assert_eq!(answer.message, text, "{error}");
         assert_eq!(answer.kind.as_deref(), Some(kind), "{error}");
         assert_eq!(answer.limit, None, "{error}");
+        // No reset gives back usage that the plan does not include.
+        let exhausted = kind == "insufficient_quota";
+        assert_eq!(answer.reached.is_some(), exhausted, "{error}");
         assert!(!answer.account_refused, "{error}");
         assert_eq!(answer.retry_after.as_deref(), Some("1"), "{error}");
     }

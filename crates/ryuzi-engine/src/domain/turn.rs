@@ -557,6 +557,9 @@ pub struct Answer {
     /// The rate limit a rejected request reached, as the `anthropic-ratelimit-unified-*` headers
     /// name it.
     pub limit: Option<Limit>,
+    /// The adapter confirmed that the request reached a limit of the account itself: waiting for
+    /// its reset or another account lifts it, and sending it again does not (ADR 0101).
+    pub reached: Option<super::account_limit::Reached>,
     /// The `host:port` of the server requests went to, when it is not the Provider's own.
     pub gateway: Option<String>,
     /// The name of the Provider that answered, when it is none of the conversation's: a

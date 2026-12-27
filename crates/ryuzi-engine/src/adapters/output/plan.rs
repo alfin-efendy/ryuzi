@@ -40,10 +40,7 @@ fn now() -> u64 {
     {
         return now;
     }
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    super::process::unix_now()
 }
 
 fn digest(fields: Value) -> String {

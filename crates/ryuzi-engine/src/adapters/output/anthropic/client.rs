@@ -652,6 +652,7 @@ impl Anthropic {
                         answer.should_retry = Some("false".into());
                         let claim = answer.limit.take().map(|limit| limit.claim);
                         let claim = claim.unwrap_or_default();
+                        answer.reached = Some(super::super::quota::reached(&claim, reset));
                         answer.limit = (!claim.is_empty() || reset.is_some())
                             .then_some(Limit { claim, reset });
                     }
@@ -1834,6 +1835,15 @@ mod tests {
                 false,
                 limit("seven_day", None),
             ),
+            // Outside a Combo the reset of a limit without a name is told all the same.
+            (
+                format!(
+                    "anthropic-ratelimit-unified-overage-status: rejected\r\n\
+                     anthropic-ratelimit-unified-reset: {reset}"
+                ),
+                false,
+                None,
+            ),
             (
                 "anthropic-ratelimit-unified-overage-status: allowed\r\nx-should-retry: true"
                     .to_owned(),
@@ -1861,6 +1871,12 @@ mod tests {
             };
             assert_eq!(answer.status, 429);
             assert_eq!(answer.limit, expected, "{headers}");
+            let reached = answer.reached.expect("the proof of the account's limit");
+            let claim = expected.as_ref().map_or("", |limit| &limit.claim);
+            let window = crate::domain::account_limit::window(claim);
+            let told = headers.contains(&reset.to_string()).then_some(reset);
+            assert_eq!((reached.window, reached.reset), (window, told), "{headers}");
+            assert_eq!(reached.at.is_some(), told.is_some(), "{headers}");
             assert_eq!(answer.should_retry.as_deref(), Some("false"));
             assert_eq!(worker.join().unwrap().len(), 1, "{headers}");
         }

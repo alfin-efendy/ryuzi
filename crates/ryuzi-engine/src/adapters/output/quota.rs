@@ -5,17 +5,24 @@ use crate::application::{
     chat::{ComboLimits, Credential},
     combo::{QuotaSnapshot, QuotaWindow},
 };
+use crate::domain::account_limit::{self, Reached};
 use serde_json::{json, Value};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const LIFETIME: u64 = 300;
 
 fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    super::process::unix_now()
+}
+
+/// The account's own limit that a refusal claims as `claim` and says resets at `reset`.
+pub(super) fn reached(claim: &str, reset: Option<u64>) -> Reached {
+    Reached {
+        window: account_limit::window(claim),
+        reset,
+        at: reset.map(|at| account_limit::when(at, now(), super::process::local_offset_ms)),
+    }
 }
 
 fn scope(provider: &str, key: &Credential) -> Option<String> {
