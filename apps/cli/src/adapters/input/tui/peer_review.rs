@@ -1,8 +1,7 @@
 //! The review of a held message from another Session: who sent it, why it waits, what would be
 //! delivered, and the two answers, in the composer's place (the comparator's chunk-7efwbsvy.js
 //! `h$e` in the frame of chunk-9z2md7fs.js `Vl`; read from the source and not measured). The
-//! offer to always deliver (`heldMessage:alwaysDeliver`) is F02's and not built, and a denial
-//! sends no receipt, so the option does not say the sender is told.
+//! offer to always deliver (`heldMessage:alwaysDeliver`) is F02's and not built.
 
 use super::conversation::command_rows;
 use super::keys::Key;
@@ -12,7 +11,10 @@ use super::wrap;
 /// (`Vl`'s `aside`).
 pub(super) const TITLE: &str = " Held message from another session";
 /// The answers' labels, the first to deny and the second to deliver.
-const ANSWERS: [&str; 2] = ["Deny — drop it", "Deliver this message to Ryuzi"];
+const ANSWERS: [&str; 2] = [
+    "Deny — drop it and tell the sender it was declined",
+    "Deliver this message to Ryuzi",
+];
 /// The rows of the frame around the heading, the body and the answers: the rule, the title and
 /// the dashed rules (`pVt`).
 const FRAME: usize = 4;

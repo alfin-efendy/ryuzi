@@ -33,6 +33,8 @@ impl Invocation {
 
 enum Request {
     Input,
+    /// A command's file changed that nothing watches.
+    Refresh,
     Reload(String),
     Check {
         invocation: Invocation,
@@ -147,6 +149,11 @@ impl Skills {
         }
     }
 
+    /// Reads the commands again.
+    pub fn refresh(&self) {
+        let _ = self.requests.send(Request::Refresh);
+    }
+
     pub fn reload(&mut self, line: String) {
         self.pending = self.requests.send(Request::Reload(line)).is_ok();
     }
@@ -206,6 +213,7 @@ impl Watcher {
                         publish(Update::Catalog(self.catalog(), None));
                     }
                 }
+                Ok(Request::Refresh) => publish(Update::Catalog(self.catalog(), None)),
                 Ok(Request::Reload(line)) => {
                     self.watch
                         .discover(&self.workspace, self.data_dir.as_deref(), now);

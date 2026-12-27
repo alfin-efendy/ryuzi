@@ -32,20 +32,31 @@ pub trait ScriptFiles: Send + Sync {
     fn save(&self, path: &Path, script: &str) -> Result<(), String>;
 }
 
+/// Whose workflows a saved one joins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Project,
+    User,
+}
+
 /// The name of the file the script of run `run` of the workflow `name` is saved as:
-/// `<slug>-<runId>.js`, the slug being the name in lower case with each run of other characters
-/// than `a-z` and `0-9` as one `-`, none at either end, or `workflow` when nothing is left.
+/// `<slug>-<runId>.js`.
 pub fn file_name(name: &str, run: &str) -> String {
+    format!("{}-{run}.js", slug(name))
+}
+
+/// The workflow `name` as a file name: in lower case with each run of other characters than `a-z`
+/// and `0-9` as one `-`, none at either end, or `workflow` when nothing is left.
+pub fn slug(name: &str) -> String {
     let lower = name.to_lowercase();
     let words: Vec<&str> = lower
         .split(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit())
         .filter(|word| !word.is_empty())
         .collect();
-    let slug = match words.is_empty() {
+    match words.is_empty() {
         true => "workflow".to_owned(),
         false => words.join("-"),
-    };
-    format!("{slug}-{run}.js")
+    }
 }
 
 #[cfg(test)]

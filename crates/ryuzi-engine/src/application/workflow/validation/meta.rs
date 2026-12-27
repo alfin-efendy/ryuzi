@@ -10,6 +10,8 @@
 //! quoted text. Ryuzi has no parser, so a literal only the reference's parser accepts (a key in
 //! other letters or digits, a number in hexadecimal, a value in parentheses) is refused.
 
+use std::ops::Range;
+
 /// What the `meta` statement declares, after the reference's filter (chunk-619fhr2y.js `M`, `X`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meta {
@@ -74,10 +76,12 @@ pub struct Broken {
     pub at: usize,
 }
 
-/// A script's `meta` and the byte offset in the script where its body starts.
+/// A script's `meta`, the bytes of the script that hold the value of its `name`, and the byte
+/// offset where its body starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Read {
     pub meta: Meta,
+    pub name: Range<usize>,
     pub body: usize,
 }
 
@@ -87,6 +91,7 @@ pub fn read(script: &str) -> Result<Read, Broken> {
     let mut reader = Reader {
         text: script,
         at: 0,
+        name: 0..0,
     };
     let open = reader.header()?;
     reader.at = open;
@@ -95,6 +100,7 @@ pub fn read(script: &str) -> Result<Read, Broken> {
     let meta = filter(&literal).map_err(|rule| Broken { rule, at: open })?;
     Ok(Read {
         meta,
+        name: reader.name,
         body: body_start(script, end),
     })
 }
@@ -222,6 +228,8 @@ enum Open {
 struct Reader<'a> {
     text: &'a str,
     at: usize,
+    /// Where the last text under the outermost object's key `name` stands.
+    name: Range<usize>,
 }
 
 type Step<T> = Result<T, Broken>;
@@ -323,7 +331,14 @@ impl<'a> Reader<'a> {
                         continue 'value;
                     }
                 }
-                _ => self.scalar(matches!(open.last(), Some(Open::List(_))))?,
+                _ => {
+                    let start = self.at;
+                    let value = self.scalar(matches!(open.last(), Some(Open::List(_))))?;
+                    if matches!(&open[..], [Open::Object(_, key)] if key == "name") {
+                        self.name = start..self.at;
+                    }
+                    value
+                }
             };
             // Close every container the value ends.
             loop {

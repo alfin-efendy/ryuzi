@@ -17,10 +17,11 @@ use serde_json::{json, Value};
 
 use super::super::super::agent::Template;
 use super::super::super::tests::call;
-use super::super::super::{Actions, Check, Notification};
+use super::super::super::{Actions, Cancel, Check, Notification};
 use super::super::agents::{Attempt, Began, End, Isolate, Spawned, Spawner, Start, Waiting, NAME};
-use super::super::records::Keeping;
-use super::super::{new_run, validation, Catalog, Globals, Offline, Origin, Runs, State, Wall};
+use super::super::records::{self, Keeping};
+use super::super::{is_resume_prompt, new_run, validation, Catalog, Globals, Offline};
+use super::super::{Origin, Runs, State, Wall};
 use super::{end_of, runner, WATCHDOG};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::tools::Local;
@@ -320,6 +321,7 @@ fn an_edited_saved_script_replays_the_recorded_keys() {
 /// One attempt held until the test ends it.
 struct Held {
     end: Sender<End>,
+    cancel: Cancel,
 }
 
 fn held_workers() -> (Spawner, Receiver<Held>) {
@@ -329,7 +331,10 @@ fn held_workers() -> (Spawner, Receiver<Held>) {
         let (end, ended) = mpsc::channel();
         let _ = (attempt.begin)(began("a0000000000000001"));
         let asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = asked.send(Held { end });
+        let _ = asked.send(Held {
+            end,
+            cancel: attempt.cancel.clone(),
+        });
         Box::new(move || {
             let end = ended.recv_timeout(WATCHDOG).unwrap_or(End::Stopped);
             spawned("a0000000000000001".into(), end, 0)
@@ -416,6 +421,107 @@ fn a_run_stopped_from_its_row_names_the_call_that_resumes_it() {
     let held = asked.recv_timeout(WATCHDOG).expect("the call runs again");
     held.end.send(End::Completed("DONE".into())).unwrap();
     assert!(session.told().notice.contains(r#"<result>"DONE"</result>"#));
+}
+
+const TWO: &str =
+    "export const meta = { name: 'two-steps', description: 'Two <agents> in a row' };\n\
+                   const a = await agent('one');\nconst b = await agent('two');\nreturn { a, b };";
+
+/// A run paused between two agents, as fixtures/background/workflow-panel-actions-120x40.json,
+/// wa-view-pause, records it: the first agent has answered and the second is cut. Nothing is asked
+/// for it while it is paused, x and p find no run to stop, and its resume asks only for the second
+/// agent. The notice names no call and no status, and its other words are Ryuzi's own.
+#[test]
+fn a_paused_run_asks_for_no_agent_and_its_resume_only_for_the_one_it_cut() {
+    let (spawner, asked) = held_workers();
+    let mut session = Session::new("pause", spawner);
+    let launch = json!({"script": TWO, "args": ["one", "two"]});
+    assert!(session.workflow(&launch).1);
+    let watch = session.actions.launched_workflows().lock().unwrap()[0].clone();
+    let (id, task) = (session.id(), watch.task.clone());
+    assert!(!watch.seen().resumable);
+    let first = asked.recv_timeout(WATCHDOG).unwrap();
+    first.end.send(End::Completed("FIRST".into())).unwrap();
+    let second = asked.recv_timeout(WATCHDOG).unwrap();
+
+    let paused = watch.pause_by_person().expect("a running run");
+    assert_eq!(
+        paused.row,
+        "Task \"Two <agents> in a row\" was paused by the user"
+    );
+    let call = |text: &str| {
+        text.contains("scriptPath: '")
+            && text.contains(&format!("resumeFromRunId: '{id}', args: [\"one\",\"two\"]"))
+    };
+    for fact in [
+        &*format!("<task-id>{task}</task-id>"),
+        "<summary>Task \"Two &lt;agents&gt; in a row\" was paused by the user</summary>",
+        "The user paused",
+        "not user input",
+        "no result",
+        "/workflows",
+        "only when the user asks",
+    ] {
+        assert!(paused.note.contains(fact), "{fact}: {}", paused.note);
+    }
+    assert!(call(&paused.note), "{}", paused.note);
+    for absent in ["<status>", "<tool-use-id>"] {
+        assert!(!paused.note.contains(absent), "{}", paused.note);
+    }
+    let took = watch.took();
+    assert!(second.cancel.is_cancelled());
+    assert_eq!(watch.state(), State::Paused);
+    assert!(watch.stop_by_person().is_none() && watch.pause_by_person().is_none());
+    assert!(!session.actions.running() && !session.actions.awaits_workflow());
+
+    second.end.send(End::Completed("LATE".into())).unwrap();
+    until("the run's exit", || {
+        session.actions.workflow_runs()[0].exited()
+    });
+    assert!(asked.try_recv().is_err(), "nothing is asked for it");
+    assert!(session.actions.notification().is_none(), "no end is told");
+    assert_eq!((watch.state(), watch.took()), (State::Paused, took));
+    assert_eq!(session.snapshot()["status"], "killed");
+
+    let seen = watch.seen();
+    assert_eq!((&*seen.script, seen.resumable), (TWO, true));
+    let resume = watch.resume_by_person().expect("a paused run");
+    assert!(call(&resume.call) && call(&resume.prompt), "{resume:?}");
+    assert!(is_resume_prompt(&resume.prompt) && !is_resume_prompt(&paused.note));
+    let kept = records::recorded(&session.snapshot().to_string()).unwrap();
+    assert_eq!((&*kept.script, kept.resumable), (TWO, false));
+    // Facts: who asks, for which tool, what is given again, and whose words the args are.
+    for fact in ["The user", "Workflow", "saved results", "not the user's"] {
+        assert!(resume.prompt.contains(fact), "{fact}: {}", resume.prompt);
+    }
+    let file = session.folder().join("workflows").join("scripts");
+    let file = file.join(format!("two-steps-{id}.js"));
+    let again = json!({"scriptPath": file, "resumeFromRunId": id, "args": ["one", "two"]});
+    let (result, launched) = session.workflow(&again);
+    assert!(launched, "{result}");
+    let second = asked.recv_timeout(WATCHDOG).expect("the cut agent");
+    second.end.send(End::Completed("SECOND".into())).unwrap();
+    let told = session.told();
+    let result = r#"<result>{"a":"FIRST","b":"SECOND"}</result>"#;
+    assert!(told.notice.contains(result), "{}", told.notice);
+    assert!(asked.try_recv().is_err(), "the first one is not asked for");
+}
+
+/// Only a paused run is resumed for the person, and only a run whose journal is kept can go on:
+/// without one p does not resume it (chunk-s7w16ns0.js, `Fn`; not recorded).
+#[test]
+fn a_run_that_runs_or_ended_is_not_resumed_for_the_person() {
+    let (spawner, asked) = held_workers();
+    let mut session = Session::new("pause-ended", spawner);
+    assert!(session.workflow(&json!({"script": HELD})).1);
+    let watch = session.actions.launched_workflows().lock().unwrap()[0].clone();
+    let held = asked.recv_timeout(WATCHDOG).unwrap();
+    assert_eq!(watch.resume_by_person(), None);
+    held.end.send(End::Completed("DONE".into())).unwrap();
+    session.told();
+    assert!(watch.pause_by_person().is_none());
+    assert_eq!(watch.resume_by_person(), None);
+    assert!(!watch.seen().resumable);
 }
 
 /// A run that ended while nothing took up its end is resumed, and its end is still told, before

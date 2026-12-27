@@ -1,8 +1,8 @@
 //! A Session's inbox for local peers (f12-background-and-delegated-work R20): the named pipe it
 //! serves, the key it publishes beside its registration so that the profile's other Sessions can
-//! authenticate, the messages and idle requests it admits, the idle notices it owes, and the
-//! sending end that reaches another Session's inbox. The decisions are the domain's
-//! (`domain::peer`); this module does the pipes, files and threads.
+//! authenticate, the messages and idle requests it admits, the idle notices and receipts it
+//! owes, and the sending end that reaches another Session's inbox. The decisions are the
+//! domain's (`domain::peer`); this module does the pipes, files and threads.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -18,6 +18,8 @@ use super::super::{history, process};
 use super::pipe::{self, Connection, Listener};
 use super::{Keys, Profile};
 use crate::domain::cross_session::{Class, Inbound, Setting};
+use crate::domain::peer::guard::DropReason;
+use crate::domain::peer::receipt::{self, Drops, Message, Origin, Receipt, Sent, Status, Told};
 use crate::domain::peer::{
     self, Delivery, Identity, IdleNotice, Outstanding, Owed, Subscribed, Unsent, Watch,
 };
@@ -32,6 +34,8 @@ const EXIT_WAIT: Duration = Duration::from_secs(3);
 const CONNECTIONS: usize = 64;
 /// Bound the work of one writer, including blank and malformed lines after authentication.
 const LINES_PER_CONNECTION: usize = 64;
+/// The most receipts that wait to be sent; what is due beyond them is not told.
+const RECEIPTS: usize = 256;
 /// The largest key file read (chunk-48dbct1s.js `Td`).
 const KEY_LIMIT: u64 = 4096;
 
@@ -85,6 +89,12 @@ struct State {
     replied: u64,
     notices: Vec<IdleNotice>,
     owed: Vec<Owed>,
+    /// The messages this Session sent that their recipients may tell of, and what they told.
+    sent: Sent,
+    told: Vec<Told>,
+    /// The receipts this Session owes, and the drops it tells of together.
+    receipts: Vec<Receipt>,
+    drops: Drops,
     /// The Session's permission-mode class, which its notices state.
     mode: Option<Class>,
     /// Messages the Session took and has not yet given its Model, or holds for review: it is
@@ -110,6 +120,29 @@ impl State {
 
     fn refusing(&self) -> bool {
         self.setting.as_ref().is_some_and(|read| read().refuses())
+    }
+
+    /// Owes the sender of `delivery` the receipt that it is `status`, from the inbox at `own`.
+    fn tell(&mut self, own: &str, delivery: &Delivery, status: Status) {
+        self.owe(Origin::of(delivery, own).map(|origin| Receipt {
+            origin,
+            status,
+            others: Vec::new(),
+        }));
+    }
+
+    /// Owes the sender of `delivery` that it was dropped for `reason` as it came, which is told
+    /// together with others like it.
+    fn dropped(&mut self, own: &str, delivery: &Delivery, reason: DropReason) {
+        if let Some(origin) = Origin::of(delivery, own) {
+            let receipts = self.drops.note(origin, reason, process::now_ms());
+            self.owe(receipts);
+        }
+    }
+
+    fn owe(&mut self, receipts: impl IntoIterator<Item = Receipt>) {
+        self.receipts.extend(receipts);
+        self.receipts.truncate(RECEIPTS);
     }
 
     /// Whether a message still has to reach the Model or a person.
@@ -233,7 +266,8 @@ impl Handle {
     pub fn update(&self, busy: bool, session: &str) {
         let mut state = self.0.state();
         if state.session != session {
-            // The next conversation did not ask for the last one's notices.
+            // The next conversation did not ask for the last one's notices. What became of the
+            // messages it sent is still told.
             if !state.session.is_empty() {
                 state.outstanding = Outstanding::default();
                 state.notices.clear();
@@ -298,6 +332,50 @@ impl Handle {
         self.0.state().outstanding.forget(msg_id);
     }
 
+    /// Follows the message `msg_id` to the Session `label` at the pipe `path`, which is about to
+    /// be sent. Whether that Session can tell what becomes of it: only a default inbox is told.
+    pub fn expect_receipt(&self, msg_id: &str, label: &str, path: &str) -> bool {
+        let own = self.path();
+        if peer::reply_target(&peer::address(own), own).is_none() {
+            return false;
+        }
+        self.0.state().sent.expect(Message {
+            msg_id: msg_id.to_owned(),
+            label: label.to_owned(),
+            path: path.to_owned(),
+        });
+        true
+    }
+
+    /// Withdraws the message `msg_id`, which could not be sent.
+    pub fn forget_receipt(&self, msg_id: &str) {
+        self.0.state().sent.forget(msg_id);
+    }
+
+    /// What the recipients of this Session's own messages told of them.
+    pub fn take_receipts(&self) -> Vec<Told> {
+        std::mem::take(&mut self.0.state().told)
+    }
+
+    /// Tells the sender of `delivery` that it is `status`, when it left an address to tell.
+    pub fn tell(&self, delivery: &Delivery, status: Status) {
+        self.0.state().tell(self.path(), delivery, status);
+        self.0.changed.notify_all();
+    }
+
+    /// Tells the sender of `delivery` that it was dropped for `reason` as it came. A held one
+    /// that is dropped after all is told with [`Handle::tell`]: its sender waits for that word
+    /// (chunk-cktbc012.js `B`).
+    pub fn dropped(&self, delivery: &Delivery, reason: DropReason) {
+        self.0.state().dropped(self.path(), delivery, reason);
+        self.0.changed.notify_all();
+    }
+
+    /// How this Session is named in the chain of Sessions a message passed through.
+    pub fn hop(&self) -> String {
+        hex_digest(&peer::address(self.path()))[..24].to_owned()
+    }
+
     /// Says whether messages this Session took still wait, for its Model or for review.
     pub fn set_waiting(&self, waiting: bool) {
         let mut state = self.0.state();
@@ -319,7 +397,7 @@ impl Handle {
         let mut state = self.0.state();
         state.waker = Some(Box::new(waker));
         let waits = !state.deliveries.is_empty() || !state.replies.is_empty();
-        if waits || !state.notices.is_empty() {
+        if waits || !state.notices.is_empty() || !state.told.is_empty() {
             state.wake();
         }
     }
@@ -396,9 +474,13 @@ fn random_hex(bytes: usize) -> io::Result<String> {
 /// pipe's one spelling (chunk-48dbct1s.js `GPi` and `qk`).
 fn key_name(pid: u32, path: &str) -> Option<String> {
     let canonical = peer::canonical(path)?;
-    let digest = ring::digest::digest(&ring::digest::SHA256, canonical.as_bytes());
-    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    Some(format!("{pid}.{hex}.key"))
+    Some(format!("{pid}.{}.key", hex_digest(&canonical)))
+}
+
+/// The SHA-256 of `text` in hexadecimal digits.
+fn hex_digest(text: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+    digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The process id a key file's name gives, for `<pid>.<64 hex>.key` and, with `staged`, for
@@ -578,14 +660,14 @@ fn send_before(
     deadline: Instant,
     shutdown: &OnceLock<Instant>,
 ) -> Result<(), Unsent> {
-    written(sessions, path, frame, deadline, shutdown).map(drop)
+    written(sessions, path, None, frame, deadline, shutdown).map(drop)
 }
 
 /// Gives the Session whose inbox is at `path` its person's reply, the sealed `frame`, and waits
 /// for its word, whether it took it. One it did not take is its person's again.
 pub fn give(sessions: &Path, path: &str, frame: &Value) -> Result<bool, Unsent> {
     let deadline = Instant::now() + SEND_WAIT;
-    let mut connection = written(sessions, path, frame, deadline, &OnceLock::new())?;
+    let mut connection = written(sessions, path, None, frame, deadline, &OnceLock::new())?;
     let answer = connection.receive(Instant::now() + TAKEN_WAIT + SEND_WAIT);
     let answer = answer.map_err(|error| match error.kind() {
         ErrorKind::TimedOut => Unsent::Busy(error.to_string()),
@@ -595,10 +677,12 @@ pub fn give(sessions: &Path, path: &str, frame: &Value) -> Result<bool, Unsent> 
     Ok(serde_json::from_str::<Value>(&answer).is_ok_and(|answer| answer["taken"] == true))
 }
 
-/// Writes `frame` to the inbox at `path` as [`send`] does, on the connection it returns.
+/// Writes `frame` to the inbox at `path` as [`send`] does, on the connection it returns. With
+/// `sender`, only when the inbox is that process's.
 fn written(
     sessions: &Path,
     path: &str,
+    sender: Option<u32>,
     frame: &Value,
     deadline: Instant,
     shutdown: &OnceLock<Instant>,
@@ -624,6 +708,11 @@ fn written(
             Unvouched::Unusable => Unsent::Busy(why),
         }
     })?;
+    if sender.is_some_and(|sender| sender != owner) {
+        return Err(Unsent::Other(
+            "Refusing to send: the inbox is not the sender's".into(),
+        ));
+    }
     let text = format!("{}{frame}\n", peer::auth_line(&token));
     if text.len() > peer::LONGEST {
         return Err(Unsent::Other(
@@ -661,6 +750,22 @@ fn deliver(shared: &Shared, owed: &Owed, deadline: Instant) -> Result<(), Unsent
         deadline,
         &shared.shutdown,
     )
+}
+
+/// Sends `receipt` from the inbox of `shared` before `deadline`, to the process that sent the
+/// message and to no other (chunk-nve6b5rm.js `jna`). Nothing tells of one that does not arrive.
+fn acknowledge(shared: &Shared, receipt: &Receipt, deadline: Instant) -> Result<(), Unsent> {
+    let frame = receipt.frame(&shared.path, &history::new_session_id());
+    let origin = &receipt.origin;
+    written(
+        &shared.sessions,
+        &origin.reply,
+        Some(origin.pid),
+        &frame,
+        deadline,
+        &shared.shutdown,
+    )
+    .map(drop)
 }
 
 /// Hands each connection to a thread of its own until the inbox stops.
@@ -735,6 +840,7 @@ impl Lines {
 /// One connection: its first line must authenticate it with one of the Session's tokens
 /// (chunk-nve6b5rm.js `Pe`, the platform requiring it on Windows); its later lines are frames.
 fn serve(connection: Connection, shared: &Shared) {
+    let pid = connection.client_id().ok();
     let mut lines = Lines {
         file: connection.into_file(),
         buffer: Vec::new(),
@@ -774,7 +880,7 @@ fn serve(connection: Connection, shared: &Shared) {
             let taken = shared.sealed(text, seal) && offer(shared, text);
             let _ = writeln!(lines.file, "{}", json!({"taken": taken}));
         } else if !peer::is_auth(&frame) {
-            handle(shared, &frame, identity);
+            handle(shared, &frame, identity, pid);
         }
     }
 }
@@ -804,8 +910,9 @@ fn offer(shared: &Shared, text: &str) -> bool {
     true
 }
 
-/// Admits the frame `frame` of a connection that proved `identity` (chunk-nve6b5rm.js `se`).
-fn handle(shared: &Shared, frame: &Value, identity: Identity) {
+/// Admits the frame `frame` of a connection of the process `pid` that proved `identity`
+/// (chunk-nve6b5rm.js `se`).
+fn handle(shared: &Shared, frame: &Value, identity: Identity, pid: Option<u32>) {
     let now = process::now_ms();
     let mut state = shared.state();
     if shared.shutdown.get().is_some() {
@@ -814,11 +921,18 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity) {
     let session = state.session.clone();
     match (frame["type"].as_str(), frame["action"].as_str()) {
         (Some("user"), _) => {
-            if let Ok(delivery) = peer::delivery(frame, &session, identity) {
+            if let Ok(delivery) = peer::delivery(frame, &session, identity, pid, now) {
                 if state.deliveries.len() < peer::QUEUED {
                     state.deliveries.push_back(delivery);
                     state.wake();
+                } else {
+                    state.dropped(&shared.path, &delivery, DropReason::QueueFull);
                 }
+            }
+        }
+        (Some("control"), Some(receipt::ACTION)) => {
+            if let Ok(answer) = receipt::read(frame, &session) {
+                state.sent.admit(&answer, now);
             }
         }
         (Some("control"), Some("notify_when_idle")) if !state.refusing() => {
@@ -844,11 +958,11 @@ fn handle(shared: &Shared, frame: &Value, identity: Identity) {
     shared.changed.notify_all();
 }
 
-/// Sends the notices this Session owes as they fall due, and expires its own requests, until
-/// the inbox stops.
+/// Sends the notices and receipts this Session owes as they fall due, expires its own requests
+/// and passes on what its recipients told, until the inbox stops.
 fn notify(shared: &Shared) {
     loop {
-        let (owed, exiting) = {
+        let (owed, receipts, exiting) = {
             let mut state = shared.state();
             loop {
                 let now = process::now_ms();
@@ -862,7 +976,9 @@ fn notify(shared: &Shared) {
                     if state.refusing() {
                         owed.clear();
                     }
-                    break (owed, true);
+                    let mut receipts = std::mem::take(&mut state.receipts);
+                    receipts.extend(state.drops.flush(now));
+                    break (owed, receipts, true);
                 }
                 let mut owed = std::mem::take(&mut state.owed);
                 let holding = state.holding();
@@ -874,13 +990,29 @@ fn notify(shared: &Shared) {
                     state.notices.extend(expired);
                     state.wake();
                 }
-                // A Session that takes no inbound traffic by now tells nobody.
-                if !owed.is_empty() && !state.refusing() {
-                    break (owed, false);
+                let told = state.sent.take(now);
+                if !told.is_empty() {
+                    state.told.extend(told);
+                    state.wake();
+                }
+                // A Session that takes no inbound traffic by now tells nobody that it is idle.
+                if !owed.is_empty() && state.refusing() {
+                    owed.clear();
+                }
+                let mut receipts = std::mem::take(&mut state.receipts);
+                receipts.extend(state.drops.take(now));
+                if !(owed.is_empty() && receipts.is_empty()) {
+                    break (owed, receipts, false);
                 }
                 // A due notice waits while messages do; settling them wakes this thread.
                 let due = state.watch.due().filter(|_| !holding);
-                let next = [due, state.outstanding.due()].into_iter().flatten().min();
+                let next = [
+                    due,
+                    state.outstanding.due(),
+                    state.sent.due(),
+                    state.drops.due(),
+                ];
+                let next = next.into_iter().flatten().min();
                 let wait = next.map_or(Duration::from_secs(3600), |due| {
                     Duration::from_millis(due.saturating_sub(now).max(1))
                 });
@@ -889,15 +1021,18 @@ fn notify(shared: &Shared) {
                     .0;
             }
         };
+        let over = || (shared.shutdown.get()).is_some_and(|end| Instant::now() >= *end);
         for owed in &owed {
-            if shared
-                .shutdown
-                .get()
-                .is_some_and(|end| Instant::now() >= *end)
-            {
+            if over() {
                 return;
             }
             let _ = deliver(shared, owed, Instant::now() + SEND_WAIT);
+        }
+        for receipt in &receipts {
+            if over() {
+                return;
+            }
+            let _ = acknowledge(shared, receipt, Instant::now() + SEND_WAIT);
         }
         if exiting {
             return;
@@ -1148,7 +1283,7 @@ mod tests {
             json!({"type":"control","action":"peer_idle_notice","orig_msg_id":ID,"state":"idle"});
         for i in 0..peer::QUEUED {
             inbox.expect_idle(ID, &i.to_string(), &target).unwrap();
-            handle(&inbox.handle.0, &notice, Identity::Peer);
+            handle(&inbox.handle.0, &notice, Identity::Peer, None);
         }
         assert_eq!(inbox.expect_idle(ID, "extra", &target), Err("cap"));
         let notices = inbox.take_notices();
@@ -1168,13 +1303,13 @@ mod tests {
         inbox.update(true, "busy");
         let request = json!({"type":"control","action":"notify_when_idle","from":peer::address(&target),"msg_id":ID});
         for _ in 0..5 {
-            handle(&inbox.handle.0, &request, Identity::Peer);
+            handle(&inbox.handle.0, &request, Identity::Peer, None);
         }
         wait_until("the notifier to take a refusal", || {
             inbox.handle.0.state().owed.is_empty().then_some(())
         });
         for _ in 0..peer::TABLE + 1 {
-            handle(&inbox.handle.0, &request, Identity::Peer);
+            handle(&inbox.handle.0, &request, Identity::Peer, None);
         }
         let count = inbox.handle.0.state().owed.len();
         let start = Instant::now();
@@ -1246,6 +1381,140 @@ mod tests {
         assert!(!asked.handle.0.state().watch.has_subscribers());
         assert_eq!(asked.handle.0.state().watch.due(), None);
         assert!(asker.take_notices().is_empty(), "told twice");
+    }
+
+    /// Two inboxes of one profile, the sender's and the recipient's.
+    fn pair(scratch: &Scratch) -> (Inbox, Inbox) {
+        let bind = || Inbox::bind_in(&scratch.0, None).unwrap().unwrap();
+        (bind(), bind())
+    }
+
+    fn message_id(n: usize) -> String {
+        format!("0b7e1c6a-3f2d-4e8a-9c1b-{n:012x}")
+    }
+
+    /// Sends message `n` from the inbox `from` to the inbox `to`, which waits for its receipts.
+    fn message(scratch: &Scratch, from: &Inbox, to: &Inbox, n: usize) {
+        let id = message_id(n);
+        assert!(from.expect_receipt(&id, "worker", to.path()));
+        let frame = json!({"type": "user", "message": {"content": format!("m{n}")},
+            "from": peer::address(from.path()), "msg_id": id});
+        send(&scratch.0, to.path(), &frame).unwrap();
+    }
+
+    fn delivered(to: &Inbox) -> Delivery {
+        wait_until("the message", || to.take_deliveries().pop())
+    }
+
+    /// The next receipts of `inbox`, each as its status and the message's id.
+    fn receipts(inbox: &Inbox) -> Vec<(Status, String)> {
+        let told = wait_until("a receipt", || {
+            let told = inbox.take_receipts();
+            (!told.is_empty()).then_some(told)
+        });
+        (told.into_iter())
+            .map(|told| (told.status, told.message.msg_id))
+            .collect()
+    }
+
+    /// chunk-nve6b5rm.js `jna`: what becomes of a message is told to the inbox it came from, with
+    /// a held one's end after its hold.
+    #[test]
+    fn what_becomes_of_a_message_is_told_to_the_inbox_it_came_from() {
+        let scratch = Scratch::new("inbox-receipts");
+        let (sender, recipient) = pair(&scratch);
+        message(&scratch, &sender, &recipient, 1);
+        let held = delivered(&recipient);
+        assert_eq!(held.pid, Some(std::process::id()));
+        assert!(process::now_ms().saturating_sub(held.at) < 60_000);
+        recipient.tell(&held, Status::Held);
+        assert_eq!(receipts(&sender), [(Status::Held, message_id(1))]);
+        recipient.tell(&held, Status::Denied);
+        assert_eq!(receipts(&sender), [(Status::Denied, message_id(1))]);
+    }
+
+    /// A receipt goes to the process that sent the message and to no other, though the address
+    /// names a live inbox of this user, and a receipt that comes in is answered by none.
+    #[test]
+    fn a_receipt_goes_to_no_other_process_and_causes_none() {
+        let scratch = Scratch::new("inbox-receipt-owner");
+        let (sender, recipient) = pair(&scratch);
+        message(&scratch, &sender, &recipient, 1);
+        let another = Delivery {
+            pid: Some(std::process::id() + 1),
+            ..delivered(&recipient)
+        };
+        recipient.tell(&another, Status::Refused);
+        // The sender holds this message's id too, so a receipt back would be told.
+        assert!(sender.expect_receipt(&message_id(2), "worker", recipient.path()));
+        let receipt = json!({"type": "control", "action": "peer_message_status",
+            "status": "refused", "orig_msg_id": message_id(9), "msg_id": message_id(2),
+            "from": peer::address(sender.path())});
+        send(&scratch.0, recipient.path(), &receipt).unwrap();
+        message(&scratch, &sender, &recipient, 3);
+        let known = delivered(&recipient);
+        assert_eq!(known.content, "m3");
+        recipient.tell(&known, Status::Refused);
+        assert_eq!(receipts(&sender), [(Status::Refused, message_id(3))]);
+        assert!(recipient.handle.0.state().receipts.is_empty());
+    }
+
+    /// A message that finds the inbox full is dropped, and its sender told, before the Session
+    /// looks at it.
+    #[test]
+    fn a_full_inbox_tells_the_sender_of_what_it_drops() {
+        let scratch = Scratch::new("inbox-receipt-full");
+        let (sender, recipient) = pair(&scratch);
+        for n in 0..=peer::QUEUED {
+            message(&scratch, &sender, &recipient, n);
+        }
+        let full = Status::Dropped(Some(DropReason::QueueFull));
+        let told = receipts(&sender);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].0, full);
+        let kept = recipient.take_deliveries();
+        assert_eq!(kept.len(), peer::QUEUED);
+        assert!(!kept
+            .iter()
+            .any(|kept| kept.msg_id.as_ref() == Some(&told[0].1)));
+    }
+
+    /// A Session that ends still tells what it owes, also when it takes no messages by then.
+    #[test]
+    fn a_session_that_exits_still_owes_its_receipts() {
+        let scratch = Scratch::new("inbox-receipt-exit");
+        let (sender, recipient) = pair(&scratch);
+        message(&scratch, &sender, &recipient, 1);
+        let held = delivered(&recipient);
+        recipient.follow_setting(|| Setting::read(&[Some(json!("refuse"))], &[]));
+        recipient.tell(&held, Status::Expired);
+        drop(recipient);
+        assert_eq!(receipts(&sender), [(Status::Expired, message_id(1))]);
+    }
+
+    /// What became of a message is told also once another conversation follows: the reference
+    /// ties an idle notice to its conversation and a sent message to none (chunk-cappy2yf.js
+    /// `Ze` and `qja`, chunk-5xd2qzrg.js `d2i`).
+    #[test]
+    fn a_receipt_outlives_the_conversation_that_sent_the_message() {
+        let scratch = Scratch::new("inbox-receipt-clear");
+        let (sender, recipient) = pair(&scratch);
+        sender.update(false, "first");
+        message(&scratch, &sender, &recipient, 1);
+        let earlier = delivered(&recipient);
+        sender.update(false, "second");
+        recipient.tell(&earlier, Status::Refused);
+        assert_eq!(receipts(&sender), [(Status::Refused, message_id(1))]);
+    }
+
+    /// Only a default inbox is answered, so a Session at a pipe of another name is promised
+    /// nothing.
+    #[test]
+    fn a_session_at_an_explicit_pipe_waits_for_no_receipt() {
+        let scratch = Scratch::new("inbox-receipt-explicit");
+        let path = format!(r"\\.\pipe\ryuzi-receipt-{}", random_hex(8).unwrap());
+        let inbox = Inbox::bind_in(&scratch.0, Some(&path)).unwrap().unwrap();
+        assert!(!inbox.expect_receipt(ID, "worker", r"\\.\pipe\x"));
     }
 
     /// What the person of a Session replies from the agent view reaches it as their own words, and
@@ -1559,11 +1828,11 @@ mod tests {
         inbox.expect_idle(ID, "worker", &target).unwrap();
         inbox.update(true, "first");
         inbox.update(false, "second");
-        handle(&inbox.handle.0, &notice, Identity::Peer);
+        handle(&inbox.handle.0, &notice, Identity::Peer, None);
         assert!(inbox.take_notices().is_empty());
 
         inbox.expect_idle(ID, "worker", &target).unwrap();
-        handle(&inbox.handle.0, &notice, Identity::Peer);
+        handle(&inbox.handle.0, &notice, Identity::Peer, None);
         inbox.update(false, "third");
         assert!(inbox.take_notices().is_empty());
     }

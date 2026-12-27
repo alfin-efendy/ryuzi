@@ -848,6 +848,14 @@ fn an_explicit_inbound_setting_wins_over_the_permission_classes() {
     assert!(main_requests(&mock).is_empty());
     assert!(!has_shown(&b, "Deliver this message to Ryuzi"));
 
+    // What becomes of each message is told to the peer that sent it (ticket 95).
+    let told = |status: &str| {
+        let batch = peer.next(Duration::from_secs(20)).expect("a receipt");
+        assert_eq!(batch[1]["action"], "peer_message_status", "{}", batch[1]);
+        assert_eq!(batch[1]["status"], status, "{}", batch[1]);
+    };
+    told("held");
+
     setting("accept");
     let released = last_text(&requests(&mock, 1)[0]);
     assert!(released.contains("\nSET_HELD\n"), "{released}");
@@ -856,6 +864,7 @@ fn an_explicit_inbound_setting_wins_over_the_permission_classes() {
         "Released 1 held cross-session message to Ryuzi's queue (crossSessionInbound now accepts).",
     );
     shows(&b, "ANSWER_A");
+    told("delivered");
     send(&wrapped(&peer.address(), "bypass", "ACCEPTED"));
     assert!(last_text(&requests(&mock, 2)[1]).contains("\nACCEPTED\n"));
     shows(&b, "ANSWER_B");
@@ -869,7 +878,301 @@ fn an_explicit_inbound_setting_wins_over_the_permission_classes() {
     settle();
     assert_eq!(main_requests(&mock).len(), 2);
     assert!(!has_shown(&b, "REFUSED"));
+    told("refused");
     peer.assert_empty("a refusing Session took a subscription");
     assert_eq!(b.exit(), 0);
+    owned.end();
+}
+
+/// Gives the Session working in `folder` the `crossSessionInbound` value `value` of its own.
+fn set_inbound(folder: &Path, value: Option<&str>) {
+    let file = folder.join(".ryuzi").join("settings.local.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let settings = match value {
+        Some(value) => json!({"crossSessionInbound": value}),
+        None => json!({}),
+    };
+    fs::write(file, settings.to_string()).unwrap();
+}
+
+/// Checks the notice `body` ends with: that it is a delivery notice about the message that the
+/// answer `sent` gave the id of, to the Session `name`, and that it says `fact`.
+fn assert_notice(body: &Value, sent: &Value, name: &str, fact: &str) {
+    let notice = last_block(body);
+    let about = ["\"", name, "\""].concat();
+    assert!(
+        notice.starts_with("[Cross-session delivery notice] "),
+        "{notice}"
+    );
+    for part in [about.as_str(), sent["msg_id"].as_str().unwrap(), fact] {
+        assert!(notice.contains(part), "no {part:?} in {notice}");
+    }
+}
+
+/// The demo of ticket 95, two Ryuzi Sessions of different permission classes: the sender is told
+/// that its message is held there and then, once the person there declines it, that it was
+/// declined, each with a row for its person and a notice for its Model. The answer of SendMessage
+/// says that such a notice comes, and the choice to deny that the sender is told
+/// (chunk-cktbc012.js `C` and `JZt`, chunk-5xd2qzrg.js `d2i`; read from the source).
+#[test]
+fn a_sender_is_told_that_its_message_is_held_and_then_declined() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let (alpha, beta) = (trusted(&probe, "alpha"), trusted(&probe, "beta"));
+    let settings = r#"{"skipDangerousModePermissionPrompt":true}"#;
+    fs::write(probe.profile.join("settings.json"), settings).unwrap();
+    let mock_b = scripted(&probe, "b", &[]);
+    let mut b = Console::host_in(&probe, &beta, &mock_b, &mut owned, &[], &[]);
+    let (name, _, _) = inbox(&probe, &b);
+    let mock_a = scripted(
+        &probe,
+        "a",
+        &[
+            search(),
+            send(json!({"to": name, "message": "DECLINE_ME"})),
+            Say::Text("ALPHA_SENT"),
+            Say::Text("HEARD_HELD"),
+            Say::Text("HEARD_DECLINED"),
+        ],
+    );
+    let bypassing = ["--dangerously-skip-permissions"];
+    let mut a = Console::host_in(&probe, &alpha, &mock_a, &mut owned, &bypassing, &[]);
+    b.composer();
+    a.composer();
+    submit(&mut a, "Tell beta.");
+
+    shows(&b, "DECLINE_ME");
+    shows(&b, "Deny — drop it and tell the sender it was declined");
+    shows(
+        &a,
+        &format!("Cross-session message held by the receiving session (recipient: @{name})."),
+    );
+    shows(&a, "HEARD_HELD");
+    let bodies = requests(&mock_a, 4);
+    let sent = answer(&bodies[2]);
+    let said = sent["message"].as_str().unwrap();
+    assert!(said.contains("[Cross-session delivery notice]"), "{said}");
+    assert!(!said.contains("nothing reports back"), "{said}");
+    assert_notice(&bodies[3], &sent, &name, "held");
+
+    b.type_keys("\r");
+    shows(
+        &a,
+        &format!(
+            "Cross-session message denied (recipient: @{name}). The recipient's user declined it; \
+             it was not delivered."
+        ),
+    );
+    shows(&a, "HEARD_DECLINED");
+    assert_notice(&requests(&mock_a, 5)[4], &sent, &name, "declined");
+    settle();
+    assert_eq!(main_requests(&mock_a).len(), 5);
+    assert!(main_requests(&mock_b).is_empty());
+    assert_eq!(a.exit(), 0);
+    assert_eq!(b.exit(), 0);
+    owned.end();
+}
+
+/// The other ends of a held message: released when the setting there accepts it, and expired when
+/// that Session ends with it (chunk-cktbc012.js `x` and `k1o`; read from the source).
+#[test]
+fn a_sender_is_told_that_a_held_message_is_released_or_expired() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let (alpha, beta) = (trusted(&probe, "alpha"), trusted(&probe, "beta"));
+    set_inbound(&beta, Some("hold"));
+    let mock_b = scripted(&probe, "b", &[Say::Text("BETA_READ")]);
+    let b = Console::host_in(&probe, &beta, &mock_b, &mut owned, &[], &[]);
+    let (name, _, _) = inbox(&probe, &b);
+    let mock_a = scripted(
+        &probe,
+        "a",
+        &[
+            search(),
+            send(json!({"to": name, "message": "LET_IN"})),
+            Say::Text("FIRST_SENT"),
+            Say::Text("HEARD_HELD"),
+            Say::Text("HEARD_RELEASED"),
+            send(json!({"to": name, "message": "LEFT_THERE"})),
+            Say::Text("SECOND_SENT"),
+            Say::Text("HEARD_SECOND_HELD"),
+            Say::Text("HEARD_EXPIRED"),
+        ],
+    );
+    let mut a = Console::host_in(&probe, &alpha, &mock_a, &mut owned, &[], &[]);
+    b.composer();
+    a.composer();
+    submit(&mut a, "Tell beta.");
+    shows(&a, "HEARD_HELD");
+    set_inbound(&beta, None);
+    assert!(last_text(&requests(&mock_b, 1)[0]).contains("\nLET_IN\n"));
+    shows(
+        &a,
+        &format!("Cross-session message released after approval (recipient: @{name})."),
+    );
+    shows(&a, "HEARD_RELEASED");
+    let bodies = requests(&mock_a, 5);
+    assert_notice(&bodies[4], &answer(&bodies[2]), &name, "released");
+
+    shows(&b, "BETA_READ");
+    set_inbound(&beta, Some("hold"));
+    submit(&mut a, "Tell beta again.");
+    shows(&a, "HEARD_SECOND_HELD");
+    assert_eq!(b.exit(), 0);
+    shows(
+        &a,
+        &format!("Cross-session message expired without approval (recipient: @{name})."),
+    );
+    shows(&a, "HEARD_EXPIRED");
+    let bodies = requests(&mock_a, 9);
+    assert_notice(&bodies[8], &answer(&bodies[6]), &name, "not approved");
+    assert_eq!(main_requests(&mock_b).len(), 1);
+    assert_eq!(a.exit(), 0);
+    owned.end();
+}
+
+/// A Session that takes no messages says so to each sender (chunk-nve6b5rm.js `Re`; read from the
+/// source).
+#[test]
+fn a_sender_is_told_that_its_message_is_refused() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let (alpha, beta) = (trusted(&probe, "alpha"), trusted(&probe, "beta"));
+    set_inbound(&beta, Some("refuse"));
+    let mock_b = scripted(&probe, "b", &[]);
+    let b = Console::host_in(&probe, &beta, &mock_b, &mut owned, &[], &[]);
+    let (name, _, _) = inbox(&probe, &b);
+    let mock_a = scripted(
+        &probe,
+        "a",
+        &[
+            search(),
+            send(json!({"to": name, "message": "TURN_ME_AWAY"})),
+            Say::Text("ALPHA_SENT"),
+            Say::Text("HEARD_REFUSED"),
+        ],
+    );
+    let mut a = Console::host_in(&probe, &alpha, &mock_a, &mut owned, &[], &[]);
+    b.composer();
+    a.composer();
+    submit(&mut a, "Tell beta.");
+    shows(
+        &a,
+        &format!("Cross-session message refused (recipient: @{name})."),
+    );
+    shows(&a, "HEARD_REFUSED");
+    let bodies = requests(&mock_a, 4);
+    assert_notice(&bodies[3], &answer(&bodies[2]), &name, "refused");
+    settle();
+    assert_eq!(main_requests(&mock_a).len(), 4);
+    assert!(main_requests(&mock_b).is_empty());
+    assert!(!has_shown(&b, "TURN_ME_AWAY"));
+    assert_eq!(a.exit(), 0);
+    assert_eq!(b.exit(), 0);
+    owned.end();
+}
+
+/// The same message twice in a row is delivered once, and the sender told of the other
+/// (chunk-apeq4vjx.js `od`, chunk-cappy2yf.js `Bja`; read from the source).
+#[test]
+fn a_sender_is_told_that_its_repeated_message_was_dropped() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let (alpha, beta) = (trusted(&probe, "alpha"), trusted(&probe, "beta"));
+    let mock_b = scripted(&probe, "b", &[Say::Text("BETA_READ")]);
+    let b = Console::host_in(&probe, &beta, &mock_b, &mut owned, &[], &[]);
+    let (name, _, _) = inbox(&probe, &b);
+    let again = || send(json!({"to": name, "message": "SAID_TWICE"}));
+    let mock_a = scripted(
+        &probe,
+        "a",
+        &[
+            search(),
+            again(),
+            again(),
+            Say::Text("ALPHA_SENT"),
+            Say::Text("HEARD_DROPPED"),
+        ],
+    );
+    let mut a = Console::host_in(&probe, &alpha, &mock_a, &mut owned, &[], &[]);
+    b.composer();
+    a.composer();
+    submit(&mut a, "Tell beta twice.");
+    shows(
+        &a,
+        &format!(
+            "Cross-session message was dropped at the recipient session's inbox (recipient: \
+             @{name}) and not delivered — it repeated your previous message."
+        ),
+    );
+    shows(&a, "HEARD_DROPPED");
+    let bodies = requests(&mock_a, 5);
+    // Two connections may be read in either order.
+    let notice = last_block(&bodies[4]);
+    let sent = [answer(&bodies[2]), answer(&bodies[3])];
+    let about = |sent: &&Value| notice.contains(sent["msg_id"].as_str().unwrap());
+    let repeated = sent.iter().find(about).expect("one of the messages");
+    assert_notice(&bodies[4], repeated, &name, "dropped");
+    shows(&b, "BETA_READ");
+    settle();
+    let read = main_requests(&mock_b);
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].to_string().matches("SAID_TWICE").count(), 1);
+    assert_eq!(a.exit(), 0);
+    assert_eq!(b.exit(), 0);
+    owned.end();
+}
+
+/// A receipt goes to the inbox a message names only when that is the inbox of the process that
+/// sent it, and a receipt that comes in, with an address and an id as a message has, is answered
+/// by none (chunk-nve6b5rm.js `jna`, `dzs` and `se`; read from the source).
+#[test]
+fn a_receipt_goes_only_to_the_process_that_sent_the_message() {
+    use std::os::windows::process::CommandExt;
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    set_inbound(&probe.workspace, Some("hold"));
+    let mock = scripted(&probe, "b", &[]);
+    let b = Console::host(&probe, &mock, &mut owned, &[], &[]);
+    let (_, path, token) = inbox(&probe, &b);
+    b.composer();
+    let peer = Peer::new(&probe.profile);
+    let message = |id: &str| {
+        json!({"type": "user", "message": {"role": "user", "content": "hello"},
+            "priority": "next", "from": peer.address(), "msgV": 1, "msg_id": id})
+    };
+
+    // Another process sends in the name of this test's inbox.
+    let folder = probe.dirs.harness();
+    let lines = format!("{}\n{}\n", auth(&token), message(&message_id()));
+    fs::write(folder.join("forged.txt"), lines).unwrap();
+    let forged = Command::new("cmd")
+        .args(["/d", "/c", "type", "forged.txt", ">", path.as_str()])
+        .current_dir(folder)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status()
+        .unwrap();
+    assert!(forged.success());
+    shows(&b, "not delivered to Ryuzi (1 held)");
+    let receipt = json!({"type": "control", "action": "peer_message_status", "status": "held",
+        "from": peer.address(), "orig_msg_id": message_id(), "msgV": 1, "msg_id": message_id()});
+    let id = message_id();
+    post(&path, &[auth(&token), receipt, message(&id)]);
+
+    // All this Session tells before it ends: what became of this process's own message.
+    let told = |status: &str| {
+        let batch = peer.next(Duration::from_secs(20)).expect("a receipt");
+        assert!(batch[0] == auth(&peer.token));
+        let told = &batch[1];
+        assert_eq!(told["type"], "control", "{told}");
+        assert_eq!(told["action"], "peer_message_status", "{told}");
+        assert_eq!(told["status"], status, "{told}");
+        assert_eq!(told["orig_msg_id"], id, "{told}");
+        assert_eq!(told["from"], format!("uds:{path}"), "{told}");
+    };
+    told("held");
+    assert_eq!(b.exit(), 0);
+    told("expired");
+    peer.assert_empty("told of another process's message, or of a receipt");
     owned.end();
 }
