@@ -1794,7 +1794,7 @@ fn plan_dialog_without_plan_file() {
 
 // Exercise the console reader, publication and both renderers through Shell::run.
 fn run_plan_keys(classic: bool, clipped: bool) {
-    use common::shell::{raw, resize};
+    use common::shell::{pause, raw, resize};
     let (probe, ws) = plan_probe();
     if classic {
         probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
@@ -1824,6 +1824,7 @@ fn run_plan_keys(classic: bool, clipped: bool) {
             keys("answer", &["Enter"]),
             resize("restore", 120, 40),
             wait_for("again", "Would you like to proceed?"),
+            pause("pause"),
             keys("approve", &["Enter"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
@@ -1904,7 +1905,7 @@ fn plan_run_escape_during_redraw() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn plan_dialog_ignores_digit_sent_before_frame() {
-    use common::shell::{raw, sleep};
+    use common::shell::{pause, raw, sleep};
     let (probe, ws) = plan_probe();
     let mock = PlanMock::start(vec![
         Script::WritePlan {
@@ -1932,6 +1933,7 @@ fn plan_dialog_ignores_digit_sent_before_frame() {
         quick(sleep("drain", 15)),
         quick(raw("early", "\x1b[201~1")),
         wait_for("dialog", "Would you like to proceed?"),
+        pause("pause"),
         keys("approve", &["Enter"]),
         wait_for("reply", "Coding done."),
         wait_gone("done", TURN_RUNS),
