@@ -508,12 +508,18 @@ impl<E: Effects> Actions<E> {
                 shell: None,
                 change: None,
             };
-            let text = serde_json::json!({
+            let mut text = serde_json::json!({
                 "message": format!("Successfully stopped task: {id} ({})", task.shell.description),
                 "task_id": id,
                 "task_type": "local_agent",
-            })
-            .to_string();
+            });
+            // Its files are there still, which nothing else tells the Model.
+            let own = task.launched.as_ref().map(|agent| &agent.choices.worktree);
+            if let Some((folder, branch)) = own.and_then(|own| own.left(agent::WINDING_DOWN)) {
+                text["worktreePath"] = folder.display().to_string().into();
+                text["worktreeBranch"] = branch.into();
+            }
+            let text = text.to_string();
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
         }
         // A call print mode moved to the background (chunk-g4xd0wj3.js `Z$o`; read from the

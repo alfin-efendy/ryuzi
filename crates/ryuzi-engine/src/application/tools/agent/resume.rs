@@ -24,7 +24,7 @@ use crate::domain::turn::{Reply, TurnError};
 use serde_json::Value;
 
 /// How long a message waits for the run of a sub-agent that was stopped to end.
-const WINDING_DOWN: Duration = Duration::from_secs(10);
+pub(in super::super) const WINDING_DOWN: Duration = Duration::from_secs(10);
 
 /// What one run of a sub-agent leaves to go on from: its conversation, up to its last reply or,
 /// without one, its last request, what it has read of the files, and the answered calls of its
@@ -57,6 +57,13 @@ pub(in super::super) struct Kept {
     foreground: bool,
     /// The worktree kept for it.
     worktree: Option<(PathBuf, String)>,
+}
+
+impl Kept {
+    /// The lines that name the worktree kept for it, each after a line feed.
+    pub(in super::super) fn worktree(&self) -> String {
+        super::worktree_lines(self.worktree.as_ref())
+    }
 }
 
 impl std::fmt::Debug for Kept {

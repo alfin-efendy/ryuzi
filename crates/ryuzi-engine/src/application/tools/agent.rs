@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -46,7 +46,7 @@ pub use progress::{
 };
 pub(in crate::application) use progress::{BOUNDS, TIMEOUT};
 mod resume;
-pub(super) use resume::{run_within, Kept};
+pub(super) use resume::{run_within, Kept, WINDING_DOWN};
 
 /// The shell's Agent tool, whose every call launches a background agent, with print mode's
 /// members but run_in_background (subagent-run-120x40, expected.toolDefinitions.Agent: the
@@ -1071,20 +1071,41 @@ pub struct Choices {
     pub worktree: OwnWorktree,
 }
 
-/// The folder of the worktree made for a sub-agent alone, shared by whoever tells where it works:
-/// none before it is made, without one, and once it was removed.
+/// The worktree made for a sub-agent alone, shared by whoever tells where it works: none before it
+/// is made, without one, and once it was removed.
 #[derive(Debug, Clone, Default)]
-pub struct OwnWorktree(Arc<Mutex<Option<PathBuf>>>);
+pub struct OwnWorktree(Arc<(Mutex<Made>, Condvar)>);
+
+#[derive(Debug, Default)]
+struct Made {
+    /// Its folder and its branch.
+    place: Option<(PathBuf, String)>,
+    /// Whether the run it was made for has ended: one that is there then is kept.
+    settled: bool,
+}
 
 impl OwnWorktree {
     pub fn folder(&self) -> Option<PathBuf> {
-        self.held().clone()
+        let made = self.held();
+        made.place.as_ref().map(|(folder, _)| folder.clone())
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, Option<PathBuf>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// Whether the sub-agent's run has ended, after which one that is still there is kept.
+    pub fn settled(&self) -> bool {
+        self.held().settled
+    }
+
+    /// Its folder and its branch once the run of a sub-agent that was stopped has ended, which is
+    /// waited for, at most `wait`.
+    pub(super) fn left(&self, wait: Duration) -> Option<(PathBuf, String)> {
+        let running = |made: &mut Made| made.place.is_some() && !made.settled;
+        let made = self.0 .1.wait_timeout_while(self.held(), wait, running);
+        let made = made.unwrap_or_else(PoisonError::into_inner).0;
+        made.place.clone()
+    }
+
+    fn held(&self) -> MutexGuard<'_, Made> {
+        self.0 .0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -2856,7 +2877,8 @@ fn isolate<E: Effects>(
             worktree::Unmade::Failed(detail) => detail,
         })?;
     enter(actions, child, &checkout.session.path);
-    *child.choices.worktree.held() = Some(checkout.session.path.clone());
+    let branch = checkout.session.branch.clone().unwrap_or_default();
+    child.choices.worktree.held().place = Some((checkout.session.path.clone(), branch));
     Ok(Some(checkout))
 }
 
@@ -3002,8 +3024,12 @@ fn settle_own<E: Effects>(
     ended: &mut Result<Ended, TurnError>,
 ) -> Option<(PathBuf, String)> {
     let kept = settle(actions, &child.turn.id, made, ended);
-    let mut folder = child.choices.worktree.held();
-    folder.take_if(|folder| kept.is_none() && !actions.effects.exists(folder));
+    let own = &child.choices.worktree;
+    let mut made = own.held();
+    (made.place).take_if(|(folder, _)| kept.is_none() && !actions.effects.exists(folder));
+    made.settled = true;
+    own.0 .1.notify_all();
+    drop(made);
     kept
 }
 
@@ -3686,10 +3712,8 @@ pub(super) fn run_with_questions<E: Effects>(
     let left = worktree_lines(kept.as_ref());
     let result = match ended {
         Ended::Stopped => {
-            return Ok((
-                ToolResult::not_run(&call.id, super::REJECTED),
-                Report::Rejected,
-            ))
+            let rejected = format!("{}{left}", super::REJECTED);
+            return Ok((ToolResult::not_run(&call.id, rejected), Report::Rejected));
         }
         Ended::Completed(text, tokens, calls) => {
             let text = hand_back(&text, &child, tokens, calls, kept.as_ref());

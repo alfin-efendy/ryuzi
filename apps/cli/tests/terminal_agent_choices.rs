@@ -278,6 +278,86 @@ fn agent_file(ws: &Path, name: &str, front: &str) {
     fs::write(folder.join(format!("{name}.md")), text).unwrap();
 }
 
+/// An isolated agent that the person stops leaves its files in its worktree. The transcript names
+/// it under the stop, and `/tasks` while the agent runs, where it says that it works there, and
+/// afterwards. The Model is sent nothing of the stop.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_stopped_agents_worktree_is_named() {
+    let mut run = Run::new();
+    fs::write(run.ws.join("note.txt"), "NOTE\n").unwrap();
+    git(&run.probe, &run.ws, &["init", "-q", "-b", "main"]);
+    git(&run.probe, &run.ws, &["add", "."]);
+    git(&run.probe, &run.ws, &["commit", "-q", "-m", "Start"]);
+    let isolated = json!({"isolation": "worktree"});
+    run.main(&[
+        Say::Call("toolu_work", call("Work agent", "AGENT_WORK", isolated)),
+        Say::Text("ALL_LAUNCHED"),
+        Say::Text("SECOND_ANSWER"),
+    ]);
+    let write = json!({"file_path": "made.txt", "content": "Made.\n"});
+    let rules = ["@match AGENT_WORK".to_owned(), format!("@unless {MAIN}")];
+    let script = tool_use_script("msg_w", "toolu_w", "Write", &write.to_string());
+    run.script(&rules, &script);
+    run.agent("AGENT_WORK", "NEVER", true);
+    let ws = run.ws.clone();
+    let left = run.launch(
+        |_| {
+            vec![
+                wait_for("composer", MODEL),
+                text("type-run", MAIN),
+                keys("submit-run", &["Enter"]),
+                wait_for_within("launched", "ALL_LAUNCHED", 60_000),
+                sleep("working", 8_000),
+                text("type-tasks", "/tasks"),
+                sleep("typed-tasks", 300),
+                keys("open-tasks", &["Enter"]),
+                wait_for("tasks", "Works in a worktree:"),
+                keys("close-tasks", &["Esc"]),
+                sleep("closed", 500),
+                keys("stop", &["Ctrl+C"]),
+                wait_for_within("stopped", "Work agent left its worktree:", 60_000),
+                text("type-second", "Again."),
+                keys("submit-second", &["Enter"]),
+                wait_for_within("second", "SECOND_ANSWER", 60_000),
+                text("type-after", "/tasks"),
+                sleep("typed-after", 300),
+                keys("open-after", &["Enter"]),
+                wait_for("after", "Enter to view"),
+                keys("view-after", &["Enter"]),
+                wait_for("viewed", "Left its worktree:"),
+                keys("close-after", &["Esc"]),
+                sleep("closed-after", 500),
+            ]
+        },
+        Vec::new(),
+    );
+    let trees: Vec<PathBuf> = fs::read_dir(ws.join(".ryuzi/worktrees"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(trees.len(), 1, "{trees:?}");
+    assert!(trees[0].join("made.txt").is_file());
+    let name = trees[0].file_name().unwrap().to_str().unwrap();
+    for step in ["tasks", "stopped", "viewed"] {
+        let rows = left.rows(step);
+        // A long path is broken between two rows.
+        let shown: String = rows.iter().map(|row| row.trim()).collect();
+        assert!(shown.contains(name), "{step}: {rows:#?}");
+    }
+    assert!(left
+        .rows("after")
+        .concat()
+        .contains("Work agent   stopped · Opus 5.5"));
+    let rows = left.rows("stopped");
+    let mut below = rows.iter().filter(|row| !row.trim().is_empty());
+    assert!(below.any(|row| row.contains("Background agents stopped")));
+    let next = below.next().unwrap();
+    assert!(next.contains("Work agent left its worktree:"), "{rows:#?}");
+    let again = (left.bodies.iter()).find(|body| body.to_string().contains("Again."));
+    assert!(!again.unwrap()["messages"].to_string().contains(name));
+}
+
 /// An agent runs on the Model and the effort its call names, else its type's, else the
 /// Session's, and its metadata and its /tasks row tell what its requests carry. Its metadata
 /// keeps the Model family a call names, as print mode's records do.
