@@ -4,7 +4,7 @@
 //! store differ.
 
 pub mod accounts;
-use accounts::{Accounts, SavedAccounts};
+use accounts::{Accounts, Ask, SavedAccounts};
 pub mod elsewhere;
 use elsewhere::{Elsewhere, Offers, Route};
 mod inspection;
@@ -1169,38 +1169,39 @@ impl Outgoing {
     ) -> Result<Reply, TurnError> {
         let model = request.model.clone();
         let removed = &self.removed_images;
-        self.accounts.send(
+        let ask = Ask {
             provider,
-            key,
-            &model,
+            model: &model,
             interrupt,
-            &mut |key, again, content| {
-                if !again {
-                    return dispatch(provider, key, request, removed, delta, event, interrupt);
-                }
-                // Each account gets the conversation as it is, with its own reasoning alone.
-                let mut request = request.clone();
-                dispatch(
-                    provider,
-                    key,
-                    &mut request,
-                    removed,
-                    &mut |part| {
-                        if !matches!(part, Delta::Retry(_) | Delta::Resent) {
-                            content.set(true);
-                        }
-                        delta(part);
-                    },
-                    &mut |part| {
-                        if !matches!(part, Event::Retry(_)) {
-                            content.set(true);
-                        }
-                        event(part);
-                    },
-                    interrupt,
-                )
-            },
-        )
+            // A bounded one is a progress line's.
+            waits: interrupt.bounds().is_none(),
+        };
+        self.accounts.send(&ask, key, &mut |key, again, content| {
+            if !again {
+                return dispatch(provider, key, request, removed, delta, event, interrupt);
+            }
+            // Each account gets the conversation as it is, with its own reasoning alone.
+            let mut request = request.clone();
+            dispatch(
+                provider,
+                key,
+                &mut request,
+                removed,
+                &mut |part| {
+                    if !matches!(part, Delta::Retry(_) | Delta::Resent) {
+                        content.set(true);
+                    }
+                    delta(part);
+                },
+                &mut |part| {
+                    if !matches!(part, Event::Retry(_)) {
+                        content.set(true);
+                    }
+                    event(part);
+                },
+                interrupt,
+            )
+        })
     }
 
     /// Where the title request of this Turn's prompt goes ([`TitleRequests::ask_on`]).
@@ -1498,7 +1499,11 @@ impl Outgoing {
 
     /// An approved helper request stays with the Provider already handling the Turn.
     pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
-        self.helper_for("web-fetch", prompt)
+        let helper = self.helper_for("web-fetch", prompt)?;
+        Some(Helper {
+            waits: true,
+            ..helper
+        })
     }
 
     pub fn helper_for<'a>(&'a self, role: &'static str, prompt: &'a str) -> Option<Helper<'a>> {
@@ -1515,6 +1520,7 @@ impl Outgoing {
             provider,
             credential,
             accounts: &self.accounts,
+            waits: false,
             model: model.to_owned(),
         })
     }
@@ -1911,6 +1917,8 @@ pub struct Helper<'a> {
     provider: &'a dyn Provider,
     credential: &'a Credential,
     accounts: &'a Accounts,
+    /// Whether it waits while all accounts are used up, as one whose reply the Turn needs does.
+    waits: bool,
     pub model: String,
 }
 
@@ -1945,20 +1953,20 @@ impl<'a> Helper<'a> {
             }),
         };
         let interrupt = &interrupt.for_turn(self.turn.clone());
-        self.accounts.send(
-            self.provider,
-            self.credential,
-            &self.model,
+        let ask = Ask {
+            provider: self.provider,
+            model: &self.model,
             interrupt,
-            &mut |key, _, content| {
-                let mut event = |part: Event| {
-                    if !matches!(part, Event::Retry(_)) {
-                        content.set(true);
-                    }
-                };
-                (self.provider).stream(&request, key, &mut |_| {}, &mut event, interrupt)
-            },
-        )
+            waits: self.waits,
+        };
+        (self.accounts).send(&ask, self.credential, &mut |key, _, content| {
+            let mut event = |part: Event| {
+                if !matches!(part, Event::Retry(_)) {
+                    content.set(true);
+                }
+            };
+            (self.provider).stream(&request, key, &mut |_| {}, &mut event, interrupt)
+        })
     }
 }
 

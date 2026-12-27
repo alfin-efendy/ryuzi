@@ -184,6 +184,65 @@ fn print_mode_ends_with_the_error_when_all_accounts_are_used_up() {
     assert!(said.contains(&error), "{said}");
 }
 
+/// An account whose limit is known is passed over without a request, in the next run too: by the
+/// levels its replies carried, and by the limit a Combo's file remembers.
+#[test]
+fn an_account_known_to_be_used_up_is_passed_over() {
+    let reset = process::unix_now() + 3 * HOUR;
+    let levels = format!(
+        "{};anthropic-ratelimit-unified-status=rejected;\
+         anthropic-ratelimit-unified-5h-utilization=1.0;anthropic-ratelimit-unified-5h-reset={reset}",
+        limit("five_hour", reset)
+    );
+    let burst = limit("seven_day", reset);
+    for forgets in ["combo-limits.json", "plan-"] {
+        let dirs = FreshDirs::new();
+        let args = [
+            vec!["--respond", &burst, "--reply", "WORK"],
+            vec!["--respond", &levels, "--reply", "HOME"],
+            vec!["--reply", "SPARE"],
+        ];
+        let mocks: Vec<MockProvider> = (args.iter().zip(["work", "home", "spare"]))
+            .map(|(args, name)| {
+                let folder = dirs.harness().join(format!("mock-{name}"));
+                fs::create_dir(&folder).unwrap();
+                MockProvider::start_with(&folder, args)
+            })
+            .collect();
+        let profile = dirs.dir("config");
+        save(profile, &mocks.iter().collect::<Vec<_>>());
+        fs::write(profile.join("settings.json"), ON).unwrap();
+        let run = |args: &[&str]| {
+            let output = dirs
+                .command(&[&["-p", "PROMPT", "--model", MODEL], args].concat())
+                .env("RYUZI_CONFIG_DIR", profile)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(output.status.success(), "{stderr}");
+            (String::from_utf8(output.stdout).unwrap(), stderr)
+        };
+        let (reply, said) = run(&["--account", "home"]);
+        assert!(reply.contains("SPARE"), "{reply}");
+        assert!(said.contains("home reached its five-hour limit"), "{said}");
+        // Each of the two records knows it by itself.
+        let mut forgotten = 0;
+        for entry in fs::read_dir(profile).unwrap().flatten() {
+            let name = entry.file_name().into_string().unwrap();
+            if name.starts_with(forgets) && name.ends_with(".json") {
+                fs::remove_file(entry.path()).unwrap();
+                forgotten += 1;
+            }
+        }
+        assert!(forgotten > 0, "{forgets}");
+        let (reply, said) = run(&[]);
+        assert!(reply.contains("SPARE"), "{reply}");
+        assert!(said.contains("Going on with spare."), "{said}");
+        let got: Vec<usize> = mocks.into_iter().map(|mock| mock.finish().len()).collect();
+        assert_eq!(got, [1, 1, 2], "{forgets}");
+    }
+}
+
 /// Without the switch nothing moves, and no settings but the user's own can turn it on: the consent
 /// is the user's. The error still names the limit.
 #[test]
@@ -472,6 +531,12 @@ fn background_agents_go_on_with_the_next_account() {
             "{meta}"
         );
     }
+    // Nor does anything else the Session kept.
+    for path in kept.iter().filter(|path| root.join(path).is_file()) {
+        let text = fs::read_to_string(root.join(path)).unwrap_or_default();
+        assert!(!IDS.iter().any(|id| text.contains(id)), "{path}");
+        assert!(!text.contains("mock-claude-"), "{path}");
+    }
 }
 
 /// All accounts used up: the running Turn says until when, on a narrow screen too, and goes on by
@@ -612,7 +677,7 @@ fn a_workflows_agents_wait_and_the_shell_can_be_left() {
     for goes_on in [true, false] {
         let mut shell = Shell::new(ON);
         // The first agent runs into both limits, and the others start while it waits.
-        (shell.vars).push(("RYUZI_WORKFLOW_PREFIX_STAGGER_MS", "2000".into()));
+        (shell.vars).push(("RYUZI_WORKFLOW_PREFIX_STAGGER_MS", "5000".into()));
         let call = json!({ "script": script }).to_string();
         let call = tool_use_script("msg_flow", "toolu_flow", "Workflow", &call);
         shell.queue(0, &format!("@match {MAIN}"), &call);
@@ -620,7 +685,8 @@ fn a_workflows_agents_wait_and_the_shell_can_be_left() {
             let status = limit(claim, reset).replace("status:", "@status ");
             shell.queue(
                 at,
-                &format!("@match FLOW_TASK\n@unless MAIN_PROMPT\n{status}"),
+                // The Turn has ended by then, and does not come to wait itself.
+                &format!("@match FLOW_TASK\n@unless MAIN_PROMPT\n@delay 1200\n{status}"),
                 "",
             );
         }
@@ -651,4 +717,35 @@ fn a_workflows_agents_wait_and_the_shell_can_be_left() {
             false => assert_eq!(sent, 2),
         }
     }
+}
+
+/// A teammate goes on with the next account too.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_teammate_goes_on_with_the_next_account() {
+    let reset = process::unix_now() + 2 * HOUR;
+    let mut shell = Shell::new(ON);
+    (shell.vars).push(("RYUZI_EXPERIMENTAL_AGENT_TEAMS", "1".into()));
+    let input = json!({"description": "Scout", "prompt": "MATE_TASK", "name": "scout",
+                       "subagent_type": "general-purpose"});
+    let call = tool_use_script("msg_mate", "toolu_mate", "Agent", &input.to_string());
+    shell.queue(0, &format!("@match {MAIN}"), &call);
+    let status = limit("seven_day", reset).replace("status:", "@status ");
+    let directives = format!("@match MATE_TASK\n@unless MAIN_PROMPT\n{status}");
+    shell.queue(0, &directives, "");
+    shell.mock(0, &["--reply", "WORK_SAYS"]);
+    shell.mock(1, &["--reply", "HOME_SAYS"]);
+    let steps = vec![
+        wait_for_within("moved", LANE, 60_000),
+        wait_gone("ended", "Working"),
+        sleep("settled", 3_000),
+    ];
+    let left = shell.run(&prompt(steps, exit_when_idle()), None);
+    assert_eq!(Left::agents(&left.work, "MATE_TASK"), 1);
+    assert!(Left::agents(&left.home, "MATE_TASK") >= 1);
+    assert!(left.home.iter().any(|request| {
+        let body = request["bodyUtf8"].str();
+        body.contains("MATE_TASK") && body.contains("You are a teammate")
+    }));
+    assert_eq!(left.rows("settled").join("\n").matches(LANE).count(), 1);
 }

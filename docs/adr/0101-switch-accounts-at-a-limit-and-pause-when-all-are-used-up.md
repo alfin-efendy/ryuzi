@@ -51,7 +51,7 @@ It holds for every request of a Session that no Combo routes: the conversation, 
 
 The shell adds it to the transcript, and it is kept nowhere else, as a Combo's lines are.
 
-**The pause.** When no saved account of the Provider is left, the request waits instead of failing, and so does each other one that comes to it. The shell shows it where a running Turn shows its state:
+**The pause.** When no saved account of the Provider is left, the request waits instead of failing, and so does each other one that comes to it, without asking an account that is known to refuse. A short request whose reply nothing needs, such as a title's or a progress line's, ends instead. The shell shows it where a running Turn shows its state:
 
 `All Anthropic accounts are used up. Going on at 13:30 (in 2 h 10 min) · Esc to stop`
 
@@ -59,7 +59,7 @@ It takes one row where it fits and two where it does not. When only background a
 
 - ends at the earliest known reset, five seconds later, for the Provider's clock and this one's are not the same;
 - counts by the wall clock and looks once a second, so a machine that slept goes on as soon as it wakes;
-- ends early when an account becomes usable: one signed in or chosen in `/connect`, also by another Ryuzi process, or one whose levels are read as free again. An account the person chooses is tried at once, whatever is remembered about it;
+- ends early when an account becomes usable: one signed in or chosen in `/connect`, also by another Ryuzi process, or one whose levels are read as free again. An account the person chooses is tried at once, whatever is remembered about it. `/connect` opens at once while the running Turn waits, where it is queued behind a Turn that works;
 - ends with the interrupt of its own request: Esc for the Turn, a stop for an agent or a workflow, all of them when the shell is left;
 - ends with the request's error when the switch is turned off or no account is left.
 

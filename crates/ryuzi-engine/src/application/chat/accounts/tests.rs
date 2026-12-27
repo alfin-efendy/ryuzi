@@ -230,6 +230,29 @@ fn a_refusal_that_is_no_account_limit_moves_nothing() {
     }
 }
 
+/// A request that got content does not go out again, whatever ends it.
+#[test]
+fn a_limit_after_content_ends_the_request() {
+    let text = vec![
+        Delta::BlockStart { thinking: false },
+        Delta::Text("Partly".into()),
+    ];
+    let home = Recording::new("home", "Home", &["main"], Some("main"));
+    let (home, gate) = home.scripted(text, Some(weekly(70)));
+    drop(gate);
+    let home = home.shared();
+    let wallet = Wallet::new("home", &["work", "spare"]);
+    let store = Memory::default()
+        .with("home", Wallet::account("work"))
+        .beside(Some(wallet));
+    let mut chat = Chat::new(vec![home.clone()], Box::new(store));
+    chat.login("home").unwrap();
+    let outgoing = chat.submit("One").unwrap();
+    let ended = outgoing.run(&mut |_| {}, &Interrupt::default());
+    assert_eq!(ended.unwrap_err(), weekly(70));
+    assert_eq!(home.keys(), ["secret-work"]);
+}
+
 /// A subscription's 429 without a proof of its own is the account's limit when the levels last read
 /// for that account say so: all that Antigravity gives.
 #[test]
@@ -441,6 +464,133 @@ fn one_account_alone_waits_for_its_own_reset() {
     it.wallet.pass(3 * HOUR + MARGIN);
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
     assert!(it.lines().is_empty());
+}
+
+/// A short request whose reply nothing needs, such as a title's or a progress line's, ends instead
+/// of waiting, and asks no account that is known to refuse while others wait. A page's does wait.
+#[test]
+fn a_request_nothing_needs_does_not_wait() {
+    let mut it = session(&["work"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let title = |outgoing: &Outgoing| {
+        let helper = outgoing.helper_for("title", "NAME IT").unwrap();
+        helper.send(&Interrupt::default()).unwrap_err()
+    };
+    assert_eq!(title(&outgoing), weekly(3));
+    assert_eq!(it.chat.accounts().pause(None), None);
+    let stop = Interrupt::default();
+    let main = it.sends(&outgoing, None, &stop);
+    it.paused();
+    assert_eq!(it.went().len(), 2);
+    assert_eq!(title(&outgoing), weekly(3));
+    let agent = AgentTurn::new("a".into());
+    let bounds = Bounds {
+        effort: "low",
+        max_output: 32,
+        attempts: 2,
+    };
+    let brief = outgoing.brief(task(), None, &agent, bounds, &mut |_| {}, &stop);
+    assert_eq!(brief.unwrap_err(), weekly(3));
+    assert_eq!(it.went().len(), 2);
+    let page = {
+        let (outgoing, stop) = (outgoing.clone(), stop.clone());
+        thread::spawn(move || outgoing.helper("PAGE").unwrap().send(&stop).unwrap_err())
+    };
+    while it.chat.accounts().state().waiting.len() < 2 {
+        thread::yield_now();
+    }
+    stop.set();
+    assert_eq!(page.join().unwrap(), TurnError::Interrupted);
+    assert!(main.recv_timeout(PROMPT).unwrap().is_err());
+}
+
+/// A Combo keeps its own rules with the switch on: it moves by its order alone, its sub-agents stay
+/// on the target that answers the Turn, and nothing in it waits.
+#[test]
+fn a_combo_keeps_its_own_rules() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.chat.accounts().wait_at_limits();
+    let settings = serde_json::json!({"combos": {"team": {"strategy": "priority", "targets": [
+        {"provider": "home", "account": "id-third", "model": "main"},
+        {"provider": "home", "account": "id-work", "model": "main"},
+    ]}}});
+    let combo = crate::application::combo::parse_combos(&settings).unwrap();
+    let keys = ["third", "work"].map(Wallet::account).to_vec();
+    (it.chat.select_combo(combo["team"].clone(), keys)).unwrap();
+    it.home.refuse("third", Some(weekly(70)));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let interrupt = Interrupt::default();
+    let main = it.sends(&outgoing, None, &interrupt);
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went(), ["third", "work"]);
+    it.home.refuse("work", Some(weekly(80)));
+    let agent = AgentTurn::new("a".into());
+    let agent = it.sends(&outgoing, Some(&agent), &interrupt);
+    assert_eq!(agent.recv_timeout(PROMPT).unwrap().unwrap_err(), weekly(80));
+    let main = it.sends(&outgoing, None, &interrupt);
+    assert_eq!(main.recv_timeout(PROMPT).unwrap().unwrap_err(), weekly(80));
+    assert_eq!(it.went(), ["third", "work", "work", "work"]);
+    assert!(it.lines().is_empty());
+}
+
+/// A sub-agent that a yes let go to another Provider (ADR 0100) moves among that Provider's
+/// accounts by its switch, and sends nothing more once the yes has ended, a pause included. The
+/// conversation's own Provider gets none of it.
+#[test]
+fn a_sub_agent_on_another_provider_moves_only_there_and_under_its_yes() {
+    let home = Recording::new("home", "Home", &["main"], Some("main")).shared();
+    let away = Recording::new("away", "Away", &["far"], None).shared();
+    let wallet = Wallet::new("away", &["work", "spare"]);
+    let store = Memory::default()
+        .with("home", Credential::api_key("home-secret"))
+        .with("away", Wallet::account("work"))
+        .beside(Some(wallet.clone()));
+    let mut chat = Chat::new(vec![home.clone(), away.clone()], Box::new(store));
+    chat.set_session_id("first");
+    chat.login("home").unwrap();
+    chat.login("away").unwrap();
+    chat.accounts().wait_at_limits();
+    let outgoing = Arc::new(chat.submit("One").unwrap());
+    let models = chat.agent_models(&outgoing, |_| "REFUSED".into(), true);
+    let picked = models("away::far").unwrap();
+    let agent = AgentTurn::chosen("a".into(), Some(picked.id), None).toward(picked.to);
+    let to = agent.to().unwrap().clone();
+    let route = {
+        let (elsewhere, to) = (chat.elsewhere().clone(), to.clone());
+        thread::spawn(move || {
+            elsewhere.reach(&to, Default::default(), Default::default(), &|| false)
+        })
+    };
+    let release = loop {
+        if let Some(release) = chat.elsewhere().question() {
+            break release;
+        }
+        thread::yield_now();
+    };
+    chat.answer_elsewhere(&release, true);
+    agent.go(route.join().unwrap().ok().unwrap());
+    let send = |stop: &Interrupt| outgoing.isolated(task(), Some(&agent), &mut |_| {}, stop);
+    let stop = Interrupt::default();
+    away.refuse("work", Some(weekly(70)));
+    assert!(send(&stop).is_ok());
+    assert_eq!(away.keys(), ["secret-work", "secret-spare"]);
+    away.refuse("spare", Some(weekly(80)));
+    let ended = thread::scope(|scope| {
+        let waits = scope.spawn(|| send(&stop));
+        while chat.accounts().pause(None).is_none() {
+            thread::yield_now();
+        }
+        chat.elsewhere().end(Some("away"));
+        waits.join().unwrap().unwrap_err()
+    });
+    let TurnError::Failed(ended) = ended else {
+        panic!("{ended:?}")
+    };
+    assert!(ended.contains("consent"), "{ended}");
+    assert_eq!(away.keys().len(), 3);
+    assert!(home.requests().is_empty());
 }
 
 /// An interrupt ends the wait of its own request alone, at once.

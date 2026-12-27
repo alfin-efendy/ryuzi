@@ -111,6 +111,16 @@ struct Waiting {
     error: TurnError,
 }
 
+/// A request on its way through the accounts.
+pub(super) struct Ask<'a> {
+    pub(super) provider: &'a dyn Provider,
+    pub(super) model: &'a str,
+    pub(super) interrupt: &'a Interrupt,
+    /// Whether something needs its reply, so that it waits while all accounts are used up. One for
+    /// a title or a progress line does not: it moves on, or it ends.
+    pub(super) waits: bool,
+}
+
 /// Which account takes a request over.
 enum Next {
     Goes(Credential),
@@ -246,18 +256,22 @@ impl Accounts {
         }
     }
 
-    /// Sends a request to `model` that holds `key` with `attempt`, and again on the next account
-    /// after a refusal at the account's own limit before any content, or once one is usable. The
-    /// attempt is told whether another can follow it, and marks the content it got.
+    /// Sends the request `ask` that holds `key` with `attempt`, and again on the next account after
+    /// a refusal at the account's own limit before any content, or once one is usable. The attempt
+    /// is told whether another can follow it, and marks the content it got.
     pub(super) fn send(
         &self,
-        provider: &dyn Provider,
+        ask: &Ask<'_>,
         key: &Credential,
-        model: &str,
-        interrupt: &Interrupt,
         attempt: &mut dyn FnMut(&Credential, bool, &Cell<bool>) -> Result<Reply, TurnError>,
     ) -> Result<Reply, TurnError> {
         let content = Cell::new(false);
+        let Ask {
+            provider,
+            model,
+            interrupt,
+            ..
+        } = *ask;
         let id = provider.id();
         let Some(saved) = self.lets(id, key) else {
             return attempt(key, false, &content);
@@ -267,7 +281,7 @@ impl Accounts {
         // one that was to take over.
         let mut limit = self.joins(id, model);
         if let Some(error) = &limit {
-            key = self.settle(saved, provider, &key, model, error, interrupt)?;
+            key = self.settle(saved, ask, &key, error)?;
         }
         loop {
             let sent = Instant::now();
@@ -304,7 +318,7 @@ impl Accounts {
             if interrupt.spent() {
                 return Err(error);
             }
-            key = self.settle(saved, provider, &key, model, &error, interrupt)?;
+            key = self.settle(saved, ask, &key, &error)?;
         }
     }
 
@@ -424,12 +438,17 @@ impl Accounts {
     fn settle(
         &self,
         saved: &dyn SavedAccounts,
-        provider: &dyn Provider,
+        ask: &Ask<'_>,
         key: &Credential,
-        model: &str,
         error: &TurnError,
-        interrupt: &Interrupt,
     ) -> Result<Credential, TurnError> {
+        let Ask {
+            provider,
+            model,
+            interrupt,
+            ..
+        } = *ask;
+        let waits = ask.waits && self.0.waits.load(Ordering::Relaxed);
         let seat = Seat(self, self.0.waited.fetch_add(1, Ordering::Relaxed));
         loop {
             interrupt.goes()?;
@@ -448,7 +467,7 @@ impl Accounts {
                     }
                     return Ok(next);
                 }
-                Next::Waits(until) if self.0.waits.load(Ordering::Relaxed) => {
+                Next::Waits(until) if waits => {
                     state.waiting.retain(|waiting| waiting.id != seat.1);
                     state.waiting.push(Waiting {
                         id: seat.1,
