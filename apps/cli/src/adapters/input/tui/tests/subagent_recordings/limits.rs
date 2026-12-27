@@ -1,12 +1,13 @@
 //! A limit of all accounts while the shell's Turn waits for a sub-agent on a thread of its own, or
 //! an observer or an agent in the background waits (ADR 0101), on a clock that only the test moves.
 
-use super::super::super::conversation::Held;
+use super::super::super::conversation::{HandedOff, Held};
 use super::super::account_switch::limited;
 use super::super::leaving::{asked_for, asks_again, refused};
 use super::*;
 use crate::adapters::output::recording::Queued;
 use crate::application::tools::agent::observers::SPEC;
+use crate::application::tools::workflow::{State, Watch};
 use crate::domain::account_limit::MARGIN;
 use crate::domain::agent::agent;
 use crate::domain::background::{Carried, Launch};
@@ -468,6 +469,34 @@ fn background_takes_what_was_queued_in_a_pause_along() {
         assert_eq!(shell.queue.len(), queued + 1);
         assert!(!shell.conversation.modal());
     }
+}
+
+/// So does "Move to background" in the question at exit.
+#[test]
+fn a_move_at_exit_takes_the_prompt_behind_a_paused_summary_along() {
+    let scratch = Scratch::new("limit-exit");
+    let mut boot = Boot::default();
+    let (mut shell, _record, _wallet) = full(&mut boot, &scratch);
+    // What the question is about.
+    let watch = Watch::standing("w1", "One held agent", State::Running);
+    shell.conversation.list_run(watch);
+    shell.enter(CROSSING);
+    shell.wait(|shell| shell.conversation.paused());
+    assert_eq!(shell.enter("/exit").last(), Some(&Effect::Exit));
+    assert!(shell.leave(Some("/exit".into()), WIDTH).is_none());
+    assert!(shell.key(Key::Char('2')).is_empty());
+    let until = Instant::now() + Duration::from_secs(5);
+    let why = loop {
+        assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
+        match shell.departed(Instant::now()) {
+            Some(HandedOff::Failed(why)) => break why,
+            Some(ended) => panic!("{ended:?}"),
+            None => thread::sleep(Duration::from_millis(2)),
+        }
+    };
+    let launch = Launch::from_json(&serde_json::from_str(&why).unwrap()).unwrap();
+    assert_eq!(launch.prompt.as_deref(), Some(CROSSING));
+    assert!(!asks_again(&launch));
 }
 
 /// Begins the sign-in to a further Claude subscription in the /connect that opens over a pause, and

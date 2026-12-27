@@ -118,10 +118,17 @@ impl Conversation {
         None
     }
 
-    /// Hands the Session `session` in `workspace` over as the person chose at exit.
-    pub(in super::super) fn move_out(&mut self, session: &str, workspace: &Path) {
+    /// Hands the Session `session` in `workspace` over as the person chose at exit, with what waits
+    /// in a pause.
+    pub(in super::super) fn move_out(
+        &mut self,
+        waiting: &[Draft],
+        session: &str,
+        workspace: &Path,
+    ) {
         if let Some(Panel::BackgroundExit(dialog)) = &self.panel {
-            self.hand_over(Asker::Exit(dialog.asked), "", session, workspace);
+            let asker = Asker::Exit(dialog.asked);
+            self.hand_over(asker, &Draft::join(waiting).echo(), session, workspace);
         }
     }
 

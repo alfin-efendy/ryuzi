@@ -642,7 +642,9 @@ impl Shell<'_> {
                     return vec![Effect::Exit];
                 }
                 if self.conversation.move_chosen() {
-                    self.conversation.move_out(&self.session, &self.workspace);
+                    let waiting = self.waiting_in_a_pause();
+                    self.conversation
+                        .move_out(&waiting, &self.session, &self.workspace);
                     return Vec::new();
                 }
                 match self.conversation.offer_answer.take() {
