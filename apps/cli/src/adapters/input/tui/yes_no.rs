@@ -73,6 +73,11 @@ impl Prompt {
         }
     }
 
+    /// Whether no frame has shown the question yet.
+    pub fn undrawn(&self) -> bool {
+        self.drawn.is_none()
+    }
+
     /// Whether the question was not on the screen yet at `read`: nothing read then answers it.
     pub fn unseen_at(&self, read: Instant) -> bool {
         self.drawn.is_some_and(|drawn| read < drawn)

@@ -462,6 +462,64 @@ fn a_new_question_starts_with_an_empty_answer() {
     assert_eq!(lines[lines.len() - 2], "Enter y/n:");
 }
 
+/// What was typed for a question that an interrupt closed answers no other one, also when that one
+/// opens before a frame shows either gone.
+#[test]
+#[cfg(windows)]
+fn what_was_typed_for_a_closed_question_answers_no_other() {
+    let shown = Instant::now();
+    let later = shown + Duration::from_secs(1);
+    let mut boot = Boot::default();
+    let mut shell = AddDir.open(&mut boot, shown);
+    for key in [Key::Char('y'), Key::CtrlC] {
+        shell.input(Input::Key(key), later, WIDTH, HEIGHT);
+    }
+    assert!(!shell.conversation.modal());
+    let other = r"D:\p\extraB";
+    let line = format!("/add-dir {other}");
+    (shell.conversation).add_directory(other, line, &mut shell.transcript);
+    assert!(shell.conversation.yes_no().is_some());
+    shell.input(Input::Key(Key::Enter), later, WIDTH, HEIGHT);
+    assert!(shell.conversation.yes_no().is_some(), "{other} is trusted");
+}
+
+/// The review page of a question, whose dialog names no time of its own either, takes no key read
+/// before its first frame and refuses keys for the same time after it (chunk-7efwbsvy.js `jde`,
+/// chunk-5evxgd5d.js `Ts`).
+#[test]
+#[cfg(windows)]
+fn the_review_page_refuses_keys_for_that_time_too() {
+    let millisecond = Duration::from_millis(1);
+    for (after, taken) in [(WINDOW - millisecond, false), (WINDOW, true)] {
+        let mut boot = Boot::default();
+        let mut shell = three_question_shell(&mut boot);
+        read_aloud(&mut shell);
+        let shown = Instant::now() + Duration::from_secs(1);
+        let answer_line = |shell: &Shell| {
+            let (lines, (row, _)) = shell.conversation.reader_question().unwrap();
+            lines[row].clone()
+        };
+        for _ in 0..3 {
+            shell.conversation.drawn_at(1, shown);
+            answer_line(&shell);
+            for key in [Key::Char('1'), Key::Enter] {
+                shell.input(Input::Key(key), shown, WIDTH, HEIGHT);
+            }
+        }
+        shell.conversation.drawn_at(2, shown);
+        for key in [Key::Char('y'), Key::Enter, Key::Esc] {
+            shell.input(Input::Key(key), shown - millisecond, WIDTH, HEIGHT);
+        }
+        assert_eq!(answer_line(&shell), "Enter y/n:", "{after:?}");
+        shell.input(Input::Key(Key::Char('y')), shown + after, WIDTH, HEIGHT);
+        let answer = if taken { "Enter y/n: y" } else { "Enter y/n:" };
+        assert_eq!(answer_line(&shell), answer, "{after:?}");
+        let later = shown + Duration::from_secs(1);
+        shell.input(Input::Key(Key::Enter), later, WIDTH, HEIGHT);
+        assert_eq!(!shell.conversation.modal(), taken, "{after:?}");
+    }
+}
+
 /// What the recording shows as a numbered list stays one: the choices after the trust question.
 #[test]
 #[cfg(windows)]

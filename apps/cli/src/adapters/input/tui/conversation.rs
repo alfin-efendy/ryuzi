@@ -2866,7 +2866,7 @@ impl Conversation {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
             Some(Panel::PeerReview(review)) => review.drawn = true,
-            Some(Panel::Collect(dialog)) => dialog.drawn = true,
+            Some(Panel::Collect(dialog)) => dialog.drawn_at(now),
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
                 dialog.covered = false;

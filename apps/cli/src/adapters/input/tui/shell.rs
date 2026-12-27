@@ -400,6 +400,12 @@ impl Shell<'_> {
         }
         self.conversation.forget_dialog();
         self.follow_options(width, height);
+        // What was typed for a question that this input closed answers no other one.
+        if self.conversation.yes_no().is_none() {
+            if let Some(state) = &mut self.reader {
+                state.yes_no = None;
+            }
+        }
         // The detailed transcript and back closes what clicks opened
         // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
         if detailed != self.conversation.detailed() {

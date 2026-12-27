@@ -8,7 +8,7 @@ use super::markdown;
 use super::option_clicks::Options;
 use super::view::Entry;
 use super::wrap;
-use super::yes_no::{Press, Prompt};
+use super::yes_no::{Press, Prompt, WINDOW};
 use crate::application::tools::{
     question::{self, Item},
     Answer, Report,
@@ -651,6 +651,16 @@ impl Dialog {
             .collect()
     }
 
+    /// The page's frame was written at `now`: it takes keys from then on, and the review's prompt
+    /// starts the time in which it refuses them with its first frame. The dialog names none of its
+    /// own (chunk-7efwbsvy.js `jde`, chunk-5evxgd5d.js `Ts`).
+    pub fn drawn_at(&mut self, now: Instant) {
+        self.drawn = true;
+        if self.on_review() && self.reading.review.undrawn() {
+            self.reading.review = Prompt::drawn(now, WINDOW);
+        }
+    }
+
     fn move_to(&mut self, page: usize) {
         self.page = page;
         // Every page change clears the drawn mark so keys read before the new page's frame is
@@ -1178,6 +1188,8 @@ impl Dialog {
         if self.page == self.items.len() {
             let answer = match key {
                 Key::CtrlC => Some(false),
+                // Nothing read before the page was on the screen answers it.
+                _ if reading.review.unseen_at(press.read) => None,
                 key => reading.review.key(key, press),
             };
             return match answer {
