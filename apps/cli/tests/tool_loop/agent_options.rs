@@ -986,7 +986,8 @@ fn serve(case: &Value, trusted: bool, scripts: &[String]) -> ToolRun {
         settings["permissions"] = rules.clone();
     }
     let mut setup = Setup {
-        trusted,
+        // The user's servers are in the file that holds the trust, written with it below.
+        trusted: trusted && given.get("userServers").is_none(),
         ..Setup::default()
     };
     if !settings.is_null() {
@@ -1005,6 +1006,15 @@ fn serve(case: &Value, trusted: bool, scripts: &[String]) -> ToolRun {
             };
             if let Some(file) = given.get("projectFile") {
                 fs::write(root.join("workspace/.mcp.json"), servers(file)).unwrap();
+            }
+            if let Some(user) = given.get("userServers") {
+                let workspace = root.join("workspace").display().to_string();
+                let trust = json!({ "hasTrustDialogAccepted": trusted });
+                let state = json!({
+                    "projects": { workspace.replace('\\', "/"): trust },
+                    "mcpServers": with_servers(user, root),
+                });
+                fs::write(root.join("config/.ryuzi.json"), state.to_string()).unwrap();
             }
             if let Some(config) = given.get("mcpConfig") {
                 let path = root.join("mcp-config.json");
@@ -1228,14 +1238,15 @@ fn a_definitions_own_servers_are_offered_as_recorded() {
     }
 }
 
-/// Ticket 77 (AC3): a server of the project that a definition names is offered after its declared
-/// tools and answers on the Session's own connection. A name gives nothing, without a word, for a
-/// `--mcp-config` server, for a project server the settings disable, and beside
-/// `--strict-mcp-config`, which starts none of the project's.
+/// Ticket 77 (AC3): a server of the project or of the user that a definition names is offered
+/// after its declared tools and answers on the Session's own connection. A name gives nothing,
+/// without a word, for a `--mcp-config` server, for a project server the settings disable, and
+/// beside `--strict-mcp-config`, which starts none of the project's.
 #[test]
 fn a_server_a_definition_names_is_offered_on_the_sessions_connection() {
     for name in [
         "named-project",
+        "named-user",
         "named-project-pending",
         "named-project-inline",
         "named-project-unapproved",
@@ -1351,6 +1362,26 @@ fn the_sessions_rules_decide_a_call_to_a_definitions_server() {
     ] {
         assert_served(name, "reviewer");
     }
+}
+
+/// Ticket 77 (session-plan): plan mode refuses the main conversation's call of a server's tool with
+/// the words a sub-agent's gets (inline-plan).
+#[test]
+fn plan_mode_refuses_the_main_conversations_call_of_a_servers_tool_alike() {
+    let case = server_case("session-plan");
+    let load = json!({"query": "select:mcp__probe__echo"});
+    let scripts = [
+        call("toolu_load", "ToolSearch", load),
+        call("toolu_e", "mcp__probe__echo", json!({"text": "hello"})),
+        text_script("msg_done", "MAIN_DONE"),
+    ];
+    let run = serve(&case, true, &scripts);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let answered = body(&run, 2);
+    let recorded = &case["main"]["results"][1];
+    assert_eq!(last_result(&answered), recorded_result(recorded));
+    assert!(last_result_flag(&answered));
+    assert_received(&case, &run);
 }
 
 /// The processes of the server `marker` that still run.
