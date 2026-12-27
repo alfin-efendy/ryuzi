@@ -348,7 +348,7 @@ impl Conversation {
         folder: Option<&Path>,
     ) -> bool {
         let kept = folder.zip(agent.id.as_deref());
-        let file = kept.map(|(folder, id)| records::conversation(folder, id));
+        let file = kept.and_then(|(folder, id)| records::conversation(folder, id));
         let written = match file.as_deref().map(Path::metadata) {
             Some(Ok(written)) => Ok(Some(written)),
             Some(Err(why)) if why.kind() != ErrorKind::NotFound => Err(why.to_string()),
@@ -453,7 +453,8 @@ impl Conversation {
 
         let meta: serde_json::Value = kept
             .filter(|_| agent.cached)
-            .and_then(|(folder, id)| std::fs::read(records::metadata(folder, id)).ok())
+            .and_then(|(folder, id)| records::metadata(folder, id))
+            .and_then(|file| std::fs::read(file).ok())
             .and_then(|meta| serde_json::from_slice(&meta).ok())
             .unwrap_or_default();
         let told = |name: &str| meta[name].as_str().map(str::to_owned);
