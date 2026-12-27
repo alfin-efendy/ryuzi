@@ -266,12 +266,11 @@ impl Handle {
     pub fn update(&self, busy: bool, session: &str) {
         let mut state = self.0.state();
         if state.session != session {
-            // The next conversation did not ask for the last one's notices.
+            // The next conversation did not ask for the last one's notices. What became of the
+            // messages it sent is still told.
             if !state.session.is_empty() {
                 state.outstanding = Outstanding::default();
                 state.notices.clear();
-                state.sent = Sent::default();
-                state.told.clear();
             }
             state.session = session.to_owned();
         }
@@ -1493,9 +1492,11 @@ mod tests {
         assert_eq!(receipts(&sender), [(Status::Expired, message_id(1))]);
     }
 
-    /// The conversation that follows did not send the message, so it is told nothing of it.
+    /// What became of a message is told also once another conversation follows: the reference
+    /// ties an idle notice to its conversation and a sent message to none (chunk-cappy2yf.js
+    /// `Ze` and `qja`, chunk-5xd2qzrg.js `d2i`).
     #[test]
-    fn a_receipt_ends_with_the_conversation_that_sent_the_message() {
+    fn a_receipt_outlives_the_conversation_that_sent_the_message() {
         let scratch = Scratch::new("inbox-receipt-clear");
         let (sender, recipient) = pair(&scratch);
         sender.update(false, "first");
@@ -1503,9 +1504,7 @@ mod tests {
         let earlier = delivered(&recipient);
         sender.update(false, "second");
         recipient.tell(&earlier, Status::Refused);
-        message(&scratch, &sender, &recipient, 2);
-        recipient.tell(&delivered(&recipient), Status::Refused);
-        assert_eq!(receipts(&sender), [(Status::Refused, message_id(2))]);
+        assert_eq!(receipts(&sender), [(Status::Refused, message_id(1))]);
     }
 
     /// Only a default inbox is answered, so a Session at a pipe of another name is promised

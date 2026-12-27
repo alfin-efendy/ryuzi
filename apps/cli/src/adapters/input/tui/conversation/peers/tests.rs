@@ -611,16 +611,17 @@ fn waiting_messages_are_bounded() {
 }
 
 /// chunk-7efwbsvy.js `lKe`: a notice asked for before /clear is not told to the new conversation;
-/// a message still is.
+/// a message still is, and so is what became of one sent before (chunk-5xd2qzrg.js `d2i`).
 #[test]
 fn a_new_conversation_is_not_told_of_the_last_ones_notices() {
     let mut receiver = Receiver::new("peers-clear");
     receiver.post("prompting", "KEPT");
     let desk = receiver.view.peers.as_mut().unwrap();
-    desk.notices.push("[Cross-session idle notice] x".into());
+    let declined = format!("{}x", receipt::NOTICE);
+    (desk.notices).extend([format!("{}x", cross_session::NOTICE), declined.clone()]);
     receiver.view.reset_session();
     assert_eq!(receiver.waiting(), 1);
-    assert!(receiver.view.peers.as_ref().unwrap().notices.is_empty());
+    assert_eq!(receiver.view.peers.as_ref().unwrap().notices, [declined]);
 }
 
 /// chunk-507xrg0c.js `RVe` and chunk-9pcrr9y5.js `q`: the first line with something in it under

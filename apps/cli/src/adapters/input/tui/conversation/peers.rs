@@ -687,9 +687,9 @@ impl Desk {
         !(self.held.is_empty() && self.messages.is_empty() && self.notices.is_empty())
     }
 
-    /// Drops the notices the conversation that ends asked for (chunk-7efwbsvy.js `lKe`).
+    /// Drops the idle notices the conversation that ends asked for (chunk-7efwbsvy.js `lKe`).
     pub(super) fn forget_notices(&mut self) {
-        self.notices.clear();
+        (self.notices).retain(|notice| notice.starts_with(receipt::NOTICE));
     }
 
     /// The messages that join the running Turn's next request, after its tool results.
