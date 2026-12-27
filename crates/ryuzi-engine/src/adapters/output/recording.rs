@@ -24,6 +24,8 @@ pub struct Wallet {
     pub limits: Mutex<Vec<(String, Option<String>, Known)>>,
     /// The levels that a reading finds: the account's label, and until when it is used up.
     pub levels: Mutex<Vec<(String, u64)>>,
+    /// The accounts whose plan is used up and that answer on extra usage, by their labels.
+    pub extra: Mutex<Vec<(String, Reached)>>,
     /// How often the accounts were read.
     pub read: AtomicU64,
 }
@@ -61,6 +63,7 @@ impl Wallet {
             clock: AtomicU64::new(Self::START),
             limits: Mutex::default(),
             levels: Mutex::default(),
+            extra: Mutex::default(),
             read: AtomicU64::new(0),
         })
     }
@@ -108,6 +111,15 @@ impl SavedAccounts for Wallet {
             .map(|(_, _, known)| known.clone())
             .filter(|known| known.until > self.now())
             .collect()
+    }
+
+    fn extra_usage(&self, _: &str, key: &Credential) -> Option<Reached> {
+        let extra = self.extra.lock().unwrap();
+        let mut extra = extra
+            .iter()
+            .filter(|(_, reached)| reached.reset > Some(self.now()));
+        let one = extra.find(|(label, _)| key.account_label.as_ref() == Some(label));
+        one.map(|(_, reached)| reached.clone())
     }
 
     fn read_levels(&self, _: &str, key: &Credential, _: &Interrupt) {

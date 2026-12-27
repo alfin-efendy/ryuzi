@@ -62,6 +62,15 @@ pub fn moved(from: &str, reached: &Reached, to: &str) -> String {
     }
 }
 
+/// What a line calls the account labelled `to` that goes on, on `extra` usage, which is billed, when
+/// its plan is used up too.
+pub fn goes_on(to: &str, extra: bool) -> String {
+    match extra {
+        true => format!("{to}, on extra usage"),
+        false => to.to_owned(),
+    }
+}
+
 /// The line of a move on from `from`, which was to take over and refused.
 pub fn passed_over(from: &str, to: &str) -> String {
     format!("{from} could not take over, check it in /connect. Going on with {to}.")

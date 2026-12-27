@@ -104,6 +104,11 @@ impl<P: Protect> SavedAccounts for Saved<P> {
         known
     }
 
+    fn extra_usage(&self, provider: &str, key: &Credential) -> Option<Reached> {
+        let (claim, reset) = plan::extra_usage(provider, key)?;
+        Some(quota::reached(claim, Some(reset)))
+    }
+
     /// Only Antigravity tells its levels in no reply. Those refused while one reads them wait for
     /// what it finds.
     fn read_levels(&self, provider: &str, key: &Credential, stop: &Interrupt) {

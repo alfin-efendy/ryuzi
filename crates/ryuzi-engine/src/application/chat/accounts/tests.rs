@@ -389,6 +389,77 @@ fn only_what_is_billed_by_use_is_left_out() {
     }
 }
 
+/// An account whose plan is used up, and that answers on extra usage, costs money: while another is
+/// free it takes nothing over, and the Session leaves it before its next request, with the line of
+/// a limit. When none is free it goes on, and nothing waits.
+#[test]
+fn extra_usage_is_the_last_that_a_session_goes_on_with() {
+    let extra = |it: &Fixture, label: &str| {
+        let TurnError::Answered(answer) = weekly(70) else {
+            unreachable!()
+        };
+        let one = (label.to_owned(), answer.reached.unwrap());
+        it.wallet.extra.lock().unwrap().push(one);
+    };
+    let mut it = session(&["work", "spare", "third"]);
+    it.chat.accounts().wait_at_limits();
+    assert!(it.turn("One").is_ok());
+    for label in ["work", "spare"] {
+        extra(&it, label);
+    }
+    assert!(it.turn("Two").is_ok());
+    assert_eq!(it.went(), ["work", "third"]);
+    assert_eq!(
+        it.lines(),
+        ["work reached its weekly limit, which resets 30 Dec 09:20. Going on with third."]
+    );
+    // None is free: the first on extra usage goes on, says so, and stays there.
+    it.home.refuse("third", Some(weekly(60)));
+    assert!(it.turn("Three").is_ok());
+    assert!(it.turn("Four").is_ok());
+    assert_eq!(it.went()[2..], ["third", "work", "work"]);
+    let lines = it.lines();
+    let line = "Going on with work, on extra usage.";
+    assert!(lines.len() == 1 && lines[0].ends_with(line), "{lines:?}");
+    // One that is free again takes over from it.
+    it.home.refuse("third", None);
+    it.wallet.pass(61 * HOUR);
+    assert!(it.turn("Five").is_ok());
+    assert_eq!(it.went()[5..], ["third"]);
+    assert_eq!(it.lines().len(), 1);
+    // Off, nothing moves for it.
+    it.wallet.on.store(false, SeqCst);
+    extra(&it, "third");
+    assert!(it.turn("Six").is_ok());
+    assert_eq!(it.went()[6..], ["third"]);
+    // Extra usage that is used up too is a limit as any other.
+    let mut it = session(&["work"]);
+    extra(&it, "work");
+    it.home.refuse("work", Some(weekly(70)));
+    assert_eq!(it.turn("One").unwrap_err(), weekly(70));
+}
+
+/// The account a person chose is tried whatever is known, extra usage too.
+#[test]
+fn a_chosen_account_on_extra_usage_is_used() {
+    let mut it = session(&["work", "spare"]);
+    let reached = Reached {
+        reset: Some(Wallet::START + HOUR),
+        ..Reached::default()
+    };
+    it.wallet
+        .extra
+        .lock()
+        .unwrap()
+        .push(("work".into(), reached));
+    let work = Wallet::account("work");
+    it.chat.select_account("home", "work", work).unwrap();
+    assert!(it.turn("One").is_ok());
+    assert_eq!(it.went(), ["work"]);
+    assert!(it.turn("Two").is_ok());
+    assert_eq!(it.went(), ["work", "spare"]);
+}
+
 /// Nothing goes to another Provider, whose account is connected too.
 #[test]
 fn no_request_reaches_another_provider() {

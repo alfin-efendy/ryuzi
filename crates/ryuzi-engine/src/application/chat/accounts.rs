@@ -29,6 +29,9 @@ pub trait SavedAccounts: Send + Sync {
     /// The limits that keep `model` off the account of `key` as far as anything was kept of them:
     /// the levels last read for it, and what it is remembered to have refused for.
     fn limits(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known>;
+    /// The limit of its plan that the account of `key` is over while it goes on answering, on extra
+    /// usage that is billed, as far as its replies tell it.
+    fn extra_usage(&self, provider: &str, key: &Credential) -> Option<Reached>;
     /// Reads the levels of the account anew where its replies carry none, for a refusal that proves
     /// nothing by itself: at most once a minute for one account.
     fn read_levels(&self, provider: &str, key: &Credential, stop: &Interrupt);
@@ -98,6 +101,8 @@ struct Look {
 struct Candidate {
     key: Credential,
     limits: Vec<Vec<Known>>,
+    /// Whether it answers on extra usage.
+    extra: bool,
 }
 
 /// A Provider's ID and the identifier of one of its accounts.
@@ -175,6 +180,8 @@ pub(super) struct Ask<'a> {
 /// Which account takes a request over.
 enum Next {
     Goes(Credential),
+    /// It answers on extra usage, and no account is free.
+    Extra(Credential),
     /// None before this moment.
     Waits(u64),
     Nobody,
@@ -224,6 +231,16 @@ impl State {
     fn holds(&self, place: &Place, model: &str, known: &Known) -> bool {
         let mut good = self.good.iter().filter(|(at, _, _)| at == place);
         !good.any(|(_, one, sent)| (one == model || !known.of_model) && *sent > known.seen)
+    }
+
+    /// What the account of `key` last refused a request to `model` for.
+    fn why(&self, provider: &str, key: &Credential, model: &str) -> Option<Why> {
+        let at = place(provider, key)?;
+        let of_it = |spent: &&Spent| spent.model.as_deref().is_none_or(|one| one == model);
+        let mut spent = self.spent.iter().rev().filter(of_it);
+        spent
+            .find(|spent| spent.place == at)
+            .map(|spent| spent.why.clone())
     }
 
     /// Until when the account serves no request to `model`, as far as its own refusals say:
@@ -319,6 +336,7 @@ impl Accounts {
                 limits: (models.iter())
                     .map(|model| saved.limits(provider, &key, model))
                     .collect(),
+                extra: saved.extra_usage(provider, &key).is_some(),
                 key,
             })
             .collect();
@@ -397,6 +415,8 @@ impl Accounts {
         let mut limit = self.joins(id, model);
         if let Some(error) = &limit {
             key = self.settle(saved, ask, &key, error)?;
+        } else if let Some(free) = self.leaves_extra(saved, ask, &key) {
+            key = free;
         }
         loop {
             let (sent, sent_at) = (Instant::now(), saved.now());
@@ -435,6 +455,50 @@ impl Accounts {
             }
             key = self.settle(saved, ask, &key, &error)?;
         }
+    }
+
+    /// The free account that takes over from that of `key` before a request goes out, for this one
+    /// answers on extra usage, which costs money. With none it goes on: the person switched extra
+    /// usage on at the Provider.
+    fn leaves_extra(
+        &self,
+        saved: &dyn SavedAccounts,
+        ask: &Ask<'_>,
+        key: &Credential,
+    ) -> Option<Credential> {
+        let (id, model) = (ask.provider.id(), ask.model);
+        let at = place(id, key)?;
+        let reached = saved.extra_usage(id, key)?;
+        let look = self.look(saved, id, model, true);
+        let now = saved.now();
+        let state = self.state();
+        match Self::next(&state, &look, key, model, now) {
+            Next::Goes(next)
+                if next.account_id != key.account_id && !state.chosen.contains(&at) =>
+            {
+                Some(self.takes_over(state, ask, key, next, Some(Why::Limit(reached)), false))
+            }
+            _ => None,
+        }
+    }
+
+    /// The Session goes on with `next`, and its line is told.
+    fn takes_over(
+        &self,
+        mut state: MutexGuard<'_, State>,
+        ask: &Ask<'_>,
+        key: &Credential,
+        next: Credential,
+        why: Option<Why>,
+        extra: bool,
+    ) -> Credential {
+        let next = next.track_rotation(&self.0.mask);
+        let line = self.goes_on(&mut state, ask.provider.id(), key, &next, why, extra);
+        drop(state);
+        if let (Some(line), Some(tell)) = (line, self.0.tell.get()) {
+            tell(&line);
+        }
+        next
     }
 
     /// The error of a request to `model` that waits already: another one waits with it and does
@@ -625,18 +689,17 @@ impl Accounts {
             let mut state = self.state();
             match Self::next(&state, &look, key, model, now) {
                 // What another request found may be over: the switch, before all.
-                Next::Goes(_) if !fresh => {
+                Next::Goes(_) | Next::Extra(_) if !fresh => {
                     fresh = true;
                     continue;
                 }
                 Next::Goes(next) => {
-                    let next = next.track_rotation(&self.0.mask);
-                    let line = self.goes_on(&mut state, provider.id(), model, key, &next);
-                    drop(state);
-                    if let (Some(line), Some(tell)) = (line, self.0.tell.get()) {
-                        tell(&line);
-                    }
-                    return Ok(next);
+                    let why = state.why(provider.id(), key, model);
+                    return Ok(self.takes_over(state, ask, key, next, why, false));
+                }
+                Next::Extra(next) => {
+                    let why = state.why(provider.id(), key, model);
+                    return Ok(self.takes_over(state, ask, key, next, why, true));
                 }
                 Next::Waits(until) if waits => {
                     state.waiting.retain(|waiting| waiting.id != seat.1);
@@ -663,7 +726,8 @@ impl Accounts {
     }
 
     /// Which account of `look` serves `model` next: the one the Session uses when that is another than
-    /// the refused account of `key`, then the list from the one after that on, itself last.
+    /// the refused account of `key`, then the list from the one after that on, itself last. One on
+    /// extra usage does only when none is free.
     fn next(state: &State, look: &Look, key: &Credential, model: &str, now: u64) -> Next {
         let (provider, accounts) = (look.provider.as_str(), &look.accounts);
         let of_model = look.models.iter().position(|one| one == model);
@@ -677,8 +741,9 @@ impl Accounts {
                 .filter(|_| used.account_id != key.account_id);
             others.find(|one| one.key.account_id == used.account_id)
         });
-        let mut first = None;
-        for Candidate { key: one, limits } in used.into_iter().chain(from).chain(before) {
+        let (mut first, mut on_extra) = (None, None);
+        for candidate in used.into_iter().chain(from).chain(before) {
+            let (one, limits) = (&candidate.key, &candidate.limits);
             let Some(at) = place(provider, one) else {
                 continue;
             };
@@ -694,12 +759,17 @@ impl Accounts {
                 .max(known.map(|until| until.saturating_add(MARGIN)))
                 .filter(|_| !chosen);
             match until {
+                None if candidate.extra && !chosen => on_extra = on_extra.or(Some(one)),
                 None => return Next::Goes(one.clone()),
                 Some(u64::MAX) => {}
                 Some(until) => first = Some(first.map_or(until, |first: u64| first.min(until))),
             }
         }
-        first.map_or(Next::Nobody, Next::Waits)
+        match (on_extra, first) {
+            (Some(one), _) => Next::Extra(one.clone()),
+            (None, Some(until)) => Next::Waits(until),
+            (None, None) => Next::Nobody,
+        }
     }
 
     /// The Session goes on with `next` in the place of the account of `key`: the line of the move,
@@ -708,9 +778,10 @@ impl Accounts {
         &self,
         state: &mut State,
         provider: &str,
-        model: &str,
         key: &Credential,
         next: &Credential,
+        why: Option<Why>,
+        extra: bool,
     ) -> Option<String> {
         let (from, to) = (place(provider, key)?, place(provider, next)?);
         state.left.retain(|left| *left != to);
@@ -728,12 +799,9 @@ impl Accounts {
         if from == to || state.left.contains(&from) {
             return None;
         }
-        let of_it = |spent: &&Spent| spent.model.as_deref().is_none_or(|one| one == model);
-        let mut spent = state.spent.iter().rev().filter(of_it);
-        let why = spent.find(|spent| spent.place == from);
-        let why = why.map(|spent| spent.why.clone());
         state.left.push(from);
-        let (from, to) = (name_of(key), name_of(next));
+        let (from, to) = (name_of(key), account_limit::goes_on(name_of(next), extra));
+        let to = to.as_str();
         let line = match why {
             Some(Why::Limit(reached)) => account_limit::moved(from, &reached, to),
             Some(Why::SignedOut | Why::Lacks) => account_limit::passed_over(from, to),
