@@ -147,19 +147,25 @@ impl Connection {
     /// Open the launching Client before sending the acknowledgement, while the connection
     /// still identifies that process. A closed pipe alone does not imply the Client has exited.
     pub(super) fn client(&self) -> io::Result<OwnedHandle> {
-        use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
         use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
-        let mut pid = 0;
-        // SAFETY: the server end is connected and pid is writable.
-        if unsafe { GetNamedPipeClientProcessId(self.0.as_raw_handle(), &mut pid) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let pid = self.client_id()?;
         // SAFETY: request only permission to wait. The new handle is owned once on success.
         let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
         if handle.is_null() {
             return Err(io::Error::last_os_error());
         }
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+    }
+
+    /// The id of the process at the client's end of this connection.
+    pub(super) fn client_id(&self) -> io::Result<u32> {
+        use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+        let mut pid = 0;
+        // SAFETY: the server end is connected and pid is writable.
+        if unsafe { GetNamedPipeClientProcessId(self.0.as_raw_handle(), &mut pid) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(pid)
     }
 
     /// The id of the process that serves this connection.

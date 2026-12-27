@@ -988,6 +988,12 @@ impl Peers for Machine {
 
     fn forget_idle(&self, _: &str) {}
 
+    fn expect_receipt(&self, _: &str, _: &str, _: &str) -> bool {
+        true
+    }
+
+    fn forget_receipt(&self, _: &str) {}
+
     fn message_id(&self) -> String {
         "id".into()
     }

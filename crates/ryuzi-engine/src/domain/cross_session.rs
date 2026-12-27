@@ -156,6 +156,8 @@ pub struct Envelope {
     pub from: Option<String>,
     pub name: Option<String>,
     pub mode: Option<Class>,
+    /// The Sessions that passed the message on, each as a token.
+    pub chain: Vec<String>,
     pub body: String,
 }
 
@@ -254,6 +256,7 @@ pub fn unwrap(content: &str) -> Option<Envelope> {
         from: None,
         name: None,
         mode: None,
+        chain: Vec::new(),
         body: body.to_owned(),
     };
     let mut attributes = header
@@ -267,7 +270,8 @@ pub fn unwrap(content: &str) -> Option<Envelope> {
             "from" => envelope.from = Some(value.to_owned()),
             "from-name" => envelope.name = Some(value.to_owned()),
             "from-mode" => envelope.mode = Some(Class::parse(value)?),
-            "from-session" | "hop-chain" | "from-plugin" => {}
+            "hop-chain" => envelope.chain = value.split(',').map(str::to_owned).collect(),
+            "from-session" | "from-plugin" => {}
             _ => return None,
         }
         attributes = rest;
@@ -637,9 +641,13 @@ mod tests {
                 from: Some("uds:\\\\.\\pipe\\LOCAL\\x".into()),
                 name: Some("alpha one".into()),
                 mode: Some(Class::Prompting),
+                chain: Vec::new(),
                 body: "Hello\nthere".into(),
             })
         );
+        let relayed = "<cross-session-message from=\"uds:x\" hop-chain=\"a1,b2\" \
+                       from-mode=\"bypass\">\nHi\n</cross-session-message>";
+        assert_eq!(unwrap(relayed).unwrap().chain, ["a1", "b2"]);
         // chunk-sgwgm3b0.js `_C`: a name of more than 64 characters is cut.
         let long = wrap(None, Some(&"n".repeat(65)), Class::Bypass, "Hi");
         assert_eq!(
