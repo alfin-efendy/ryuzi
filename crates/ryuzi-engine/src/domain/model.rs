@@ -82,6 +82,11 @@ fn family(selected: &str) -> Option<&'static (&'static str, &'static str)> {
     FAMILIES.iter().find(|(word, _)| *word == selected)
 }
 
+/// Whether the Model ID `id` holds the family's `word`, whatever case it is written in.
+fn holds(id: &str, word: &str) -> bool {
+    id.to_ascii_lowercase().contains(word)
+}
+
 impl ModelRef {
     /// The selector that names this Model with its Provider, `<provider-id>::<model-id>`, as
     /// [`SelectedModel::parse`] reads it back.
@@ -97,8 +102,7 @@ impl ModelRef {
     /// `family` is not one of the four or the Provider lists no Model of it.
     pub fn family_member(&self, family: &str, models: Option<&[String]>) -> Option<ModelRef> {
         let (word, table) = self::family(family)?;
-        let named = |id: &str| id.to_ascii_lowercase().contains(word);
-        if named(self.id.as_str()) {
+        if holds(&self.id, word) {
             return Some(self.clone());
         }
         let offer = Offer {
@@ -109,7 +113,7 @@ impl ModelRef {
         let id = match offer.lists(table) {
             true => table.to_string(),
             // The first in the catalog's order of those that are newest.
-            false => (models?.iter().filter(|id| named(id.as_str())).rev())
+            false => (models?.iter().filter(|id| holds(id, word)).rev())
                 .max_by_key(|id| version(id))?
                 .clone(),
         };
@@ -117,6 +121,15 @@ impl ModelRef {
             provider: self.provider.clone(),
             id,
         })
+    }
+
+    /// Whether this Model is one `selected` names: a Model of that family, or the Model of that ID.
+    /// A sub-agent whose Provider has no Model of the family its call names runs on another.
+    pub fn is_named_by(&self, selected: &str) -> bool {
+        match family(selected) {
+            Some((word, _)) => holds(&self.id, word),
+            None => SelectedModel::parse(selected).id == self.id,
+        }
     }
 }
 
@@ -573,6 +586,22 @@ mod tests {
         );
         assert_eq!(pick("haiku", &listed), None);
         assert_eq!(pick("haiku", &[]), None);
+    }
+
+    /// A Model is named by its family and by its ID, qualified or not, and by no other name.
+    #[test]
+    fn a_model_is_named_by_its_family_and_its_id() {
+        let opus = on("anthropic", "claude-opus-4-8").unwrap();
+        for (selected, named) in [
+            (" Opus ", true),
+            ("claude-opus-4-8", true),
+            ("anthropic::claude-opus-4-8", true),
+            ("sonnet", false),
+            ("claude-opus-5-6", false),
+        ] {
+            assert_eq!(opus.is_named_by(selected), named, "{selected}");
+        }
+        assert!(!on("openai", "gpt-mock").unwrap().is_named_by("opus"));
     }
 
     /// A Provider that offers only what its catalog lists offers no bare ID before that catalog

@@ -11,7 +11,7 @@ mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use super::retry::{Bounds, Interrupt, RequestTurn, Retrying};
@@ -677,7 +677,8 @@ impl Inventory {
 /// A sub-agent's Model and effort, when its call, its type or the environment choose them, are
 /// its requests' instead of the Turn's (fixtures/background/subagent-model-print.json).
 /// What it started on ([`Outgoing::start_agent`]) stays its own while the Provider is the same,
-/// whatever the Session changes to meanwhile, a run a message resumes included.
+/// whatever the Session changes to meanwhile, a run a message resumes included; on another one it
+/// starts anew, and takes up what it had there once it comes back.
 /// A progress summary shares the turn even when it starts before the first response.
 #[derive(Clone)]
 pub struct AgentTurn {
@@ -686,7 +687,20 @@ pub struct AgentTurn {
     fork: bool,
     model: Option<String>,
     effort: Option<String>,
-    ran: Arc<OnceLock<AgentRoute>>,
+    /// What it started on, on each Provider, the one it runs on last.
+    ran: Arc<Mutex<Vec<Ran>>>,
+}
+
+/// What a sub-agent started on, and whether its requests can ask for just that ([`settles`]).
+struct Ran {
+    route: AgentRoute,
+    settled: bool,
+}
+
+impl Ran {
+    fn on(&self, provider: &str) -> bool {
+        self.route.model.provider == provider
+    }
 }
 
 /// What a sub-agent's requests go out on: their Model, and the effort level they carry, if any.
@@ -754,8 +768,21 @@ impl AgentTurn {
     }
 
     /// What its requests go out on, once it started ([`Outgoing::start_agent`]).
-    pub fn ran(&self) -> Option<&AgentRoute> {
-        self.ran.get()
+    pub fn ran(&self) -> Option<AgentRoute> {
+        self.routes().last().map(|ran| ran.route.clone())
+    }
+
+    /// `turn`, its requests carrying the level told of it as it started: they ask for that by its
+    /// name, or else for what was chosen for it, which gave the level.
+    fn carrying(&self, turn: RequestTurn) -> RequestTurn {
+        match self.routes().last().filter(|ran| ran.settled) {
+            Some(ran) => turn.settled(ran.route.effort.as_deref().unwrap_or(NO_EFFORT).to_owned()),
+            None => turn.asking(self.effort.clone()),
+        }
+    }
+
+    fn routes(&self) -> MutexGuard<'_, Vec<Ran>> {
+        self.ran.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The same sub-agent for a run a message resumes: its next request is its first again, on
@@ -968,22 +995,12 @@ fn level_sent(
     (level != "none").then_some(level)
 }
 
-/// What the requests of `agent` ask for to carry the level of `route` for its whole run: that
-/// level by its name, or none, so that no change of the Session's reaches them. Where the
-/// Provider sends another one for that name, as a ChatGPT account does for a level its Model does
-/// not list, they ask for what was chosen for the agent, which gave the level.
-fn to_ask(
-    provider: &dyn Provider,
-    key: &Credential,
-    route: &AgentRoute,
-    agent: &AgentTurn,
-) -> Option<String> {
+/// Whether requests that ask for the level of `route` by its name, or for none, carry it, so that no
+/// change of the Session's reaches them. The Provider can send another one for that name, as a
+/// ChatGPT account does for a level its Model does not list.
+fn settles(provider: &dyn Provider, key: &Credential, route: &AgentRoute) -> bool {
     let asked = route.effort.as_deref().unwrap_or(NO_EFFORT);
-    let sent = level_sent(provider, key, &route.model.id, Some(asked));
-    match sent == route.effort {
-        true => Some(asked.to_owned()),
-        false => agent.effort.clone(),
-    }
+    level_sent(provider, key, &route.model.id, Some(asked)) == route.effort
 }
 
 impl Outgoing {
@@ -1078,7 +1095,7 @@ impl Outgoing {
         }
     }
 
-    /// What the requests of `agent` go out on here: what its first one did, on the same Provider,
+    /// What the requests of `agent` go out on here: what its first one on this Provider did,
     /// else the Model chosen for it or the one that answers the Turn, at the level such a request
     /// carries ([`Provider::effort_sent`]).
     pub fn agent_route(&self, agent: &AgentTurn) -> AgentRoute {
@@ -1089,12 +1106,12 @@ impl Outgoing {
                 effort: None,
             };
         };
-        let ran = agent.ran.get();
-        if let Some(ran) = ran.filter(|ran| ran.model.provider == provider.id()) {
-            return ran.clone();
+        let ran = agent.routes();
+        if let Some(ran) = ran.iter().find(|ran| ran.on(provider.id())) {
+            return ran.route.clone();
         }
         // A Model chosen on the Provider it ran on is no ID of another one's.
-        let chosen = agent.model.as_deref().filter(|_| ran.is_none());
+        let chosen = agent.model.as_deref().filter(|_| ran.is_empty());
         let model = chosen.unwrap_or(responding);
         AgentRoute {
             effort: level_sent(provider, credential, model, agent.effort.as_deref()),
@@ -1109,7 +1126,17 @@ impl Outgoing {
     /// of it is then what its first request carries, whatever the Session changes to before that.
     pub fn start_agent(&self, agent: &AgentTurn) -> AgentRoute {
         let route = self.agent_route(agent);
-        let _ = agent.ran.set(route.clone());
+        let mut ran = agent.routes();
+        let known = ran.iter().position(|ran| ran.on(&route.model.provider));
+        let started = match known {
+            Some(at) => ran.remove(at),
+            None => Ran {
+                settled: (self.responder())
+                    .is_some_and(|(provider, key, _)| settles(provider, key, &route)),
+                route: route.clone(),
+            },
+        };
+        ran.push(started);
         route
     }
 
@@ -1162,8 +1189,7 @@ impl Outgoing {
                     .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
                     let turn = RequestTurn::child(parent, &format!("agent:{}", agent.id));
-                    let asked = route.map(|route| to_ask(provider, credential, &route, agent));
-                    Arc::new(turn.asking(asked.flatten()))
+                    Arc::new(agent.carrying(turn))
                 });
                 Some(turn.clone())
             }

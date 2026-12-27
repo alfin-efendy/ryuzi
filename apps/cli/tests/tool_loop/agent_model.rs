@@ -524,3 +524,16 @@ fn print_mode_keeps_what_a_sub_agent_ran_on() {
         }
     }
 }
+
+/// A family the Session's Provider lists no Model of runs on the Session's Model, and the
+/// metadata names that Model, marked as one the call did not name (ADR 0099).
+#[test]
+fn the_metadata_names_the_model_that_ran_for_a_family_the_provider_lacks() {
+    let run = on_openai(Some("opus"), None, None);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let sent = &bodies(&run)[1];
+    let (metadata, _) = kept(&run);
+    assert_eq!(sent["model"], "gpt-mock");
+    assert_eq!(metadata[0]["model"], sent["model"], "{}", metadata[0]);
+    assert_eq!(metadata[0]["modelNotNamed"], true, "{}", metadata[0]);
+}

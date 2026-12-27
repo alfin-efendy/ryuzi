@@ -246,6 +246,14 @@ fn an_agent_runs_at_the_effort_told_when_it_started() {
             effort.select("anthropic", MODEL, "high").unwrap();
         })))
     });
+    let scratch = Scratch::new("agent-told-effort");
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        Path::new(r"D:pws"),
+        Entrypoint::Shell,
+    );
+    let recorder = Recorder::new(Box::new(writer));
+    (shell.conversation).open_journal(recorder, &Reopened::default());
     shell.enter(MAIN);
     shell.wait(|s| !s.conversation.busy() && bodies.lock().unwrap().len() == 3);
 
@@ -254,8 +262,15 @@ fn an_agent_runs_at_the_effort_told_when_it_started() {
         let mut agents = bodies.iter().filter(|b| !b.to_string().contains(MAIN));
         agents.next().expect("the agent's request")["output_config"]["effort"].clone()
     };
-    let told = shell.conversation.agent_tasks()[0].effort.clone();
-    assert_eq!((told.as_deref(), sent), (Some("medium"), json!("medium")));
+    let task = shell.conversation.agent_tasks()[0].clone();
+    assert_eq!(
+        (task.effort.as_deref(), sent),
+        (Some("medium"), json!("medium"))
+    );
+    let file = format!("session/subagents/agent-{}.meta.json", task.id);
+    let meta = std::fs::read(scratch.0.join(file)).unwrap();
+    let meta: Value = serde_json::from_slice(&meta).unwrap();
+    assert_eq!(meta["effort"], "medium", "{meta}");
     drop(open);
     shell.wait(|s| !s.conversation.agents_running() && !s.conversation.busy());
 }
@@ -313,4 +328,157 @@ fn a_prompt_takes_up_the_agent_files_as_they_are() {
         screen.contains("new (agent)") && !screen.contains("old (agent)"),
         "{screen}"
     );
+}
+
+/// A Provider that carries `level` on every request, whose main conversation launches the agent
+/// `alpha` and sends it a message when the prompt asks for that.
+struct Relay {
+    id: &'static str,
+    level: &'static str,
+    /// The Provider and the Model of each request of the agent.
+    sent: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl crate::application::chat::Provider for Relay {
+    fn id(&self) -> &str {
+        self.id
+    }
+
+    fn name(&self) -> &str {
+        self.id
+    }
+
+    fn connect(&self, _: &Credential) -> Result<crate::application::chat::Catalog, String> {
+        Ok(Default::default())
+    }
+
+    fn effort_sent(&self, _: &str, _: &Credential, _: Option<&str>) -> Option<String> {
+        Some(self.level.to_owned())
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        _: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        _: &mut dyn FnMut(crate::domain::turn::Event),
+        _: &crate::application::retry::Interrupt,
+    ) -> Result<crate::domain::turn::Reply, TurnError> {
+        let first = format!("{:?}", request.messages.first());
+        let last = format!("{:?}", request.messages.last());
+        let content = if first.contains("Work alpha.") {
+            let route = (self.id.to_owned(), request.model.clone());
+            self.sent.lock().unwrap().push(route);
+            Content::Text("DONE".into())
+        } else if last.contains("toolu_find") {
+            let input = json!({"to": "alpha", "message": "More."});
+            tool_call("toolu_send", "SendMessage", input)
+        } else if last.contains("Send it on.") {
+            let input = json!({"query": "select:SendMessage"});
+            tool_call("toolu_find", "ToolSearch", input)
+        } else if last.contains(MAIN) {
+            let input = json!({"description": "Alpha", "prompt": "Work alpha.", "name": "alpha",
+                "model": "haiku"});
+            tool_call("toolu_alpha", "Agent", input)
+        } else {
+            Content::Text("OK.".into())
+        };
+        let mut said = String::new();
+        match &content {
+            Content::ToolUse(tool) => {
+                delta(Delta::ToolStart(tool.name.clone()));
+                delta(Delta::ToolUse(tool.clone()));
+            }
+            Content::Text(text) => {
+                said.clone_from(text);
+                delta(Delta::BlockStart { thinking: false });
+                delta(Delta::Text(text.clone()));
+                delta(Delta::BlockEnd);
+            }
+            _ => {}
+        }
+        let now = Instant::now();
+        let stop = match said.is_empty() {
+            true => "tool_use",
+            false => "end_turn",
+        };
+        Ok(crate::domain::turn::Reply {
+            model: request.model.clone(),
+            stop_reason: Some(stop.into()),
+            refused: false,
+            usage: Default::default(),
+            timeline: crate::domain::turn::Timeline {
+                sent: now,
+                first_event: now,
+                first_text: (!said.is_empty()).then_some(now),
+                finished: now,
+            },
+            content: vec![content],
+            text: said,
+            requests: 1,
+        })
+    }
+}
+
+/// An agent a message resumes after /model moved the Session to another Provider goes on there,
+/// and at its end its metadata names the Model and the level of that run, as `/tasks` does: no
+/// longer the family its call named, which that Model is not of.
+#[test]
+fn a_resumed_agents_metadata_names_what_it_went_on_with() {
+    let sent = Arc::<Mutex<Vec<(String, String)>>>::default();
+    let relay = |id, level| -> Arc<dyn crate::application::chat::Provider> {
+        let sent = sent.clone();
+        Arc::new(Relay { id, level, sent })
+    };
+    let store = Memory::default()
+        .with("first", Credential::api_key("one"))
+        .with("second", Credential::api_key("two"));
+    let providers = vec![relay("first", "high"), relay("second", "low")];
+    let mut chat = Chat::new(providers, Box::new(store));
+    chat.login("first").unwrap();
+    chat.login("second").unwrap();
+    chat.choose_headless("first::small-haiku").unwrap();
+    let actions = Arc::new(Mutex::new(agent_actions(Vec::new())));
+    let conversation = (talk(chat).0).with_actions(actions, Box::new(|_| {}));
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.conversation.background_agents(offline);
+    let scratch = Scratch::new("agent-resumed-elsewhere");
+    let writer = Writer::create(
+        scratch.0.join("session.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    );
+    let recorder = Recorder::new(Box::new(writer));
+    (shell.conversation).open_journal(recorder, &Reopened::default());
+    let ended = |shell: &mut Shell<'_>, runs: usize| {
+        shell.wait(|s| {
+            sent.lock().unwrap().len() == runs
+                && !s.conversation.agents_running()
+                && !s.conversation.busy()
+        });
+        let tasks = shell.conversation.agent_tasks();
+        let file = format!("session/subagents/agent-{}.meta.json", tasks[0].id);
+        let meta = std::fs::read(scratch.0.join(file)).unwrap();
+        let meta: Value = serde_json::from_slice(&meta).unwrap();
+        let row = [&tasks[0].model, &tasks[0].effort].map(|told| told.clone().unwrap());
+        (row, meta)
+    };
+    shell.enter(MAIN);
+    let (row, meta) = ended(&mut shell, 1);
+    assert_eq!(row, ["small-haiku", "high"]);
+    assert_eq!([&meta["model"], &meta["effort"]], ["haiku", "high"]);
+
+    shell.enter("/model second::m2");
+    if (shell.screen().iter()).any(|row| row.contains("Switch model?")) {
+        shell.key(Key::Enter);
+    }
+    shell.enter("Send it on.");
+    let (row, meta) = ended(&mut shell, 2);
+    let went = [("first", "small-haiku"), ("second", "m2")];
+    let went = went.map(|(provider, model)| (provider.to_owned(), model.to_owned()));
+    assert_eq!(*sent.lock().unwrap(), went);
+    assert_eq!(row, ["m2", "low"]);
+    assert_eq!([&meta["model"], &meta["effort"]], ["m2", "low"]);
+    assert_eq!(meta["modelNotNamed"], true, "{meta}");
 }

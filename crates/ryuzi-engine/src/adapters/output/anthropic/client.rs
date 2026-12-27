@@ -292,10 +292,14 @@ impl Anthropic {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let effort = self
-            .effort
-            .level_asked(Self::PROVIDER, request.model, interrupt.effort())
-            .map_err(TurnError::Invalid)?;
+        let effort = match interrupt.settled_effort() {
+            // The last resort told of a sub-agent is no level its Model lists: another one the
+            // Session takes meanwhile does not replace it.
+            Some(told) => Some(told.to_owned()).filter(|told| told != NO_EFFORT),
+            None => (self.effort)
+                .level_asked(Self::PROVIDER, request.model, interrupt.effort())
+                .map_err(TurnError::Invalid)?,
+        };
         let bad_request_before_content = Cell::new(false);
         let mut exchange = Exchange {
             effort: effort.as_deref(),
@@ -2493,6 +2497,39 @@ mod tests {
                     ]
                     .map(|key| client().effort_sent(model, &key, asked));
                     assert_eq!(told, [expected.0, expected.1], "{settings}, {asked:?}");
+                }
+            }
+        }
+
+        /// The last resort told of a sub-agent as it starts is what each of its requests carries,
+        /// although its Model lists no such level and the person picks another one meanwhile.
+        #[test]
+        fn a_sub_agent_keeps_the_last_resort_it_was_told() {
+            use crate::adapters::output::catalog::Effort;
+            use crate::application::{chat::NO_EFFORT, retry::RequestTurn};
+            let messages = [Message::User("task".into())];
+            let model = "claude-opus-5-5";
+            let request = outbound(model, &messages);
+            let client = |picked: bool| {
+                let mut client = Anthropic::new(|_| None).subscription();
+                client.effort = Effort::from_settings(&json!({"modelSettings":{
+                    "anthropic::claude-opus-5-5":{"effortLevels":["low","medium"]}}}));
+                if picked {
+                    client.effort.select("anthropic", model, "low").unwrap();
+                }
+                client
+            };
+            let grant = json!({"plan_provider":"anthropic","access_token":"synthetic"});
+            let key = Credential::oauth(grant, None).unwrap();
+            let told = client(false).effort_sent(model, &key, None).unwrap();
+            assert_eq!(told, "high");
+            for picked in [false, true] {
+                for (settled, level) in [(told.as_str(), Some("high")), (NO_EFFORT, None)] {
+                    let turn = RequestTurn::child("s", "agent:a1").settled(settled.to_owned());
+                    let interrupt = Interrupt::default().for_turn(Some(std::sync::Arc::new(turn)));
+                    let body = capture_bounded(client(picked), &request, &interrupt).body;
+                    let sent = body["output_config"]["effort"].as_str();
+                    assert_eq!(sent, level, "{picked}, {settled:?}");
                 }
             }
         }

@@ -108,8 +108,10 @@ fn metadata(
 
 /// Says in `meta` that the sub-agent runs on `route`: a Model its call `named` as it gave it
 /// (fixtures/background/subagent-scope-print.json, entriesAfterExit.metadata), any other as the
-/// one its requests name, marked, and the effort level they carry, if any (ADR 0096).
+/// one its requests name, marked, and the effort level they carry, if any (ADR 0096). A name that
+/// is not that Model's, as a family the Provider has no Model of, is not told.
 fn tell_route(meta: &mut Value, named: Option<&str>, route: &AgentRoute) {
+    let named = named.filter(|named| route.model.is_named_by(named));
     meta["model"] = json!(named.unwrap_or(&route.model.id));
     if named.is_none() {
         meta["modelNotNamed"] = true.into();
@@ -222,9 +224,9 @@ impl Transcript for Kept {
         let Some((mut file, mut meta)) = self.metadata.take() else {
             return;
         };
-        // Settled at its launch: what its requests went out on has the last word all the same.
+        // A run a message resumed on another Provider went out on something else than the first.
         if let Some(ran) = self.turn.ran() {
-            tell_route(&mut meta, self.named.as_deref(), ran);
+            tell_route(&mut meta, self.named.as_deref(), &ran);
         }
         let members = meta.as_object_mut().unwrap();
         if self.worktree.folder().is_none() {
@@ -271,7 +273,12 @@ mod tests {
         tell_route(&mut meta, None, &route("second", None));
         assert_eq!(meta, json!({"model": "second", "modelNotNamed": true}));
         let mut meta = json!({});
-        tell_route(&mut meta, Some("haiku"), &route("first", Some("low")));
+        tell_route(&mut meta, Some("haiku"), &route("small-haiku", Some("low")));
         assert_eq!(meta, json!({"model": "haiku", "effort": "low"}));
+        tell_route(&mut meta, Some("haiku"), &route("first", Some("low")));
+        assert_eq!(
+            meta,
+            json!({"model": "first", "effort": "low", "modelNotNamed": true})
+        );
     }
 }

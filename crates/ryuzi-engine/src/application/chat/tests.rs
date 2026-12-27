@@ -3995,12 +3995,21 @@ fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
     assert_eq!(route(&outgoing, &plain.fresh()), ["first", "large", "high"]);
     assert_eq!(route(&outgoing, &small.fresh()), ["first", "small", "low"]);
 
+    chat.fail();
+    let back = chat.submit("back").unwrap();
     let elsewhere = Outgoing {
         provider: provider("second"),
         ..outgoing
     };
     let small = small.fresh();
     assert_eq!(route(&elsewhere, &small), ["second", "other", "high"]);
+    let ran = small.ran().unwrap();
+    assert_eq!(ran.model.qualified(), "second::other");
+    assert_eq!(ran.effort.as_deref(), Some("high"));
+    // Back on the first Provider it goes on as it was there.
+    let small = small.fresh();
+    assert_eq!(route(&back, &small), ["first", "small", "low"]);
+    assert_eq!(small.ran().unwrap().model.qualified(), "first::small");
 }
 
 /// A Provider whose Models take the levels none, medium and high, with the one in force `forced`,
@@ -4041,7 +4050,10 @@ impl Provider for Unasked {
         _: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let sent = self.effort_sent(&request.model, key, interrupt.effort());
+        let sent = match interrupt.settled_effort() {
+            Some(told) => Some(told.to_owned()).filter(|told| told != NO_EFFORT),
+            None => self.effort_sent(&request.model, key, interrupt.effort()),
+        };
         self.sent.lock().unwrap().push(sent);
         Err(TurnError::Interrupted)
     }
@@ -4055,6 +4067,7 @@ fn a_sub_agents_requests_carry_the_level_told_as_it_starts() {
     for (own, forced, chosen, level) in [
         (Some("low"), Some("medium"), Some(NO_EFFORT), Some("low")),
         (Some("low"), Some("medium"), Some("max"), Some("medium")),
+        (Some("low"), None, None, Some("low")),
         (None, None, None, None),
         (None, None, Some("max"), None),
         (None, Some("none"), None, None),

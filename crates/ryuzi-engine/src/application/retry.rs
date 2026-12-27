@@ -118,6 +118,8 @@ pub struct RequestTurn {
     account: Mutex<Option<AccountTurn>>,
     /// The effort a sub-agent's requests ask for in place of the Model's level in force.
     pub(crate) effort: Option<String>,
+    /// Whether they carry just that level, which was told of them, whatever is in force.
+    settled: bool,
     /// The bounds of a short helper request ([`RequestTurn::bounded`]).
     bounds: Option<Bounds>,
     /// How many requests went out in it.
@@ -151,6 +153,7 @@ impl RequestTurn {
             started: std::time::SystemTime::now(),
             account: Mutex::default(),
             effort: None,
+            settled: false,
             bounds: None,
             sent: AtomicU32::new(0),
         }
@@ -168,6 +171,18 @@ impl RequestTurn {
     /// This turn, its requests asking for `effort` when given.
     pub(crate) fn asking(self, effort: Option<String>) -> Self {
         Self { effort, ..self }
+    }
+
+    /// This turn, its requests carrying the level `effort`, or none for [`NO_EFFORT`], which was
+    /// told of them and which the Provider sends for it.
+    ///
+    /// [`NO_EFFORT`]: super::chat::NO_EFFORT
+    pub(crate) fn settled(self, effort: String) -> Self {
+        Self {
+            effort: Some(effort),
+            settled: true,
+            ..self
+        }
     }
 
     pub(crate) fn child(parent: &str, role: &str) -> Self {
@@ -235,6 +250,12 @@ impl Interrupt {
     /// own, or a short helper's.
     pub(crate) fn effort(&self) -> Option<&str> {
         self.turn()?.effort.as_deref()
+    }
+
+    /// [`Interrupt::effort`] when it is the level told of a sub-agent as it started, which its
+    /// requests carry although its Model does not list it.
+    pub(crate) fn settled_effort(&self) -> Option<&str> {
+        self.turn().filter(|turn| turn.settled)?.effort.as_deref()
     }
 
     /// The bounds of the request's turn, when it is a short helper's.
