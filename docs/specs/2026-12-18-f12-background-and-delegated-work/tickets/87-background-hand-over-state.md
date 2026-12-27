@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/87
 type: story
 title: "Hand over what the person set in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [20, 86]
 covers: [R49]
 areas: [background-hand-over]

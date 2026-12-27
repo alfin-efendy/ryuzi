@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/84
 type: story
 title: "Run durable scheduled jobs in a later Session"
-status: ready-for-agent
+status: done
 blocked_by: [33]
 covers: [R73]
 areas: [cron-durable]

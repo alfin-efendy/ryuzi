@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/99
 type: story
 title: "Name every agent option in the Workflow tool's description"
-status: ready-for-agent
+status: done
 blocked_by: [49, 54]
 covers: [R66]
 areas: [workflow-tool-text]

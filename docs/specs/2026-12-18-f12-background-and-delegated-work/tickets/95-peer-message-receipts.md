@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/95
 type: story
 title: "Tell a sender what became of its message to another Session"
-status: ready-for-agent
+status: done
 blocked_by: [10, 71]
 covers: [R20]
 areas: [session-message-receipts]

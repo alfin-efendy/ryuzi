@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/135
 type: story
 title: "The screen-reader mode asks yes or no"
-status: ready-for-agent
+status: done
 blocked_by: [130]
 covers: [R40]
 areas: [screen-reader/yes-no-dialogs]
