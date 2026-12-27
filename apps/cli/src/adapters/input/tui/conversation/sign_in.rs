@@ -85,16 +85,18 @@ fn key_login(view: &mut Conversation, input: &str) -> Vec<Entry> {
 }
 
 fn browser(view: &mut Conversation) {
-    view.start_operation("/connect".into(), "Waiting".into(), |_| {
+    let sign_in = Operation::start("/connect".into(), "Waiting".into(), |_| {
         let grant = serde_json::json!({"plan_provider":"openai","access_token":"synthetic"});
-        Ok(OperationResult::Login(
-            "openai".into(),
-            "work".into(),
-            Credential::oauth(grant, None).unwrap(),
-            None,
-        ))
+        let key = Credential::oauth(grant, None).unwrap();
+        Ok(("openai".into(), "work".into(), key, None))
     });
-    view.queue_completed_operation();
+    // What it came to is sent before its thread ends.
+    let until = Instant::now() + Duration::from_secs(5);
+    while !sign_in.worker.is_finished() {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
+    view.sign_in = Some(sign_in);
 }
 
 fn receipt(log: &[Entry]) -> &str {
@@ -120,8 +122,8 @@ fn check_activation(plan: bool) {
     let log = if plan {
         browser(&mut view);
         let mut log = Vec::new();
-        view.poll_operation(&mut log);
-        view.poll_operation(&mut log);
+        view.poll_sign_in(&mut log);
+        view.poll_sign_in(&mut log);
         log
     } else {
         key_login(&mut view, "synthetic")
@@ -167,7 +169,7 @@ fn escape_before_address_or_during_exchange_closes_the_listener_without_saving()
         press(&mut view, Key::Enter, &mut log);
         view.paste("work");
         press(&mut view, Key::Enter, &mut log);
-        let stop = view.operation.as_ref().unwrap().interrupt.clone();
+        let stop = view.sign_in.as_ref().unwrap().interrupt.clone();
         let timeout = Duration::from_secs(5);
         let address = browser.recv_timeout(timeout).unwrap();
         let fields: std::collections::HashMap<_, _> =
@@ -211,7 +213,7 @@ fn escape_before_address_or_during_exchange_closes_the_listener_without_saving()
         assert!(stop.is_set());
         view.interrupted.pop().unwrap().join().unwrap();
         assert!(TcpStream::connect_timeout(&socket, Duration::from_millis(200)).is_err());
-        view.poll_operation(&mut log);
+        view.poll_sign_in(&mut log);
         assert!(log.is_empty());
         assert!(view
             .panel(120)
@@ -251,7 +253,7 @@ fn pending_escape_cancels_a_queued_panel_login_before_it_can_save() {
     let mut log = vec![];
     view.poll(Instant::now(), &mut log, &mut Default::default(), true);
     press(&mut view, Key::Esc, &mut log);
-    view.poll_operation(&mut log);
+    view.poll_sign_in(&mut log);
     assert!(log.is_empty());
     assert!(view
         .panel(120)
@@ -266,16 +268,28 @@ fn pending_escape_cancels_a_queued_panel_login_before_it_can_save() {
 #[test]
 fn cancelled_browser_discards_even_a_queued_success() {
     let (_scratch, provider, mut view) = session("cancel-browser");
+    view.start_operation("/compact".into(), "Compacting".into(), |stop| {
+        while !stop.is_set() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        Err("Stopped".into())
+    });
     browser(&mut view);
     let mut log = Vec::new();
-    view.withdraw(&mut log);
-    view.poll_operation(&mut log);
+    assert_eq!(view.spinner(Instant::now()).as_deref(), Some("Waiting"));
+    assert!(view.withdraw_sign_in(&mut log));
+    view.poll_sign_in(&mut log);
     assert_eq!(receipt(&log), "Operation cancelled.");
+    // What the conversation does beside it goes on, until it is stopped itself.
+    assert_eq!(view.spinner(Instant::now()).as_deref(), Some("Compacting"));
+    assert!(!view.withdraw_sign_in(&mut log));
+    view.withdraw(&mut log);
+    assert!(!view.busy() && log.len() == 2);
     assert!(view.sign_in_store().accounts("openai").unwrap().is_empty());
     assert!(provider.connections.lock().unwrap().is_empty());
     log.clear();
     browser(&mut view);
-    view.poll_operation(&mut log);
+    view.poll_sign_in(&mut log);
     assert_eq!(receipt(&log), SAVED);
     assert_eq!(provider.connections.lock().unwrap().len(), 1);
 }
@@ -564,7 +578,7 @@ mod account_actions {
         );
         drop(poll);
         view.interrupted.pop().unwrap().join().unwrap();
-        view.poll_operation(&mut log);
+        view.poll_sign_in(&mut log);
         let listener = worker.join().unwrap();
         listener.set_nonblocking(true).unwrap();
         assert_eq!(

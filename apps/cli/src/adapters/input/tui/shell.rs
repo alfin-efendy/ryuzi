@@ -702,6 +702,11 @@ impl Shell<'_> {
                 self.recall_waiting();
                 return Vec::new();
             }
+            Input::Key(Key::Esc) if self.conversation.withdraw_sign_in(&mut self.transcript) => {
+                self.cancel_wake_up(now);
+                self.drain_queue(now);
+                return Vec::new();
+            }
             Input::Key(Key::Esc | Key::SendNow) if self.conversation.stopping() => {
                 return Vec::new()
             }
@@ -787,9 +792,12 @@ impl Shell<'_> {
             match effect {
                 Effect::Exit if ctrl_c && self.ask_exit(None) => {}
                 // Another account ends the wait of a Turn whose Provider's are used up (ADR 0101).
-                Effect::Login { provider, line } if self.conversation.paused() => self
-                    .conversation
-                    .login(&provider, line, &mut self.transcript),
+                Effect::Login { provider, line }
+                    if self.conversation.paused() && !self.conversation.signing_in() =>
+                {
+                    self.conversation
+                        .login(&provider, line, &mut self.transcript)
+                }
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,

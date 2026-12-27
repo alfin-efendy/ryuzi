@@ -44,8 +44,12 @@ impl Conversation {
     /// The row that says that all accounts of a Provider are used up, or that it could not be
     /// reached, and until when, where a running Turn shows its state, and what of it goes on the
     /// row under that one on a screen of `width` columns. A running Turn or command shows its own
-    /// wait alone. Without one it is that of the agents in the background.
+    /// wait alone. Without one it is that of the agents in the background. A sign-in's own row
+    /// stands before it.
     pub fn pause_rows(&self, width: usize) -> Option<(String, Option<String>)> {
+        if self.signing_in() {
+            return None;
+        }
         let own = self.own_interrupt();
         let pause = self.chat.accounts().pause(own)?;
         // The flat lines leave out what changes each minute, as they do the spinner's time.

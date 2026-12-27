@@ -155,12 +155,12 @@ impl Conversation {
 
     /// Whether work runs that a Session handed over now would lose or repeat: the running Turn,
     /// until it waits before its next request ([`Running::handoff`]), a compaction or another
-    /// operation, and a command typed in shell mode. While all accounts are used up neither a Turn
-    /// nor a compaction works: what waits there begins again as well (ADR 0101).
+    /// operation, a sign-in and a command typed in shell mode. While all accounts are used up
+    /// neither a Turn nor a compaction works: what waits there begins again as well (ADR 0101).
     pub(in super::super) fn works(&self) -> bool {
         let turn = (self.running.as_ref()).is_some_and(|running| running.handoff.is_none());
         let works = turn || self.operation.is_some();
-        works && !self.paused() || self.user_shell.is_some()
+        works && !self.paused() || self.signing_in() || self.user_shell.is_some()
     }
 
     /// The prompt that no journal holds yet: it waits for an automatic compaction or for its hooks.
@@ -580,8 +580,8 @@ impl Conversation {
         self.running = Some(running);
     }
 
-    /// Ends the work of the Session as the shell ends: the running Turn, a compaction and a
-    /// command typed in shell mode. A command of theirs would keep the worktree it works in from
+    /// Ends the work of the Session as the shell ends: the running Turn, a compaction, a sign-in and
+    /// a command typed in shell mode. A command of theirs would keep the worktree it works in from
     /// its removal (fixtures/background/worktree-shell-120x40.json, command-remove and
     /// shell-remove), and run on under a shell that becomes the agent view. The work in the
     /// background ends as the Actions are dropped. Gives the words of the Turn's reply that no
@@ -591,6 +591,7 @@ impl Conversation {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
         }
+        self.stop_sign_in();
         let deadline = Instant::now() + Duration::from_secs(5);
         self.leave_user_shell(deadline);
         while !self.turns.interrupted_ended() && Instant::now() < deadline {

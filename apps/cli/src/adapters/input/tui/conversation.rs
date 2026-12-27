@@ -267,6 +267,9 @@ pub struct Conversation {
     effort: Effort,
     picker: picker::State,
     operation: Option<Operation>,
+    /// The sign-in through a browser or a device's code. Over a pause it goes on beside the
+    /// conversation's own operation, each with its own end (ADR 0101).
+    sign_in: Option<Operation<SignedIn>>,
     #[cfg(test)]
     sign_in_file: Option<std::path::PathBuf>,
     #[cfg(test)]
@@ -403,14 +406,51 @@ pub struct Conversation {
 }
 
 /// Background provider work that can be dismissed without saving a late result.
-struct Operation {
+struct Operation<T = OperationResult> {
     worker: thread::JoinHandle<()>,
     started: Instant,
     line: String,
     status: String,
     interrupt: Interrupt,
-    result: Receiver<Result<OperationResult, String>>,
+    result: Receiver<Result<T, String>>,
     automatic: Option<Waiting>,
+}
+
+/// What a sign-in gave: the Provider, the account's label and credential, and the Models that
+/// OpenCode Go listed for it.
+type SignedIn = (String, String, Credential, Option<Vec<GoModel>>);
+
+impl<T: Send + 'static> Operation<T> {
+    fn start(
+        line: String,
+        status: String,
+        work: impl FnOnce(Interrupt) -> Result<T, String> + Send + 'static,
+    ) -> Self {
+        let (tx, result) = mpsc::channel();
+        let interrupt = Interrupt::default();
+        let cancel = interrupt.clone();
+        let worker = thread::spawn(move || {
+            let _ = tx.send(work(cancel));
+        });
+        Operation {
+            worker,
+            started: Instant::now(),
+            line,
+            status,
+            interrupt,
+            result,
+            automatic: None,
+        }
+    }
+
+    /// What it came to, once it has ended.
+    fn response(&self) -> Option<Result<T, String>> {
+        match self.result.try_recv() {
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("Operation stopped.".into())),
+            Ok(response) => Some(response),
+        }
+    }
 }
 
 /// What an automatic compaction goes before.
@@ -437,7 +477,6 @@ enum OperationResult {
         skills: usize,
         all: bool,
     },
-    Login(String, String, Credential, Option<Vec<GoModel>>),
 }
 
 fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder) {
@@ -1125,7 +1164,7 @@ struct Switch {
 
 impl Conversation {
     pub fn operation_pending(&self) -> bool {
-        self.operation.is_some()
+        self.operation.is_some() || self.signing_in()
     }
 
     pub fn command_at(&mut self, position: usize) {
@@ -1280,21 +1319,7 @@ impl Conversation {
         status: String,
         work: impl FnOnce(Interrupt) -> Result<OperationResult, String> + Send + 'static,
     ) {
-        let (tx, result) = mpsc::channel();
-        let interrupt = Interrupt::default();
-        let cancel = interrupt.clone();
-        let worker = thread::spawn(move || {
-            let _ = tx.send(work(cancel));
-        });
-        self.operation = Some(Operation {
-            worker,
-            started: Instant::now(),
-            line,
-            status,
-            interrupt,
-            result,
-            automatic: None,
-        });
+        self.operation = Some(Operation::start(line, status, work));
     }
 
     fn operation_failure(&self, line: &str, reason: &str) -> String {
@@ -1324,10 +1349,8 @@ impl Conversation {
         let Some(op) = self.operation.as_ref() else {
             return;
         };
-        let response = match op.result.try_recv() {
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("Operation stopped.".into()),
-            Ok(response) => response,
+        let Some(response) = op.response() else {
+            return;
         };
         if op.automatic.is_some() {
             let op = self.operation.take().unwrap();
@@ -1426,11 +1449,6 @@ impl Conversation {
                         return;
                     }
                 }
-                if let Some(Panel::Connect(panel)) = &mut self.panel {
-                    panel.browser_failed(error);
-                    self.operation = None;
-                    return;
-                }
                 self.operation_failure(&op.line, &error)
             }
             Ok(OperationResult::Context {
@@ -1518,14 +1536,6 @@ impl Conversation {
                 }
                 self.omitted.clear();
                 result.join("\n")
-            }
-            Ok(OperationResult::Login(provider, label, key, go_models)) => {
-                let line = self.operation.take().unwrap().line;
-                if matches!(self.panel, Some(Panel::Connect(_))) {
-                    self.panel = None;
-                }
-                self.complete_sign_in(&provider, &label, key, go_models, line, transcript);
-                return;
             }
         };
         let line = self.operation.take().unwrap().line;
@@ -1731,6 +1741,7 @@ impl Conversation {
             effort: Effort::default(),
             picker: Default::default(),
             operation: None,
+            sign_in: None,
             #[cfg(test)]
             sign_in_file: None,
             #[cfg(test)]
@@ -2464,7 +2475,7 @@ impl Conversation {
 
     /// Whether a Turn is running.
     pub fn busy(&self) -> bool {
-        self.running.is_some() || self.operation.is_some() || self.user_shell.is_some()
+        self.running.is_some() || self.operation_pending() || self.user_shell.is_some()
     }
 
     /// A finished task stays in Actions until its notification starts a Turn, also when its
@@ -3048,8 +3059,10 @@ impl Conversation {
     /// [`Progress::standing`]). Before, the elapsed time alone once
     /// [`TIMER`] has passed or the Model thinks.
     pub fn spinner(&self, now: Instant) -> Option<String> {
-        if let Some(op) = &self.operation {
-            return Some(op.status.clone());
+        // A sign-in began last, and its row says how it is given up.
+        let sign_in = self.sign_in.as_ref().map(|sign_in| &sign_in.status);
+        if let Some(status) = sign_in.or(self.operation.as_ref().map(|op| &op.status)) {
+            return Some(status.clone());
         }
         let running = self.running.as_ref()?;
         #[cfg(test)]
@@ -3074,7 +3087,7 @@ impl Conversation {
     /// The tip row under the spinner row ([`at_work::Working::tip`]); none while a retry row takes
     /// the spinner's place.
     pub fn tip(&self) -> Option<String> {
-        if self.operation.is_some() {
+        if self.operation_pending() {
             return None;
         }
         let running = self

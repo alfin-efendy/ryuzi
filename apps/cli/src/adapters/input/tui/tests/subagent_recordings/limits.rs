@@ -384,29 +384,38 @@ fn a_paused_session_that_is_left_ends_its_waiting_agents() {
     assert_eq!(record.provider.keys().len(), sent);
 }
 
+/// A prompt that a summary goes before, in the shell of [`full`].
+const CROSSING: &str = "This prompt crosses the window.";
+
+/// [`over`] in the folder `scratch`, after three Turns that fill the window, with both accounts used
+/// up from then on.
+fn full<'a>(boot: &'a mut Boot, scratch: &Scratch) -> (Shell<'a>, ToolRecord, Arc<Wallet>) {
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    let settings = r#"{"autoCompactWindow":100000}"#;
+    std::fs::write(project.join("settings.json"), settings).unwrap();
+    let places = Places {
+        working: vec![scratch.0.clone()],
+        home: None,
+    };
+    let mut provider = anthropic().replying(&["1", "2", "THIRD_REPLY", "SUMMARY", "Done."]);
+    (provider.input_tokens, provider.output_tokens) = (99_990, 5);
+    let (mut shell, record, wallet) = over_in(boot, provider, Some(places));
+    for prompt in ["First.", "Second.", "THIRD_PROMPT"] {
+        shell.prompt(prompt);
+    }
+    use_up(&record);
+    (shell, record, wallet)
+}
+
 /// So are a paused `/compact` and the summary before a prompt, which goes along.
 #[test]
 fn a_paused_summary_is_left_at_once() {
-    let crossing = "This prompt crosses the window.";
     for automatic in [false, true] {
         let scratch = Scratch::new("limit-compacting");
-        let project = scratch.0.join(".ryuzi");
-        std::fs::create_dir_all(&project).unwrap();
-        let settings = r#"{"autoCompactWindow":100000}"#;
-        std::fs::write(project.join("settings.json"), settings).unwrap();
-        let places = Places {
-            working: vec![scratch.0.clone()],
-            home: None,
-        };
         let mut boot = Boot::default();
-        let mut provider = anthropic().replying(&["1", "2", "THIRD_REPLY"]);
-        (provider.input_tokens, provider.output_tokens) = (99_990, 5);
-        let (mut shell, record, _wallet) = over_in(&mut boot, provider, Some(places));
-        for prompt in ["First.", "Second.", "THIRD_PROMPT"] {
-            shell.prompt(prompt);
-        }
-        use_up(&record);
-        shell.enter(if automatic { crossing } else { "/compact" });
+        let (mut shell, _record, _wallet) = full(&mut boot, &scratch);
+        shell.enter(if automatic { CROSSING } else { "/compact" });
         shell.wait(|shell| shell.conversation.paused());
         assert!(shell.conversation.operation_pending());
         let pressed = Instant::now();
@@ -416,11 +425,146 @@ fn a_paused_summary_is_left_at_once() {
         let moved = moved_by(&mut shell, "/background");
         for launch in [left, moved] {
             assert!(!asks_again(&launch), "{launch:?}");
-            assert_eq!(launch.prompt.as_deref(), automatic.then_some(crossing));
+            assert_eq!(launch.prompt.as_deref(), automatic.then_some(CROSSING));
         }
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+/// Begins the sign-in to a further Claude subscription in the /connect that opens over a pause, and
+/// has its tokens come from the port `tokens`: the address that the browser is given.
+fn sign_in(shell: &mut Shell, scratch: &Scratch, tokens: Option<u16>) -> String {
+    let file = scratch.0.join("credentials.json");
+    shell.conversation.use_sign_in_file(file);
+    let (opened, browser) = std::sync::mpsc::channel();
+    shell.conversation.sign_in_browser = Some((opened, tokens));
+    // Anthropic, Add account, Claude subscription, its label.
+    shell.enter("/connect");
+    for _ in 0..3 {
+        shell.key(Key::Enter);
+    }
+    shell.enter("third");
+    let address = browser.recv_timeout(Duration::from_secs(5)).unwrap();
+    shell.tick(Instant::now());
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains(IN_BROWSER), "{screen}");
+    address
+}
+
+/// What the panel of a sign-in says while the browser is open.
+const IN_BROWSER: &str = "Finish sign-in in your browser";
+
+/// Whether a request ended with `prompt`.
+fn asked(record: &ToolRecord, prompt: &str) -> bool {
+    let requests = record.provider.requests();
+    let last = |request: &Request| format!("{:?}", request.messages.last());
+    (requests.iter()).any(|request| last(request).contains(prompt))
+}
+
+/// A sign-in by the browser, begun in the /connect that opens over a paused summary, has its own Esc:
+/// given up, it leaves the summary and the prompt behind it where they were, and both go out at the
+/// reset.
+#[test]
+fn a_sign_in_given_up_leaves_a_paused_summary_waiting() {
+    for automatic in [false, true] {
+        let scratch = Scratch::new("limit-sign-in-given-up");
+        let mut boot = Boot::default();
+        let (mut shell, record, wallet) = full(&mut boot, &scratch);
+        shell.enter(if automatic { CROSSING } else { "/compact" });
+        shell.wait(|shell| shell.conversation.paused());
+        let sent = record.provider.keys().len();
+        let waits = |shell: &Shell| {
+            assert!(shell.conversation.paused(), "automatic: {automatic}");
+            let behind = shell.conversation.unrecorded_prompt();
+            assert_eq!(behind.is_some(), automatic);
+        };
+        sign_in(&mut shell, &scratch, None);
+        waits(&shell);
+        while shell.conversation.modal() {
+            shell.key(Key::Esc);
+        }
+        waits(&shell);
+        assert_eq!(row(&shell), own());
+        for label in ["work", "spare"] {
+            record.provider.refuse(label, None);
+        }
+        wallet.pass(70 * HOUR);
+        shell.wait(|shell| !shell.conversation.busy());
+        let went = record.provider.keys().len() - sent;
+        assert_eq!(went, 1 + usize::from(automatic));
+        assert_eq!(asked(&record, CROSSING), automatic);
+    }
+}
+
+/// Once the sign-in is done, the paused summary goes on with the new account by itself, and the
+/// prompt behind it goes out.
+#[test]
+fn a_paused_summary_goes_on_with_an_account_signed_in_over_it() {
+    use std::io::{Read, Write};
+    let tokens = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = tokens.local_addr().unwrap().port();
+    let service = thread::spawn(move || {
+        let (mut socket, _) = tokens.accept().unwrap();
+        let mut sent = Vec::new();
+        while !String::from_utf8_lossy(&sent).contains("the-code") {
+            let mut some = [0; 4096];
+            let read = socket.read(&mut some).unwrap();
+            assert_ne!(read, 0);
+            sent.extend(&some[..read]);
+        }
+        let grant = r#"{"access_token":"new","refresh_token":"next","token_type":"Bearer","expires_in":3600}"#;
+        let length = grant.len();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close");
+        write!(socket, "{head}\r\n\r\n{grant}").unwrap();
+    });
+    let scratch = Scratch::new("limit-signed-in");
+    let mut boot = Boot::default();
+    let (mut shell, record, wallet) = full(&mut boot, &scratch);
+    shell.enter(CROSSING);
+    shell.wait(|shell| shell.conversation.paused());
+    let sent = record.provider.keys().len();
+    let address = sign_in(&mut shell, &scratch, Some(port));
+    let state = address.split("&state=").nth(1).unwrap();
+    let state = state.split('&').next().unwrap();
+    let code = Input::Paste(format!("the-code#{state}"));
+    shell.input(code, Instant::now(), WIDTH, HEIGHT);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.screen().join("\n").contains(IN_BROWSER));
+    service.join().unwrap();
+    assert!(shell.conversation.paused(), "{:#?}", shell.screen());
+    // The accounts are read from the file that it was saved in, for which the wallet stands here.
+    (wallet.accounts.lock().unwrap()).push(Wallet::account("third"));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.provider.keys()[sent..], ["secret-third"; 2]);
+    assert!(asked(&record, CROSSING));
+}
+
+/// A paused `/compact` that fails under a sign-in says so itself, and the sign-in goes on.
+#[test]
+fn a_paused_compact_that_fails_is_not_told_as_the_sign_ins_failure() {
+    let scratch = Scratch::new("limit-sign-in-compact");
+    let mut boot = Boot::default();
+    let (mut shell, _record, wallet) = full(&mut boot, &scratch);
+    shell.enter("/compact");
+    shell.wait(|shell| shell.conversation.paused());
+    sign_in(&mut shell, &scratch, None);
+    // Without the switch it no longer waits and ends with its error.
+    wallet.on.store(false, std::sync::atomic::Ordering::SeqCst);
+    let failed = |shell: &Shell| {
+        shell.transcript.iter().any(|entry| {
+            matches!(entry, Entry::Submitted { line, result }
+                if line == "/compact" && result[0].starts_with("Error during compaction: "))
+        })
+    };
+    shell.wait(failed);
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains(IN_BROWSER), "{screen}");
+    shell.key(Key::Esc);
+    let screen = shell.screen().join("\n");
+    assert!(screen.contains("Name this account"), "{screen}");
+    assert!(!screen.contains("subscription grant"), "{screen}");
+    assert!(!shell.conversation.busy());
 }
 
 /// A shell whose conversation runs as `lead`, which `watcher` observes, on the accounts `work` and

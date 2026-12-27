@@ -141,7 +141,7 @@ impl Conversation {
                         return;
                     };
                     let effort = self.effort.clone();
-                    self.start_operation(
+                    self.sign_in = Some(Operation::start(
                         line,
                         "Waiting for approval · Esc cancels".into(),
                         move |stop| {
@@ -158,9 +158,9 @@ impl Conversation {
                                     }
                                 },
                             )?;
-                            Ok(OperationResult::Login(provider, label, key, Some(models)))
+                            Ok((provider, label, key, Some(models)))
                         },
-                    );
+                    ));
                     return;
                 }
                 let route = format!("{provider} {label} {auth}");
@@ -183,10 +183,53 @@ impl Conversation {
                 );
             }
             connect::Action::CancelBrowser => {
-                if let Some(op) = self.operation.take() {
-                    op.interrupt.set();
-                    self.track_interrupted(op.worker);
+                self.stop_sign_in();
+            }
+        }
+    }
+
+    /// Whether a sign-in through a browser or a device's code goes on.
+    pub(in super::super) fn signing_in(&self) -> bool {
+        self.sign_in.is_some()
+    }
+
+    /// Stops a sign-in and drops its result: the command line that began it.
+    pub(super) fn stop_sign_in(&mut self) -> Option<String> {
+        let sign_in = self.sign_in.take()?;
+        sign_in.interrupt.set();
+        self.track_interrupted(sign_in.worker);
+        Some(sign_in.line)
+    }
+
+    /// Esc during a sign-in without a panel of its own stops that alone, also beside a Turn or a
+    /// summary that waits for an account: whether there was one.
+    pub(in super::super) fn withdraw_sign_in(&mut self, transcript: &mut Vec<Entry>) -> bool {
+        let Some(line) = self.stop_sign_in() else {
+            return false;
+        };
+        self.stop_departure();
+        let result = vec!["Operation cancelled.".into()];
+        transcript.push(Entry::Submitted { line, result });
+        true
+    }
+
+    /// Takes the end of a sign-in: its account is saved, or its panel says that there is none.
+    pub(super) fn poll_sign_in(&mut self, transcript: &mut Vec<Entry>) {
+        let Some(response) = self.sign_in.as_ref().and_then(Operation::response) else {
+            return;
+        };
+        let line = self.sign_in.take().unwrap().line;
+        match (response, &mut self.panel) {
+            (Ok((provider, label, key, go_models)), panel) => {
+                if matches!(panel, Some(Panel::Connect(_))) {
+                    *panel = None;
                 }
+                self.complete_sign_in(&provider, &label, key, go_models, line, transcript);
+            }
+            (Err(error), Some(Panel::Connect(panel))) => panel.browser_failed(error),
+            (Err(error), _) => {
+                let result = error.lines().map(str::to_owned).collect();
+                transcript.push(Entry::Submitted { line, result });
             }
         }
     }
@@ -493,7 +536,7 @@ impl Conversation {
                 Some(Panel::Connect(panel)) => panel.start_browser(),
                 _ => None,
             };
-            self.start_operation(line, status.into(), move |stop| {
+            self.sign_in = Some(Operation::start(line, status.into(), move |stop| {
                 crate::adapters::output::credentials::label_ok(&label).map_err(|e| e.0)?;
                 if store
                     .accounts(&p)
@@ -514,13 +557,9 @@ impl Conversation {
                         Err("The shell signs in through the browser.".into())
                     }),
                 }?;
-                Ok(OperationResult::Login(
-                    p,
-                    label,
-                    Credential::oauth(data, None).map_err(|e| e.0)?,
-                    None,
-                ))
-            });
+                let key = Credential::oauth(data, None).map_err(|e| e.0)?;
+                Ok((p, label, key, None))
+            }));
             return;
         }
         let notice = match provider.split_whitespace().next() {

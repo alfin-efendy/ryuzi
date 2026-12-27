@@ -69,7 +69,7 @@ It takes one row where it fits and two where it does not. When only background a
 
 - ends at the earliest known reset, five seconds later, for the Provider's clock and this one's are not the same;
 - counts by the wall clock and looks once a second, one look for all that wait, so a machine that slept goes on as soon as it wakes;
-- ends early when an account becomes usable: one signed in or chosen in `/connect`, also by another Ryuzi process, or one passed over for its levels alone that are read as free again. An account the person chooses is tried at once, whatever is remembered about it. `/connect` opens at once while the running Turn, `/compact` or the summary before a prompt waits, where it is queued behind one that works;
+- ends early when an account becomes usable: one signed in or chosen in `/connect`, also by another Ryuzi process, or one passed over for its levels alone that are read as free again. An account the person chooses is tried at once, whatever is remembered about it. `/connect` opens at once while the running Turn, `/compact` or the summary before a prompt waits, where it is queued behind one that works. A sign-in begun there goes on beside what waits and never takes its place: it has its own Esc, its own error and its own end;
 - ends with the interrupt of its own request: Esc for the Turn, a stop for an agent or a workflow, all of them when the shell is left;
 - ends with the request's error when the switch is turned off or no account is left.
 

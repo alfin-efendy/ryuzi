@@ -40,8 +40,9 @@ impl Conversation {
         // A key already read belongs to the browser wait. Let Esc drop even
         // a queued success before the next idle poll can commit it.
         if !input_pending || !matches!(self.panel, Some(Panel::Connect(_))) {
-            self.poll_operation(transcript);
+            self.poll_sign_in(transcript);
         }
+        self.poll_operation(transcript);
         self.show_waiting_prompt();
         self.refresh_background(now);
         let brought = self.receive_peers(transcript);
