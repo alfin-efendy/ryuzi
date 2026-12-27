@@ -517,7 +517,9 @@ impl Anthropic {
         // One decision, shared by the subscription body and the beta header: a
         // system turn is kept only on a model that accepts mid-conversation
         // system messages, with tools offered and a top-level system prompt.
-        let keeps_system_turns = (model.starts_with("claude-opus")
+        let refused_by_opus =
+            model.starts_with("claude-opus-4") && !model.starts_with("claude-opus-4-8");
+        let keeps_system_turns = (model.starts_with("claude-opus") && !refused_by_opus
             || model.starts_with("claude-fable")
             || model.starts_with("claude-sonnet-5-5")
             // Documented (ADR 0099).
@@ -2660,6 +2662,49 @@ mod tests {
                        \"thinking.type.adaptive\" and to minimize thinking, set \
                        \"output_config.effort\" to \"low\".";
         assert_eq!(Thinking::required(refusal), Some(Thinking::Adaptive));
+    }
+
+    /// Anthropic lists the Models that take a system message among the others: of the Opus 4 ones
+    /// only 4.8. The others refuse the request (live 400 on opus-4-6).
+    #[test]
+    fn an_opus_before_4_8_gets_a_system_turn_inside_the_users() {
+        let messages = [Message::User("One.".into()), Message::System("Now.".into())];
+        let context = crate::domain::context::Context {
+            system: vec![crate::domain::context::SystemBlock {
+                text: "Rules.".into(),
+                cached: false,
+            }],
+            ..Default::default()
+        };
+        let tools = [ToolSpec {
+            name: "Read",
+            description: "Reads a file.",
+            schema: r#"{"type":"object","properties":{}}"#,
+        }];
+        let kept = ["user", "system"].as_slice();
+        let folded = ["user"].as_slice();
+        for (model, expected) in [
+            ("claude-opus-4-20250514", folded),
+            ("claude-opus-4-1-20250805", folded),
+            ("claude-opus-4-5-20251101", folded),
+            ("claude-opus-4-6", folded),
+            ("claude-opus-4-7", folded),
+            ("claude-opus-4-8", kept),
+            ("claude-opus-5", kept),
+            ("claude-opus-5-5", kept),
+        ] {
+            let mut request = outbound(model, &messages);
+            request.context = &context;
+            request.tools = &tools;
+            let plan = Anthropic::new(|_| None).subscription();
+            let body = capture_outbound(plan, &request).body;
+            let sent = body["messages"].as_array().unwrap();
+            let roles: Vec<_> = (sent.iter())
+                .map(|message| message["role"].as_str().unwrap())
+                .collect();
+            assert_eq!(roles, expected, "{model}");
+            assert!(body["messages"].to_string().contains("Now."), "{model}");
+        }
     }
 
     fn haiku_plan_request(tools: &[ToolSpec]) -> super::super::super::catalog::tests::WireRequest {
