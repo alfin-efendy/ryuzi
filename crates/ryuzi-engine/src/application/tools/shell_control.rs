@@ -543,18 +543,10 @@ impl<E: Effects> Actions<E> {
                 shell: None,
                 change: None,
             };
-            let mut text = serde_json::json!({
-                "message": format!("Successfully stopped task: {id} ({})", task.shell.description),
-                "task_id": id,
-                "task_type": "local_agent",
-            });
             // Its files are there still, which nothing else tells the Model.
             let own = task.launched.as_ref().map(|agent| &agent.choices.worktree);
-            if let Some((folder, branch)) = own.and_then(|own| own.left(agent::WINDING_DOWN)) {
-                text["worktreePath"] = folder.display().to_string().into();
-                text["worktreeBranch"] = branch.into();
-            }
-            let text = text.to_string();
+            let left = own.and_then(|own| own.left(agent::WINDING_DOWN));
+            let text = stopped_agent(id, &task.shell.description, left);
             return (ToolResult::ran(&call.id, text, None), report, Some(task));
         }
         // A call print mode moved to the background (chunk-g4xd0wj3.js `Z$o`; read from the
@@ -1141,12 +1133,50 @@ fn workflow_task(task: String, file: PathBuf, call: String, description: String)
     }
 }
 
+/// What answers the TaskStop call that stopped the sub-agent `id`, whose task `about` describes and
+/// which `left` this worktree.
+fn stopped_agent(id: &str, about: &str, left: Option<agent::LeftWorktree>) -> String {
+    let may_go = match &left {
+        Some(left) if !left.stays => "; its worktree is kept only if it holds changes",
+        _ => "",
+    };
+    let mut text = serde_json::json!({
+        "message": format!("Successfully stopped task: {id} ({about}){may_go}"),
+        "task_id": id,
+        "task_type": "local_agent",
+    });
+    if let Some((folder, branch)) = left.map(|left| left.place) {
+        text["worktreePath"] = folder.display().to_string().into();
+        text["worktreeBranch"] = branch.into();
+    }
+    text.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{
         exited, monitor, notifications, places, start_monitor, wrote, Memory,
     };
     use super::*;
+
+    /// The answer to a TaskStop names the worktree the sub-agent left, and says of one whose run goes
+    /// on after the wait that it stays only if it holds changes.
+    #[test]
+    fn the_answer_to_a_stop_says_of_a_worktree_that_may_go_that_it_may() {
+        let answer = |stays| {
+            let place = (r"D:\w\a1".into(), "worktree-a1".into());
+            let left = agent::LeftWorktree { place, stays };
+            let answer = stopped_agent("a1", "Say it", Some(left));
+            let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+            assert_eq!(answer["worktreePath"], r"D:\w\a1");
+            assert_eq!(answer["worktreeBranch"], "worktree-a1");
+            answer["message"].as_str().unwrap().to_owned()
+        };
+        let stopped = "Successfully stopped task: a1 (Say it)";
+        assert_eq!(answer(true), stopped);
+        let may_go = format!("{stopped}; its worktree is kept only if it holds changes");
+        assert_eq!(answer(false), may_go);
+    }
 
     /// A monitor's start registers its command as a background command with the call's
     /// description; each line it wrote is an event, in order, while it is held as running, and

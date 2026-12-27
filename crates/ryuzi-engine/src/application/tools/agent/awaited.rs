@@ -15,7 +15,7 @@ use super::super::{
 };
 use super::progress::Steady;
 use super::resume::WINDING_DOWN;
-use super::{launch, worktree_lines, Child, Pace, Progress};
+use super::{launch, Child, Pace, Progress};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::journal::INTERRUPTED;
 use crate::domain::session::Entrypoint;
@@ -323,7 +323,7 @@ pub(super) fn run<E: Effects>(
         // A Turn the person left records no result anymore, and frees the Actions at once.
         let told = alone || cancel.begin_result().is_ok();
         let left = told.then(|| worktree.left(WINDING_DOWN)).flatten();
-        let left = worktree_lines(left.as_ref());
+        let left = left.map_or_else(String::new, |left| left.lines());
         return Ok(match alone {
             true => {
                 let text = format!("{INTERRUPTED}{left}");

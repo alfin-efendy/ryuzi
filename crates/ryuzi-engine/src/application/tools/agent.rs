@@ -1151,7 +1151,8 @@ impl<E: Effects> Actions<E> {
         let own = task.launched.as_ref().map(|agent| &agent.choices.worktree);
         let left = own.and_then(|own| own.left(Duration::ZERO));
         let after = std::iter::once(format!("<note>{NOTE_ENDED}</note>"));
-        let after: Vec<String> = after.chain(left.as_ref().map(worktree_element)).collect();
+        let left = left.map(|left| left.element());
+        let after: Vec<String> = after.chain(left).collect();
         let notice = bash::notice(
             NOTICE,
             &task.task.id,
@@ -1367,13 +1368,14 @@ impl OwnWorktree {
         made.place.is_some() && !made.settled
     }
 
-    /// Its folder and its branch once the run of a sub-agent that was stopped has ended, which is
-    /// waited for, at most `wait`.
-    pub fn left(&self, wait: Duration) -> Option<(PathBuf, String)> {
+    /// What a sub-agent that was stopped leaves once its run has ended, which is waited for, at
+    /// most `wait`.
+    pub fn left(&self, wait: Duration) -> Option<LeftWorktree> {
         let running = |made: &mut Made| made.place.is_some() && !made.settled;
         let made = self.0 .1.wait_timeout_while(self.held(), wait, running);
         let made = made.unwrap_or_else(PoisonError::into_inner).0;
-        made.place.clone()
+        let stays = made.settled;
+        (made.place.clone()).map(|place| LeftWorktree { place, stays })
     }
 
     fn held(&self) -> MutexGuard<'_, Made> {
@@ -1388,6 +1390,45 @@ impl PartialEq for OwnWorktree {
 }
 
 impl Eq for OwnWorktree {}
+
+/// The worktree of a sub-agent, for what tells of the sub-agent's end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftWorktree {
+    /// Its folder and its branch.
+    pub place: (PathBuf, String),
+    /// Whether the sub-agent's run has ended, so that the worktree is known to stay. Before that it
+    /// may go with the run, and is told as one that may (ADR 0096).
+    pub stays: bool,
+}
+
+impl LeftWorktree {
+    /// The lines that name it in the result of a call, each after a line feed
+    /// (subagent-worktree-print.json, fg-write).
+    fn lines(&self) -> String {
+        let (folder, branch) = &self.place;
+        let words = match self.stays {
+            true => "",
+            false => " (kept only if it holds changes)",
+        };
+        let folder = folder.display();
+        format!("\nworktreePath: {folder}{words}\nworktreeBranch: {branch}")
+    }
+
+    /// The element that names it in a notice.
+    pub(super) fn element(&self) -> String {
+        let (folder, branch) = &self.place;
+        let words = match self.stays {
+            true => "",
+            false => "Kept only if it holds changes: ",
+        };
+        format!(
+            "<worktree>{words}<worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch>\
+             </worktree>",
+            monitor::escape(&folder.display().to_string()),
+            monitor::escape(branch)
+        )
+    }
+}
 
 /// A sub-agent launched in the background that has not run yet: the call that launched it, that
 /// call's description, and its output file.
@@ -2403,14 +2444,12 @@ fn hand_back(
     format!("{head}\nagentId: {id}{again}{worktree}\n<usage>subagent_tokens: {tokens}\ntool_uses: {calls}\nduration_ms: {elapsed}</usage>")
 }
 
-/// The lines that name the worktree `kept` for a sub-agent in the result of its call, each after a
-/// line feed (subagent-worktree-print.json, fg-write).
+/// The lines that name the worktree `kept` for a sub-agent in the result of its call
+/// ([`LeftWorktree::lines`]).
 fn worktree_lines(kept: Option<&(PathBuf, String)>) -> String {
-    kept.map_or_else(String::new, |(path, branch)| {
-        format!(
-            "\nworktreePath: {}\nworktreeBranch: {branch}",
-            path.display()
-        )
+    kept.map_or_else(String::new, |place| {
+        let (place, stays) = (place.clone(), true);
+        LeftWorktree { place, stays }.lines()
     })
 }
 
@@ -2476,7 +2515,10 @@ fn notice(
 ) -> (String, String) {
     let note = if resumable { NOTE } else { NOTE_ENDED };
     let note = format!("<note>{note}</note>");
-    let worktree = kept.map(worktree_element);
+    let worktree = kept.map(|place| {
+        let (place, stays) = (place.clone(), true);
+        LeftWorktree { place, stays }.element()
+    });
     let (status, summary, after) = match end {
         Ok(report) => {
             let result = (!report.text.is_empty())
@@ -2506,16 +2548,6 @@ fn notice(
     let shown = monitor::escape(&summary);
     let notice = bash::notice(NOTICE, id, call, file, status, &shown, &after);
     (notice, summary)
-}
-
-/// The element that names the worktree kept for a sub-agent, its folder and its branch, in what
-/// tells of its end.
-pub(super) fn worktree_element((path, branch): &(PathBuf, String)) -> String {
-    format!(
-        "<worktree><worktreePath>{}</worktreePath><worktreeBranch>{}</worktreeBranch></worktree>",
-        monitor::escape(&path.display().to_string()),
-        monitor::escape(branch)
-    )
 }
 
 /// The `notice` of a sub-agent's end ([`notice`]) once the sub-agent goes on at once with a
@@ -4990,6 +5022,39 @@ mod tests {
             settle(&mut actions, "a1", Some(checkout), &mut Ok(Ended::Stopped))
         };
         (kept, port)
+    }
+
+    /// Until the run of a stopped sub-agent has ended, its worktree is told of as one that stays only
+    /// if it holds changes. One that went with the run is not told of.
+    #[test]
+    fn a_worktree_whose_run_goes_on_is_told_of_as_one_that_may_go() {
+        let own = OwnWorktree::default();
+        own.held().place = Some((r"D:\w\a1".into(), "worktree-a1".into()));
+        let told = |own: &OwnWorktree| {
+            let left = own.left(Duration::ZERO)?;
+            Some([left.lines(), left.element()])
+        };
+        let elements = "<worktreePath>D:\\w\\a1</worktreePath>\
+                        <worktreeBranch>worktree-a1</worktreeBranch></worktree>";
+        assert_eq!(
+            told(&own).unwrap(),
+            [
+                "\nworktreePath: D:\\w\\a1 (kept only if it holds changes)\n\
+                 worktreeBranch: worktree-a1"
+                    .to_owned(),
+                format!("<worktree>Kept only if it holds changes: {elements}")
+            ]
+        );
+        own.held().settled = true;
+        assert_eq!(
+            told(&own).unwrap(),
+            [
+                "\nworktreePath: D:\\w\\a1\nworktreeBranch: worktree-a1".to_owned(),
+                format!("<worktree>{elements}")
+            ]
+        );
+        own.held().place = None;
+        assert_eq!(told(&own), None);
     }
 
     /// A worktree whose state git could not tell is never removed: it stays, unlocked, with its

@@ -493,8 +493,9 @@ fn a_resumed_agents_metadata_names_what_it_went_on_with() {
 
 /// What tells the Model that an agent did not finish names the worktree the agent left: the Turn
 /// that tells of the person's `x`, and what a background Session that takes the conversation over
-/// is told of an agent that ended with the shell (ADR 0096). `/tasks` lists the stopped one with
-/// what it ran on, also once its row went.
+/// is told of an agent that ended with the shell (ADR 0096). Where the agent's run goes on after the
+/// time its end is waited for, both say that the worktree stays only if it holds changes. `/tasks`
+/// lists the stopped one with what it ran on, also once its row went.
 #[test]
 fn what_tells_of_a_stop_names_the_worktree_the_agent_left() {
     static LEFT: Mutex<Option<Carried>> = Mutex::new(None);
@@ -503,58 +504,50 @@ fn what_tells_of_a_stop_names_the_worktree_the_agent_left() {
             *LEFT.lock().unwrap() = Some(carried.clone());
         }))
     }
-    for handed_over in [false, true] {
-        let call = json!({"description": "Apart", "prompt": "Work apart.",
-            "isolation": "worktree"});
-        let launch = queued(&json!({"id": "toolu_apart", "name": "Agent", "input": call}));
-        let turns = vec![launch, Vec::new(), text("LAUNCHED"), text("HEARD")];
-        let mut provider = anthropic().turns(turns);
-        let _agent = provider.hold_prompt("Work apart.");
-        let provider = provider.shared();
-        let files = Files::default();
-        put_file(&files, Path::new(r"D:\p\ws\.git"), b"");
-        let held = files.clone();
-        let effects = move || -> Box<dyn Effects + Send> {
-            Box::new(Offline {
-                ran: Arc::default(),
-                files: held.clone(),
-                gate: None,
-                making: Some(Box::new(|| {})),
-            })
-        };
-        let mut actions = Actions::new(Policy::default(), read_places(), effects())
-            .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-        actions.enable_agents(&Default::default(), Vec::new(), None);
-        let conversation = (talk(chat(std::slice::from_ref(&provider))).0)
-            .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    for (handed_over, goes_on) in [(false, false), (true, false), (false, true), (true, true)] {
+        let turns = ["LAUNCHED", "HEARD"].map(text);
+        let turns = [starts_apart(false), Vec::new()].into_iter().chain(turns);
+        let mut provider = anthropic().turns(turns.collect());
+        let agent = provider.hold_prompt("Work apart.");
+        let (open, gate) = mpsc::channel();
         let mut boot = Boot::default();
-        let mut shell = shell(&mut boot, conversation);
-        shell.login_recording("anthropic");
-        shell.conversation.background_agents(effects);
+        let (mut shell, record) = isolating(&mut boot, provider, Some(gate));
+        let provider = &record.provider;
         shell.conversation.service = takes;
         shell.enter(MAIN);
         shell.wait(|s| !s.conversation.busy() && provider.requests().len() == 3);
-        let id = shell.conversation.agent_tasks()[0].id.clone();
-        let folder = format!(r"D:\p\ws\.ryuzi\worktrees\agent-{id}");
-        // The agent wrote there, so it stays.
-        put_file(&files, Path::new(&folder), b"");
+        let folder = match goes_on {
+            false => keeps_its_worktree(&shell, &record),
+            true => {
+                let long = json!({"command": "echo long"});
+                let long = tool_call("toolu_long", "Bash", long);
+                agent.send(vec![long]).unwrap();
+                shell.wait(|_| !record.ran.lock().unwrap().is_empty());
+                worktree_folder(&shell)
+            }
+        };
         let told = match handed_over {
             false => {
                 for key in [Key::Down, Key::Down, Key::Char('x')] {
                     shell.key(key);
                 }
-                shell.wait(|s| !s.conversation.busy() && provider.requests().len() == 4);
-                for key in [Key::Down, Key::Down, Key::Char('x')] {
-                    shell.key(key);
+                if goes_on {
+                    shell.tick(Instant::now() + Duration::from_secs(11));
                 }
-                assert!(shell.conversation.agent_tasks().is_empty());
-                shell.conversation.show_tasks(Instant::now());
-                let rows = shell.screen();
-                let row = rows.iter().find(|row| row.contains("Apart   stopped · "));
-                assert!(
-                    row.is_some_and(|row| row.ends_with("anthropic-default")),
-                    "{rows:#?}"
-                );
+                shell.wait(|s| !s.conversation.busy() && provider.requests().len() == 4);
+                if !goes_on {
+                    for key in [Key::Down, Key::Down, Key::Char('x')] {
+                        shell.key(key);
+                    }
+                    assert!(shell.conversation.agent_tasks().is_empty());
+                    shell.conversation.show_tasks(Instant::now());
+                    let rows = shell.screen();
+                    let row = rows.iter().find(|row| row.contains("Apart   stopped · "));
+                    assert!(
+                        row.is_some_and(|row| row.ends_with("anthropic-default")),
+                        "{rows:#?}"
+                    );
+                }
                 format!("{:?}", provider.requests()[3].messages.last())
             }
             true => {
@@ -569,12 +562,16 @@ fn what_tells_of_a_stop_names_the_worktree_the_agent_left() {
                 format!("{:?}", LEFT.lock().unwrap().take().unwrap().ended)
             }
         };
+        drop(open);
         // Debug writes each backslash twice.
         let left = format!(
             "<worktreePath>{}</worktreePath>",
             folder.replace('\\', r"\\")
         );
-        assert!(told.contains(&left), "{handed_over}: {told}");
+        let may_go = format!("<worktree>Kept only if it holds changes: {left}");
+        let case = format!("handed over {handed_over}, goes on {goes_on}: {told}");
+        assert!(told.contains(&left), "{case}");
+        assert_eq!(told.contains(&may_go), goes_on, "{case}");
     }
 }
 
@@ -634,10 +631,15 @@ fn isolating(
     (shell, record)
 }
 
-/// The one agent of `shell` wrote in its worktree, which therefore stays: its folder.
+/// The folder of the worktree that the one agent of `shell` works in.
+fn worktree_folder(shell: &Shell<'_>) -> String {
+    let tasks = shell.conversation.agent_tasks();
+    format!(r"D:\p\ws\.ryuzi\worktrees\agent-{}", tasks[0].id)
+}
+
+/// [`worktree_folder`], where the agent wrote, so that it stays.
 fn keeps_its_worktree(shell: &Shell<'_>, record: &ToolRecord) -> String {
-    let id = shell.conversation.agent_tasks()[0].id.clone();
-    let folder = format!(r"D:\p\ws\.ryuzi\worktrees\agent-{id}");
+    let folder = worktree_folder(shell);
     put_file(&record.files, Path::new(&folder), b"");
     folder
 }
