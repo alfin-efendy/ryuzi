@@ -366,8 +366,11 @@ struct Roster {
     left: Vec<(Teammate, Inbox)>,
     /// The messages and notices waiting for the lead.
     lead: Vec<Mail>,
-    /// The notices that wait for a Turn of the lead after the one that takes `lead`.
+    /// The notices that a teammate has shut down, each while the approval it follows is in `lead`.
     later: Vec<Mail>,
+    /// Those whose approval the lead has. They wait for somebody to be on the team
+    /// (team-lifecycle-120x40.json, t-approved).
+    due: Vec<Mail>,
     /// The requests to shut down that were sent: each ID with the teammate it went to.
     asked: Vec<(String, String)>,
     /// The teammates that joined so far: each takes the colour after the one before.
@@ -602,6 +605,7 @@ impl Team {
         roster.left.clear();
         roster.lead.clear();
         roster.later.clear();
+        roster.due.clear();
         roster.asked.clear();
         roster.joined = 0;
     }
@@ -785,22 +789,26 @@ impl Team {
         None
     }
 
-    /// Whether something waits for the lead.
+    /// Whether the lead can be told something now.
     pub fn has_mail(&self) -> bool {
         let roster = self.lock();
-        !roster.lead.is_empty() || !roster.later.is_empty()
+        !roster.lead.is_empty() || !roster.due.is_empty() && !roster.members.is_empty()
     }
 
-    /// The prompt that carries everything waiting for the lead, each message once; what waits
-    /// for a later Turn once nothing else does.
+    /// The prompt that carries what the lead can be told now, each message once and in the order
+    /// it comes in the comparator, where taking an approval adds the notice that the teammate has
+    /// shut down (chunk-7efwbsvy.js `uBn`): that notice before the mail that came since.
     pub fn take_mail(&self) -> Option<String> {
-        let mail = {
+        let mut mail = Vec::new();
+        {
             let mut roster = self.lock();
-            match roster.lead.is_empty() {
-                true => std::mem::take(&mut roster.later),
-                false => std::mem::take(&mut roster.lead),
+            let roster = &mut *roster;
+            if !roster.members.is_empty() {
+                mail.append(&mut roster.due);
             }
-        };
+            mail.append(&mut roster.lead);
+            roster.due.append(&mut roster.later);
+        }
         if mail.is_empty() {
             return None;
         }

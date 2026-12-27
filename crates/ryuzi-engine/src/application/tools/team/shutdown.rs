@@ -104,9 +104,10 @@ impl Team {
     }
 
     /// The teammate `name` approves the request `request`: false when it was sent none by that
-    /// ID. It leaves the team without another request, and the lead is told so. While others
-    /// remain, a later Turn of the lead tells that it has shut down (t-approve, t-peer,
-    /// t-wrong-id).
+    /// ID. It leaves the team without another request, and the lead is told so. A later Turn of
+    /// the lead tells that it has shut down, once somebody is on the team: another teammate
+    /// (t-approve, t-peer, t-wrong-id), or this one started again (team-lifecycle-120x40.json,
+    /// t-approved; chunk-7efwbsvy.js `uBn`).
     pub(in super::super) fn approve_shutdown(&self, name: &str, request: &str) -> bool {
         let mut roster = self.lock();
         let sent = |(id, to): &(String, String)| id == request && to == name;
@@ -133,19 +134,17 @@ impl Team {
             text: approved,
             shutdown: false,
         });
-        if !roster.members.is_empty() {
-            let gone = frame([
-                ("type", "teammate_terminated".into()),
-                ("message", format!("{name} has shut down.").into()),
-            ]);
-            roster.later.push(Mail {
-                from: SYSTEM.to_owned(),
-                colour: None,
-                summary: None,
-                text: gone,
-                shutdown: false,
-            });
-        }
+        let gone = frame([
+            ("type", "teammate_terminated".into()),
+            ("message", format!("{name} has shut down.").into()),
+        ]);
+        roster.later.push(Mail {
+            from: SYSTEM.to_owned(),
+            colour: None,
+            summary: None,
+            text: gone,
+            shutdown: false,
+        });
         true
     }
 

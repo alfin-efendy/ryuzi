@@ -197,7 +197,8 @@ fn a_teammate_stopped_in_its_turn_resumes_from_its_last_round() {
 }
 
 /// t-approved: one that approved its shutdown is resumed as one that was stopped is, with the
-/// approval in its history.
+/// approval in its history. That it had shut down waits while nobody is on the team, and is told
+/// once in the Turn after the one that resumed it, before what it does then.
 #[test]
 fn a_teammate_that_approved_its_shutdown_resumes_on_a_message() {
     let (mut main, mut own, mut again) = Default::default();
@@ -218,10 +219,27 @@ fn a_teammate_that_approved_its_shutdown_resumes_on_a_message() {
         })
     });
     assert!(team.is_empty());
+    let mail = team.take_mail().expect("the approval");
+    assert!(mail.contains("shutdown_approved"), "{mail}");
+    assert!(!mail.contains("has shut down"), "{mail}");
+    assert!(!team.has_mail());
     let answer = send_to(&mut actions, "alpha", false);
     // Its task, its message, the request, the approval's call and its result.
     assert_eq!(answer["message"], resumed(5), "{answer}");
-    let second = work_and_stop(&mut actions, &mut again, vec![says("ALPHA-BACK")]);
+    assert!(team.has_mail());
+    let mut mail = None;
+    let back = vec![Ok(says("ALPHA-BACK"))];
+    let second = work_beside(&mut actions, &mut again, back, |seen| {
+        seen.rests_after(1);
+        mail = seen.team.take_mail();
+        assert!(!seen.team.has_mail());
+        seen.team.stop("alpha");
+    });
+    let told = notices(&mail.expect("what the lead is told"));
+    assert_eq!(told.len(), 2, "{told:?}");
+    let gone = json!({"type": "teammate_terminated", "message": "alpha has shut down."});
+    assert_eq!(told[0], gone);
+    assert_eq!(told[1]["result"], "ALPHA-BACK", "{told:?}");
     assert_eq!(second[0].len(), 6);
     assert!(format!("{:?}", second[0][4]).contains("toolu_y"));
     assert_eq!(second[0][5], resuming("team-lead", "MARKER"));
