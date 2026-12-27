@@ -99,6 +99,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod reader_agents;
 mod replayed_results;
 mod replies;
 mod reply_links;
@@ -16032,6 +16033,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
         done: None,
         result: Some(p()),
         prompt: p(),
+        calls: v(),
         label: p(),
     };
     let entries = [

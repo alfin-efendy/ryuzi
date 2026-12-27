@@ -116,9 +116,9 @@ pub(super) use replay::previewed;
 use replay::{last_compaction, transcript, Of, Source as Replayed};
 use running::{
     leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
-    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, INTERRUPTION, STILL_RUNNING,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, STILL_RUNNING,
 };
-pub(super) use running::{MOVE_CHORD_HINT, MOVE_HINT};
+pub(super) use running::{INTERRUPTION, MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -496,6 +496,9 @@ enum Event {
     Compacted(String, Option<Message>),
     Delta(Delta),
     AgentReply(String, Vec<String>),
+    /// A call of the sub-agent that runs within a call was answered: its lines
+    /// ([`reader::child_lines`]).
+    AgentAnswered(Vec<String>),
     /// This message of a sub-agent joined the Turn, as the Model is sent it.
     Messaged(String),
     /// The sub-agent that ran within a call completed: its row's result.
@@ -553,7 +556,6 @@ impl Event {
             | driver::Event::Part(_)
             | driver::Event::AgentStarted(_)
             | driver::Event::AgentPart(_)
-            | driver::Event::AgentAnswered(..)
             | driver::Event::Fallback(_)
             | driver::Event::ToolUseSummary { .. }
             | driver::Event::Hook(_) => return None,
@@ -574,6 +576,9 @@ impl Event {
                 text,
                 content.iter().filter_map(Call::agent_progress).collect(),
             ),
+            driver::Event::AgentAnswered(called, report) => {
+                Event::AgentAnswered(Call::agent_answered(&called.call, &called.result, &report)?)
+            }
             driver::Event::Ask(call, question, reply) => Event::Ask(call, question, reply),
             driver::Event::Collect(items, reply) => Event::Collect(Dialog::new(&items, reply)),
             driver::Event::Plan(approval, reply) => Event::Plan(approval, reply),
@@ -2673,6 +2678,10 @@ impl Conversation {
         if let Some(call) = call {
             let state = match call.phase {
                 _ if call.own.is_some() => Some(String::new()),
+                Phase::Running if call.tool == "Agent" => {
+                    waiting = true;
+                    Some(call.agent_state())
+                }
                 Phase::Running => {
                     let time = call.progress(now, &running.cancel);
                     let time = time.map(|(time, count)| format!("  ({time}{count})"));
@@ -2711,6 +2720,14 @@ impl Conversation {
                 let last = lines.len() - 1;
                 Some((lines, (last, column)))
             }
+            _ => None,
+        }
+    }
+
+    /// The plan the open dialog asks about, for the screen-reader mode.
+    pub fn reader_plan(&self) -> Option<String> {
+        match &self.panel {
+            Some(Panel::Plan(dialog)) => dialog.read(),
             _ => None,
         }
     }

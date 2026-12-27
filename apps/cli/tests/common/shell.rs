@@ -115,6 +115,20 @@ pub fn wait_for_title_change(label: &str) -> Step {
     )))
 }
 
+/// Waits until the terminal's title contains `text`. The shell marks the title `▜` for a permission
+/// prompt, and writes that after it has drawn the prompt and counted it as drawn: only then does
+/// the prompt take keys. Only a key that comes as the prompt opens, or a frame held back in the
+/// screen-reader mode, lets the title come first. It does not change again while the prompt is
+/// open, so a wait for a change ([`wait_for_title_change`]) after the prompt's text can start too
+/// late.
+pub fn wait_for_title(label: &str, text: &str) -> Step {
+    quick(Step(format!(
+        r#"{{"label": {}, "waitForTitle": {}, "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        quote(text)
+    )))
+}
+
 /// Observe the cursor through the multi-click window before sending another
 /// independent click in a neighbouring cell (chunk-jejvrp4j.js GJt).
 pub fn wait_for_single_click(label: &str, row: usize, column: usize) -> Step {

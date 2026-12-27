@@ -139,16 +139,18 @@ struct Fences {
     message: Message,
     next: usize,
     highlighting: Option<Code>,
+    tables: Tables,
 }
 
 impl Fences {
-    fn new(highlighting: Option<Code>) -> Self {
+    fn new(highlighting: Option<Code>, tables: Tables) -> Self {
         // The screen reader has its own flat renderer, so the streamed gates stay off here.
         Self {
             own: false,
             message: Message::new(false),
             next: 0,
             highlighting,
+            tables,
         }
     }
 
@@ -200,12 +202,20 @@ pub fn marked_with(
     (rows, marks)
 }
 
-/// The widths a table's columns take: their widest cells, as the screen reader draws them, or
-/// what fits the terminal or a place in it so many cells wide ([`fit::table`]).
+/// The rows of `text` as the screen-reader mode reads it: as [`rows`] has them, but for a table,
+/// which is a line of words for each row ([`sentences`]), and a quote, which has no bar
+/// (fixtures/terminal/screen-reader-tables-120x40.json).
+pub fn read(text: &str, width: usize, highlighting: Code) -> Vec<String> {
+    layout(text, width, width, false, highlighting, Tables::Sentences).0
+}
+
+/// How a table is drawn: its columns as wide as their widest cells, or as fits the terminal or a
+/// place in it so many cells wide ([`fit::table`]), or read as [`sentences`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tables {
     Natural,
     Fitted,
+    Sentences,
     Within(usize),
 }
 
@@ -228,7 +238,7 @@ pub(super) fn layout(
         ..Reply::default()
     };
     let mut at = 0;
-    let mut fences = Fences::new(Some(highlighting));
+    let mut fences = Fences::new(Some(highlighting), tables);
     fences.own = own;
     while at < lines.len() {
         let line = lines[at];
@@ -255,7 +265,7 @@ pub(super) fn layout(
         } else if let Some(title) = heading(line) {
             reply.marked(&inline_marked(title, struck), 2);
             skip(&lines, at + 1, str::is_empty)
-        } else if is_table(&lines, at) {
+        } else if is_table(&lines, at, tables) {
             match tables {
                 Tables::Natural => {
                     let (rows, next) = table(&lines, at);
@@ -272,6 +282,11 @@ pub(super) fn layout(
                     reply.nested(rows, Drawn::Block, "");
                     next
                 }
+                Tables::Sentences => {
+                    let (rows, next) = sentences(&lines, at, fit::ROWS);
+                    reply.read(rows.iter().map(|row| unmarked(row)).collect());
+                    next
+                }
             }
         } else if quote(line).is_some() {
             let end = skip(&lines, at, |line| quote(line).is_some());
@@ -280,15 +295,20 @@ pub(super) fn layout(
                 .filter_map(|line| quote(line))
                 .collect();
             let rows = quoted(held, 1, &mut fences);
-            let rows = trim_quote(rows).into_iter().map(|row| (row, true, None));
-            reply.nested(rows.collect(), Drawn::Block, "▎ ");
+            let rows = trim_quote(rows);
+            if tables == Tables::Sentences {
+                reply.read(rows);
+            } else {
+                let rows = rows.into_iter().map(|row| (row, true, None));
+                reply.nested(rows.collect(), Drawn::Block, "▎ ");
+            }
             end
         } else if item(line).is_some() {
             let (rows, next) = list(&lines, at, reply.width, &mut fences, true);
             reply.nested(rows, Drawn::List, "");
             next
         } else {
-            let (text, next) = paragraph_marked(&lines, at, struck);
+            let (text, next) = paragraph_marked(&lines, at, struck, tables);
             reply.marked(&text, 1);
             next
         };
@@ -442,6 +462,15 @@ impl Reply {
                 self.rows.push(format!("{prefix}{edge}{row}"));
             }
         }
+    }
+
+    /// Adds the rows of a table or a quote that is read: no blank row parts them from what stands
+    /// around them (screen-reader-tables-120x40.json, cells, bare and nested).
+    fn read(&mut self, rows: Vec<Chars>) {
+        self.flush();
+        self.drawn = Drawn::Nothing;
+        let rows = rows.into_iter().map(|row| (row, true, None)).collect();
+        self.nested(rows, Drawn::Nothing, "");
     }
 
     /// Draws a list, a table or a block quote after the prose before it, a blank row between
@@ -779,7 +808,10 @@ fn list(
             let mut body = vec![text.to_owned()];
             let mut closed = indented(text) || text.trim_start().starts_with('#');
             while let Some(line) = held(lines, next, &open).filter(|_| continued) {
-                if line.lazy && closed || line.starts_quote() || line.starts_table(lines, next) {
+                if line.lazy && closed
+                    || line.starts_quote()
+                    || line.starts_table(lines, next, fences.tables)
+                {
                     break;
                 }
                 closed = line.deep || line.text.trim_start().starts_with('#');
@@ -825,8 +857,8 @@ fn list(
             while let Some(line) = held(lines, next, &open).filter(|_| continued) {
                 let (block, end) = if line.starts_quote() {
                     held_quote(lines, next, &open, fences)
-                } else if line.starts_table(lines, next) {
-                    let (table, end) = quoted_table(lines, next);
+                } else if line.starts_table(lines, next, fences.tables) {
+                    let (table, end) = held_table(lines, next, fences.tables);
                     (table.iter().map(|row| unmarked(row)).collect(), end)
                 } else {
                     break;
@@ -846,6 +878,19 @@ fn list(
                 }) else {
                     break;
                 };
+                if fences.tables == Tables::Sentences
+                    && !indented(line)
+                    && is_table(lines, start, fences.tables)
+                {
+                    if start > next {
+                        rows.push((Vec::new(), false, None));
+                    }
+                    let (table, end) = held_table(lines, start, fences.tables);
+                    rows.extend(table.iter().map(|row| (unmarked(row), true, None)));
+                    after_table = true;
+                    next = end;
+                    continue;
+                }
                 let Some(marker) = fence(line).filter(|_| !indented(line)) else {
                     break;
                 };
@@ -894,8 +939,8 @@ impl Held {
     }
 
     /// Whether a table starts at this line, `at` of `lines`.
-    fn starts_table(&self, lines: &[&str], at: usize) -> bool {
-        !self.deep && is_table(lines, at)
+    fn starts_table(&self, lines: &[&str], at: usize, tables: Tables) -> bool {
+        !self.deep && is_table(lines, at, tables)
     }
 }
 
@@ -1100,7 +1145,11 @@ fn trim_quote(mut rows: Vec<Chars>) -> Vec<Chars> {
 /// without the line ends it starts with or the whitespace it ends with.
 pub fn preview(text: &str) -> Vec<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let rows = quoted(text.split('\n').collect(), 1, &mut Fences::new(None));
+    let rows = quoted(
+        text.split('\n').collect(),
+        1,
+        &mut Fences::new(None, Tables::Natural),
+    );
     let rows = trim_quote(rows);
     if rows.is_empty() {
         return vec![String::new()];
@@ -1140,8 +1189,8 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
         } else if let Some(title) = heading(line) {
             let title = format!("{}\n", inline(title));
             plain((title, skip(&lines, at + 1, str::is_empty)))
-        } else if is_table(&lines, at) {
-            let (rows, next) = quoted_table(&lines, at);
+        } else if is_table(&lines, at, fences.tables) {
+            let (rows, next) = held_table(&lines, at, fences.tables);
             let table = format!("{}\n", rows.join("\n"));
             plain((table, skip(&lines, next, str::is_empty)))
         } else if quote(line).is_some() && quotes == NESTING {
@@ -1156,7 +1205,7 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
             let (rows, next) = list(&lines, at, usize::MAX, fences, false);
             (rows.into_iter().map(|(row, ..)| row).collect(), next)
         } else {
-            plain(paragraph(&lines, at))
+            plain(paragraph(&lines, at, fences.tables))
         };
         for line in &mut block {
             if !bars.is_empty() && line.iter().any(|(c, _)| !matches!(c, ' ' | '\t')) {
@@ -1167,6 +1216,65 @@ fn quoted(mut lines: Vec<&str>, mut quotes: usize, fences: &mut Fences) -> Vec<C
         at = next;
     }
     text
+}
+
+/// The lines of the table that starts at `at` in a quote or a list's item, and the line after it.
+/// Read as sentences, it reads every row: only a table outside them counts the rows after the
+/// first [`fit::ROWS`].
+fn held_table(lines: &[&str], at: usize, tables: Tables) -> (Vec<String>, usize) {
+    match tables {
+        Tables::Sentences => sentences(lines, at, usize::MAX),
+        Tables::Natural | Tables::Fitted | Tables::Within(_) => quoted_table(lines, at),
+    }
+}
+
+/// The rows of the table that starts at `at` as words, and the line after it: each row's cells
+/// after their headers, `State: ready.`, or alone where the column has no header, each ended as a
+/// sentence is; the headers when it has no rows; and after the first `most` rows how many follow
+/// (chunk-8ztk2q1k.js, `P4i`; fixtures/terminal/screen-reader-tables-120x40.json).
+fn sentences(lines: &[&str], at: usize, most: usize) -> (Vec<String>, usize) {
+    let words = |cell: &String| {
+        let text = inline(cell);
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let ended = |text: String| {
+        let end = text.trim_end_matches(['"', '\'', ')', ']']);
+        match end.ends_with(['.', '!', '?', '…']) {
+            true => text,
+            false => format!("{text}."),
+        }
+    };
+    let headers: Vec<String> = parted(lines[at]).iter().map(words).collect();
+    let body: Vec<&str> = table_body(lines, at).collect();
+    let next = at + 2 + body.len();
+    if body.is_empty() {
+        let headers = headers.into_iter().filter(|header| !header.is_empty());
+        let row = headers.map(ended).collect::<Vec<_>>().join(" ");
+        return (vec![row], next);
+    }
+    let mut rows = Vec::new();
+    for line in body.iter().take(most) {
+        let mut cells = parted(line).into_iter();
+        let parts = headers.iter().filter_map(|header| {
+            let value = cells.next().map_or_else(String::new, |cell| words(&cell));
+            match (header.is_empty(), value.is_empty()) {
+                (true, true) => None,
+                (true, false) => Some(ended(value)),
+                (false, _) => Some(ended(format!("{header}: {value}"))),
+            }
+        });
+        let row = parts.collect::<Vec<_>>().join(" ");
+        rows.extend((!row.is_empty()).then_some(row));
+    }
+    let hidden = body.len().saturating_sub(most);
+    rows.extend((hidden > 0).then(|| fit::more(hidden)));
+    (rows, next)
+}
+
+/// The rows under the delimiter row of the table that starts at `at`.
+fn table_body<'a>(lines: &'a [&'a str], at: usize) -> impl Iterator<Item = &'a str> {
+    let rows = lines[at + 2..].iter().copied();
+    rows.take_while(|line| line.trim().starts_with('|'))
 }
 
 /// The lines of the table that starts at `at` as a block quote holds it, and the line after it
@@ -1250,13 +1358,13 @@ fn unnested(lines: &[&str]) -> String {
 /// wraps to a blank row (fixtures/terminal/reply-tab-before-line-break.json). A blank line, a
 /// fence, a heading, a block quote, a bullet or an item numbered 1 ends the paragraph
 /// (chunk-3ng23a62.js, Fe).
-fn paragraph(lines: &[&str], at: usize) -> (String, usize) {
-    let (text, next) = paragraph_marked(lines, at, false);
+fn paragraph(lines: &[&str], at: usize, tables: Tables) -> (String, usize) {
+    let (text, next) = paragraph_marked(lines, at, false, tables);
     (text.into_iter().map(|(c, _)| c).collect(), next)
 }
 
 /// As [`paragraph`], with each character's mark ([`inline_marked`]).
-fn paragraph_marked(lines: &[&str], at: usize, struck: bool) -> (Chars, usize) {
+fn paragraph_marked(lines: &[&str], at: usize, struck: bool, tables: Tables) -> (Chars, usize) {
     let interrupts = |next: usize| {
         let line = lines[next];
         blank(line)
@@ -1264,7 +1372,7 @@ fn paragraph_marked(lines: &[&str], at: usize, struck: bool) -> (Chars, usize) {
                 && (fence(line).is_some()
                     || heading(line).is_some()
                     || quote(line).is_some()
-                    || is_table(lines, next)
+                    || is_table(lines, next, tables)
                     || item(line).is_some_and(|(_, number, _, _)| number.is_none_or(|n| n == 1)))
     };
     let next = (at + 1..lines.len())
@@ -1286,8 +1394,10 @@ fn paragraph_marked(lines: &[&str], at: usize, struck: bool) -> (Chars, usize) {
 
 /// Whether a table starts at `at`: a row of cells, then a delimiter row of as many cells, as the
 /// reference's lexer reads one (chunk-8ztk2q1k.js `table`: `Gvo(delimiter).length` against
-/// `Gvo(Te(header)).length`).
-fn is_table(lines: &[&str], at: usize) -> bool {
+/// `Gvo(Te(header)).length`). One that is read as [`sentences`] has no row with a filled cell after
+/// the header's last column, which makes the lines a paragraph for that lexer (the same function;
+/// screen-reader-tables-120x40.json, extra).
+fn is_table(lines: &[&str], at: usize, tables: Tables) -> bool {
     let row = |line: &str| line.trim().starts_with('|');
     let delimiter = |line: &str| {
         let cells = cells(line);
@@ -1300,13 +1410,47 @@ fn is_table(lines: &[&str], at: usize) -> bool {
         && lines
             .get(at + 1)
             .is_some_and(|line| delimiter(line) && counted_cells(line) == counted_cells(lines[at]))
+        && (tables != Tables::Sentences || {
+            let columns = counted_cells(lines[at]);
+            table_body(lines, at).all(|line| {
+                let mut extra = parted(line).into_iter().skip(columns);
+                extra.all(|cell| cell.is_empty())
+            })
+        })
 }
 
 /// The number of cells the lexer counts in a row: a pipe that is escaped or stands in a code
 /// span parts none, and the row's own first and last pipes open and close no cell
 /// (chunk-3ng23a62.js `Gvo`, chunk-8ztk2q1k.js `Te`).
 fn counted_cells(line: &str) -> usize {
-    let line = line.trim().as_bytes();
+    let line = line.trim();
+    let pipes = pipes(line);
+    let opens = usize::from(pipes.first() == Some(&0));
+    let closes = usize::from(pipes.last().is_some_and(|&at| at + 1 == line.len()));
+    (pipes.len() + 1).saturating_sub(opens + closes)
+}
+
+/// The cells of a row as [`counted_cells`] counts them, trimmed, an escaped pipe as a pipe.
+fn parted(line: &str) -> Vec<String> {
+    let line = line.trim();
+    let mut cells = Vec::new();
+    let mut from = 0;
+    for at in pipes(line) {
+        if at > 0 {
+            cells.push(&line[from..at]);
+        }
+        from = at + 1;
+    }
+    if from < line.len() {
+        cells.push(&line[from..]);
+    }
+    let cells = cells.into_iter();
+    cells.map(|cell| cell.trim().replace("\\|", "|")).collect()
+}
+
+/// Where the pipes that part the cells of `line` stand.
+fn pipes(line: &str) -> Vec<usize> {
+    let line = line.as_bytes();
     let run = |at: usize| line[at..].iter().take_while(|&&b| b == b'`').count();
     // The end of the code span whose opening run of `length` backticks ends at `from`.
     let closed = |mut from: usize, length: usize| {
@@ -1334,9 +1478,7 @@ fn counted_cells(line: &str) -> usize {
             _ => at += 1,
         }
     }
-    let opens = usize::from(pipes.first() == Some(&0));
-    let closes = usize::from(pipes.last().is_some_and(|&at| at + 1 == line.len()));
-    (pipes.len() + 1).saturating_sub(opens + closes)
+    pipes
 }
 
 /// The cells of a table row, trimmed.
