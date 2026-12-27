@@ -1000,12 +1000,14 @@ fn serve(case: &Value, trusted: bool, scripts: &[String]) -> ToolRun {
     )
 }
 
-/// The tools a request offers as the recording gives them: all of a few, else the servers' and
-/// ToolSearch alone.
+/// The tools a request offers as the recording gives them: all of a few, else the servers',
+/// ToolSearch and WebFetch alone.
 fn offers(request: &Value) -> Value {
     let mut offered = tools_of(request);
     if offered.len() > 6 {
-        offered.retain(|tool| tool.starts_with("mcp__") || tool == "ToolSearch");
+        let shown =
+            |tool: &str| tool.starts_with("mcp__") || ["ToolSearch", "WebFetch"].contains(&tool);
+        offered.retain(|tool| shown(tool));
     }
     let mut offers = json!({ "offered": offered });
     let environment = environment(request);
@@ -1227,6 +1229,32 @@ fn a_sub_agent_without_a_list_has_the_sessions_servers() {
     ] {
         assert_served(name, agent);
     }
+}
+
+/// Ticket 77 (session-loaded): a tool that the main conversation loaded with ToolSearch, a
+/// server's or one of Ryuzi's own, is deferred again for the sub-agent, which loads it itself.
+#[test]
+fn a_sub_agent_loads_for_itself_what_the_main_conversation_has_loaded() {
+    let case = server_case("session-loaded");
+    let load = json!({"query": "select:WebFetch,mcp__probe__echo"});
+    let mut scripts = vec![
+        call("toolu_load", "ToolSearch", load),
+        agent_call("toolu_main", "general-purpose", false),
+    ];
+    scripts.extend(recorded_calls(&case));
+    scripts.extend(["CHILD_DONE", "MAIN_DONE"].map(|text| text_script("msg_done", text)));
+    let run = serve(&case, true, &scripts);
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let (main, child) = (&case["main"], &case["sub-agent"]);
+    for (request, recorded) in [
+        (1, &main["last"]),
+        (2, &child["first"]),
+        (4, &child["last"]),
+    ] {
+        let offers = offers(&body(&run, request));
+        assert_eq!(offers, recorded_offer(recorded), "request {request}");
+    }
+    assert_received(&case, &run);
 }
 
 /// Ticket 77 (AC3): a definition's server that ends at once, or whose command is not there,

@@ -2570,9 +2570,10 @@ fn prepare<E: Effects>(
     }
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
-    // SendMessage stays deferred for a sub-agent even once the main conversation loaded it
+    // A sub-agent loads for itself what the conversation that starts it has loaded
+    // (agent-mcp-servers-print.json, session-loaded), SendMessage too
     // (list-agents-and-send-message-120x40.json, expected.requests.tools).
-    child.discovery.loaded.remove(super::messaging::SEND.name);
+    child.discovery.clear();
     // Not inherited from a foreground parent: the call settles it once the child is prepared.
     child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
