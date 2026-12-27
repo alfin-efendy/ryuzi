@@ -1099,7 +1099,9 @@ pub(super) fn observer_delivery<E: Effects + Send + 'static>(
         };
         let (held, effects, shows) = (session.clone(), effects.clone(), shows.clone());
         let thread = thread::spawn(move || {
-            while let Some((worker, task, cancel)) = observer.next(&observing, effects()) {
+            while let Some((worker, task, cancel)) =
+                observer.next(&observing, effects(), &outgoing.answered_by())
+            {
                 let kept = (shows.as_ref()).map(|shows| (shows.keep)(&task, &outgoing));
                 let mut child =
                     ChildRequest::detached(worker, task, stall).with_hooks(hooks.clone());

@@ -1124,7 +1124,11 @@ fn an_observers_send_reaches_no_session() {
     actions.observed_turn_begins(&Message::User("Task".into()), true);
     actions.observed_turn_ends("completed");
     let observer = deliveries.try_recv().unwrap();
-    let (mut worker, ..) = observer.next(&observing, &mut other).unwrap();
+    let home = crate::domain::model::ModelRef {
+        provider: "anthropic".into(),
+        id: "claude-opus-5-5".into(),
+    };
+    let (mut worker, ..) = observer.next(&observing, &mut other, &home).unwrap();
     // A teammate of the Session is no one an observer sends to either.
     let team = actions.agents.team.clone();
     let mate = Joining {

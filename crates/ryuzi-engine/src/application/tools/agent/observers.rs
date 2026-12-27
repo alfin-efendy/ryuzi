@@ -33,6 +33,7 @@ use crate::domain::agent::{Agent, Tools};
 use crate::domain::agent_message;
 use crate::domain::context::Context;
 use crate::domain::journal::INTERRUPTED;
+use crate::domain::model::ModelRef;
 use crate::domain::observer::{
     delivery, escaped, sealed, tag_name, truncated, units, Item, Segment, CAP, PROMPT,
 };
@@ -410,9 +411,27 @@ struct Blueprint {
     find_skills: Option<super::super::FindSkills>,
     tool_results: Option<PathBuf>,
     shell: bool,
+    /// The Model named for it, by its type or a variable ([`Blueprint::model_on`]).
     model: Option<String>,
     effort: Option<String>,
     built_in: bool,
+}
+
+impl Blueprint {
+    /// The Model ID of a delivery while `home` answers the main conversation, which can have gone
+    /// on to another Provider since the last one: the Model named for the observer, as that
+    /// Provider has it. One that cannot be resolved leaves the observer on the conversation's. So
+    /// does one of another Provider: what an observer is sent tells of the watched conversation,
+    /// which no yes for sub-agents covers (ADR 0100).
+    fn model_on(&self, home: &ModelRef) -> Option<String> {
+        let named = self.model.clone()?;
+        let now = (self.runner.elsewhere.as_ref()).and_then(|elsewhere| elsewhere.models_on(home));
+        let Some(models) = now.or_else(|| self.runner.own_models.clone()) else {
+            return Some(named);
+        };
+        let picked = models(&named).ok().filter(|picked| picked.to.is_none());
+        picked.map(|picked| picked.id)
+    }
 }
 
 /// One observer of one conversation.
@@ -575,12 +594,13 @@ impl Pairing {
 
     /// The next delivery of this observer as a worker on `effects` with the task that names it
     /// and the handle that stops it, ready for the shared child runner: everything that waits, in
-    /// one user message after the observer's conversation. None once nothing waits or what waits
-    /// is held, which ends its delivering.
+    /// one user message after the observer's conversation. `home` answers the main conversation
+    /// now. None once nothing waits or what waits is held, which ends its delivering.
     pub fn next<E: Effects>(
         self: &Arc<Self>,
         observing: &Observing,
         effects: E,
+        home: &ModelRef,
     ) -> Option<(Actions<E>, Background, Cancel)> {
         let mut state = lock(&self.state);
         let mut hub = observing.hub();
@@ -651,7 +671,7 @@ impl Pairing {
         let child = Child {
             turn: AgentTurn::chosen(
                 self.id.clone(),
-                blueprint.model.clone(),
+                blueprint.model_on(home),
                 blueprint.effort.clone(),
             ),
             call: String::new(),
@@ -1003,16 +1023,6 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     ]);
     let defined = file.as_ref().map(|file| &*file.definition);
     let (model, effort) = chosen(&unnamed(), defined, &actions.agents.defaults, false);
-    let model = match (model, &actions.agents.own_models) {
-        // A Model that cannot be resolved leaves the observer on the conversation's. So does one
-        // of another Provider: what an observer is sent tells of the watched conversation, which
-        // no yes for sub-agents covers (ADR 0100).
-        (Some(selected), Some(models)) => {
-            let picked = models(&selected).ok().filter(|picked| picked.to.is_none());
-            picked.map(|picked| picked.id)
-        }
-        (model, _) => model,
-    };
     if let Some(file) = &file {
         // ObserverReport is a tool whatever the type's lists leave, so none left refuses nothing;
         // a list with no readable entry gives no tool of its own.
@@ -1445,10 +1455,18 @@ mod tests {
         (actions, observing, deliveries)
     }
 
+    /// What answers the conversation.
+    fn home() -> ModelRef {
+        ModelRef {
+            provider: "anthropic".into(),
+            id: "claude-opus-5-5".into(),
+        }
+    }
+
     /// The digest `observer` is sent next, if any.
     fn digest(observer: &Arc<Pairing>, observing: &Observing) -> Option<String> {
         let mut memory = Memory::default();
-        let (worker, ..) = observer.next(observing, &mut memory)?;
+        let (worker, ..) = observer.next(observing, &mut memory, &home())?;
         let Some(Message::UserBlocks(blocks)) = worker.agents.queued[0].child.opening.last() else {
             panic!("no digest");
         };
@@ -1660,7 +1678,7 @@ mod tests {
         let watching: Vec<_> = deliveries.try_iter().collect();
         let mut memories = [Memory::default(), Memory::default()];
         let cancels: Vec<Cancel> = (watching.iter().zip(&mut memories))
-            .map(|(observer, memory)| observer.next(&observing, memory).unwrap().2)
+            .map(|(observer, memory)| observer.next(&observing, memory, &home()).unwrap().2)
             .collect();
         turn(&mut actions);
         let mut other = Memory::default();
@@ -1864,7 +1882,7 @@ mod tests {
             let started = started.or_else(|| deliveries.try_iter().next());
             let observer: &Arc<Pairing> = watching.get_or_insert_with(|| started.unwrap());
             let mut other = Memory::default();
-            let (worker, ..) = observer.next(&observing, &mut other).unwrap();
+            let (worker, ..) = observer.next(&observing, &mut other, &home()).unwrap();
             let opening = &worker.agents.queued[0].child.opening;
             let [Message::UserBlocks(blocks)] = &opening[..] else {
                 panic!("{opening:?}");
@@ -1881,7 +1899,7 @@ mod tests {
             observer.keep(opening, &[], false);
             observer.ran(&observing, Usage::default(), true);
             let mut after = Memory::default();
-            assert!(observer.next(&observing, &mut after).is_none());
+            assert!(observer.next(&observing, &mut after, &home()).is_none());
         }
 
         // The results of the observer's calls stay first.

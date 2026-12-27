@@ -36,7 +36,7 @@ A sub-agent's requests went out on what answered the Turn that launched it, so a
 
 - The conversation itself needs the consent of `/model`, which is asked and kept apart.
 - A fork carries the conversation so far. It names no Model and goes where the conversation goes.
-- An observer is sent what the watched conversation does. A type of another Provider leaves it on the conversation's Model, as one that cannot be resolved did, also where it watches what a sub-agent on that Provider started.
+- An observer is sent what the watched conversation does. A type of another Provider leaves it on the conversation's Model, as one that cannot be resolved did, also where it watches what a sub-agent on that Provider started, and also once `/model` has taken the conversation away from the type's Provider.
 - A sub-agent's own conversation goes back to the Provider it ran on, and to no other. ADR 0075 asks for consent when history reaches a different Provider, and this way it never does. When the Provider it ran on is not the conversation's own, resuming it needs the yes for that Provider, and the question says that it goes on with its conversation there. That holds whoever's message resumes it, the conversation's or another sub-agent's on any Provider. This replaces ADR 0096's sentence that such a sub-agent takes the Model of the Turn that resumes it. A Combo is exempt: its targets are the user's own choice for all of the conversation (ADR 0062).
 
 An agent file's Model and a workflow call's Model work alike. The Agent tool's own `model` member keeps its four families.
@@ -65,7 +65,7 @@ An agent file's Model and a workflow call's Model work alike. The Agent tool's o
 - A message of another sub-agent, and the first Turn of a Session that was handed over or that a due job starts: `a_sub_agents_message_resumes_another_on_the_provider_it_ran_on`, `a_turn_taken_over_unanswered_refuses_another_provider` and `a_turn_of_a_due_job_refuses_another_provider` in the same file.
 - A sub-agent that asks nobody: `a_sub_agent_that_asks_nobody_starts_none_elsewhere` and `a_sub_agents_message_there_after_the_yes_ended_needs_another` in the same file.
 - What a yes leaves as it is, and a sub-agent that its call waits for: `a_yes_loosens_no_permission_mode` and `a_sub_agent_its_call_waits_for_goes_elsewhere_after_the_yes` in the same file.
-- An observer of what a sub-agent elsewhere starts: `an_observer_of_what_a_sub_agent_elsewhere_starts_stays_with_the_conversation` in the same file.
+- An observer of what a sub-agent elsewhere starts: `an_observer_of_what_a_sub_agent_elsewhere_starts_stays_with_the_conversation` in the same file. One whose type names a Model of the Provider that the conversation left: `an_observers_own_model_is_left_when_the_conversation_changes_its_provider` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/observers.rs`.
 - Who may be asked: `only_a_persons_yes_lets_a_sub_agent_go_to_another_provider` in `crates/ryuzi-engine/src/domain/release.rs`.
 - The refusals that stay: `a_qualified_model_of_another_provider_still_needs_consent` in `apps/cli/tests/tool_loop/agent_model.rs`.
 - No recording: the reference has no second Provider.

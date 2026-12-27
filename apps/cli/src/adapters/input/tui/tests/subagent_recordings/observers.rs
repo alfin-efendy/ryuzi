@@ -503,6 +503,45 @@ fn an_observers_view_names_the_model_of_each_reply() {
     assert_eq!(named, ran, "{screen:#?}");
 }
 
+/// An observer whose type names a Model runs on it while the conversation is on that Provider. Once
+/// the person moved the conversation to another one, which has no Model of that ID, the observer is
+/// on the conversation's (ADR 0100).
+#[test]
+fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
+    let run = Watched::new("main-silent");
+    let mut first = anthropic().turns(run.main(2));
+    let observer = first.hold_tool(SPEC.name);
+    let second = openai().shared();
+    let mut lead = agent("lead", "DESC_LEAD");
+    lead.definition.observer = Some("watcher".into());
+    let mut watcher = agent("watcher", "DESC_WATCHER");
+    watcher.definition.model = Some("anthropic-other".into());
+    let setup = Setup {
+        switches: on(),
+        agents: vec![lead, watcher],
+        main: Some("lead"),
+        others: vec![second.clone()],
+        ..Setup::default()
+    };
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, first, setup);
+    shell.login_recording("openai");
+    shell.prompt("Say hello.");
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    answered(&mut shell, &observer, "OBS_ONE");
+    assert_eq!(observing(&record)[0].model, "anthropic-other");
+
+    shell.enter("/model openai::openai-default");
+    shell.key(Key::Enter);
+    shell.prompt("Say two.");
+    let watches = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
+    shell.wait(|_| second.requests().iter().any(watches));
+    let models: Vec<String> = second.requests().into_iter().map(|r| r.model).collect();
+    assert_eq!(models, ["openai-default"; 2]);
+    assert_eq!(observing(&record).len(), 1);
+}
+
 /// Escape stops the Turn and leaves the observer at work, which is told of the interruption
 /// (esc-turn and esc-tool).
 #[test]
