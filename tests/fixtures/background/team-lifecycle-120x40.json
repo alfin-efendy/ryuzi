@@ -10633,7 +10633,7 @@
   },
   {
    "name": "t-x-busy",
-   "note": "x stops alpha while a request is out; the SendMessage by its ID starts it again from the messages of that request, with no word of the stop.",
+   "note": "x stops alpha while a request is out; the SendMessage starts it again from the messages of that request, with no word of the stop.",
    "env": {
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
    },
@@ -11324,7 +11324,7 @@
   },
   {
    "name": "t-approved",
-   "note": "alpha approved a shutdown request and left; a SendMessage starts it again the same way.",
+   "note": "alpha approved a shutdown request and left; a SendMessage starts it again the same way. Only the lead's Turn after that one tells that alpha has shut down.",
    "env": {
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
    },
