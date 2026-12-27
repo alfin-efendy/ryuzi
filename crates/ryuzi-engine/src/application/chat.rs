@@ -875,6 +875,8 @@ pub struct Outgoing {
     attempts: Option<Attempts>,
     provider: Arc<dyn Provider>,
     credential: Credential,
+    /// The Providers of the conversation this belongs to ([`Chat::own_providers`]).
+    own: Arc<[String]>,
     anthropic_fetch_model: Option<String>,
     /// The Session's [`RemovedImages`], shared by every request about it.
     removed_images: RemovedImages,
@@ -1152,6 +1154,7 @@ impl Outgoing {
             attempts: None,
             provider,
             credential,
+            own: self.own.clone(),
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
             route: self.route.clone(),
@@ -1245,10 +1248,9 @@ impl Outgoing {
     }
 
     /// The name of the Model of `route`, a sub-agent's: its ID, with its Provider when that is
-    /// another one than the Turn's.
+    /// none of the conversation's.
     pub fn told(&self, route: &AgentRoute) -> String {
-        let own = route.model.provider == self.answering() || self.credential.combo;
-        match own {
+        match self.own.contains(&route.model.provider) {
             true => route.model.id.clone(),
             false => route.model.qualified(),
         }
@@ -2779,6 +2781,7 @@ impl Chat {
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: self.inventory.clone(),
             attempts,
+            own: self.own_providers(provider.id()),
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
@@ -2804,6 +2807,7 @@ impl Chat {
             turn: self.session_id.clone().map(RequestTurn::new).map(Arc::new),
             inventory: None,
             attempts: None,
+            own: self.own_providers(provider.id()),
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),

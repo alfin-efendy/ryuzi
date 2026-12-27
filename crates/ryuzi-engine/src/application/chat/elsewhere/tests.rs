@@ -31,16 +31,23 @@ fn wording(refused: &Refused) -> String {
 }
 
 fn two(person: bool) -> Two {
+    two_with(person, |_| {})
+}
+
+/// As [`two`], the chat `ready` before its first prompt.
+fn two_with(person: bool, ready: impl FnOnce(&mut Chat)) -> Two {
     let home = Recording::new("home", "Home", &["main", "small-haiku"], Some("main")).shared();
     let away = Recording::new("away", "Away", &["far", "far-haiku"], None).shared();
     let store = Memory::default()
         .with("home", Credential::api_key(HOME_KEY))
         .with("away", Credential::api_key(AWAY_KEY));
-    let providers: Vec<Arc<dyn Provider>> = vec![home.clone(), away.clone()];
+    let other = Recording::new("other", "Other", &["third"], None).shared();
+    let providers: Vec<Arc<dyn Provider>> = vec![home.clone(), away.clone(), other];
     let mut chat = Chat::new(providers, Box::new(store));
     chat.set_session_id("first");
     chat.login("home").unwrap();
     chat.login("away").unwrap();
+    ready(&mut chat);
     let outgoing = Arc::new(chat.submit("MAIN PROMPT").unwrap());
     let models = chat.agent_models(&outgoing, wording, person);
     Two {
@@ -488,6 +495,40 @@ fn a_sub_agents_own_sub_agents_are_judged_on_its_provider() {
     send(&own, &nested, task("NESTED")).unwrap();
     assert_eq!(two.home.keys(), [HOME_KEY]);
     assert!(two.away.requests().is_empty());
+}
+
+/// A sub-agent on another Provider is told with it in a Combo too, and so is what it starts itself.
+/// On a target of the Combo, whichever answers, it is told by its Model alone, as the user chose
+/// those for the conversation.
+#[test]
+fn a_combos_sub_agent_is_told_with_a_provider_that_is_no_target() {
+    let settings = serde_json::json!({"combos": {"team": {"strategy": "priority", "targets": [
+        {"provider": "home", "model": "main"}, {"provider": "other", "model": "third"}]}}});
+    let combo = (crate::application::combo::parse_combos(&settings).unwrap()).remove("team");
+    let two = two_with(true, |chat| {
+        let keys = [HOME_KEY, "test-other-key"].map(Credential::api_key);
+        chat.select_combo(combo.unwrap(), keys.to_vec()).unwrap();
+    });
+    let on = |provider: &str, id: &str| AgentRoute {
+        model: ModelRef {
+            provider: provider.into(),
+            id: id.into(),
+        },
+        effort: None,
+    };
+    assert_eq!(two.outgoing.told(&on("home", "main")), "main");
+    assert_eq!(two.outgoing.told(&on("other", "third")), "third");
+
+    two.allow();
+    let agent = two.agent("a1", "away::far");
+    two.go(&agent);
+    assert_eq!(
+        two.outgoing.told(&two.outgoing.agent_route(&agent)),
+        "away::far"
+    );
+    let own = two.outgoing.for_agent(&agent);
+    let nested = AgentTurn::new("a2".into());
+    assert_eq!(own.told(&own.agent_route(&nested)), "away::far");
 }
 
 /// What a sub-agent has said so far goes back to the Provider it ran on and to no other, although

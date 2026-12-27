@@ -224,6 +224,16 @@ impl Chat {
         Some(self.combo.as_ref()?.destinations.first()?.provider.id())
     }
 
+    /// The Providers the conversation itself goes to: those of a Combo's targets, or `recipient`.
+    pub(super) fn own_providers(&self, recipient: &str) -> Arc<[String]> {
+        match &self.combo {
+            Some(run) => (run.destinations.iter())
+                .map(|to| to.provider.id().to_owned())
+                .collect(),
+            None => Arc::from([recipient.to_owned()]),
+        }
+    }
+
     /// A different Session starts with the configured targets and no prior
     /// responder, dispatch plan or approval. Keep the existing connections.
     pub fn reset_combo(&mut self) {
