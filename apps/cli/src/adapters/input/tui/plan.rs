@@ -948,4 +948,24 @@ mod tests {
         assert_eq!(widest(approved_rows(&plan, None, 80).rows, 5), 71);
         assert_eq!(widest(rejected_rows(&plan, 80), 7), 67);
     }
+
+    /// The recorded plans on narrower screens than the recorded one, down to the width of the
+    /// rejected plan's title.
+    #[test]
+    fn no_row_of_a_plan_with_tables_runs_off_a_narrower_screen() {
+        for (name, plan) in recorded_plans() {
+            let text = plan["plan"].as_str().unwrap();
+            let (dialog, _rx, _) = sample_dialog(Some(text));
+            for width in [28, 40, 60, 80, 100, 119] {
+                for rows in [
+                    dialog.content(width).0,
+                    approved_rows(text, None, width).rows,
+                    rejected_rows(text, width),
+                ] {
+                    let off = rows.iter().find(|row| wrap::cells(row) > width);
+                    assert_eq!(off, None, "{name} at {width}");
+                }
+            }
+        }
+    }
 }

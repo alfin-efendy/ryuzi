@@ -7,7 +7,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, exit_by_ctrl_c_twice, fixture_rows, inverse_cells, keys, post, quick, row,
-    text, tree, wait_for, Probe, Step, PRODUCT, VERSION,
+    text, tree, wait_for, wait_gone, Probe, Step, PRODUCT, VERSION,
 };
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -18,6 +18,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
 const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+
+/// What the footer adds while a Turn runs. The reply is drawn before the Turn ends.
+const TURN_RUNS: &str = "esc to interrupt";
 
 fn footer(text: &str) -> &str {
     text.trim_end_matches("{agentsSuffix}")
@@ -916,7 +919,8 @@ fn plan_dialog_no_auto() {
             wait_for("dialog", "Would you like to proceed?"),
             keys("arrows", &["Down", "Down", "Down", "Up", "Up", "Up"]),
             keys("approve", &["Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
             text("followup", "Write after."),
             keys("submit2", &["Enter"]),
             wait_for("after", "Wrote after."),
@@ -1017,7 +1021,8 @@ fn plan_dialog_no_auto() {
             steps.push(keys("nav", nav));
         }
         steps.push(keys("shifttab", &["Shift+Tab"]));
-        steps.push(wait_for("done", "Coding done."));
+        steps.push(wait_for("reply", "Coding done."));
+        steps.push(wait_gone("done", TURN_RUNS));
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
             &["--permission-mode", "plan"],
@@ -1081,7 +1086,8 @@ fn plan_dialog_no_auto() {
             keys("down", &["Down", "Down"]),
             text("typed", "Add a test step."),
             keys("shifttab", &["Shift+Tab"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -1157,7 +1163,8 @@ fn plan_dialog_no_auto() {
             keys("pu1", &["PageUp"]),
             keys("down", &["Down"]),
             keys("approve", &["Enter"]),
-            wait_for("done", "Coding done."),
+            wait_for("reply", "Coding done."),
+            wait_gone("done", TURN_RUNS),
         ];
         steps.extend(exit_by_ctrl_c_twice());
         let cap = probe.launch_with(
@@ -1638,7 +1645,8 @@ fn plan_tables_fit_the_dialog_and_the_transcript() {
         keys("page-end", &["PageDown"]),
         wait_for("end", "│ s6   │"),
         keys("reject", &["Escape"]),
-        wait_for("rejected", "plan mode on"),
+        wait_for("dialog-closed", "plan mode on"),
+        wait_gone("rejected", TURN_RUNS),
         text("again", "Plan it again."),
         keys("submit-again", &["Enter"]),
         wait_for("wide", "Would you like to proceed?"),
