@@ -1015,7 +1015,9 @@ impl Accounts {
                 .filter(|waiting| waiting.provider == provider)
                 .filter_map(|waiting| {
                     let stop = &waiting.interrupt;
-                    let background = (!apart).then(|| stop.clone());
+                    // Of a run in the background all its requests go on there, and not the one that
+                    // waits alone.
+                    let background = (!apart).then(|| stop.of_run());
                     stop.conversations().or(background)
                 })
                 .map(|stop| (stop, provider.to_owned(), key.clone()))

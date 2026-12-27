@@ -114,6 +114,8 @@ pub struct Interrupt(
     /// Nothing needs the reply ([`Interrupt::unneeded`]).
     bool,
     Option<WaitedFor>,
+    /// The interrupt of the run that the request was set apart from ([`Interrupt::apart`]).
+    Option<Arc<Interrupt>>,
 );
 
 /// Whether what a request goes out on is still open, and if not why.
@@ -318,7 +320,15 @@ impl Interrupt {
     /// through others.
     pub(crate) fn is_of(&self, turn: &Interrupt) -> bool {
         let waits = || self.5.as_ref().and_then(|waits| waits());
-        self.is_same(turn) || waits().is_some_and(|by| by.is_of(turn))
+        let run = self.6.as_ref();
+        self.is_same(turn)
+            || run.is_some_and(|run| run.is_same(turn))
+            || waits().is_some_and(|by| by.is_of(turn))
+    }
+
+    /// The interrupt of the run that this request is of.
+    pub(crate) fn of_run(&self) -> Interrupt {
+        self.6.as_deref().unwrap_or(self).clone()
     }
 
     /// Whether what this interrupts was stopped, or something that waits for it was, by itself or
@@ -342,7 +352,7 @@ impl Interrupt {
     pub(crate) fn conversations(&self) -> Option<Interrupt> {
         match &self.5 {
             Some(waits) => waits()?.conversations(),
-            None => Some(self.clone()),
+            None => Some(self.of_run()),
         }
     }
 
@@ -353,10 +363,11 @@ impl Interrupt {
         by.is_some_and(|by| by.conversations().is_none())
     }
 
-    /// An interrupt of its own for what this one is for, set apart from it.
+    /// An interrupt of its own for a request of the run that this one is for, set apart from it.
     pub(crate) fn apart(&self) -> Self {
         Self {
             0: Arc::default(),
+            6: Some(Arc::new(self.of_run())),
             ..self.clone()
         }
     }

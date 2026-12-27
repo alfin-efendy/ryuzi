@@ -547,14 +547,19 @@ fn the_environments_key_takes_up_the_conversation_as_any_key() {
 /// went on with that key or that account stays there, and does not go back to the used-up one.
 #[test]
 fn what_the_person_chose_stays_when_the_switch_is_turned_off() {
-    for chosen in ["key", "spare"] {
+    for (chosen, watched) in [("key", false), ("spare", false), ("spare", true)] {
         let mut it = used_up_beside_a_key();
         let outgoing = Arc::new(it.chat.submit("One").unwrap());
         let (turn, agents) = (Interrupt::default(), Interrupt::default().of_agent());
+        // Under a watchdog each request of the agent has an interrupt of its own.
+        let request = || match watched {
+            true => agents.apart(),
+            false => agents.clone(),
+        };
         let main = it.sends(&outgoing, None, &turn);
         it.waiting(1);
         let own = AgentTurn::new("a".into());
-        let agent = it.sends(&outgoing, Some(&own), &agents);
+        let agent = it.sends(&outgoing, Some(&own), &request());
         it.waiting(2);
         it.home.refuse("spare", None);
         it.wallet.pass(1);
@@ -573,9 +578,9 @@ fn what_the_person_chose_stays_when_the_switch_is_turned_off() {
         assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
         assert_eq!(it.went().last().unwrap(), chosen);
         if chosen == "spare" {
-            let again = it.sends(&outgoing, Some(&own), &agents);
+            let again = it.sends(&outgoing, Some(&own), &request());
             assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
-            assert_eq!(it.went().last().unwrap(), chosen);
+            assert_eq!(it.went().last().unwrap(), chosen, "watched: {watched}");
         }
     }
 }
