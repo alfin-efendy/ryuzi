@@ -1,14 +1,19 @@
 //! Keys around the frames of an open prompt. Each test says when a frame is published and when
 //! each key is read, so none of them needs a busy machine to lose a key.
 use super::*;
+use crate::adapters::input::tui::dialogs::dialog_key;
 use crate::adapters::input::tui::tests::{self, ToolRecord};
+use crate::adapters::output::settings::McpChoice;
 use crate::domain::permission::Mode;
+use crate::domain::workspace::TrustRoot;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 const DOWN: &str = "\x1b[B";
+const ESCAPE: &str = "\x1b[27u";
 /// A pause after which a key is not typed in one go with the key before it.
 const PAUSED: u64 = 1600;
 
@@ -277,19 +282,21 @@ impl Asked<'_> {
     }
 }
 
-/// Types `keys` at each prompt, and names those that did not end in `end`.
-#[track_caller]
-fn all_end(end: End, keys: impl Fn(&mut Scene<'_>)) {
-    let mut others = Vec::new();
-    for prompt in PROMPTS {
+/// Types `keys` at each prompt: what came of it.
+fn ends(keys: impl Fn(&mut Scene<'_>)) -> [(Prompt, End); 5] {
+    PROMPTS.map(|prompt| {
         let mut boot = Boot::default();
         let mut asked = ask(prompt, &mut boot);
         keys(&mut asked.scene);
-        let ended = asked.end();
-        if ended != end {
-            others.push((prompt, ended));
-        }
-    }
+        (prompt, asked.end())
+    })
+}
+
+/// Types `keys` at each prompt, and names those that did not end in `end`.
+#[track_caller]
+fn all_end(end: End, keys: impl Fn(&mut Scene<'_>)) {
+    let mut others = Vec::from(ends(keys));
+    others.retain(|(_, ended)| *ended != end);
     assert!(others.is_empty(), "not {end:?}: {others:?}");
 }
 
@@ -429,6 +436,33 @@ fn text_and_answers_pressed_as_the_prompt_appears_stay_the_composers() {
             scene.settle();
             assert_eq!(scene.draft(), draft);
         });
+    }
+}
+
+/// Escape needs no focus: whoever saw the prompt or not, it refuses.
+#[test]
+fn an_escape_pressed_as_the_prompt_appears_refuses() {
+    all_end(End::Refused, |scene| {
+        scene.press_during_draw(0, ESCAPE);
+        scene.settle();
+    });
+}
+
+/// It stops the Turn that is about to ask. No Turn waits for a background agent's prompt, which
+/// nobody has seen: that one still asks.
+#[test]
+fn an_escape_read_before_the_prompt_is_the_turns() {
+    let ends = ends(|scene| {
+        scene.read(0, ESCAPE);
+        scene.settle();
+    });
+    for (prompt, end) in ends {
+        let asks = prompt == Prompt::AgentPermission;
+        assert_eq!(
+            end,
+            if asks { End::Asks } else { End::Refused },
+            "{prompt:?}"
+        );
     }
 }
 
@@ -609,6 +643,50 @@ fn a_start_up_dialog_keeps_the_focus_where_the_person_put_it() {
         });
         assert!(row.starts_with(focused), "{before:?} {during:?}: {row}");
         assert_eq!(ended.is_ok(), answered, "{before:?} {during:?}");
+    }
+}
+
+/// Every start-up dialog opens on a choice that allows nothing, and its others are not taken in
+/// one go with a lost key.
+#[test]
+fn a_start_up_dialog_allows_nothing_in_one_go_with_a_lost_key() {
+    let folder = Path::new("folder");
+    for dialog in [
+        Dialog::Bypass,
+        Dialog::ApiKey {
+            variable: "ANTHROPIC_API_KEY",
+            tail: "tail",
+        },
+        Dialog::Trust {
+            workspace: folder,
+            root: &TrustRoot::Folder,
+            sets_environment: false,
+        },
+        Dialog::Transfer("openai"),
+        Dialog::AddDirectory(folder),
+        Dialog::ExternalImports(&[]),
+        Dialog::ProjectMcp("example"),
+    ] {
+        let mut console = console();
+        console.lost = Some(console.last_read);
+        for mut focus in 0..dialog.choices() {
+            let row = dialog.rows(120, focus, false).join("\n");
+            let opens = focus == dialog.first_focus();
+            match dialog_key(&dialog, Key::Enter, &mut focus, &mut console) {
+                None => assert!(!opens, "{row}"),
+                Some(answer) => assert!(
+                    opens
+                        && matches!(
+                            answer,
+                            Answer::End(_)
+                                | Answer::Erase(_)
+                                | Answer::Approve(false)
+                                | Answer::Mcp(McpChoice::Continue)
+                        ),
+                    "{row}"
+                ),
+            }
+        }
     }
 }
 

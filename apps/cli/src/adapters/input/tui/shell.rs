@@ -504,13 +504,13 @@ impl Shell<'_> {
         }
         self.conversation.summary_notice = None;
         self.sync_effort_levels();
-        // A key for the /rewind panel was routed as the console gave it.
-        let routed = self.conversation.rewind_open()
-            || self.conversation.route_input(&input, before_prompt, read);
-        if !input.cancels()
-            && (!routed || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
-        {
-            return Vec::new();
+        if !input.cancels() {
+            // A key for the /rewind panel was routed as the console gave it.
+            let routed = self.conversation.rewind_open()
+                || self.conversation.route_input(&input, before_prompt, read);
+            if !routed || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)) {
+                return Vec::new();
+            }
         }
         if let Some(state) = self.reader.as_mut() {
             // A key ends the startup quiet. A numbered prompt takes digits on its answer line
