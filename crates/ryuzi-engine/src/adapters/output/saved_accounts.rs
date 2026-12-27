@@ -21,6 +21,8 @@ pub(super) struct Saved<P: Protect> {
     limits: Box<dyn ComboLimits>,
     /// The user's switch of each Provider as it was last read.
     switches: Mutex<HashMap<String, bool>>,
+    /// The accounts of each Provider as they were last read.
+    accounts: Mutex<HashMap<String, Vec<Credential>>>,
     /// Reads an account's levels ([`antigravity_levels`]), and when it last did for each account.
     levels: fn(&Credential, &Interrupt),
     asked: Mutex<HashMap<String, Instant>>,
@@ -48,6 +50,7 @@ impl<P: Protect> Saved<P> {
             store,
             limits,
             switches: Mutex::default(),
+            accounts: Mutex::default(),
             levels: antigravity_levels,
             asked: Mutex::default(),
         })
@@ -83,11 +86,17 @@ impl<P: Protect> SavedAccounts for Saved<P> {
         last.get(provider).copied().unwrap_or(false)
     }
 
+    /// A list that cannot be read is no answer: the last one holds.
     fn accounts(&self, provider: &str) -> Vec<Credential> {
-        let accounts = self.store.accounts(provider).unwrap_or_default();
-        (accounts.iter())
-            .filter_map(|account| self.store.by_id(provider, &account.id).ok())
-            .collect()
+        let read = self.store.credentials(provider);
+        let mut last = (self.accounts.lock()).unwrap_or_else(PoisonError::into_inner);
+        match read {
+            Ok(accounts) => {
+                last.insert(provider.to_owned(), accounts.clone());
+                accounts
+            }
+            Err(_) => last.get(provider).cloned().unwrap_or_default(),
+        }
     }
 
     fn limits(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known> {
@@ -104,9 +113,9 @@ impl<P: Protect> SavedAccounts for Saved<P> {
         known
     }
 
-    fn extra_usage(&self, provider: &str, key: &Credential) -> Option<Reached> {
-        let (claim, reset) = plan::extra_usage(provider, key)?;
-        Some(quota::reached(claim, Some(reset)))
+    fn extra_usage(&self, provider: &str, key: &Credential) -> Option<(Reached, bool)> {
+        let (claim, reset, known) = plan::extra_usage(provider, key)?;
+        Some((quota::reached(claim, Some(reset)), known))
     }
 
     /// Only Antigravity tells its levels in no reply. Those refused while one reads them wait for
@@ -238,6 +247,41 @@ mod tests {
         }
         std::fs::remove_file(&file).unwrap();
         assert!(!saved.switches("anthropic"));
+    }
+
+    /// A list that cannot be read for a moment, as while a backup or a virus scanner holds the file,
+    /// says nothing of the accounts: those read last hold. One that is gone says that there are
+    /// none, and an account that cannot be read itself is left out alone.
+    #[test]
+    fn accounts_that_cannot_be_read_are_still_there() {
+        let (scratch, saved) = saved("saved-held");
+        let labels = |saved: &Saved<Scrambling>| -> Vec<String> {
+            let accounts = saved.accounts("anthropic").into_iter();
+            accounts.map(|key| key.account_label.unwrap()).collect()
+        };
+        let all = ["work", "spare", "third"];
+        let file = scratch.0.join(FILE);
+        let whole = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(labels(&saved), all);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let alone = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&file);
+            assert_eq!(labels(&saved), all);
+            drop(alone.unwrap());
+        }
+        std::fs::write(&file, &whole[..whole.len() / 2]).unwrap();
+        assert_eq!(labels(&saved), all);
+        assert!(saved.accounts("openai").is_empty());
+        let mut some: serde_json::Value = serde_json::from_str(&whole).unwrap();
+        some["anthropic"]["accounts"][1]["dpapi"] = "00".into();
+        std::fs::write(&file, some.to_string()).unwrap();
+        assert_eq!(labels(&saved), ["work", "third"]);
+        std::fs::remove_file(&file).unwrap();
+        assert!(labels(&saved).is_empty());
     }
 
     /// Another setting saved meanwhile, in this process or another, never shows a reader a part of

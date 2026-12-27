@@ -492,6 +492,22 @@ impl<P: Protect> Protected<P> {
             .collect()
     }
 
+    /// The credentials of the accounts of `provider` in the list's order, all from one look at the
+    /// file: without one that cannot be read itself. An error is about the file.
+    pub(super) fn credentials(&self, provider: &str) -> Result<Vec<Credential>, StoreError> {
+        let Some(data) = self.read(provider)? else {
+            return Ok(Vec::new());
+        };
+        let entries = match data.get("accounts") {
+            Some(entries) => entries.as_array().ok_or_else(invalid)?.as_slice(),
+            None => std::slice::from_ref(&data),
+        };
+        let entries = entries.iter();
+        Ok(entries
+            .filter_map(|entry| self.decode(provider, entry).ok())
+            .collect())
+    }
+
     fn decode(&self, provider: &str, entry: &Value) -> Result<Credential, StoreError> {
         let fail = |why: &str| {
             Self::failed(
@@ -732,6 +748,9 @@ impl<P: Protect> Protected<P> {
             }
         }
 
+        // Saved accounts that cannot be read just then say nothing against this one.
+        self.read(provider)
+            .map_err(|error| GrantError::Unanswered(error.0))?;
         let codex = provider == "openai" && expected["plan_provider"] == "openai";
         // Only a known ChatGPT account can establish continuity across sign-ins.
         let mut saved = if codex
@@ -1662,6 +1681,35 @@ pub mod tests {
         }
         assert!(
             matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
+        );
+    }
+
+    /// Saved accounts that cannot be read for a moment, as while another program holds the file, say
+    /// nothing against a sign-in, while one that changed or is gone does as before (ADR 0101).
+    #[test]
+    fn accounts_that_cannot_be_read_refuse_no_sign_in() {
+        let scratch = Scratch::new("unread-plan");
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        let mut grant = authorization(KEY, OTHER, u64::MAX);
+        grant["plan_provider"] = json!("anthropic");
+        let key = Credential::oauth(grant, None).unwrap();
+        store
+            .change("anthropic", Change::Add("one", &key, false))
+            .unwrap();
+        let saved = store.named("anthropic", "one").unwrap();
+        let ended = |text: &str| {
+            fs::write(&file, text).unwrap();
+            let stop = Interrupt::default();
+            let ended = store.oauth_key_with("anthropic", &saved, None, &stop, |_| unreachable!());
+            sign_in_failure(false, ended.unwrap_err())
+        };
+        let TurnError::SignIn { refused, error } = ended("{") else {
+            panic!("no word of the sign-in")
+        };
+        assert!(!refused && matches!(*error, TurnError::Invalid(_)));
+        assert!(
+            matches!(ended("{}"), TurnError::Invalid(why) if why.contains("changed or was removed"))
         );
     }
 

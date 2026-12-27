@@ -215,11 +215,6 @@ impl RequestTurn {
         }
     }
 
-    /// Whether it is a sub-agent's, a helper of one included ([`RequestTurn::child`]).
-    pub(crate) fn is_agents(&self) -> bool {
-        self.session_id.contains(":agent:")
-    }
-
     /// A change of account or Model starts a fresh turn at the new destination.
     pub fn for_account(
         &self,
@@ -326,8 +321,8 @@ impl Interrupt {
         self.is_same(turn) || waits().is_some_and(|by| by.is_of(turn))
     }
 
-    /// This interrupt for a request of an agent, which nothing waits for unless that is known
-    /// ([`Interrupt::waited_for`]).
+    /// This interrupt for each request of an agent that runs on its own, a page's that it reads
+    /// among them: nothing waits for it unless that is known ([`Interrupt::waited_for`]).
     pub(crate) fn of_agent(&self) -> Self {
         match self.5 {
             Some(_) => self.clone(),
@@ -340,10 +335,7 @@ impl Interrupt {
     pub(crate) fn conversations(&self) -> Option<Interrupt> {
         match &self.5 {
             Some(waits) => waits()?.conversations(),
-            None => {
-                let agents = self.turn().is_some_and(RequestTurn::is_agents);
-                (!agents).then(|| self.clone())
-            }
+            None => Some(self.clone()),
         }
     }
 

@@ -120,6 +120,24 @@ fn a_results_tokens_are_counted_on_the_account_in_use() {
     assert_eq!(it.home.count_keys(), ["secret-work", "secret-spare"]);
 }
 
+/// So is an agent that runs within the Turn, on its interrupt: the pause is the Turn's, and a chosen
+/// key ends it.
+#[test]
+fn a_chosen_key_takes_up_an_agent_within_the_turn() {
+    let mut it = used_up_beside_a_key();
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let turn = Interrupt::default();
+    let agent = it.sends(&outgoing, Some(&AgentTurn::new("a".into())), &turn);
+    until_waiting(&it, 1);
+    assert!(it.chat.accounts().pause(Some(&turn)).is_some());
+    (it.chat)
+        .select_account("home", "key", Wallet::key("key"))
+        .unwrap();
+    assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.chat.accounts().pause(Some(&turn)), None);
+    assert_eq!(it.went().last().unwrap(), "key");
+}
+
 /// What starts after the choice runs on what the Session uses then: on the key, and after a
 /// subscription was chosen again on that. Without the switch it runs on what answered the Turn it
 /// starts from, as it always did.

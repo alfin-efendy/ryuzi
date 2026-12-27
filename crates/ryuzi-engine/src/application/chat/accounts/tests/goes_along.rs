@@ -91,3 +91,43 @@ fn without_the_switch_the_next_process_starts_on_the_default() {
         assert_eq!(it.went().last().unwrap(), "work");
     }
 }
+
+/// An account lent to one Model is not the Session's: what goes along names the one the Session is
+/// on, or none where it is still on the default. The next process lends it again by itself.
+#[test]
+fn a_lent_account_does_not_go_along() {
+    let mut it = session(&["work", "spare"]);
+    let opus = || {
+        limited(
+            Some("weekly Opus"),
+            Some(Wallet::START + 70 * HOUR),
+            "limited",
+        )
+    };
+    it.home.refuse("work", Some(opus()));
+    assert!(it.turn("One").is_ok());
+    it.lines();
+    assert_eq!(it.went(), ["work", "spare"]);
+    assert_eq!(it.chat.accounts_in_use(), []);
+    let mut chat = next_process(&it, &[]);
+    assert!(sends(&mut chat).is_ok());
+    assert_eq!(it.went().last().unwrap(), "spare");
+    assert_eq!(chat.accounts_in_use(), []);
+}
+
+/// The environment's key has no identifier, and a move of what works beside a Session on it is none
+/// of the Session's.
+#[test]
+fn the_environments_key_does_not_go_along() {
+    let mut it = session(&["work", "spare"]);
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let key = Credential::api_key("secret-env");
+    it.chat.use_environment("home", "HOME_KEY", key);
+    it.chat.select_environment("home").unwrap();
+    it.home.refuse("work", Some(weekly(70)));
+    let agent = AgentTurn::new("a".into());
+    let sent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
+    assert!(sent.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went(), ["work", "spare"]);
+    assert_eq!(it.chat.accounts_in_use(), []);
+}

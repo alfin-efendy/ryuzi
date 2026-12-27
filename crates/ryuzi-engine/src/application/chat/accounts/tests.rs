@@ -117,14 +117,40 @@ impl Fixture {
         reply
     }
 
+    /// Once `count` requests wait for an account.
+    fn waiting(&self, count: usize) {
+        let waiting = || self.chat.accounts().state().waiting.len();
+        assert!(comes(|| waiting() == count), "{} wait", waiting());
+    }
+
+    /// Once `count` requests went out.
+    fn sent(&self, count: usize) {
+        assert!(comes(|| self.went().len() >= count), "{:?}", self.went());
+    }
+
+    /// Once the pause of any request is as `wanted` says.
+    fn lasts(&self, wanted: impl Fn(Option<Pause>) -> bool) {
+        let pause = || self.chat.accounts().pause(None);
+        assert!(comes(|| wanted(pause())), "{:?}", pause());
+    }
+
     fn paused(&self) -> Pause {
-        for _ in 0..1000 {
-            if let Some(pause) = self.chat.accounts().pause(None) {
-                return pause;
-            }
-            thread::sleep(Duration::from_millis(5));
+        self.lasts(|pause| pause.is_some());
+        self.chat.accounts().pause(None).unwrap()
+    }
+}
+
+/// Whether `is` comes to hold: no test waits for it without an end.
+fn comes(is: impl Fn() -> bool) -> bool {
+    let began = Instant::now();
+    loop {
+        if is() {
+            return true;
         }
-        panic!("nothing waits");
+        if began.elapsed() > PROMPT {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -396,10 +422,9 @@ fn a_key_chosen_during_a_pause_takes_up_the_conversation_alone() {
     let main = it.sends(&outgoing, None, &stop);
     it.paused();
     let agent = AgentTurn::new("a".into());
-    let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
-    while it.chat.accounts().state().waiting.len() < 2 {
-        thread::yield_now();
-    }
+    let beside = Interrupt::default().of_agent();
+    let agent = it.sends(&outgoing, Some(&agent), &beside);
+    it.waiting(2);
     let key = Wallet::key("key");
     it.chat.select_account("home", "key", key).unwrap();
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
@@ -422,6 +447,166 @@ fn a_key_chosen_during_a_pause_takes_up_the_conversation_alone() {
     assert_eq!(ended.unwrap_err(), answered(401));
 }
 
+/// Two subscriptions at their limits, and a saved API key beside them.
+fn used_up_beside_a_key() -> Fixture {
+    let it = session(&["work", "spare", "key"]);
+    it.wallet.accounts.lock().unwrap()[2] = Wallet::key("key");
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(3)));
+    it.home.refuse("spare", Some(weekly(2)));
+    it
+}
+
+/// A page that an agent in the background reads goes out on the agent's own interrupt and is a
+/// request of the agent's, as the interrupt says and no session ID: a key chosen while it waits takes up
+/// neither the page nor the agent. One that the conversation reads goes on with the Turn's key.
+#[test]
+fn a_key_chosen_while_an_agent_reads_a_page_is_not_for_the_agent() {
+    type Reads = Box<dyn FnOnce(&Outgoing) -> Result<Reply, TurnError> + Send>;
+    for session_id in [Some("first"), None] {
+        let mut it = used_up_beside_a_key();
+        it.chat.session_id = session_id.map(str::to_owned);
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let read = |reads: Reads| {
+            let (outgoing, (send, reply)) = (outgoing.clone(), mpsc::channel());
+            thread::spawn(move || {
+                let _ = send.send(reads(&outgoing));
+            });
+            reply
+        };
+        let turn = Interrupt::default();
+        let stop = turn.clone();
+        let own = read(Box::new(move |outgoing| {
+            outgoing.helper("PAGE").unwrap().send(&stop)
+        }));
+        it.waiting(1);
+        let agents = Interrupt::default().of_agent();
+        let stop = agents.clone();
+        let page = read(Box::new(move |outgoing| {
+            outgoing.isolated(task(), None, &mut |_| {}, &stop)
+        }));
+        it.waiting(2);
+        let key = Wallet::key("key");
+        it.chat.select_account("home", "key", key).unwrap();
+        assert!(own.recv_timeout(PROMPT).unwrap().is_ok());
+        let main = it.sends(&outgoing, None, &turn);
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went(), ["work", "spare", "key", "key"]);
+        // The agent's conversation waits as its page does.
+        let agent = AgentTurn::new("a".into());
+        let agent = it.sends(&outgoing, Some(&agent), &agents);
+        it.waiting(2);
+        for waits in [page, agent] {
+            assert!(waits.recv_timeout(Duration::from_millis(50)).is_err());
+        }
+        assert_eq!(it.went().len(), 4);
+        agents.set();
+    }
+}
+
+/// The key of the environment, chosen during a pause, counts as any chosen key, also one that
+/// belongs to a subscription: the Turn goes on with it, its errors stay as they are, and the Session
+/// stays there while an agent moves.
+#[test]
+fn the_environments_key_takes_up_the_conversation_as_any_key() {
+    let mut plan = Wallet::account("env");
+    (plan.account_id, plan.account_label, plan.revision) = (None, None, None);
+    for key in [Credential::api_key("secret-env"), plan] {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        it.home.refuse("work", Some(weekly(3)));
+        it.home.refuse("spare", Some(weekly(2)));
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let variable = ("home".to_owned(), "HOME_KEY".to_owned(), key);
+        it.chat.environment.push(variable);
+        let stop = Interrupt::default();
+        let main = it.sends(&outgoing, None, &stop);
+        it.waiting(1);
+        let agent = AgentTurn::new("a".into());
+        let beside = Interrupt::default().of_agent();
+        let agent = it.sends(&outgoing, Some(&agent), &beside);
+        it.waiting(2);
+        it.chat.select_environment("home").unwrap();
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went(), ["work", "spare", "env"]);
+        it.home.refuse("spare", None);
+        it.wallet.pass(2 * HOUR + MARGIN);
+        assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went()[3..], ["spare"]);
+        it.lines();
+        let (_, source) = it.chat.credential("home").unwrap().unwrap();
+        assert_eq!(source, Source::Environment("HOME_KEY".into()));
+        it.home.refuse("env", Some(weekly(70)));
+        let ended = it.sends(&outgoing, None, &stop);
+        let ended = ended.recv_timeout(PROMPT).unwrap();
+        assert_eq!(ended.unwrap_err(), weekly(70));
+    }
+}
+
+/// What the person chose during a pause is theirs and no move of the switch: with it off again, what
+/// went on with that key or that account stays there, and does not go back to the used-up one.
+#[test]
+fn what_the_person_chose_stays_when_the_switch_is_turned_off() {
+    for chosen in ["key", "spare"] {
+        let mut it = used_up_beside_a_key();
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let (turn, agents) = (Interrupt::default(), Interrupt::default().of_agent());
+        let main = it.sends(&outgoing, None, &turn);
+        it.waiting(1);
+        let own = AgentTurn::new("a".into());
+        let agent = it.sends(&outgoing, Some(&own), &agents);
+        it.waiting(2);
+        it.home.refuse("spare", None);
+        it.wallet.pass(1);
+        let key = match chosen {
+            "key" => Wallet::key("key"),
+            _ => Wallet::account("spare"),
+        };
+        it.chat.select_account("home", chosen, key).unwrap();
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+        // An account ends the agents' wait too, a key does not.
+        if chosen == "spare" {
+            assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+        }
+        it.wallet.on.store(false, SeqCst);
+        let again = it.sends(&outgoing, None, &turn);
+        assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went().last().unwrap(), chosen);
+        if chosen == "spare" {
+            let again = it.sends(&outgoing, Some(&own), &agents);
+            assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
+            assert_eq!(it.went().last().unwrap(), chosen);
+        }
+    }
+}
+
+/// An account that the person chose is left at its limit as any other, once the switch is on.
+#[test]
+fn a_chosen_account_is_left_at_its_limit() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.chat.accounts().wait_at_limits();
+    for (label, hours) in [("work", 3), ("spare", 2), ("third", 4)] {
+        it.home.refuse(label, Some(weekly(hours)));
+    }
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let turn = Interrupt::default();
+    let main = it.sends(&outgoing, None, &turn);
+    it.waiting(1);
+    it.home.refuse("third", None);
+    let third = Wallet::account("third");
+    it.chat.select_account("home", "third", third).unwrap();
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    it.home.refuse("third", Some(weekly(80)));
+    it.home.refuse("work", None);
+    it.wallet.pass(4 * HOUR);
+    for _ in 0..2 {
+        let again = it.sends(&outgoing, None, &turn);
+        assert!(again.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+    let went = it.went();
+    assert_eq!(went[went.len() - 4..], ["third", "third", "work", "work"]);
+}
+
 /// A personal key of OpenCode Go belongs to a subscription, so it takes part.
 #[test]
 fn only_what_is_billed_by_use_is_left_out() {
@@ -438,13 +623,7 @@ fn only_what_is_billed_by_use_is_left_out() {
 /// a limit. When none is free it goes on, and nothing waits.
 #[test]
 fn extra_usage_is_the_last_that_a_session_goes_on_with() {
-    let extra = |it: &Fixture, label: &str| {
-        let TurnError::Answered(answer) = weekly(70) else {
-            unreachable!()
-        };
-        let one = (label.to_owned(), answer.reached.unwrap());
-        it.wallet.extra.lock().unwrap().push(one);
-    };
+    let extra = |it: &Fixture, label: &str| over_the_plan(it, label, true);
     let mut it = session(&["work", "spare", "third"]);
     it.chat.accounts().wait_at_limits();
     assert!(it.turn("One").is_ok());
@@ -483,6 +662,37 @@ fn extra_usage_is_the_last_that_a_session_goes_on_with() {
     assert_eq!(it.turn("One").unwrap_err(), weekly(70));
 }
 
+/// The account saved as `label` answers with its plan used up, which is `known` to be extra usage.
+fn over_the_plan(it: &Fixture, label: &str, known: bool) {
+    let TurnError::Answered(answer) = weekly(70) else {
+        unreachable!()
+    };
+    let one = (label.to_owned(), answer.reached.unwrap(), known);
+    it.wallet.extra.lock().unwrap().push(one);
+}
+
+/// An account that is at exactly its limit may have used the last of its plan and have no extra usage:
+/// it is left as any used-up one, and going on with it for want of another says nothing of it.
+#[test]
+fn a_full_account_is_said_to_be_on_extra_usage_only_when_that_is_known() {
+    for (known, line) in [
+        (true, "Going on with work, on extra usage."),
+        (false, "Going on with work."),
+    ] {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        over_the_plan(&it, "work", known);
+        assert!(it.turn("One").is_ok());
+        assert_eq!(it.went(), ["spare"]);
+        assert_eq!(it.lines().len(), 1);
+        it.home.refuse("spare", Some(weekly(60)));
+        assert!(it.turn("Two").is_ok());
+        assert_eq!(it.went()[1..], ["spare", "work"]);
+        let lines = it.lines();
+        assert!(lines.len() == 1 && lines[0].ends_with(line), "{lines:?}");
+    }
+}
+
 /// The account a person chose is tried whatever is known, extra usage too.
 #[test]
 fn a_chosen_account_on_extra_usage_is_used() {
@@ -495,7 +705,7 @@ fn a_chosen_account_on_extra_usage_is_used() {
         .extra
         .lock()
         .unwrap()
-        .push(("work".into(), reached));
+        .push(("work".into(), reached, true));
     let work = Wallet::account("work");
     it.chat.select_account("home", "work", work).unwrap();
     assert!(it.turn("One").is_ok());
@@ -651,7 +861,14 @@ fn a_move_tells_labels_only() {
 /// and the request ends with the limit when nobody waits.
 #[test]
 fn an_account_that_cannot_take_over_is_passed_over() {
-    for refusal in [answered(401), answered(404), signed_out(true)] {
+    let unlisted = TurnError::Invalid(account_limit::GO_LACKS_MODEL.into());
+    for refusal in [
+        answered(401),
+        answered(403),
+        answered(404),
+        unlisted,
+        signed_out(true),
+    ] {
         let mut it = session(&["work", "old", "spare"]);
         it.home.refuse("work", Some(weekly(70)));
         it.home.refuse("old", Some(refusal.clone()));
@@ -670,6 +887,29 @@ fn an_account_that_cannot_take_over_is_passed_over() {
         it.home.refuse("old", Some(refusal));
         assert_eq!(it.turn("One").unwrap_err(), weekly(70));
     }
+}
+
+/// A request that is wrong itself, as with a tool's schema that the Provider cannot take, says so at
+/// once, as without the switch, and says nothing about the account it was tried on: the
+/// conversation goes on there.
+#[test]
+fn a_request_of_its_own_fault_rules_no_account_out() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(70)));
+    let wrong = TurnError::Invalid("Invalid schema for tool x.".into());
+    it.home.refuse("spare", Some(wrong.clone()));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let agent = AgentTurn::new("a".into());
+    let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
+    let ended = agent.recv_timeout(PROMPT).unwrap();
+    assert_eq!(ended.unwrap_err(), wrong);
+    assert_eq!(it.went(), ["work", "spare"]);
+    it.home.refuse("spare", None);
+    let main = it.sends(&outgoing, None, &Interrupt::default());
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went()[2..], ["spare"]);
+    assert_eq!(it.lines().len(), 1);
 }
 
 /// The account's sign-in could not be renewed: for good when the service refused it, else because it
@@ -691,12 +931,8 @@ fn an_account_that_cannot_be_reached_for_now_is_tried_again() {
     let main = it.sends(&outgoing, None, &Interrupt::default());
     assert_eq!(it.paused().left, 60);
     it.wallet.pass(60 + MARGIN);
-    while it.went().len() < 3 {
-        thread::yield_now();
-    }
-    while it.paused().left != 120 {
-        thread::yield_now();
-    }
+    it.sent(3);
+    it.lasts(|pause| pause.is_some_and(|pause| pause.left == 120));
     it.home.refuse("spare", None);
     it.wallet.pass(120 + MARGIN);
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
@@ -704,8 +940,64 @@ fn an_account_that_cannot_be_reached_for_now_is_tried_again() {
     assert_eq!(it.lines().len(), 1);
 }
 
+/// A pause says why the account that is due first is out: one that was not reached is not used up,
+/// and the person has to know that something is down. When a limit ends sooner than the next try, the
+/// limit is what counts.
+#[test]
+fn a_pause_tells_an_outage_and_not_used_up_accounts() {
+    let offline = || TurnError::Unreachable(crate::domain::turn::Connection::Refused);
+    for error in [offline(), signed_out(false)] {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("spare", Some(error));
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let main = it.sends(&outgoing, None, &Interrupt::default());
+        let pause = it.paused();
+        assert_eq!((pause.left, pause.unreached), (60, true));
+        // It is there again, and at its limit.
+        it.home.refuse("spare", Some(weekly(60)));
+        it.wallet.pass(60 + MARGIN);
+        it.lasts(|pause| pause.is_some_and(|pause| pause.left > HOUR && !pause.unreached));
+        it.home.refuse("spare", None);
+        it.wallet.pass(60 * HOUR);
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    }
+    let mut it = session(&["work", "spare"]);
+    it.chat.accounts().wait_at_limits();
+    let soon = limited(Some("five-hour"), Some(Wallet::START + 30), "limited");
+    it.home.refuse("work", Some(soon));
+    it.home.refuse("spare", Some(offline()));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let stop = Interrupt::default();
+    let main = it.sends(&outgoing, None, &stop);
+    let pause = it.paused();
+    assert_eq!((pause.left, pause.unreached), (30, false));
+    stop.set();
+    assert!(main.recv_timeout(PROMPT).unwrap().is_err());
+}
+
+/// Without a person a request ends with what came last: that nothing was reached after the limit,
+/// or the limit of the account that was tried after one that was not reached.
+#[test]
+fn without_a_person_an_outage_ends_the_request_in_its_own_words() {
+    let offline = TurnError::Unreachable(crate::domain::turn::Connection::Refused);
+    let no_sign_in = TurnError::Invalid("No sign-in.".into());
+    for (error, told) in [(offline.clone(), offline), (signed_out(false), no_sign_in)] {
+        let mut it = session(&["work", "spare"]);
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("spare", Some(error.clone()));
+        assert_eq!(it.turn("One").unwrap_err(), told);
+        assert_eq!(it.went(), ["work", "spare"]);
+        let mut it = session(&["work", "spare", "third"]);
+        it.home.refuse("work", Some(weekly(70)));
+        it.home.refuse("spare", Some(error));
+        it.home.refuse("third", Some(weekly(80)));
+        assert_eq!(it.turn("One").unwrap_err(), weekly(80));
+    }
+}
+
 /// A free account takes over from one that cannot be reached for now, with a line that says so.
-/// Without a person the run ends with the limit and not with the sign-in service.
 #[test]
 fn an_account_that_cannot_be_reached_for_now_is_passed_over() {
     let mut it = session(&["work", "spare", "third"]);
@@ -741,17 +1033,14 @@ fn a_machine_that_wakes_without_a_network_loses_nothing_that_waits() {
         it.paused();
         let agent = AgentTurn::new("a".into());
         let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
-        while it.chat.accounts().state().waiting.len() < 2 {
-            thread::yield_now();
-        }
+        it.waiting(2);
         for label in labels {
             it.home.refuse(label, Some(error.clone()));
         }
         let before = it.went().len();
         it.wallet.pass(8 * HOUR);
-        while it.went().len() == before || it.chat.accounts().pause(None).is_none() {
-            thread::yield_now();
-        }
+        it.sent(before + 1);
+        it.paused();
         for label in labels {
             it.home.refuse(label, None);
         }
@@ -777,9 +1066,7 @@ fn an_account_signed_out_during_a_pause_ends_nothing_that_another_serves() {
     it.home.refuse("work", None);
     let before = it.went().len();
     it.wallet.pass(2 * HOUR + MARGIN);
-    while it.went().len() == before {
-        thread::yield_now();
-    }
+    it.sent(before + 1);
     it.wallet.pass(HOUR);
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
     let line = "spare could not take over, check it in /connect. Going on with work.";
@@ -867,6 +1154,179 @@ fn an_account_without_the_model_is_passed_over_for_that_model_alone() {
     }
 }
 
+/// A Provider that refuses by account and Model, and counts how often.
+struct PerModel {
+    home: Arc<Recording>,
+    refuses: Mutex<Vec<(&'static str, &'static str, TurnError)>>,
+    refused: std::sync::atomic::AtomicUsize,
+}
+
+impl Provider for PerModel {
+    fn id(&self) -> &str {
+        self.home.id()
+    }
+    fn name(&self) -> &str {
+        self.home.name()
+    }
+    fn connect(&self, key: &Credential) -> Result<Catalog, String> {
+        self.home.connect(key)
+    }
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let label = key.account_label.as_deref();
+        let refuses = self.refuses.lock().unwrap().clone();
+        let mut refuses = refuses.into_iter();
+        if let Some((_, _, error)) =
+            refuses.find(|(at, model, _)| label == Some(*at) && request.model == *model)
+        {
+            self.refused.fetch_add(1, SeqCst);
+            return Err(error);
+        }
+        self.home.stream(request, key, delta, event, interrupt)
+    }
+}
+
+/// A Session on `accounts` whose conversation runs on `main` and an agent on `small`.
+struct TwoModels {
+    chat: Chat,
+    provider: Arc<PerModel>,
+    wallet: Arc<Wallet>,
+}
+
+impl TwoModels {
+    fn on(accounts: &[&str], refuses: Vec<(&'static str, &'static str, TurnError)>) -> Self {
+        let home = Recording::new("home", "Home", &["main", "small"], Some("main")).shared();
+        let provider = Arc::new(PerModel {
+            home,
+            refuses: Mutex::new(refuses),
+            refused: Default::default(),
+        });
+        let wallet = Wallet::new("home", accounts);
+        let store = Memory::default()
+            .with("home", Wallet::account(accounts[0]))
+            .beside(Some(wallet.clone()));
+        let mut chat = Chat::new(vec![provider.clone()], Box::new(store));
+        chat.login("home").unwrap();
+        chat.accounts().wait_at_limits();
+        Self {
+            chat,
+            provider,
+            wallet,
+        }
+    }
+
+    /// One request of the conversation and one of the agent, and the lines they gave.
+    fn round(&mut self) -> Vec<String> {
+        let outgoing = self.chat.submit("Go").unwrap();
+        let stop = Interrupt::default();
+        let reply = outgoing.run(&mut |_| {}, &stop).unwrap();
+        let small = AgentTurn::chosen("small".into(), Some("small".into()), None);
+        let agent = outgoing.isolated(task(), Some(&small), &mut |_| {}, &stop);
+        assert!(agent.is_ok(), "{agent:?}");
+        self.chat.finish(&reply.text);
+        let lines = self.chat.follow_moves().into_iter();
+        lines.map(|(_, line)| line).collect()
+    }
+
+    /// The accounts that answered `model` since the last look.
+    fn answered(&self, model: &str) -> Vec<String> {
+        let home = &self.provider.home;
+        let sent = home.requests().into_iter().zip(home.keys());
+        sent.filter(|(request, _)| request.model == model)
+            .map(|(_, key)| key.trim_start_matches("secret-").to_owned())
+            .collect()
+    }
+}
+
+/// A refusal that is one Model's alone lends that Model another account: the Session stays where it
+/// is, each Model goes on on its own account without asking the one that refuses it, and one line
+/// tells of it.
+#[test]
+fn a_refusal_of_one_model_lends_it_an_account_and_moves_no_session() {
+    let of = |window| limited(Some(window), Some(Wallet::START + 70 * HOUR), "limited");
+    let sonnet = || ("work", "small", of("weekly Sonnet"));
+    for (refuses, extra) in [
+        (vec![sonnet()], true),
+        (vec![sonnet(), ("spare", "main", of("weekly Opus"))], false),
+        (vec![sonnet(), ("spare", "main", answered(403))], false),
+        (vec![("work", "small", of("weekly Sonnet"))], false),
+    ] {
+        let mut it = TwoModels::on(&["work", "spare"], refuses);
+        if extra {
+            let reached = Reached {
+                window: Some("five-hour"),
+                reset: Some(Wallet::START + 5 * HOUR),
+                at: Some("at 16:20".into()),
+            };
+            let one = ("spare".to_owned(), reached, true);
+            it.wallet.extra.lock().unwrap().push(one);
+        }
+        let lines: Vec<String> = (0..10).flat_map(|_| it.round()).collect();
+        let on = if extra { ", on extra usage" } else { "" };
+        let line = "work reached its weekly Sonnet limit, which resets 30 Dec 09:20.";
+        assert_eq!(lines, [format!("{line} Going on with spare{on}.")]);
+        assert_eq!(it.provider.refused.load(SeqCst), 1);
+        assert_eq!(it.answered("main"), ["work"; 10]);
+        assert_eq!(it.answered("small"), ["spare"; 10]);
+        assert_eq!(it.chat.selected_label("home"), None);
+    }
+}
+
+/// The account lent to a Model is left at its own limit for the next one, by every request that was
+/// refused there, and the Session still stays. Once the Session leaves its account, the Model goes
+/// with it; an account that is gone is lent no more.
+#[test]
+fn a_lent_account_is_left_at_its_limit_without_the_session() {
+    let sonnet = limited(
+        Some("weekly Sonnet"),
+        Some(Wallet::START + 70 * HOUR),
+        "limited",
+    );
+    let mut it = TwoModels::on(
+        &["work", "spare", "third", "fourth"],
+        vec![("work", "small", sonnet)],
+    );
+    assert_eq!(it.round().len(), 1);
+    let refuse = |it: &TwoModels, label, models: &[&'static str], hours| {
+        let refuses = models.iter().map(|model| (label, *model, weekly(hours)));
+        it.provider.refuses.lock().unwrap().extend(refuses);
+    };
+    refuse(&it, "spare", &["main", "small"], 60);
+    let outgoing = it.chat.submit("Go").unwrap();
+    thread::scope(|scope| {
+        for n in 0..4 {
+            let outgoing = &outgoing;
+            scope.spawn(move || {
+                let agent = AgentTurn::chosen(format!("a{n}"), Some("small".into()), None);
+                let stop = Interrupt::default();
+                let reply = outgoing.isolated(task(), Some(&agent), &mut |_| {}, &stop);
+                assert!(reply.is_ok(), "{reply:?}");
+            });
+        }
+    });
+    it.chat.fail();
+    let line = "spare reached its weekly limit, which resets 29 Dec 23:20. Going on with third.";
+    assert_eq!(it.round(), [line]);
+    assert_eq!(it.answered("main"), ["work", "work"]);
+    assert_eq!(it.answered("small")[1..], ["third"; 5]);
+    // The one lent is signed out: the Model is lent the next one, which the line told already.
+    it.wallet.accounts.lock().unwrap().remove(2);
+    assert!(it.round().is_empty());
+    assert_eq!(it.answered("small")[6..], ["fourth"]);
+    // The Session's own account is used up: all goes on together.
+    refuse(&it, "work", &["main"], 50);
+    assert_eq!(it.round().len(), 1);
+    assert_eq!(it.chat.selected_label("home"), Some("fourth"));
+    assert_eq!(it.answered("main")[3..], ["fourth"]);
+    assert_eq!(it.answered("small")[7..], ["fourth"]);
+}
+
 /// Without a person nothing waits: the run ends with the error.
 #[test]
 fn without_a_person_the_request_ends_when_all_accounts_are_used_up() {
@@ -891,14 +1351,13 @@ fn a_pause_ends_at_the_earliest_reset() {
     it.paused();
     let agent = AgentTurn::new("a".into());
     let agent = it.sends(&outgoing, Some(&agent), &agents);
-    while it.chat.accounts().state().waiting.len() < 2 {
-        thread::yield_now();
-    }
+    it.waiting(2);
     let expected = Pause {
         provider: "Home".into(),
         at: "at 13:20".into(),
         left: 2 * HOUR,
         alone: false,
+        unreached: false,
     };
     assert_eq!(it.chat.accounts().pause(Some(&turn)), Some(expected));
     assert!(it.chat.accounts().pause(Some(&agents)).is_some());
@@ -932,9 +1391,7 @@ fn one_look_serves_all_that_wait() {
             it.sends(&outgoing, Some(&agent), &stop)
         })
         .collect();
-    while it.chat.accounts().state().waiting.len() < 10 {
-        thread::yield_now();
-    }
+    it.waiting(10);
     let read = || u128::from(it.wallet.read.load(SeqCst));
     let (before, began) = (read(), Instant::now());
     thread::sleep(Duration::from_millis(400));
@@ -1001,9 +1458,7 @@ fn a_request_nothing_needs_does_not_wait() {
         let (outgoing, stop) = (outgoing.clone(), stop.clone());
         thread::spawn(move || outgoing.helper("PAGE").unwrap().send(&stop).unwrap_err())
     };
-    while it.chat.accounts().state().waiting.len() < 2 {
-        thread::yield_now();
-    }
+    it.waiting(2);
     stop.set();
     assert_eq!(page.join().unwrap(), TurnError::Interrupted);
     assert!(main.recv_timeout(PROMPT).unwrap().is_err());
@@ -1101,12 +1556,8 @@ fn a_sub_agent_on_another_provider_moves_only_there_and_under_its_yes() {
             elsewhere.reach(&to, Default::default(), Default::default(), &|| false)
         })
     };
-    let release = loop {
-        if let Some(release) = chat.elsewhere().question() {
-            break release;
-        }
-        thread::yield_now();
-    };
+    assert!(comes(|| chat.elsewhere().question().is_some()));
+    let release = chat.elsewhere().question().unwrap();
     chat.answer_elsewhere(&release, true);
     agent.go(route.join().unwrap().ok().unwrap());
     let send = |stop: &Interrupt| outgoing.isolated(task(), Some(&agent), &mut |_| {}, stop);
@@ -1117,8 +1568,8 @@ fn a_sub_agent_on_another_provider_moves_only_there_and_under_its_yes() {
     away.refuse("spare", Some(weekly(80)));
     let ended = thread::scope(|scope| {
         let waits = scope.spawn(|| send(&stop));
-        while chat.accounts().pause(None).is_none() {
-            thread::yield_now();
+        if !comes(|| chat.accounts().pause(None).is_some()) {
+            stop.set();
         }
         chat.elsewhere().end(Some("away"));
         waits.join().unwrap().unwrap_err()
@@ -1143,9 +1594,7 @@ fn an_interrupt_ends_its_own_wait() {
     it.paused();
     let agent = AgentTurn::new("a".into());
     let agent = it.sends(&outgoing, Some(&agent), &other);
-    while it.chat.accounts().pause(Some(&other)).is_none() {
-        thread::yield_now();
-    }
+    it.waiting(2);
     turn.set();
     let ended = main.recv_timeout(PROMPT).unwrap();
     assert_eq!(ended.unwrap_err(), TurnError::Interrupted);
@@ -1212,9 +1661,7 @@ fn a_wrong_or_missing_reset_is_tried_again_after_a_growing_wait() {
             thread::sleep(Duration::from_millis(40));
             assert_eq!(it.went().len(), tries - 1, "{reset:?}, before {wait} s");
             it.wallet.pass(1 + MARGIN);
-            while it.went().len() < tries {
-                thread::yield_now();
-            }
+            it.sent(tries);
             it.paused();
         }
         it.home.refuse("work", None);

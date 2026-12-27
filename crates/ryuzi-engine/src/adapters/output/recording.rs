@@ -24,8 +24,9 @@ pub struct Wallet {
     pub limits: Mutex<Vec<(String, Option<String>, Known)>>,
     /// The levels that a reading finds: the account's label, and until when it is used up.
     pub levels: Mutex<Vec<(String, u64)>>,
-    /// The accounts whose plan is used up and that answer on extra usage, by their labels.
-    pub extra: Mutex<Vec<(String, Reached)>>,
+    /// The accounts whose plan is used up and that go on answering, by their labels, and whether that
+    /// is known to be extra usage.
+    pub extra: Mutex<Vec<(String, Reached, bool)>>,
     /// How often the accounts were read.
     pub read: AtomicU64,
 }
@@ -113,13 +114,13 @@ impl SavedAccounts for Wallet {
             .collect()
     }
 
-    fn extra_usage(&self, _: &str, key: &Credential) -> Option<Reached> {
+    fn extra_usage(&self, _: &str, key: &Credential) -> Option<(Reached, bool)> {
         let extra = self.extra.lock().unwrap();
         let mut extra = extra
             .iter()
-            .filter(|(_, reached)| reached.reset > Some(self.now()));
-        let one = extra.find(|(label, _)| key.account_label.as_ref() == Some(label));
-        one.map(|(_, reached)| reached.clone())
+            .filter(|(_, reached, _)| reached.reset > Some(self.now()));
+        let one = extra.find(|(label, _, _)| key.account_label.as_ref() == Some(label));
+        one.map(|(_, reached, known)| (reached.clone(), *known))
     }
 
     fn read_levels(&self, _: &str, key: &Credential, _: &Interrupt) {
@@ -328,8 +329,8 @@ impl Recording {
     /// without one is answered again.
     pub fn refuse(&self, label: &str, error: Option<TurnError>) {
         let mut refusing = self.refusing.lock().unwrap();
-        refusing.remove(&format!("id-{label}"));
-        refusing.extend(error.map(|error| (format!("id-{label}"), error)));
+        refusing.remove(&format!("secret-{label}"));
+        refusing.extend(error.map(|error| (format!("secret-{label}"), error)));
     }
 
     pub fn shared(self) -> Arc<Recording> {
@@ -458,11 +459,9 @@ impl Provider for Recording {
         if let Some(error) = asked.and_then(|asked| self.failing.lock().unwrap().remove(asked)) {
             return Err(error);
         }
-        if let Some(id) = &credential.account_id {
-            if let Some(error) = self.refusing.lock().unwrap().get(id) {
-                self.waiting.lock().unwrap().retain(|other| *other != count);
-                return Err(error.clone());
-            }
+        if let Some(error) = self.refusing.lock().unwrap().get(credential.secret()) {
+            self.waiting.lock().unwrap().retain(|other| *other != count);
+            return Err(error.clone());
         }
         // A fork's directive ends the message that answers the call that started it.
         let directive = match request.messages.last() {

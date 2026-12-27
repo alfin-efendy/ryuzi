@@ -41,10 +41,10 @@ impl Conversation {
         !self.changes_provider(reopened) && self.chat.goes_on_with(accounts)
     }
 
-    /// The row that says that all accounts of a Provider are used up and until when, where a
-    /// running Turn shows its state, and what of it goes on the row under that one on a screen of
-    /// `width` columns. A running Turn or command shows its own wait alone. Without one it is that
-    /// of the agents in the background.
+    /// The row that says that all accounts of a Provider are used up, or that it could not be
+    /// reached, and until when, where a running Turn shows its state, and what of it goes on the
+    /// row under that one on a screen of `width` columns. A running Turn or command shows its own
+    /// wait alone. Without one it is that of the agents in the background.
     pub fn pause_rows(&self, width: usize) -> Option<(String, Option<String>)> {
         let own = self.own_interrupt();
         let pause = self.chat.accounts().pause(own)?;
@@ -77,13 +77,15 @@ impl Conversation {
     }
 }
 
-/// That all accounts are used up, and when it goes on: with how long that is when `counted`, and
-/// with the key that stops it for what the person waits for (`own`).
+/// That all accounts are used up, or that the one due first could not be reached, and when it goes
+/// on or tries again: with how long that is when `counted`, and with the key that stops it for what
+/// the person waits for (`own`).
 fn pause_words(pause: &Pause, own: bool, counted: bool) -> (String, String) {
     let Pause {
         provider, at, left, ..
     } = pause;
     let used = match pause.alone {
+        _ if pause.unreached => format!("{provider} could not be reached."),
         true => format!("The {provider} account is used up."),
         false => format!("All {provider} accounts are used up."),
     };
@@ -91,9 +93,11 @@ fn pause_words(pause: &Pause, own: bool, counted: bool) -> (String, String) {
         true => format!(" (in {})", account_limit::wait(*left)),
         false => String::new(),
     };
-    let goes_on = match own {
-        true => format!("Going on {at}{left} · Esc to stop"),
-        false => format!("Background agents go on {at}{left}"),
+    let goes_on = match (own, pause.unreached) {
+        (true, false) => format!("Going on {at}{left} · Esc to stop"),
+        (true, true) => format!("Trying again {at}{left} · Esc to stop"),
+        (false, false) => format!("Background agents go on {at}{left}"),
+        (false, true) => format!("Background agents try again {at}{left}"),
     };
     (used, goes_on)
 }
@@ -110,6 +114,7 @@ mod tests {
             at: "at 13:30".into(),
             left: 7800,
             alone: false,
+            unreached: false,
         };
         let (used, goes_on) = pause_words(&pause, true, true);
         assert_eq!(used, "All Anthropic accounts are used up.");
@@ -117,10 +122,15 @@ mod tests {
         pause.provider = "OpenCode Go".into();
         pause.at = "30 Dec 02:00".into();
         pause.left = 6 * 86400;
-        for own in [true, false] {
+        for (own, unreached) in [(true, false), (false, false), (true, true), (false, true)] {
+            pause.unreached = unreached;
             let (used, goes_on) = pause_words(&pause, own, true);
             assert!(used.chars().count() <= 60 && goes_on.chars().count() <= 58);
         }
+        let (used, goes_on) = pause_words(&pause, false, false);
+        assert_eq!(used, "OpenCode Go could not be reached.");
+        assert_eq!(goes_on, "Background agents try again 30 Dec 02:00");
+        pause.unreached = false;
         pause.alone = true;
         let (used, goes_on) = pause_words(&pause, false, false);
         assert_eq!(used, "The OpenCode Go account is used up.");

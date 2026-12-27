@@ -120,6 +120,27 @@ fn a_pause_is_the_running_turns_state_until_the_reset() {
     assert_eq!(notices(&shell).len(), 1);
 }
 
+/// A Provider that is not reached after a limit is told as that, for an account is free: what is
+/// down is the person's to repair, and no account is used up.
+#[test]
+fn a_pause_for_an_outage_says_that_the_provider_is_not_reached() {
+    let mut boot = Boot::default();
+    let (mut shell, openai, wallet) = over(&mut boot);
+    openai.refuse("work", Some(limited(70)));
+    let offline = TurnError::Unreachable(crate::domain::turn::Connection::Refused);
+    openai.refuse("spare", Some(offline));
+    shell.enter("First.");
+    shell.wait(|shell| shell.conversation.pause_rows(WIDTH).is_some());
+    let row = "OpenAI could not be reached. Trying again at 11:21 (in 1 min) · Esc to stop";
+    assert_eq!(shell.conversation.pause_rows(80), Some((row.into(), None)));
+    let screen = shell.screen_at(80, HEIGHT);
+    assert!(screen.iter().any(|one| one.trim() == row), "{screen:#?}");
+    openai.refuse("spare", None);
+    wallet.pass(60 + MARGIN);
+    shell.wait(|shell| !shell.conversation.turn_running());
+    assert_eq!(notices(&shell).len(), 1);
+}
+
 /// Esc ends the wait at once and nothing more is sent.
 #[test]
 fn escape_stops_a_paused_turn() {
@@ -238,4 +259,35 @@ fn a_kept_account_is_asked_about_only_after_another_provider() {
         let on = conversation.goes_on_with(&kept(label), &reopened);
         assert_eq!(on, goes_on, "{route} on {label}");
     }
+}
+
+/// An account that is lent to the conversation's own Model is not the Session's: /status goes on
+/// naming the one that the Session is on.
+#[test]
+fn a_lent_account_leaves_the_sessions_own_on_show() {
+    let mut boot = Boot::default();
+    let (mut shell, openai, wallet) = over(&mut boot);
+    (wallet.accounts.lock().unwrap()).push(Wallet::account("third"));
+    let TurnError::Answered(mut opus) = limited(70) else {
+        unreachable!()
+    };
+    opus.reached.as_mut().unwrap().window = Some("weekly Opus");
+    openai.refuse("work", Some(limited(70)));
+    openai.refuse("spare", Some(TurnError::Answered(opus)));
+    shell.enter("First.");
+    shell.wait(|shell| !shell.conversation.turn_running());
+    assert_eq!(
+        openai.keys(),
+        ["secret-work", "secret-spare", "secret-third"]
+    );
+    shell.wait(|shell| notices(shell).len() == 2);
+    assert_eq!(shell.conversation.selected_account("openai"), Some("spare"));
+    shell.enter("/status");
+    let rows = shell.screen();
+    let account = rows.iter().find(|row| row.contains("Provider / account:"));
+    let account = account.unwrap_or_else(|| panic!("no account: {rows:#?}"));
+    assert!(
+        account.contains("spare") && !account.contains("third"),
+        "{account}"
+    );
 }

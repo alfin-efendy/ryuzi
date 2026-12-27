@@ -1553,26 +1553,27 @@ impl Outgoing {
                 Arc::make_mut(&mut request.context).compacting = true;
             }
         }
+        let parent = self
+            .turn
+            .as_ref()
+            .map_or("", |turn| turn.session_id.as_str());
         let turn = match own {
             Some(agent) => {
-                let parent = self
-                    .turn
-                    .as_ref()
-                    .map_or("", |turn| turn.session_id.as_str());
                 let turn = agent.turn.get_or_init(|| {
                     let turn = RequestTurn::child(parent, &format!("agent:{}", agent.id));
                     Arc::new(agent.carrying(turn))
                 });
-                Some(turn.clone())
+                turn.clone()
             }
-            None => self.helper_turn("agent-web-fetch"),
+            // The conversation's own page goes out by [`Outgoing::helper`].
+            None => Arc::new(RequestTurn::child(parent, "agent-web-fetch")),
         };
         let mut reply = self.sends(
             (&*via.provider, &via.credential),
             &mut request,
             delta,
             event,
-            &via.guards(interrupt).for_turn(turn),
+            &via.guards(interrupt).for_turn(Some(turn)),
         );
         if let Err(TurnError::Answered(answer)) = &mut reply {
             let own = self.own.iter().any(|own| own == via.provider.id());
@@ -2742,7 +2743,10 @@ impl Chat {
                             != saved.as_ref().and_then(|(_, key)| key.account_id.as_ref())
                     }));
         let prior = self.selected_accounts.clone();
-        let chosen = saved.as_ref().map(|(_, key)| key.clone());
+        let chosen = match &saved {
+            Some((_, key)) => Some(key.clone()),
+            None => self.environment_credential(provider).cloned(),
+        };
         self.selected_accounts.retain(|(p, _, _)| p != provider);
         if let Some((label, key)) = saved {
             self.selected_accounts

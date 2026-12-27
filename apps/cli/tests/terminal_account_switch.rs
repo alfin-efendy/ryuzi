@@ -18,8 +18,8 @@ use common::accounts::seed_plan_accounts;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, tool_uses_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, exit_when_idle, keys, keys_apart, resize, sleep, text, wait_for,
-    wait_for_within, wait_gone, Capture, Probe, Step,
+    exit_by_ctrl_c_twice, exit_when_idle, keys, keys_apart, resize, sleep, text, wait_exit_within,
+    wait_for, wait_for_within, wait_gone, Capture, Probe, Step,
 };
 use common::FreshDirs;
 use ryuzi_engine::adapters::output::anthropic::Anthropic;
@@ -699,7 +699,18 @@ fn a_workflows_agents_wait_and_the_shell_can_be_left() {
             steps.push(wait_gone("ended", "Working"));
             steps.push(sleep("settled", 3_000));
         }
-        let steps = prompt(steps, exit_when_idle());
+        // While they wait the shell asks about them, as about any work that ends with it.
+        let exit = match goes_on {
+            true => exit_when_idle().to_vec(),
+            false => vec![
+                wait_gone("idle", "Working"),
+                keys_apart("quit", &["Ctrl+C", "Ctrl+C"], 100),
+                wait_for("asked", "Exit and stop tasks"),
+                keys("confirm", &["Enter"]),
+                wait_exit_within("exit", 5_000),
+            ],
+        };
+        let steps = prompt(steps, exit);
         let left = shell.run(&steps, goes_on.then_some(("paused", 2 * HOUR + 10)));
         let row = left.row("paused", waits);
         assert!(

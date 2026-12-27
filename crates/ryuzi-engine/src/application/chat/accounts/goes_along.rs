@@ -10,12 +10,14 @@ impl Chat {
     pub fn selected_ids(&self) -> Vec<(String, String)> {
         let selected = self.selected_accounts.iter();
         let mut used: Vec<_> = selected.map(|(id, _, key)| (id, key)).collect();
-        let state = self.accounts.state();
-        for (id, key) in &state.moves {
-            if !(used.iter()).any(|(of, key)| *of == id && key.billed_by_use(id)) {
-                used.retain(|(of, _)| *of != id);
-                used.push((id, key));
-            }
+        let stays = |id: &str| {
+            let used = self.credential(id).ok().flatten();
+            used.is_some_and(|(key, _)| is_apart(id, &key))
+        };
+        let moves = self.accounts.state().moves.clone();
+        for (id, key) in moves.iter().filter(|(id, _)| !stays(id)) {
+            used.retain(|(of, _)| *of != id);
+            used.push((id, key));
         }
         let used = used.into_iter();
         used.filter_map(|(id, key)| place(id, key)).collect()

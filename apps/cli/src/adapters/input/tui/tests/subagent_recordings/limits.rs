@@ -292,6 +292,42 @@ fn a_paused_turn_is_left_at_once() {
     }
 }
 
+/// A Provider that is not reached after a limit is waited for as a reset is: whether the Turn or
+/// its sub-agent waits, the row is the Turn's, and the Session can be left at once, on the account
+/// that it had moved to.
+#[test]
+fn a_turn_that_waits_for_an_outage_is_left_at_once() {
+    let mut boot = Boot::default();
+    let mut provider = anthropic().turns(vec![vec![]]);
+    let calls = provider.hold_prompt("AGENT_PROMPT");
+    let (mut shell, record, _wallet) = over(&mut boot, provider);
+    shell.enter("AGENT_PROMPT");
+    shell.wait(|_| record.provider.requests().len() == 1);
+    record.provider.refuse("work", Some(limited(70)));
+    let offline = TurnError::Unreachable(crate::domain::turn::Connection::Refused);
+    record.provider.refuse("spare", Some(offline));
+    calls
+        .send(vec![agent_call("one", "Say hello.", false)])
+        .unwrap();
+    shell.wait(|shell| shell.conversation.paused());
+    let told = "Anthropic could not be reached. Trying again at 11:21 (in 1 min) · Esc to stop";
+    assert!(
+        shell.screen().iter().any(|row| row == told),
+        "{:#?}",
+        shell.screen()
+    );
+    let pressed = Instant::now();
+    shell.key(Key::Left);
+    let launch = asked_for(&mut shell);
+    assert!(pressed.elapsed() < Duration::from_secs(5), "{pressed:?}");
+    assert!(asks_again(&launch));
+    let accounts = &launch.carried.as_ref().unwrap().accounts;
+    assert_eq!(*accounts, [("anthropic".into(), "id-spare".into())]);
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.conversation.pause_rows(WIDTH), None);
+}
+
 /// Once the service holds the Session, its agents that wait end as running ones do, without a wait:
 /// the background Session is told of the one in the background, and the call of the other is none it
 /// knows of.
@@ -329,10 +365,8 @@ fn a_paused_session_that_is_left_ends_its_waiting_agents() {
     let [told] = &told[..] else {
         panic!("{told:?}");
     };
-    assert!(
-        told.contains("side") && told.contains("<tool-use-id>"),
-        "{told}"
-    );
+    let ended = "Background agent \"side\" didn't finish before the previous session ended";
+    assert!(told.contains(ended), "{told}");
     assert_eq!(left.accounts, [("anthropic".into(), "id-spare".into())]);
     drop(shell);
     assert!(pressed.elapsed() < Duration::from_secs(5), "{pressed:?}");

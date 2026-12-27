@@ -58,7 +58,7 @@ impl OpenCodeGo {
             }
         }
         let mut model = model.ok_or_else(|| {
-            TurnError::Invalid("OpenCode Go model unavailable. Reload /model.".into())
+            TurnError::Invalid(crate::domain::account_limit::GO_LACKS_MODEL.into())
         })?;
         // A bounded helper request has an output limit of its own.
         if let Some(bounds) = interrupt.bounds() {
