@@ -19,6 +19,7 @@ use std::fmt;
 pub use meta::{Meta, Phase, Rule};
 pub use scan::{Construct, RESERVED};
 
+use super::scripts::slug;
 use super::{overlong_script, Runner, SCRIPT_BYTES};
 
 /// The start of every validation failure's text, which callers parse.
@@ -102,6 +103,23 @@ pub fn read(script: &str) -> Result<Meta, Failure> {
 pub fn parts(script: &str) -> Option<(Meta, &str)> {
     let (meta, body) = split(script).ok()?;
     Some((meta, &script[body..]))
+}
+
+/// `script` as a person saves it under `name` (chunk-s7w16ns0.js; workflow-panel-actions-120x40.json,
+/// wa-save-names): its meta takes the name's slug, or the name itself where no letter or digit of
+/// it is ASCII, and a script saved under its own name stays as it is.
+pub fn renamed(script: &str, name: &str) -> String {
+    let read = match meta::read(script) {
+        Ok(read) if read.meta.name != name => read,
+        _ => return script.to_owned(),
+    };
+    let name = match name.contains(|c: char| c.is_ascii_alphanumeric()) {
+        true => slug(name),
+        false => name.to_owned(),
+    };
+    let mut renamed = script.to_owned();
+    renamed.replace_range(read.name, &serde_json::Value::from(name).to_string());
+    renamed
 }
 
 /// Validates `script` and splits off its body. Nothing of the script runs.

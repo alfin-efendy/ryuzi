@@ -656,6 +656,11 @@ impl Shell<'_> {
                     self.scroll = 0;
                     return vec![Effect::Redraw];
                 }
+                if std::mem::take(&mut self.conversation.workflow_saved) {
+                    if let Some(skills) = &self.skills {
+                        skills.refresh();
+                    }
+                }
                 if let Some(invocation) = self.conversation.take_approved_command() {
                     if let Some(skills) = &mut self.skills {
                         skills.check(invocation, true);
@@ -3522,7 +3527,10 @@ impl Shell<'_> {
                 .summary_notice
                 .map(str::to_owned)
                 .or_else(|| self.composer.notice())
-                .or_else(|| self.conversation.dismissal())
+                .or_else(|| {
+                    let said = self.conversation.dismissal()?;
+                    Some(view::cut(&said, width.saturating_sub(4)))
+                })
                 .or_else(|| self.conversation.teammate_notice())
                 .map(printable::line),
             footer: self.prefilled(

@@ -513,6 +513,8 @@ pub fn recorded(text: &str) -> Option<Seen> {
         name: text(&snapshot["workflowName"])?,
         description: text(&snapshot["summary"])?,
         state,
+        script: text(&snapshot["script"]).unwrap_or_default().into(),
+        resumable: false,
         took: Duration::from_millis(number(&snapshot["durationMs"])),
         total: number(&snapshot["agentCount"]) as usize,
         tokens: number(&snapshot["totalTokens"]),

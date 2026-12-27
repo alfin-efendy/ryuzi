@@ -1200,3 +1200,30 @@ fn the_scan_takes_time_in_proportion_to_the_body() {
         );
     }
 }
+
+/// workflow-panel-actions-120x40.json, wa-save-names, and chunk-s7w16ns0.js: only the name of the
+/// meta changes, to the slug of the name the person typed, or to that name itself where no letter
+/// or digit of it is ASCII.
+#[test]
+fn a_script_saved_under_another_name_takes_it_in_its_meta() {
+    let script = "export const meta = {\n  title: 'quick',\n  phases: [{ name: 'quick' }],\n  \
+                  name: `quick`, // quick\n  description: 'quick',\n};\nreturn 'quick';\n";
+    for (typed, name) in [
+        ("quick", "`quick`"),
+        ("My new_flow", "\"my-new-flow\""),
+        ("\u{4e2d} \"x\"", "\"x\""),
+        ("\u{4e2d}\u{6587}", "\"\u{4e2d}\u{6587}\""),
+        ("!!\"", "\"!!\\\"\""),
+    ] {
+        let expected = script.replace("name: `quick`", &format!("name: {name}"));
+        let saved = renamed(script, typed);
+        assert_eq!(saved, expected, "{typed}");
+        read(&saved).unwrap();
+    }
+    // Of two names the last one counts.
+    let twice = "export const meta = { name: 'a', name: 'b', description: 'd' };";
+    assert_eq!(
+        renamed(twice, "c"),
+        "export const meta = { name: 'a', name: \"c\", description: 'd' };"
+    );
+}

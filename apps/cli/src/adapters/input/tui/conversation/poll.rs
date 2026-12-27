@@ -109,7 +109,8 @@ impl Conversation {
         }
         let Some(running) = &mut self.running else {
             // Another Session's messages wait for the person's own queued input.
-            let sent = self.notify(now, transcript)
+            let sent = queue.is_empty() && self.send_resumes(now, transcript)
+                || self.notify(now, transcript)
                 || queue.is_empty() && self.submit_peers(now, transcript);
             return sent || took;
         };

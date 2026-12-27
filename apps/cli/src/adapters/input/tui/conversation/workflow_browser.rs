@@ -1,15 +1,19 @@
 //! The /workflows panel (F12 R71; ticket 32): the list of the Session's workflow runs and the
-//! view of one run's phases and agents (fixtures/background/workflow-browser-120x40.json). The
-//! reference's actions on a run or an agent (stop, pause, restart, filter, save, view an agent)
-//! are not built, so the panel offers none of them.
+//! view of one run's phases and agents (fixtures/background/workflow-browser-120x40.json), and the
+//! stop, the pause and the save of a run (ticket 88; workflow-panel-actions-120x40.json). The
+//! reference's actions on an agent (restart, filter, view) are not built, so the panel offers none
+//! of them.
 
 use super::super::background_panel::model_name;
 use super::super::glyphs::glyphs;
 use super::workflow_review::one_line;
 use super::*;
+use crate::adapters::output::workflows::{Saving, Unsaved};
 use crate::application::tools::workflow::{records, Seen, SeenAgent, Standing, State};
+use save_form::{SaveForm, Step};
 use std::path::Path;
 
+mod save_form;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +27,17 @@ const IDLE: Duration = Duration::from_secs(30);
 /// How long the notice of a closed panel that was opened while a Turn ran stays.
 pub(super) const DISMISSED: Duration = Duration::from_secs(8);
 
+/// What a key in the panel asks of the shell; a run is named by its ID.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Act {
+    Stay,
+    Close,
+    Stop(String),
+    Pause(String),
+    Resume(String),
+    Save(Saving),
+}
+
 #[derive(Default)]
 pub(super) struct Browser {
     /// The runs the Session kept, as they were when the panel opened: the newest first.
@@ -33,6 +48,8 @@ pub(super) struct Browser {
     viewed: Option<String>,
     /// The chosen phase of the view.
     phase: usize,
+    /// The form that saves a run's script, over the list or the view it was opened from.
+    form: Option<SaveForm>,
     /// How many updates wait for the panel to close.
     pub(super) waiting: usize,
     /// A Turn ran when the panel opened, so that closing it leaves a notice.
@@ -109,9 +126,70 @@ impl Browser {
         self.viewed.is_some() && listed(live, &self.recorded).len() > 1
     }
 
-    /// Takes `key`, and says whether it closes the panel.
-    pub(super) fn key(&mut self, key: Key, live: &[Seen]) -> bool {
+    /// Whether the form that saves a run's script is open.
+    pub(super) fn saves(&self) -> bool {
+        self.form.is_some()
+    }
+
+    pub(super) fn paste(&mut self, text: &str) {
+        if let Some(form) = &mut self.form {
+            form.paste(text);
+        }
+    }
+
+    /// The form's script was not saved: the form says why.
+    pub(super) fn unsaved(&mut self, why: Unsaved) {
+        if let Some(form) = &mut self.form {
+            form.unsaved(why);
+        }
+    }
+
+    /// Takes `key`, and says what it asks of the shell.
+    pub(super) fn key(&mut self, key: Key, live: &[Seen]) -> Act {
+        if let Some(form) = &mut self.form {
+            match form.key(key) {
+                Step::Stay => {}
+                Step::Back => self.form = None,
+                Step::Save(saving) => return Act::Save(saving),
+            }
+            return Act::Stay;
+        }
         let runs = listed(live, &self.recorded);
+        if let Key::Char(key) = key {
+            return self.act(key, &runs);
+        }
+        match self.moves(key, &runs) {
+            true => Act::Close,
+            false => Act::Stay,
+        }
+    }
+
+    /// The letter `key` on the run viewed, or chosen in the list: x stops one that runs, s opens
+    /// the form that saves its script, and in its view p pauses one that runs and resumes a
+    /// paused one.
+    fn act(&mut self, key: char, runs: &[Seen]) -> Act {
+        let run = match &self.viewed {
+            Some(id) => runs.iter().find(|run| run.id == *id),
+            None => runs.get(self.chosen(runs)),
+        };
+        let Some(run) = run else {
+            return Act::Stay;
+        };
+        let runs = run.state == State::Running;
+        match key {
+            'x' if runs => Act::Stop(run.id.clone()),
+            'p' if self.viewed.is_some() && runs => Act::Pause(run.id.clone()),
+            'p' if self.viewed.is_some() && run.resumable => Act::Resume(run.id.clone()),
+            's' if !run.script.is_empty() => {
+                self.form = Some(SaveForm::new(run));
+                Act::Stay
+            }
+            _ => Act::Stay,
+        }
+    }
+
+    /// Whether `key` closes the panel; else it moves in it.
+    fn moves(&mut self, key: Key, runs: &[Seen]) -> bool {
         if let Some(id) = &self.viewed {
             let phases = runs
                 .iter()
@@ -127,11 +205,11 @@ impl Browser {
             }
             return false;
         }
-        let at = self.chosen(&runs);
+        let at = self.chosen(runs);
         match key {
             Key::Esc | Key::CtrlC => return true,
-            Key::Up => self.select(&runs, at.saturating_sub(1)),
-            Key::Down => self.select(&runs, at + 1),
+            Key::Up => self.select(runs, at.saturating_sub(1)),
+            Key::Down => self.select(runs, at + 1),
             Key::Enter => {
                 if let Some(run) = runs.get(at) {
                     self.viewed = Some(run.id.clone());
@@ -169,9 +247,10 @@ impl Browser {
         let viewed = runs
             .iter()
             .find(|run| Some(&run.id) == self.viewed.as_ref());
-        let panel = match viewed {
-            Some(run) => view_rows(run, self.phase, runs.len() > 1, model, width, height),
-            None => list_rows(&runs, self.chosen(&runs), width, height),
+        let panel = match (&self.form, viewed) {
+            (Some(form), _) => form.rows(width).0,
+            (None, Some(run)) => view_rows(run, self.phase, runs.len() > 1, model, width, height),
+            (None, None) => list_rows(&runs, self.chosen(&runs), width, height),
         };
         // chunk-7efwbsvy.js `jF`.
         let waiting = match self.waiting {
@@ -183,6 +262,28 @@ impl Browser {
         rows.extend(panel);
         rows
     }
+
+    /// The cell of the form's cursor among the panel's rows.
+    pub(super) fn cursor(&self, width: usize) -> Option<(usize, usize)> {
+        let (row, column) = self.form.as_ref()?.rows(width).1;
+        Some((row + usize::from(self.waiting > 0), column))
+    }
+}
+
+/// The panel's last row: the keys that do something, by what each does. Where they do not fit, the
+/// first ones the reference leaves out go (chunk-s7w16ns0.js, `Ze`).
+fn footer(hints: [(&str, bool, &str); 6], width: usize) -> String {
+    let mut hints: Vec<_> = hints.into_iter().filter(|(_, does, _)| *does).collect();
+    let text = |hints: &[(&str, bool, &str)]| {
+        let hints: Vec<&str> = hints.iter().map(|(.., hint)| *hint).collect();
+        hints.join(" · ")
+    };
+    for key in ["up", "enter", "s", "p"] {
+        if wrap::cells(&text(&hints)) >= width {
+            hints.retain(|(of, ..)| *of != key);
+        }
+    }
+    format!("  {}", text(&hints))
 }
 
 fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<String> {
@@ -223,6 +324,7 @@ fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<S
             State::Running => "●",
             State::Completed => glyphs().tick,
             State::Failed | State::Stopped => glyphs().cross,
+            State::Paused => glyphs().circle,
         };
         let name = padded(&view::cut(name, column), column);
         let mut row = format!("  {pointer} {mark} {name}   {}", duration(run.took));
@@ -235,7 +337,18 @@ fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<S
         rows.push(view::cut(&row, width.saturating_sub(2)));
     }
     rows.push(String::new());
-    rows.push("  ↑/↓ to navigate · Enter to view · Esc to close".into());
+    let run = &runs[chosen];
+    rows.push(footer(
+        [
+            ("up", true, "↑/↓ to navigate"),
+            ("x", run.state == State::Running, "x to stop"),
+            ("p", false, ""),
+            ("s", !run.script.is_empty(), "s to save"),
+            ("enter", true, "Enter to view"),
+            ("escape", true, "Esc to close"),
+        ],
+        width,
+    ));
     rows
 }
 
@@ -305,10 +418,31 @@ fn view_rows(
     };
     let mut rows = vec!["▔".repeat(width)];
     let groups = groups(run);
+    let runs = run.state == State::Running;
+    let stop = match width < 40 {
+        true => "x to stop",
+        false => "x to stop workflow",
+    };
+    let pause = match runs {
+        true => "p to pause",
+        false => "p to resume",
+    };
+    let footer = footer(
+        [
+            ("up", !groups.is_empty(), "↑/↓ to navigate"),
+            ("x", runs, stop),
+            ("p", runs || run.resumable, pause),
+            ("s", !run.script.is_empty(), "s to save"),
+            // The way to an agent is not built.
+            ("enter", false, ""),
+            ("escape", true, close),
+        ],
+        width,
+    );
     if groups.is_empty() {
         rows.push("  No agents yet.".into());
         rows.resize(height.saturating_sub(8).max(3), String::new());
-        rows.push(format!("  {close}"));
+        rows.push(footer);
         return rows;
     }
     let inside = width.saturating_sub(2);
@@ -317,6 +451,7 @@ fn view_rows(
         State::Completed => " · done",
         State::Failed => " · failed",
         State::Stopped => " · stopped",
+        State::Paused => " · paused",
     };
     // The agents of the phases the view shows (chunk-fj0nb138.js `RVi`).
     let completed = |group: &Group| {
@@ -413,7 +548,7 @@ fn view_rows(
         lower(0, body, group.agents.len(), right)
     ));
     rows.push(String::new());
-    rows.push(format!("  ↑/↓ to navigate · {close}"));
+    rows.push(footer);
     rows
 }
 

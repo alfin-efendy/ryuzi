@@ -1,4 +1,7 @@
+use super::workflow_browser::Act;
 use super::*;
+use crate::adapters::output::workflows::{self, Saving};
+use crate::application::workflow::scripts::slug;
 
 impl Conversation {
     /// The open panel's rows on a screen `width` columns wide and 40 rows high, the tests' screen.
@@ -359,18 +362,109 @@ impl Conversation {
         matches!(self.panel, Some(Panel::Workflows(_))) && self.workflows.pending() > 0
     }
 
-    /// Takes `key` in the /workflows panel. A panel opened while a Turn ran leaves a notice.
-    pub(super) fn workflows_key(&mut self, key: Key) {
+    /// Takes `key` in the /workflows panel, and does what it asks on a run
+    /// (fixtures/background/workflow-panel-actions-120x40.json).
+    pub(super) fn workflows_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
         let runs = self.workflows.seen();
         let Some(Panel::Workflows(panel)) = &mut self.panel else {
             return;
         };
-        if panel.key(key, &runs) {
-            let mid_turn = panel.mid_turn;
-            self.panel = None;
-            if mid_turn {
-                let until = Instant::now() + super::workflow_browser::DISMISSED;
-                self.workflows.dismissed_until = Some(until);
+        let told = match panel.key(key, &runs) {
+            Act::Stay => None,
+            Act::Close => {
+                self.close_workflows(None, transcript);
+                None
+            }
+            Act::Stop(id) => self.workflows.stop(&id),
+            Act::Pause(id) => self.workflows.pause(&id),
+            Act::Resume(id) => {
+                self.resume_workflow(&id, transcript);
+                None
+            }
+            Act::Save(saving) => {
+                self.save_workflow(&saving, transcript);
+                None
+            }
+        };
+        if let Some(told) = told {
+            self.stopped(told);
+        }
+    }
+
+    /// Closes the /workflows panel, which leaves `said`: under its command, or as a notice where
+    /// it was opened while a Turn ran. That one tells its dismissal too.
+    fn close_workflows(&mut self, said: Option<String>, transcript: &mut Vec<Entry>) {
+        let mid_turn = matches!(&self.panel, Some(Panel::Workflows(panel)) if panel.mid_turn);
+        self.panel = None;
+        match said {
+            Some(said) if !mid_turn => {
+                self.context_notice("/workflows".into(), said, transcript);
+            }
+            None if !mid_turn => {}
+            said => {
+                let said = said.unwrap_or_else(|| "Dynamic workflows dialog dismissed".into());
+                self.workflows_notice(said);
+            }
+        }
+    }
+
+    fn workflows_notice(&mut self, said: String) {
+        let until = Instant::now() + super::workflow_browser::DISMISSED;
+        self.workflows.notice = Some((said, until));
+    }
+
+    /// Resumes the paused run `id`: the panel closes, and a Turn asks the Model for the call that
+    /// does. While a Turn runs that one waits for its end, and only a notice says so.
+    fn resume_workflow(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+        let Some(resume) = self.workflows.resume(id) else {
+            return;
+        };
+        self.panel = None;
+        self.workflows.resuming.push(resume.prompt);
+        if self.busy() {
+            self.workflows_notice("Workflow resume queued".into());
+            return;
+        }
+        let said = format!(
+            "Resume the paused workflow by calling: {} — agent() calls return cached results up \
+             to the first one that failed, no longer matches or never started.",
+            resume.call
+        );
+        self.context_notice("/workflows".into(), said, transcript);
+        self.send_resumes(Instant::now(), transcript);
+    }
+
+    /// Asks the Model to resume the runs the person resumed, once no Turn runs and no panel is
+    /// open. Whether there were any.
+    pub(super) fn send_resumes(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+        if self.workflows.resuming.is_empty() || self.busy() || self.panel.is_some() {
+            return false;
+        }
+        let prompts = std::mem::take(&mut self.workflows.resuming);
+        let hooks = self.turn_hooks();
+        self.send_unprompted(prompts, transcript.len(), hooks, now);
+        self.show_stop_rows(transcript);
+        true
+    }
+
+    /// Saves a run's script as a workflow of its own. The form stays open where that failed.
+    fn save_workflow(&mut self, saving: &Saving, transcript: &mut Vec<Entry>) {
+        let root = self.places.as_ref().and_then(Places::root);
+        match workflows::save(root.unwrap_or_else(|| ".".as_ref()), saving) {
+            Ok(path) => {
+                self.workflow_saved = true;
+                let name = slug(&saving.name);
+                let said = format!(
+                    "Saved workflow to {}. Run it as /{name} or Workflow({{name: \"{name}\"}}) in \
+                     future sessions.",
+                    path.display()
+                );
+                self.close_workflows(Some(said), transcript);
+            }
+            Err(why) => {
+                if let Some(Panel::Workflows(panel)) = &mut self.panel {
+                    panel.unsaved(why);
+                }
             }
         }
     }
@@ -592,10 +686,10 @@ impl Conversation {
             .filter(|until| Instant::now() < *until)
             .map(|_| "Settings dialog dismissed".into())
             .or_else(|| {
-                self.workflows
-                    .dismissed_until
-                    .filter(|until| Instant::now() < *until)
-                    .map(|_| "Dynamic workflows dialog dismissed".into())
+                let notice = self.workflows.notice.as_ref();
+                notice
+                    .filter(|(_, until)| Instant::now() < *until)
+                    .map(|(said, _)| said.clone())
             })
     }
 
@@ -643,6 +737,7 @@ impl Conversation {
             Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
             Panel::Theme(picker) => return picker.cursor(width),
+            Panel::Workflows(panel) => return panel.cursor(width),
             _ => return None,
         };
         prompt_cursor(prompt, width, height)
