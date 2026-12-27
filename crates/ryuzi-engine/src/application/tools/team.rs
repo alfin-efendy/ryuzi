@@ -255,6 +255,7 @@ pub struct Teammate {
     pub id: String,
     /// Its Task ID, which TaskStop names.
     pub task: String,
+    /// Its type, or nothing once it was started again: the listings then show none (t-stop).
     pub kind: String,
     pub description: String,
     pub prompt: String,
@@ -525,6 +526,7 @@ impl Team {
         roster.members.push(Member {
             shown: Teammate {
                 task: task_id(id, now),
+                kind: String::new(),
                 prompt,
                 started: now,
                 idle: false,

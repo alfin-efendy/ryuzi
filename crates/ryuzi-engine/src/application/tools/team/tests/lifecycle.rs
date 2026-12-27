@@ -147,6 +147,15 @@ fn a_stopped_teammate_resumes_on_a_message() {
     );
     assert_ne!(after.task, before.task);
     assert!(!after.idle && after.started > before.started);
+    // Neither listing gives its type any more.
+    let list = actions.list_agents_text();
+    assert!(
+        list.contains("\n  [running]  ·  alpha  ·  started "),
+        "{list}"
+    );
+    let asked = call("toolu_l", "ListAgents", "{}");
+    let list = actions.run_messaging(&asked, Grant::Mode).0.content;
+    assert!(list.contains("]  ·  running  ·  started "), "{list}");
 
     let second = work_and_stop(&mut actions, &mut again, vec![says("ALPHA-TWO")]);
     let last = first.last().unwrap();

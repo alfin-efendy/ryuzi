@@ -746,13 +746,11 @@ pub fn command_text(
         );
     }
     let row = |agent: &Listed| {
-        let shown = match &agent.name {
-            Some(name) => format!("{name}  ·  {}", agent.kind),
-            None => agent.kind.clone(),
-        };
         format!(
-            "  [{}]  ·  {shown}  ·  started {} ago",
+            "  [{}]{}{}  ·  started {} ago",
             agent.status.word(),
+            cell(agent.name.as_deref().unwrap_or_default()),
+            cell(&agent.kind),
             age(now.saturating_duration_since(agent.started))
         )
     };
@@ -761,6 +759,15 @@ pub fn command_text(
         sections.push(local::command_section(peers));
     }
     format!("{own}\n\n{}", sections.join("\n\n"))
+}
+
+/// `text` as a further cell of a listed row, or nothing: a teammate started again has no type
+/// (team-in-process-120x40.json, t-stop `list`).
+fn cell(text: &str) -> String {
+    match text {
+        "" => String::new(),
+        _ => format!("  ·  {text}"),
+    }
 }
 
 /// The sub-agents and then the teammates, each under their heading with a row for each
@@ -809,9 +816,9 @@ fn tool_text(
             None => agent.id.clone(),
         };
         format!(
-            "  {shown}  ·  {}  ·  {}  ·  started {} ago",
-            agent.kind,
-            agent.status.word(),
+            "  {shown}{}{}  ·  started {} ago",
+            cell(&agent.kind),
+            cell(agent.status.word()),
             age(now.saturating_duration_since(agent.started))
         )
     };
