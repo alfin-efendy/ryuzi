@@ -108,7 +108,12 @@ impl Conversation {
         if self.judged().is_some() && !self.said() {
             return Some(NOTHING_YET);
         }
-        self.hand_over(Asker::Command(line), prompt, session, workspace);
+        // A prompt that a paused summary goes before would wait for the reset with it: it goes along.
+        let waiting = self.unrecorded_prompt().filter(|_| self.paused());
+        let prompts = waiting.map(Draft::echo).into_iter();
+        let given = (!prompt.is_empty()).then(|| prompt.to_owned());
+        let prompt = prompts.chain(given).collect::<Vec<_>>().join("\n");
+        self.hand_over(Asker::Command(line), &prompt, session, workspace);
         None
     }
 
@@ -150,10 +155,12 @@ impl Conversation {
 
     /// Whether work runs that a Session handed over now would lose or repeat: the running Turn,
     /// until it waits before its next request ([`Running::handoff`]), a compaction or another
-    /// operation, and a command typed in shell mode.
+    /// operation, and a command typed in shell mode. While all accounts are used up neither a Turn
+    /// nor a compaction works: what waits there begins again as well (ADR 0101).
     pub(in super::super) fn works(&self) -> bool {
         let turn = (self.running.as_ref()).is_some_and(|running| running.handoff.is_none());
-        turn || self.operation.is_some() || self.user_shell.is_some()
+        let works = turn || self.operation.is_some();
+        works && !self.paused() || self.user_shell.is_some()
     }
 
     /// The prompt that no journal holds yet: it waits for an automatic compaction or for its hooks.
@@ -268,7 +275,8 @@ impl Conversation {
     /// holds nothing yet, asks for a new one: the launch's options with the effort level the
     /// person chose, the Model or Combo and the permission mode the shell has now, during a Turn
     /// the request to answer it again, what goes along ([`Self::carried`]) and `prompt`. One given
-    /// with `/background` takes the Turn's place; one that waited for the Turn follows it.
+    /// with `/background` takes the Turn's place; one that waited for the Turn follows it, as one
+    /// given while the Turn waits for an account does.
     fn handed_launch(
         &self,
         asker: &Asker,
@@ -296,7 +304,7 @@ impl Conversation {
         // about, unless a reply answered that (exit-dialog-kinds-120x40.json, hook-first-move and
         // hook-move).
         let asks = !judged || self.unreplied() && !matches!(asker, Asker::Left);
-        if turn.is_some() && asks && !given {
+        if turn.is_some() && asks && (!given || self.paused()) {
             options.push(REPLY_ON_RESUME.to_owned());
         }
         let prompt = (!prompt.is_empty()).then(|| prompt.to_owned());

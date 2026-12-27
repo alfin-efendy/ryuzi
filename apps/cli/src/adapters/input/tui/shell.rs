@@ -794,9 +794,12 @@ impl Shell<'_> {
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
                 // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
-                // and `busyWithQueuedPrompt`); with one it takes its turn.
+                // and `busyWithQueuedPrompt`); with one it takes its turn, unless the Turn waits
+                // for an account to be usable again (ADR 0101).
                 Effect::Background { line, prompt }
-                    if prompt.is_empty() || (self.queue.is_empty() && self.can_drain()) =>
+                    if prompt.is_empty()
+                        || self.conversation.paused()
+                        || (self.queue.is_empty() && self.can_drain()) =>
                 {
                     self.background(line, &prompt)
                 }

@@ -152,6 +152,8 @@ struct Setup {
     main: Option<&'static str>,
     /// The saved accounts of Anthropic, the first of which the conversation starts on.
     accounts: Option<Arc<Wallet>>,
+    /// Where it works, in place of [`read_places`].
+    places: Option<Places>,
 }
 
 /// A shell whose Agent calls run within their Turn: with the fork type off, a call with
@@ -201,7 +203,8 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
         gate: None,
         making: None,
     });
-    let mut actions = Actions::new(setup.policy, read_places(), effects)
+    let places = setup.places.unwrap_or_else(read_places);
+    let mut actions = Actions::new(setup.policy, places, effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     actions.enable_agents_with(&Default::default(), setup.agents, None, setup.switches);
     if let Some(main) = setup.main {

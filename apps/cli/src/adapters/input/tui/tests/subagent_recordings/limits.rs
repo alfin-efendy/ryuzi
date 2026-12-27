@@ -2,7 +2,9 @@
 //! an observer or an agent in the background waits (ADR 0101), on a clock that only the test moves.
 
 use super::super::account_switch::limited;
+use super::super::leaving::{asked_for, asks_again, refused};
 use super::*;
+use crate::domain::background::Launch;
 
 const HOUR: u64 = 3600;
 
@@ -15,6 +17,15 @@ fn agent_call(id: &str, prompt: &str, background: bool) -> Content {
 
 /// A shell on the accounts `work` and `spare` of Anthropic, the switch on.
 fn over(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord, Arc<Wallet>) {
+    over_in(boot, provider, None)
+}
+
+/// [`over`], in the folder `places` name if any.
+fn over_in(
+    boot: &mut Boot,
+    provider: Recording,
+    places: Option<Places>,
+) -> (Shell<'_>, ToolRecord, Arc<Wallet>) {
     let wallet = Wallet::new("anthropic", &["work", "spare"]);
     let setup = Setup {
         switches: Switches {
@@ -22,9 +33,11 @@ fn over(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord, Arc<Wal
             ..Switches::default()
         },
         accounts: Some(wallet.clone()),
+        places,
         ..Setup::default()
     };
-    let (shell, record) = background_shell_from(boot, provider, setup);
+    let (mut shell, record) = background_shell_from(boot, provider, setup);
+    shell.conversation.service = refused;
     (shell, record, wallet)
 }
 
@@ -206,4 +219,105 @@ fn a_chosen_key_takes_up_the_turn_and_the_sub_agent_it_waits_for() {
     assert_eq!(keys.iter().filter(|key| *key == "secret-key").count(), 2);
     assert_eq!(row(&shell), background());
     assert_eq!(shell.conversation.agent_count(), 1);
+}
+
+/// The Session that the service is asked for after `/background`, which it refuses.
+fn moved_by(shell: &mut Shell, line: &str) -> Launch {
+    shell.enter(line);
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut why = None;
+    while why.is_none() {
+        assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
+        shell.tick(Instant::now());
+        assert_eq!(shell.departed(Instant::now()), None);
+        why = shell.transcript.iter().find_map(|entry| match entry {
+            Entry::Submitted { line: of, result } if of == line => result.first().cloned(),
+            _ => None,
+        });
+        thread::sleep(Duration::from_millis(2));
+    }
+    Launch::from_json(&serde_json::from_str(&why.unwrap()).unwrap()).unwrap()
+}
+
+/// Left leaves a Turn that waits for an account at once, whether it waits itself or for a
+/// sub-agent: the Session goes over as one whose Turn is answered again. So does `/background`,
+/// also with a prompt, which follows that Turn there.
+#[test]
+fn a_paused_turn_is_left_at_once() {
+    for agents in [false, true] {
+        let mut boot = Boot::default();
+        let mut provider = anthropic().turns(vec![vec![]]);
+        let calls = provider.hold_prompt("AGENT_PROMPT");
+        let (mut shell, record, _wallet) = over(&mut boot, provider);
+        if !agents {
+            use_up(&record);
+        }
+        shell.enter("AGENT_PROMPT");
+        if agents {
+            shell.wait(|_| record.provider.requests().len() == 1);
+            use_up(&record);
+            let call = agent_call("one", "Say hello.", false);
+            calls.send(vec![call]).unwrap();
+        }
+        shell.wait(|shell| shell.conversation.paused());
+        let pressed = Instant::now();
+        shell.key(Key::Left);
+        let launch = asked_for(&mut shell);
+        assert!(
+            pressed.elapsed() < Duration::from_secs(5),
+            "agents: {agents}"
+        );
+        assert!(asks_again(&launch) && launch.prompt.is_none(), "{launch:?}");
+        for (line, prompt) in [
+            ("/background", None),
+            ("/background Go on.", Some("Go on.")),
+        ] {
+            let launch = moved_by(&mut shell, line);
+            assert!(asks_again(&launch), "{line}");
+            assert_eq!(launch.prompt.as_deref(), prompt);
+        }
+        // The service refused each: the Turn waits on here.
+        assert!(shell.conversation.paused() && shell.conversation.turn_running());
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// So are a paused `/compact` and the summary before a prompt, which goes along.
+#[test]
+fn a_paused_summary_is_left_at_once() {
+    let crossing = "This prompt crosses the window.";
+    for automatic in [false, true] {
+        let scratch = Scratch::new("limit-compacting");
+        let project = scratch.0.join(".ryuzi");
+        std::fs::create_dir_all(&project).unwrap();
+        let settings = r#"{"autoCompactWindow":100000}"#;
+        std::fs::write(project.join("settings.json"), settings).unwrap();
+        let places = Places {
+            working: vec![scratch.0.clone()],
+            home: None,
+        };
+        let mut boot = Boot::default();
+        let mut provider = anthropic().replying(&["1", "2", "THIRD_REPLY"]);
+        (provider.input_tokens, provider.output_tokens) = (99_990, 5);
+        let (mut shell, record, _wallet) = over_in(&mut boot, provider, Some(places));
+        for prompt in ["First.", "Second.", "THIRD_PROMPT"] {
+            shell.prompt(prompt);
+        }
+        use_up(&record);
+        shell.enter(if automatic { crossing } else { "/compact" });
+        shell.wait(|shell| shell.conversation.paused());
+        assert!(shell.conversation.operation_pending());
+        let pressed = Instant::now();
+        shell.key(Key::Left);
+        let left = asked_for(&mut shell);
+        assert!(pressed.elapsed() < Duration::from_secs(5));
+        let moved = moved_by(&mut shell, "/background");
+        for launch in [left, moved] {
+            assert!(!asks_again(&launch), "{launch:?}");
+            assert_eq!(launch.prompt.as_deref(), automatic.then_some(crossing));
+        }
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
 }
