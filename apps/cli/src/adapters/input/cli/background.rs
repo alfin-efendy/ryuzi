@@ -660,6 +660,9 @@ pub fn launch(
         );
         return refuse(&message, 1);
     }
+    if let Some(misread) = misread.first() {
+        report(misread.note());
+    }
     if may_bypass(&options) && !bypass_confirmed(&workspace) {
         return refuse(BYPASS_UNCONFIRMED, 1);
     }
@@ -672,9 +675,6 @@ pub fn launch(
     }
     if !daemon::SUPPORTED {
         return refuse(UNSUPPORTED, 1);
-    }
-    if let Some(misread) = misread.first() {
-        report(misread.note());
     }
     if session_id {
         report(SESSION_ID_IGNORED);

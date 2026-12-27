@@ -614,6 +614,39 @@ fn a_prompt_taken_for_a_folder_is_named() {
     owned.end();
 }
 
+/// `beside-workspace`: of two reasons to end a launch in a Workspace that is not trusted, that one
+/// comes last, and a prompt that `--add-dir` took is named before it.
+#[test]
+fn a_launch_with_two_reasons_to_end_names_the_recorded_one() {
+    let recording = recorded(VALUES);
+    let probe = placed();
+    let owned = Owned::new(&probe);
+    let mock = probe.mock();
+    let file = probe.profile.join(".ryuzi.json");
+    let mut state: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    let workspace = probe.workspace.to_string_lossy().into_owned();
+    let trusted = state["projects"].as_object_mut().unwrap();
+    assert!(trusted.remove(&workspace.replace('\\', "/")).is_some());
+    fs::write(file, state.to_string()).unwrap();
+    let run_folder = probe.dirs.harness().to_string_lossy().into_owned();
+    for label in ["tools", "folder", "bypass", "print", "unknown", "note"] {
+        let expected = recorded_launch(&recording, "beside-workspace", label);
+        let run = at_home(&probe, &expected["argv"], &mock);
+        let said = ryuzi(&expected["stderrUtf8"])
+            .replace("Claude Code", "Ryuzi")
+            .replace(r"{run}\ws", &workspace)
+            .replace("{run}", &run_folder);
+        assert_eq!(run.stderr, said, "{label}");
+        assert_eq!(
+            (run.status.code(), run.stdout.as_str()),
+            (Some(1), ""),
+            "{label}"
+        );
+    }
+    nothing_started(&probe, "a refusal");
+    owned.end();
+}
+
 /// A recorded usage in Ryuzi's words: its names, and only the options it has.
 fn usage(argv: &[&str], recorded: &Value) -> String {
     let text = ryuzi(recorded).replace("Claude", "Ryuzi");
