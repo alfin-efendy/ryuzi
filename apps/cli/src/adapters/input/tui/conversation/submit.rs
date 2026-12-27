@@ -614,8 +614,9 @@ impl Conversation {
         }
     }
 
-    /// How many background commands and moved MCP calls the Actions are running: while
-    /// a Turn's thread holds the Actions it is not known, and the shell looks again.
+    /// How many background commands and moved MCP calls run: while a Turn's thread holds the
+    /// Actions the calls are not known, and the shell looks again. A command that ended is not
+    /// counted, whether or not the Model was told of it (bg-monitor-tty-120x40.json, MON_T4).
     pub(super) fn background_counts(&self) -> Option<Count> {
         let Some((actions, _)) = &self.actions else {
             return Some(Count::of(std::iter::empty(), 0));
@@ -625,13 +626,13 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return None,
         };
-        Some(Count::of(actions.shells(), actions.mcp_rows().len()))
+        let calls = actions.mcp_rows().len();
+        Some(Count::of(self.board.commands().iter(), calls))
     }
 
-    /// [`Self::background_counts`], or while a Turn holds the Actions the commands and Monitors
-    /// the board lists and the moved MCP calls the footer last saw. A Turn's own are counted
-    /// while it runs (bg-monitor-tty-120x40.json, MON_T1; exit-dialog-kinds-120x40.json,
-    /// busy-own).
+    /// [`Self::background_counts`], or while a Turn holds the Actions with the moved MCP calls the
+    /// footer last saw. A Turn's own commands are counted while it runs
+    /// (bg-monitor-tty-120x40.json, MON_T1; exit-dialog-kinds-120x40.json, busy-own).
     pub(super) fn footer_counts(&self) -> Count {
         self.background_counts()
             .unwrap_or_else(|| Count::of(self.board.commands().iter(), self.footer_mcp.len()))

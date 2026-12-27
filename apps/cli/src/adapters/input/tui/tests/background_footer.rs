@@ -957,3 +957,61 @@ fn monitors_are_counted_beside_the_shells() {
         assert!(!first.unwrap().ends_with(" still running"), "{screen:#?}");
     }
 }
+
+/// A task that ended while its Turn ran is not counted as the Turn completes, before the Model is
+/// told of its end (bg-monitor-tty-120x40.json, MON_T4).
+#[test]
+fn the_completion_row_leaves_out_a_task_that_ended_within_the_turn() {
+    for (shells, left) in [(0, None), (1, Some(" · 1 monitor still running"))] {
+        let mut boot = Boot::default();
+        let mut calls = background_calls(1);
+        calls.truncate(shells);
+        calls.push(monitor_call("m"));
+        let turns = vec![calls];
+        let (provider, release) = anthropic().turns(turns).gated(&["Started."]);
+        let (mut shell, record) = monitoring(&mut boot, provider);
+        shell.enter("Start it.");
+        shell.wait(|_| record.provider.requests().len() == 2);
+        record.end_task(TASK, 0);
+        // The text, its block's end and the message's end: the notification's own Turn is held.
+        for _ in 0..3 {
+            release.send(()).unwrap();
+        }
+        shell.wait(|_| record.provider.requests().len() == 3);
+        assert_eq!(tail(&shell).as_deref(), left);
+    }
+}
+
+/// The count leaves the footer with the last task, and the selection with it: Escape stops the
+/// Turn then, as the footer says.
+#[test]
+fn a_selected_count_gives_escape_back_once_its_task_ended() {
+    let mut boot = Boot::default();
+    let turns = vec![vec![monitor_call("m")]];
+    let (provider, _release) = anthropic().turns(turns).gated(&["Started."]);
+    let (mut shell, record) = monitoring(&mut boot, provider);
+    shell.enter("Start it.");
+    shell.wait(|_| record.provider.requests().len() == 2);
+    shell.key(Key::Down);
+    assert!(shell.screen()[39].contains(" · 1 monitor · "));
+    record.end_task(TASK, 0);
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.turn_running());
+}
+
+/// The list's heading counts what it lists as the footer does.
+#[test]
+fn the_list_counts_a_monitor_beside_the_shells() {
+    let mut boot = Boot::default();
+    let mut calls = background_calls(1);
+    calls.push(monitor_call("m"));
+    let provider = anthropic().turns(vec![calls, text("Started.")]);
+    let (mut shell, _) = monitoring(&mut boot, provider);
+    shell.prompt("Start background work.");
+    for key in [Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    let screen = shell.screen();
+    let at = screen.iter().position(|row| row == "  Background").unwrap();
+    assert_eq!(screen[at + 1], "  1 shell, 1 monitor");
+}

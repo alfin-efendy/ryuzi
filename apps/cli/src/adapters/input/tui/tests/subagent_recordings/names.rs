@@ -44,7 +44,7 @@ fn the_shell_names_the_agent_it_runs_as() {
 }
 
 /// The name the person gave the Session stands on the rule in place of the agent's, which the
-/// header keeps. Not recorded.
+/// header keeps (read from source: chunk-kjvk014p.js, `oa`).
 #[test]
 fn a_sessions_own_name_goes_before_its_agents_on_the_rule() {
     let mut boot = Boot::default();

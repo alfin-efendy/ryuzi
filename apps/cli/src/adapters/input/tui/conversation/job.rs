@@ -145,7 +145,8 @@ impl Conversation {
 
     /// The name on the composer's rule: the user's, or else the job's (attach-120x40.json
     /// `launches[0].steps[1]`), or else that of the agent the conversation runs as
-    /// (agent-options-120x40.json, start). Which goes first beside an agent is not recorded.
+    /// (agent-options-120x40.json, start). That a name goes before the agent's is read from source
+    /// (chunk-kjvk014p.js, `oa`).
     pub(in super::super) fn shown_name(&self) -> Option<String> {
         let name = self.session_name.as_ref();
         name.or(self.job_reports.name.as_ref())

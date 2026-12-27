@@ -246,14 +246,8 @@ impl Panel {
         if !self.detail {
             rows.push("  Background".into());
             if self.agents.is_empty() {
-                let count = self.shells.len();
-                rows.push(match self.calls.len() {
-                    0 => format!("  {count} shells"),
-                    calls => {
-                        let count = Count::of(self.shells.iter(), calls);
-                        format!("  {}", count.said().unwrap_or_default())
-                    }
-                });
+                let count = Count::of(self.shells.iter(), self.calls.len());
+                rows.push(format!("  {}", count.said().unwrap_or_default()));
             }
             rows.push(String::new());
             let cut = 50.min(width.saturating_sub(16));

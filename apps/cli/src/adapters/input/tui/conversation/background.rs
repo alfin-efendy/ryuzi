@@ -26,21 +26,24 @@ impl Conversation {
     fn work(&self) -> Option<(Vec<tools::RunningShell>, Vec<McpRow>)> {
         let (actions, _) = self.actions.as_ref()?;
         let actions = actions.try_lock().ok()?;
-        // two-shells-120x40.json opens A from the second row after starting A then B, and
         // bg-mcp-task-tty-120x40.json (two) lists the later call above.
         Some((
-            actions.shells().rev().cloned().collect(),
+            self.commands(),
             actions.mcp_rows().into_iter().rev().collect(),
         ))
     }
 
-    /// [`Self::work`], or while a Turn holds the Actions the commands the board lists and the
-    /// moved MCP calls the footer last saw.
+    /// The background commands that run, newest first: two-shells-120x40.json opens A from the
+    /// second row after starting A then B.
+    fn commands(&self) -> Vec<tools::RunningShell> {
+        self.board.commands().into_iter().rev().collect()
+    }
+
+    /// [`Self::work`], or while a Turn holds the Actions with the moved MCP calls the footer last
+    /// saw.
     fn work_or_last(&self) -> (Vec<tools::RunningShell>, Vec<McpRow>) {
-        self.work().unwrap_or_else(|| {
-            let commands = self.board.commands().into_iter().rev().collect();
-            (commands, self.footer_mcp.clone())
-        })
+        self.work()
+            .unwrap_or_else(|| (self.commands(), self.footer_mcp.clone()))
     }
 
     pub(super) fn snapshot_shells(&mut self) {
@@ -253,7 +256,8 @@ impl Conversation {
         empty: bool,
         now: Instant,
     ) -> bool {
-        let focused = std::mem::take(&mut self.shell_focus);
+        // The count leaves the footer with the last task, and the selection with it.
+        let focused = std::mem::take(&mut self.shell_focus) && self.footer_counts().total() > 0;
         if self.modal() || !empty {
             self.workflows.unselect();
         }
