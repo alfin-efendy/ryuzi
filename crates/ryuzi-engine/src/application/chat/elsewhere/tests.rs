@@ -760,19 +760,53 @@ fn a_combos_sub_agent_is_told_with_a_provider_that_is_no_target() {
     assert_eq!(own.told(&own.agent_route(&nested)), "away::far");
 }
 
+/// Puts `chat`, whose Session is empty, on a Combo of both Providers.
+fn on_both(chat: &mut Chat) {
+    let settings = json!({"combos": {"both": {"strategy": "priority", "targets": [
+        {"provider": "home", "model": "main"}, {"provider": "away", "model": "far"}]}}});
+    let mut combos = crate::application::combo::parse_combos(&settings).unwrap();
+    let keys = [HOME_KEY, AWAY_KEY].map(Credential::api_key);
+    chat.select_combo(combos.remove("both").unwrap(), keys.to_vec())
+        .unwrap();
+}
+
+/// An emptied conversation begins elsewhere on a Provider that it did not have in its last Turn, a
+/// Combo's second target too. One that the person let go to another Provider goes on.
+#[test]
+fn an_emptied_conversation_begins_elsewhere_on_a_provider_it_did_not_have() {
+    let Two {
+        mut chat, outgoing, ..
+    } = two(false);
+    let mut had = None;
+    assert!(!outgoing.begins_elsewhere(&mut had));
+    let mut next = |ready: &dyn Fn(&mut Chat)| {
+        chat.finish("An answer.");
+        ready(&mut chat);
+        chat.submit("NEXT").unwrap().begins_elsewhere(&mut had)
+    };
+    let emptied = |chat: &mut Chat| chat.restore(Vec::new());
+    assert!(!next(&|chat| {
+        chat.choose("away::far").unwrap();
+        chat.confirm().unwrap();
+    }));
+    assert!(!next(&emptied));
+    assert!(next(&|chat| {
+        emptied(chat);
+        chat.choose("home::main").unwrap();
+    }));
+    assert!(next(&|chat| {
+        emptied(chat);
+        on_both(chat);
+    }));
+    assert!(!next(&emptied));
+}
+
 /// The observers of a sub-agent go along with the conversation to a Provider that it had as that one
 /// started, a Combo's other target too, and to no other.
 #[test]
 fn a_sub_agents_observers_go_to_no_provider_that_came_since() {
-    let settings = json!({"combos": {"team": {"strategy": "priority", "targets": [
-        {"provider": "home", "model": "main"}, {"provider": "away", "model": "far"}]}}});
-    let mut combos = crate::application::combo::parse_combos(&settings).unwrap();
-    let combo = combos.remove("team").unwrap();
     let plain = two(true);
-    let team = two_with(true, |chat| {
-        let keys = [HOME_KEY, AWAY_KEY].map(Credential::api_key);
-        chat.select_combo(combo, keys.to_vec()).unwrap();
-    });
+    let team = two_with(true, on_both);
     let third = Recording::new("third", "Third", &["third"], None).shared();
     for (two, goes) in [(&plain, false), (&team, true)] {
         let on = |provider: &Arc<Recording>, model: &str| {

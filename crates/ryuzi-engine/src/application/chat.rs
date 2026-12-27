@@ -932,6 +932,8 @@ pub struct Outgoing {
     credential: Credential,
     /// The Providers of the conversation this belongs to ([`Chat::own_providers`]).
     own: Arc<[String]>,
+    /// The conversation begins with this Turn, or begins again: nothing of it goes with the prompt.
+    begins: bool,
     anthropic_fetch_model: Option<String>,
     /// The Session's [`RemovedImages`], shared by every request about it.
     removed_images: RemovedImages,
@@ -1379,6 +1381,7 @@ impl Outgoing {
             provider,
             credential,
             own: self.own.clone(),
+            begins: false,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
@@ -3037,6 +3040,7 @@ impl Chat {
             }
         }
         let mut messages = self.session.history().to_vec();
+        let begins = messages.is_empty();
         let attached = mentioned.attached.clone();
         let model = self
             .session
@@ -3058,6 +3062,7 @@ impl Chat {
             inventory: self.inventory.clone(),
             attempts,
             own: self.own_providers(provider.id()),
+            begins,
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
@@ -3085,6 +3090,7 @@ impl Chat {
             inventory: None,
             attempts: None,
             own: self.own_providers(provider.id()),
+            begins: false,
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),

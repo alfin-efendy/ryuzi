@@ -475,6 +475,14 @@ impl Outgoing {
             false => self.clone(),
         }
     }
+
+    /// Whether the conversation begins again with this Turn, on a Provider that it did not have in
+    /// its last one: nobody was asked about what was said there. `had` holds the Providers of the
+    /// last Turn, and from now on those of this one.
+    pub(in crate::application) fn begins_elsewhere(&self, had: &mut Option<Arc<[String]>>) -> bool {
+        let had = had.replace(self.own.clone());
+        self.begins && had.is_some_and(|had| self.own.iter().any(|own| !had.contains(own)))
+    }
 }
 
 impl Chat {

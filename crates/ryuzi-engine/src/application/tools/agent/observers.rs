@@ -593,9 +593,10 @@ impl Pairing {
         framing
     }
 
-    /// What a delivery goes out on while `now` answers the main conversation, whose own observer
-    /// goes along with it. A sub-agent's goes to no Provider that the conversation went to since
-    /// ([`Outgoing::watching`]): `/model` asks about the conversation, not about what its
+    /// What a delivery goes out on while `now` answers the main conversation. That one's own
+    /// observer goes along with it: a person let the conversation go there, or else it got new ones
+    /// ([`Actions::observe_anew`]). A sub-agent's goes to no Provider that the conversation went to
+    /// since ([`Outgoing::watching`]): `/model` asks about the conversation, not about what its
     /// sub-agents did, and asks nothing once `/clear` emptied it (ADR 0100).
     pub fn outgoing(&self, now: Arc<Outgoing>) -> Arc<Outgoing> {
         if self.target.is_none() && self.worker.is_none() {
@@ -1218,6 +1219,15 @@ impl<E: Effects> Actions<E> {
     /// these Actions.
     pub fn observers(&self) -> Option<Observing> {
         self.agents.observing.clone()
+    }
+
+    /// The main conversation begins again, after /clear or on another Provider: its observers at
+    /// work go on with what they were sent, and it gets its own (observer-120x40.json, clear).
+    pub(in crate::application) fn observe_anew(&mut self) {
+        self.tap = None;
+        if let Some(observing) = &self.agents.observing {
+            observing.retire();
+        }
     }
 
     /// A Turn of the main conversation starts with `prompt`, which a user gave (`user`) or which

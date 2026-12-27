@@ -503,19 +503,20 @@ fn an_observers_view_names_the_model_of_each_reply() {
     assert_eq!(named, ran, "{screen:#?}");
 }
 
-/// An observer whose type names a Model runs on it while the conversation is on that Provider. Once
-/// the person moved the conversation to another one, which has no Model of that ID, the observer is
-/// on the conversation's (ADR 0100).
-#[test]
-fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
+/// A shell with access to `second` too, whose conversation runs as lead: two Turns in, its observer,
+/// of a type that names `model`, has answered its first digest.
+fn observed_beside<'a>(
+    boot: &'a mut Boot,
+    second: &Arc<Recording>,
+    model: Option<&str>,
+) -> (Shell<'a>, ToolRecord) {
     let run = Watched::new("main-silent");
     let mut first = anthropic().turns(run.main(2));
     let observer = first.hold_tool(SPEC.name);
-    let second = openai().shared();
     let mut lead = agent("lead", "DESC_LEAD");
     lead.definition.observer = Some("watcher".into());
     let mut watcher = agent("watcher", "DESC_WATCHER");
-    watcher.definition.model = Some("anthropic-other".into());
+    watcher.definition.model = model.map(str::to_owned);
     let setup = Setup {
         switches: on(),
         agents: vec![lead, watcher],
@@ -523,22 +524,62 @@ fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
         others: vec![second.clone()],
         ..Setup::default()
     };
-    let mut boot = Boot::default();
-    let (mut shell, record) = background_shell_from(&mut boot, first, setup);
+    let (mut shell, record) = background_shell_from(boot, first, setup);
     shell.login_recording("openai");
     shell.prompt("Say hello.");
     shell.prompt("Say one.");
     sent(&mut shell, &record, 1);
     answered(&mut shell, &observer, "OBS_ONE");
+    (shell, record)
+}
+
+/// Whether `request` is an observer's.
+fn watches(request: &Request) -> bool {
+    request.tools.iter().any(|tool| tool.name == SPEC.name)
+}
+
+/// Waits for an observer's request at `second`, and gives it.
+fn observing_there(shell: &mut Shell, second: &Recording) -> Request {
+    shell.wait(|_| second.requests().iter().any(watches));
+    second.requests().into_iter().find(watches).unwrap()
+}
+
+/// An observer whose type names a Model runs on it while the conversation is on that Provider. Once
+/// the person moved the conversation to another one, which has no Model of that ID, the observer is
+/// on the conversation's, with all it was told: the person let the conversation go there (ADR 0100).
+#[test]
+fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
+    let (mut boot, second) = (Boot::default(), openai().shared());
+    let (mut shell, record) = observed_beside(&mut boot, &second, Some("anthropic-other"));
     assert_eq!(observing(&record)[0].model, "anthropic-other");
 
     shell.enter("/model openai::openai-default");
     shell.key(Key::Enter);
     shell.prompt("Say two.");
-    let watches = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
-    shell.wait(|_| second.requests().iter().any(watches));
+    assert_eq!(observing_there(&mut shell, &second).messages.len(), 3);
     let models: Vec<String> = second.requests().into_iter().map(|r| r.model).collect();
     assert_eq!(models, ["openai-default"; 2]);
+    assert_eq!(observing(&record).len(), 1);
+}
+
+/// A rewind to before the first prompt empties the conversation, which then goes to another
+/// Provider with no question. What its observer was told does not go there: the conversation gets a
+/// new one, as after /clear (ADR 0100).
+#[test]
+fn an_emptied_conversation_takes_no_observer_to_another_provider() {
+    let (mut boot, second) = (Boot::default(), openai().shared());
+    let (mut shell, record) = observed_beside(&mut boot, &second, None);
+    shell.enter("/rewind");
+    for key in [Key::Home, Key::Enter, Key::Enter, Key::CtrlU] {
+        shell.key(key);
+    }
+    shell.enter("/model openai::openai-default");
+    shell.prompt("Say two.");
+    shell.prompt("Say three.");
+    let there = observing_there(&mut shell, &second);
+    assert_eq!(there.messages.len(), 1, "{:#?}", there.messages);
+    let digests = digests(&there);
+    assert!(digests.len() == 1 && digests[0].contains("Say three."));
     assert_eq!(observing(&record).len(), 1);
 }
 
@@ -588,7 +629,6 @@ fn a_sub_agents_observer_follows_the_conversation_to_no_other_provider() {
 
         let end = if told { &ends } else { &begins };
         end.send(text("WORKER_DONE")).unwrap();
-        let watches = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
         let sent = usize::from(told) + 1;
         shell.wait(|_| observing(&record).len() == sent || second.requests().iter().any(watches));
         assert!(!second.requests().iter().any(watches), "{told} {cleared}");
