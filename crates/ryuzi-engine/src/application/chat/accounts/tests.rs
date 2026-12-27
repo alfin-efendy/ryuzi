@@ -830,7 +830,14 @@ fn a_move_tells_labels_only() {
 /// and the request ends with the limit when nobody waits.
 #[test]
 fn an_account_that_cannot_take_over_is_passed_over() {
-    for refusal in [answered(401), answered(404), signed_out(true)] {
+    let unlisted = TurnError::Invalid(account_limit::GO_LACKS_MODEL.into());
+    for refusal in [
+        answered(401),
+        answered(403),
+        answered(404),
+        unlisted,
+        signed_out(true),
+    ] {
         let mut it = session(&["work", "old", "spare"]);
         it.home.refuse("work", Some(weekly(70)));
         it.home.refuse("old", Some(refusal.clone()));
@@ -849,6 +856,29 @@ fn an_account_that_cannot_take_over_is_passed_over() {
         it.home.refuse("old", Some(refusal));
         assert_eq!(it.turn("One").unwrap_err(), weekly(70));
     }
+}
+
+/// A request that is wrong itself, as with a tool's schema that the Provider cannot take, says so at
+/// once, as without the switch, and says nothing about the account it was tried on: the
+/// conversation goes on there.
+#[test]
+fn a_request_of_its_own_fault_rules_no_account_out() {
+    let mut it = session(&["work", "spare", "third"]);
+    it.chat.accounts().wait_at_limits();
+    it.home.refuse("work", Some(weekly(70)));
+    let wrong = TurnError::Invalid("Invalid schema for tool x.".into());
+    it.home.refuse("spare", Some(wrong.clone()));
+    let outgoing = Arc::new(it.chat.submit("One").unwrap());
+    let agent = AgentTurn::new("a".into());
+    let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
+    let ended = agent.recv_timeout(PROMPT).unwrap();
+    assert_eq!(ended.unwrap_err(), wrong);
+    assert_eq!(it.went(), ["work", "spare"]);
+    it.home.refuse("spare", None);
+    let main = it.sends(&outgoing, None, &Interrupt::default());
+    assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+    assert_eq!(it.went()[2..], ["spare"]);
+    assert_eq!(it.lines().len(), 1);
 }
 
 /// The account's sign-in could not be renewed: for good when the service refused it, else because it

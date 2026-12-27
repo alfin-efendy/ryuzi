@@ -561,7 +561,7 @@ impl Accounts {
     /// proves it or as the levels known for a subscription do, or that an account just moved to
     /// does not serve it. One that already `went_on` from a limit ends for no account that was signed
     /// out while it waited, and for no sign-in service or Provider that is not reached: a machine
-    /// that wakes has no network yet.
+    /// that wakes has no network yet. Any other [`TurnError::Invalid`] is about the request itself.
     fn why(
         &self,
         saved: &dyn SavedAccounts,
@@ -600,7 +600,9 @@ impl Accounts {
                 false => Why::Unready,
             }),
             TurnError::Unreachable(_) if went_on => Some(Why::Unready),
-            TurnError::Invalid(_) if trial => Some(Why::Lacks),
+            TurnError::Invalid(why) if trial && why == account_limit::GO_LACKS_MODEL => {
+                Some(Why::Lacks)
+            }
             _ => None,
         }
     }

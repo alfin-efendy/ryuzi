@@ -82,6 +82,9 @@ pub fn not_ready(from: &str, to: &str) -> String {
     format!("{from} could not be reached for now. Going on with {to}.")
 }
 
+/// What a request to OpenCode Go for a Model that the account does not list ends with.
+pub const GO_LACKS_MODEL: &str = "OpenCode Go model unavailable. Reload /model.";
+
 /// How many seconds after its reset an account is tried again: the Provider's clock and this one's
 /// are not the same.
 pub const MARGIN: u64 = 5;

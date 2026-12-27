@@ -140,7 +140,7 @@ pub(super) enum GrantError {
     Forbidden(String),
     Invalid(String),
     /// The service was not reached or gave no usable answer, or the saved accounts could not be
-    /// written just then: the sign-in may still be good.
+    /// read or written just then: the sign-in may still be good.
     Unanswered(String),
     Refused(u16, String),
 }

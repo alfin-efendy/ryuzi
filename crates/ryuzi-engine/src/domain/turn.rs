@@ -532,10 +532,10 @@ pub enum TurnError {
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
-    /// The saved sign-in of the request's account could not be renewed, or its Models not be
-    /// listed, so nothing was sent: for good when `refused`, for the service no longer takes the
-    /// sign-in, and otherwise for now. Only what decides on the account that goes on sees this
-    /// ([`TurnError::told`], ADR 0101); it holds what the request ends with.
+    /// The saved sign-in of the request's account could not be renewed, or its Models or its project
+    /// not be looked up, so nothing was sent: for good when `refused`, for the service no longer
+    /// takes the account, and otherwise for now. Only what decides on the account that goes on sees
+    /// this ([`TurnError::told`], ADR 0101); it holds what the request ends with.
     SignIn {
         refused: bool,
         error: Box<TurnError>,
