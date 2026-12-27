@@ -523,9 +523,9 @@ fn a_named_call_and_a_script_path_show_their_rows() {
         steps.extend([
             wait_for("notified", "NOTIFIED-FIFTY-THREE"),
             wait_for("done", "? for shortcuts"),
-            press("verbose", "Ctrl+O"),
-            press("verbose-off", "Ctrl+O"),
         ]);
+        steps.extend(drawing("verbose", "Ctrl+O", "Showing detailed transcript"));
+        steps.push(press("verbose-off", "Ctrl+O"));
         let capture = case.launch(steps, |_| {});
         case.assert_screen(&capture, "done");
         case.assert_rows(&capture, "verbose", 4..39);
@@ -648,10 +648,10 @@ fn down_moves_between_the_runs_rows_under_the_composer() {
         &[(1, "WF53-CHILD hold a."), (2, "WF53-CHILD hold b.")],
     );
     let mut steps = submit("run", "Run it.").to_vec();
+    steps.push(wait_for("launched", "✻ Waiting for 2 dynamic workflows"));
+    steps.extend(drawing("down", "Down", "❯ ◯ first-run"));
+    steps.extend(drawing("down-2", "Down", "❯ ◯ b"));
     steps.extend([
-        wait_for("launched", "◯ b"),
-        press("down", "Down"),
-        press("down-2", "Down"),
         press("up", "Up"),
         press("key-escape", "Escape"),
         sleep("release-a", 100),
@@ -1174,6 +1174,7 @@ fn a_workflow_agent_asks_under_the_sessions_mode() {
     let case = Case::new("w-default-mode");
     let mut steps = submit("run", "Run it.").to_vec();
     steps.extend([
+        wait_for("waits", "✻ Waiting for 1 dynamic workflow"),
         wait_for("ask", "Do you want to create out53.txt?"),
         press("accept", "Enter"),
         wait_for("notified", "NOTIFIED-FIFTY-THREE"),
@@ -2399,7 +2400,7 @@ fn a_reopened_session_lists_its_earlier_runs() {
         .unwrap()
         .push("--continue".into());
     let mut steps = browse("resumed", "Esc to close");
-    steps.push(press("resumed-escape", "Escape"));
+    steps.extend(drawing("resumed-escape", "Escape", "? for shortcuts"));
     let capture = case.launch(steps, |_| {});
     case.assert_panel(&capture, "resumed");
     case.assert_text(&capture, "resumed-escape", "resumed-escape", 4..40);
