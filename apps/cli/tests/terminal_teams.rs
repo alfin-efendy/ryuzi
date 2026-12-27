@@ -840,7 +840,8 @@ fn a_line_typed_in_a_teammates_view_reaches_it() {
     steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
     steps.push(keys("down-1", &["Down"]));
     steps.push(keys("down-2", &["Down"]));
-    steps.push(keys("view", &["Enter"]));
+    steps.push(keys("enter", &["Enter"]));
+    steps.push(wait_for("view", "Message @alpha…"));
     steps.extend(submit("sent", "USER_NOTE_27"));
     steps.push(wait_for_within("answered", "ALPHA-TWO", WAIT));
     steps.push(keys("back", &["Escape"]));
