@@ -4,8 +4,6 @@
 //! words recorded where they could not go on (exit-dialog-kinds-120x40.json;
 //! subagent-background-120x40.json).
 
-use std::path::PathBuf;
-
 use super::{agent, bash, monitor};
 use crate::domain::background::Notices;
 
@@ -22,9 +20,8 @@ pub struct Work {
     pub id: String,
     /// What it does, or the prompt of a scheduled job.
     pub about: String,
-    /// The folder and the branch of the worktree a sub-agent leaves, which the notice names
-    /// (ADR 0096).
-    pub worktree: Option<(PathBuf, String)>,
+    /// The worktree a sub-agent leaves, which the notice names (ADR 0096).
+    pub worktree: Option<agent::LeftWorktree>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,8 +131,13 @@ fn shells(ids: &[&str]) -> Option<String> {
 
 /// The prompt that tells that the task `task`, if one is named, has the `status` and how its
 /// `summary` says so, with the `worktree` that it left.
-fn notice(task: &str, status: &str, summary: &str, worktree: Option<&(PathBuf, String)>) -> String {
-    let worktree = worktree.map(|left| format!("\n{}", agent::worktree_element(left)));
+fn notice(
+    task: &str,
+    status: &str,
+    summary: &str,
+    worktree: Option<&agent::LeftWorktree>,
+) -> String {
+    let worktree = worktree.map(|left| format!("\n{}", left.element()));
     let task = match task {
         "" => String::new(),
         id => format!("<task-id>{id}</task-id>\n"),
@@ -240,7 +242,10 @@ mod tests {
         assert!(ended(&[]).is_empty());
         // One that wrote in a worktree of its own left it there.
         let apart = Work {
-            worktree: Some(("D:\\w\\a1".into(), "worktree-a1".into())),
+            worktree: Some(agent::LeftWorktree {
+                place: ("D:\\w\\a1".into(), "worktree-a1".into()),
+                stays: true,
+            }),
             ..work(Kind::Agent, "a1", "Held helper")
         };
         let left = "</summary>\n<worktree><worktreePath>D:\\w\\a1</worktreePath>\

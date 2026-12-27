@@ -62,7 +62,7 @@ An agent file's Model and a workflow call's Model work alike. The Agent tool's o
 - Against two mock Providers on a pseudo console: `apps/cli/tests/terminal_agent_providers.rs`.
 - The yes, its end, how long a no holds, the shared question, what is sent and what a resumed sub-agent does: `crates/ryuzi-engine/src/application/chat/elsewhere/tests.rs`.
 - The question's keys and how it waits for a draft: `apps/cli/src/adapters/input/tui/tests/subagent_recordings/elsewhere.rs`.
-- A message of another sub-agent, and the first Turn of a Session that was handed over: `a_sub_agents_message_resumes_another_on_the_provider_it_ran_on` and `a_turn_taken_over_unanswered_refuses_another_provider` in the same file.
+- A message of another sub-agent, and the first Turn of a Session that was handed over or that a due job starts: `a_sub_agents_message_resumes_another_on_the_provider_it_ran_on`, `a_turn_taken_over_unanswered_refuses_another_provider` and `a_turn_of_a_due_job_refuses_another_provider` in the same file.
 - Who may be asked: `only_a_persons_yes_lets_a_sub_agent_go_to_another_provider` in `crates/ryuzi-engine/src/domain/release.rs`.
 - The refusals that stay: `a_qualified_model_of_another_provider_still_needs_consent` in `apps/cli/tests/tool_loop/agent_model.rs`.
 - No recording: the reference has no second Provider.

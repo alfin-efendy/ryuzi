@@ -14,8 +14,7 @@ use super::super::{
     Actions, Background, Cancel, Effects, Meta, Notification, Report, Step, ToolResult,
 };
 use super::progress::Steady;
-use super::resume::WINDING_DOWN;
-use super::{launch, worktree_lines, Child, Pace, Progress};
+use super::{launch, Child, Pace, Progress};
 use crate::application::retry::Interrupt;
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::journal::INTERRUPTED;
@@ -266,7 +265,7 @@ pub(super) enum Answered {
 /// Turn, as it does one that asks within the Turn.
 /// The person's stop of the sub-agent alone answers the call, and the Turn goes on
 /// (fixtures/background/agent-switch-rows-120x40.json, row-x and view-esc). A stop of either kind
-/// names the worktree that the sub-agent left, whose end is waited for (ADR 0096).
+/// names the worktree of the sub-agent, whose run winds down by itself (ADR 0096).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run<E: Effects>(
     actions: &mut Actions<E>,
@@ -327,10 +326,9 @@ pub(super) fn run<E: Effects>(
         if print && within.asking && cancel.is_cancelled() {
             return Err(TurnError::Interrupted);
         }
-        // A Turn the person left records no result anymore, and frees the Actions at once.
-        let told = alone || cancel.begin_result().is_ok();
-        let left = told.then(|| worktree.left(WINDING_DOWN)).flatten();
-        let left = worktree_lines(left.as_ref());
+        // The person's stop is not held up until the run has ended: what is known now is told.
+        let left = worktree.left(Duration::ZERO);
+        let left = left.map_or_else(String::new, |left| left.lines());
         return Ok(match alone {
             true => {
                 let text = format!("{INTERRUPTED}{left}");
