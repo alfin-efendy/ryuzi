@@ -8,7 +8,12 @@
 //! and say while a reply streams).
 //!
 //! The glyph, the verb and the elapsed numbers are normalized as the fixtures say; the verb is
-//! checked on its own and the numbers against the snapshot's time. The composer's rows (36 to
+//! checked on its own, and the numbers lie between what the steps before waited for and the time
+//! since the prompt: a loaded machine draws late, so when each second, each glyph and the tip row
+//! come is proved on a clock the tests move (tui/tests.rs,
+//! `the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text`,
+//! `the_spinner_plays_its_frames_forward_then_back`,
+//! `the_tip_row_shows_once_the_turn_is_redrawn_after_30_seconds`). The composer's rows (36 to
 //! 39, ADR 0018), the effort row 35, the header and the completion row (f05-turns-and-streaming)
 //! are left out. The comparator's stall row and the redraw its end brings are
 //! f05-turns-and-streaming's: while Ryuzi draws none, only the spinner row is compared in the
@@ -24,8 +29,9 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    keys, post, quick, resize, row, sleep, terminate, text, wait_exit, wait_for, Capture, Probe,
-    Step, PRODUCT, VERSION,
+    exit_by_ctrl_c_twice, keys, post, quick, resize, row, sleep, terminate, text, wait_exit,
+    wait_for, wait_for_any, wait_for_inverse, wait_for_within, wait_gone, Capture, Probe, Step,
+    PRODUCT, VERSION,
 };
 use regex::Regex;
 use serde_json::{json, Value};
@@ -97,12 +103,84 @@ fn tick(mock: &MockProvider, label: &str, n: usize) -> Step {
     ))
 }
 
-fn exit() -> [Step; 2] {
-    // Waiting for quiet output between presses can outlast the 800 ms exit window.
+/// The wait for the spinner row, then a time in which the Turn, held, changes nothing.
+fn spinning(label: &str) -> [Step; 2] {
     [
-        common::shell::keys_apart("exit-pair", &["Ctrl+C", "Ctrl+C"], 300),
-        wait_exit("exit"),
+        quick(wait_for(&format!("{label} spins"), "…")),
+        quick(sleep(label, 1_000)),
     ]
+}
+
+/// The waits for what a fixture state's `rows` say of the reply, its token count and its text,
+/// and for its tip row; or for the end of the Turn, when they hold no spinner row. Then the step
+/// `label`, late enough to show anything drawn that should not be.
+fn shown(label: &str, rows: &Json) -> Vec<Step> {
+    let Json::Object(rows) = rows else {
+        panic!("{label}: rows")
+    };
+    let rows: Vec<String> = rows
+        .iter()
+        .map(|(_, row)| expected_text(row.str()))
+        .collect();
+    let mut steps = Vec::new();
+    let mut wait = |what: &str, text: &str| {
+        steps.push(quick(wait_for(&format!("{label} {what}"), text)));
+    };
+    for row in &rows {
+        match row.split_once("s · ") {
+            Some((_, count)) if row.starts_with("{frame}") => wait("count", count),
+            _ if row.starts_with("● ") => wait("reply", row),
+            _ if row.starts_with("  ⎿") => wait("tip", row),
+            _ => {}
+        }
+    }
+    if !rows.iter().any(|row| row.starts_with("{frame}")) {
+        steps.push(quick(wait_gone(&format!("{label} end"), TURN_RUNS)));
+    }
+    steps.push(quick(sleep(label, 500)));
+    steps
+}
+
+/// What the footer shows while a Turn runs.
+const TURN_RUNS: &str = "esc to interrupt";
+
+/// The wait, from the 16th second on, for a spinner row of a Turn older than 30 s.
+fn past_30_seconds(label: &str) -> [Step; 2] {
+    let seconds: Vec<String> = (31..60).map(|s| format!("({s}s")).collect();
+    let mut shown: Vec<&str> = seconds.iter().map(String::as_str).collect();
+    shown.push("(1m ");
+    [
+        quick(sleep(&format!("{label} ages"), 12_000)),
+        quick(wait_for_any(label, &shown)),
+    ]
+}
+
+/// A Turn held past 30 s: `early` without a suffix, `timer` with the seconds that come from the
+/// 16th on, and `redrawn` after a resize and back has the Turn's rows drawn again, with the tip
+/// row of the fixture state `redrawn`, if it has one.
+fn held_and_redrawn(redrawn: &Json) -> Vec<Step> {
+    let Json::Object(rows) = redrawn else {
+        panic!("rows")
+    };
+    let tip = rows.iter().map(|(_, row)| expected_text(row.str()));
+    let tip = tip.into_iter().find(|row| !row.starts_with("{frame}"));
+    let mut steps = spinning("early").to_vec();
+    steps.push(quick(wait_for_within("timer", "… (", 60_000)));
+    steps.extend(past_30_seconds("before-resize"));
+    steps.push(quick(resize("narrower", SIZE.0, SIZE.1 - 1)));
+    // The tip shows that the shell drew the Turn's rows at that size.
+    steps.push(match &tip {
+        Some(tip) => quick(wait_for("narrower-tip", tip)),
+        None => quick(sleep("narrower-idle", 1_500)),
+    });
+    steps.push(quick(resize("restored", SIZE.0, SIZE.1)));
+    // The composer's cursor where the 40 rows have it. The rows above it are drawn before.
+    steps.push(quick(wait_for_inverse("restored-composer", 37, 2)));
+    if let Some(tip) = &tip {
+        steps.push(quick(wait_for("restored-tip", tip)));
+    }
+    steps.push(quick(sleep("redrawn", 500)));
+    steps
 }
 
 /// Milliseconds from the Enter that sent the prompt to the snapshot of step `label`.
@@ -111,9 +189,15 @@ fn after_enter(capture: &Capture, label: &str) -> i64 {
 }
 
 /// A spinner row as the fixtures write it: the glyph as `{frame}`, `verb` as `shown`, and the
-/// elapsed numbers as `{s}` and `{m}`. Checks the verb, and the numbers against `ms`, the
-/// snapshot's time after Enter, within a second and a half each way. Other rows are unchanged.
-fn normalized(text: &str, verb: &str, shown: &str, ms: i64, context: &str) -> String {
+/// elapsed numbers as `{s}` and `{m}`. Checks the verb, and that the numbers are no less than
+/// `least` seconds, which a step before waited for, and no more than `ms`, the snapshot's time
+/// after Enter. Other rows are unchanged.
+fn normalized(
+    text: &str,
+    (verb, shown, least): (&str, &str, i64),
+    ms: i64,
+    context: &str,
+) -> String {
     let spinner = Regex::new(r"^(.) (.+?)…(?: \((?:(\d+)m )?(\d+)s(.*)\))?$").unwrap();
     let Some(parts) = spinner.captures(text) else {
         return text.to_owned();
@@ -127,10 +211,11 @@ fn normalized(text: &str, verb: &str, shown: &str, ms: i64, context: &str) -> St
     let minutes = parts
         .get(3)
         .map_or(0, |m| m.as_str().parse::<i64>().unwrap());
-    let shown_ms = (minutes * 60 + seconds.as_str().parse::<i64>().unwrap()) * 1000;
+    let elapsed = minutes * 60 + seconds.as_str().parse::<i64>().unwrap();
+    // From a minute on the seconds are rounded.
     assert!(
-        (shown_ms - ms).abs() <= 1500,
-        "{context}: {text:?} at {ms} ms after Enter"
+        elapsed >= least && elapsed * 1000 <= ms + 500,
+        "{context}: {text:?} at {ms} ms after Enter, at least {least} s"
     );
     let elapsed = if parts.get(3).is_some() {
         "{m}m {s}s"
@@ -146,13 +231,14 @@ fn expected_text(text: &str) -> String {
 }
 
 /// Compares `compared` rows of the step `label`'s screen with a fixture state's `rows`: each listed
-/// row as written once normalized, every other one blank. `skip` rows are not compared.
+/// row as written once normalized with `spinner`, every other one blank. `skip` rows are not
+/// compared.
 fn assert_state(
     capture: &Capture,
     label: &str,
     compared: std::ops::RangeInclusive<usize>,
     rows: &Json,
-    (verb, shown): (&str, &str),
+    spinner: (&str, &str, i64),
     skip: &[usize],
     context: &str,
 ) {
@@ -167,7 +253,7 @@ fn assert_state(
             .iter()
             .find(|(row, _)| row.parse::<usize>().unwrap() == index)
             .map_or(String::new(), |(_, text)| expected_text(text.str()));
-        let got = normalized(&row(screen, index), verb, shown, ms, &context);
+        let got = normalized(&row(screen, index), spinner, ms, &context);
         assert_eq!(got, want, "{context}: row {index} at {ms} ms");
     }
 }
@@ -175,7 +261,7 @@ fn assert_state(
 /// The spinner row of a fixture state, and Ryuzi's spinner row in the step `label`'s screen: only
 /// these are compared, wherever each stands, for a state the comparator reached through its stall
 /// row. No tip row is drawn there.
-fn assert_spinner_only(capture: &Capture, label: &str, rows: &Json, context: &str) {
+fn assert_spinner_only(capture: &Capture, label: &str, rows: &Json, least: i64, context: &str) {
     let context = format!("{context} {label}");
     let Json::Object(expected) = rows else {
         panic!("{context}: rows")
@@ -187,7 +273,7 @@ fn assert_spinner_only(capture: &Capture, label: &str, rows: &Json, context: &st
         .unwrap_or_else(|| panic!("{context}: no spinner row"));
     let screen = capture.screen(label);
     let ms = after_enter(capture, label);
-    let got = normalized(&row(screen, 34), "Working", "{verb}", ms, &context);
+    let got = normalized(&row(screen, 34), ("Working", "{verb}", least), ms, &context);
     assert_eq!(got, want, "{context} at {ms} ms");
     assert_eq!(row(screen, 33), "", "{context}: row 33");
 }
@@ -212,8 +298,7 @@ fn variant<'a>(fixture: &'a Json, name: &str) -> &'a Json {
 
 /// turn-spinner-row-120x40.json, stream-order: the spinner row with no suffix until the first
 /// text delta, then the received text's length in tokens, the reply drawn at content_block_stop
-/// with the spinner row staying, and both gone at message_stop. The glyph moves only to a
-/// neighbour in its order between snapshots closer than one of Ryuzi's frames.
+/// with the spinner row staying, and both gone at message_stop.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn spinner_row_stream_order() {
@@ -223,10 +308,7 @@ fn spinner_row_stream_order() {
     let probe = Probe::new();
     let mock = held_mock(&probe, variant["replyUtf8"].str());
     let mut steps = send();
-    steps.push(quick(sleep("held", 1500)));
-    for n in 0..40 {
-        steps.push(quick(sleep(&format!("frame-{n}"), 40)));
-    }
+    steps.extend(spinning("held"));
     let events = [
         ("e0-message_start", 1),
         ("e1-block_start", 1),
@@ -237,78 +319,62 @@ fn spinner_row_stream_order() {
         ("e6-message_delta", 5),
         ("e7-message_stop", 6),
     ];
-    for (label, _) in events {
+    for (label, state) in events {
         steps.push(tick(&mock, &format!("tick-{label}"), 1));
-        steps.push(quick(sleep(label, 1000)));
+        steps.extend(shown(label, &states[state]["rows"]));
     }
     steps.push(sleep("final", 1500));
-    steps.extend(exit());
+    steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &mock, &[], &steps, &[]);
     let context = "stream-order";
 
-    let glyphs: Vec<(i64, usize)> = (0..40)
-        .map(|n| {
-            let label = format!("frame-{n}");
-            let text = row(capture.screen(&label), 34);
-            let glyph = text.chars().next().unwrap_or(' ');
-            let index = FRAMES
-                .iter()
-                .position(|frame| *frame == glyph)
-                .unwrap_or_else(|| panic!("{context} {label}: {text:?}"));
-            (capture.snapshot_time(&label), index)
-        })
-        .collect();
-    for pair in glyphs.windows(2) {
-        let ((before, from), (after, to)) = (pair[0], pair[1]);
-        if after - before < 100 {
-            assert!(from.abs_diff(to) <= 1, "{context}: {glyphs:?}");
-        }
-    }
-    let mut seen: Vec<usize> = glyphs.iter().map(|(_, index)| *index).collect();
-    seen.sort();
-    seen.dedup();
-    assert!(seen.len() >= 4, "{context}: {glyphs:?}");
-
-    assert_state(
-        &capture,
-        "held",
-        TURN_ROWS,
-        &states[1]["rows"],
-        ("Working", "{verb}"),
-        &[],
-        context,
-    );
-    for (label, state) in events {
-        if state < 6 {
-            let rows = &states[state]["rows"];
-            assert_state(
-                &capture,
-                label,
-                TURN_ROWS,
-                rows,
-                ("Working", "{verb}"),
-                &[],
-                context,
-            );
-        }
+    for (label, state) in [("held", 1)]
+        .into_iter()
+        .chain(events)
+        .chain([("final", 6)])
+    {
+        let rows = &states[state]["rows"];
+        let skip: &[usize] = if state == 6 { &[10] } else { &[] };
+        let spinner = ("Working", "{verb}", 0);
+        assert_state(&capture, label, TURN_ROWS, rows, spinner, skip, context);
     }
     for label in ["e7-message_stop", "final"] {
-        let rows = &states[6]["rows"];
-        assert_state(
-            &capture,
-            label,
-            TURN_ROWS,
-            rows,
-            ("Working", "{verb}"),
-            &[10],
-            context,
-        );
         assert_ended(&capture, label, 10, context);
     }
 }
 
+/// turn-spinner-row-120x40.json: while a Turn is held, the spinner row's glyph goes through its
+/// order forward and back. A loaded machine leaves frames out, so of the glyphs in the output
+/// some four in a row must follow each other each way.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn spinner_glyphs_go_forward_and_back() {
+    let probe = Probe::new();
+    let mock = held_mock(&probe, "Hello there.");
+    let mut steps = send();
+    steps.push(quick(wait_for("started", "Working…")));
+    steps.push(quick(sleep("spun", 12_000)));
+    steps.push(tick(&mock, "release", 20));
+    steps.push(quick(wait_for("replied", "Hello there.")));
+    steps.push(wait_gone("final", TURN_RUNS));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = launch(&probe, &mock, &[], &steps, &[]);
+
+    let output = String::from_utf8_lossy(capture.raw_of("spun"));
+    let mut glyphs: Vec<usize> = (output.chars())
+        .filter_map(|c| FRAMES.iter().position(|frame| *frame == c))
+        .collect();
+    // The console host can write a cell again that did not change.
+    glyphs.dedup();
+    let run = |order: [usize; 4]| glyphs.windows(4).any(|glyphs| glyphs == order);
+    for (way, first) in [("forward", [0, 1, 2, 3]), ("back", [3, 2, 1, 0])] {
+        let mut orders = (0..=FRAMES.len() - 4).map(|from| first.map(|glyph| glyph + from));
+        assert!(orders.any(run), "{way}: {glyphs:?}");
+    }
+}
+
 /// turn-spinner-row-120x40.json, held-after-first-delta: with a text delta at 3 s the suffix
-/// shows at once; no tip row from 30 s to 45 s with no redraw, nor after the second delta;
+/// shows at once; no tip row after 30 s with no redraw, nor after the second delta;
 /// content_block_stop draws the reply, and the tip row with the spinner row one row up, until
 /// message_stop.
 #[test]
@@ -321,35 +387,35 @@ fn spinner_row_and_tip_after_a_held_delta() {
     let mock = held_mock(&probe, variant["replyUtf8"].str());
     let mut steps = send();
     steps.extend([
-        quick(sleep("waited", 3000)),
+        quick(wait_for("started", "Working…")),
+        quick(sleep("waited", 2_500)),
         tick(&mock, "tick-e0-e2", 3),
-        quick(sleep("p-0", 500)),
-        quick(sleep("q-37", 40_500)),
     ]);
+    steps.extend(shown("p-0", &states[1]["rows"]));
+    steps.push(quick(sleep("held", 15_000)));
+    steps.extend(past_30_seconds("q-37"));
     let events = [
         ("e3-delta2", 2),
         ("e4-block_stop", 3),
         ("e5-message_delta", 3),
         ("e6-message_stop", 4),
     ];
-    for (label, _) in events {
+    for (label, state) in events {
         steps.push(tick(&mock, &format!("tick-{label}"), 1));
-        steps.push(quick(sleep(label, 1000)));
+        steps.extend(shown(label, &states[state]["rows"]));
     }
     steps.push(sleep("final", 1500));
-    steps.extend(exit());
+    steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &mock, &[], &steps, &[]);
     let context = "held-after-first-delta";
 
-    let q = after_enter(&capture, "q-37");
-    assert!((30_500..45_000).contains(&q), "{context}: q-37 at {q} ms");
-    for label in ["p-0", "q-37"] {
+    for (label, least) in [("p-0", 0), ("q-37", 31)] {
         assert_state(
             &capture,
             label,
             TURN_ROWS,
             &states[1]["rows"],
-            ("Working", "{verb}"),
+            ("Working", "{verb}", least),
             &[],
             context,
         );
@@ -362,7 +428,7 @@ fn spinner_row_and_tip_after_a_held_delta() {
             label,
             TURN_ROWS,
             rows,
-            ("Working", "{verb}"),
+            ("Working", "{verb}", 31),
             skip,
             context,
         );
@@ -386,65 +452,68 @@ fn spinner_row_held_before_the_first_event() {
     let probe = Probe::new();
     let mock = held_mock(&probe, variant["replyUtf8"].str());
     let mut steps = send();
+    steps.extend(spinning("a-0"));
+    // No suffix yet, and then the first one.
+    steps.push(quick(sleep("a-20", 9_000)));
+    steps.push(quick(wait_for_within("a-31", "… (", 60_000)));
+    steps.extend(past_30_seconds("a-86"));
     steps.extend([
-        quick(sleep("a-0", 500)),
-        quick(sleep("a-30", 15_000)),
-        quick(sleep("a-31", 1_500)),
-        quick(sleep("a-86", 27_000)),
         tick(&mock, "tick-e0", 1),
         quick(sleep("b-0", 500)),
-        quick(sleep("c-2", 16_800)),
+        quick(wait_for_within("c-2", "(1m ", 60_000)),
         tick(&mock, "tick-e1-e2", 2),
-        quick(sleep("d-0", 500)),
+        quick(wait_for("d-0", "↓ 2 tokens")),
+        tick(&mock, "tick-e3-delta2", 1),
+        quick(wait_for("e3-delta2", "↓ 3 tokens")),
     ]);
     let events = [
-        ("e3-delta2", 7),
         ("e4-block_stop", 8),
         ("e5-message_delta", 8),
         ("e6-message_stop", 9),
     ];
-    for (label, _) in events {
+    for (label, state) in events {
         steps.push(tick(&mock, &format!("tick-{label}"), 1));
-        steps.push(quick(sleep(label, 1000)));
+        steps.extend(shown(label, &states[state]["rows"]));
     }
     steps.push(sleep("final", 1500));
-    steps.extend(exit());
+    steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &mock, &[], &steps, &[]);
     let context = "held-before-first-event";
 
-    for (label, window) in [
-        ("a-30", 0..16_000),
-        ("a-31", 16_100..30_000),
-        ("a-86", 30_500..45_000),
-        ("c-2", 60_700..66_000),
+    for (label, state, least) in [
+        ("a-0", 1, 0),
+        ("a-20", 1, 0),
+        ("a-31", 2, 16),
+        ("a-86", 2, 31),
     ] {
-        let ms = after_enter(&capture, label);
-        assert!(window.contains(&ms), "{context}: {label} at {ms} ms");
-    }
-    for (label, state) in [("a-0", 1), ("a-30", 1), ("a-31", 2), ("a-86", 2)] {
         let rows = &states[state]["rows"];
         assert_state(
             &capture,
             label,
             TURN_ROWS,
             rows,
-            ("Working", "{verb}"),
+            ("Working", "{verb}", least),
             &[],
             context,
         );
     }
-    for (label, state) in [("b-0", 4), ("c-2", 5), ("d-0", 6), ("e3-delta2", 7)] {
-        assert_spinner_only(&capture, label, &states[state]["rows"], context);
+    for (label, state, least) in [
+        ("b-0", 4, 31),
+        ("c-2", 5, 60),
+        ("d-0", 6, 60),
+        ("e3-delta2", 7, 60),
+    ] {
+        assert_spinner_only(&capture, label, &states[state]["rows"], least, context);
     }
-    for (label, state) in &events[1..] {
-        let skip: &[usize] = if *state == 9 { &[10] } else { &[] };
-        let rows = &states[*state]["rows"];
+    for (label, state) in events {
+        let skip: &[usize] = if state == 9 { &[10] } else { &[] };
+        let rows = &states[state]["rows"];
         assert_state(
             &capture,
             label,
             TURN_ROWS,
             rows,
-            ("Working", "{verb}"),
+            ("Working", "{verb}", 60),
             skip,
             context,
         );
@@ -598,20 +667,15 @@ fn spinner_settings(name: &str) {
     let probe = Probe::new();
     let extra = prepare(&probe, variant);
     let mock = held_mock(&probe, "Hello there.");
+    let last = states.len() - 1;
     let mut steps = send();
+    steps.extend(held_and_redrawn(&states[last - 1]["rows"]));
     steps.extend([
-        quick(sleep("early", 3_000)),
-        quick(sleep("timer", 14_500)),
-        quick(sleep("before-resize", 12_800)),
-        quick(resize("narrower", SIZE.0, SIZE.1 - 1)),
-        quick(sleep("narrower-idle", 300)),
-        quick(resize("restored", SIZE.0, SIZE.1)),
-        quick(sleep("redrawn", 1_000)),
         tick(&mock, "release", 20),
-        wait_for("replied", "Hello there."),
-        sleep("final", 1_000),
+        quick(wait_for("replied", "Hello there.")),
+        wait_gone("final", TURN_RUNS),
     ]);
-    steps.extend(exit());
+    steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &mock, &[], &steps, &extra);
 
     let verbs = ryuzi_verbs(settings);
@@ -630,23 +694,14 @@ fn spinner_settings(name: &str) {
         true => "{verb}",
         false => verb,
     };
-    for (label, window) in [
-        ("early", 1_000..15_000),
-        ("timer", 16_500..30_000),
-        ("redrawn", 30_700..40_000),
-    ] {
-        let ms = after_enter(&capture, label);
-        assert!(window.contains(&ms), "{name}: {label} at {ms} ms");
-    }
-    let last = states.len() - 1;
     assert_eq!(states[last]["rows"], Json::Object(Vec::new()), "{name}");
-    for (label, state) in [("early", 0), ("timer", 1), ("redrawn", last - 1)] {
+    for (label, state, least) in [("early", 0, 0), ("timer", 1, 16), ("redrawn", last - 1, 31)] {
         assert_state(
             &capture,
             label,
             SETTINGS_ROWS,
             &states[state]["rows"],
-            (verb, shown),
+            (verb, shown, least),
             &[],
             name,
         );
@@ -681,7 +736,8 @@ fn quick_turn(mock: &MockProvider, reply: &str, between: &str) -> Vec<Step> {
         sleep("typed-1", 300),
         quick(keys("enter-1", &["Enter"])),
         tick(mock, "release-1", TWO_WORD_EVENTS),
-        wait_for("replied-1", reply),
+        quick(wait_for("replied-1", reply)),
+        quick(wait_gone("ended-1", TURN_RUNS)),
         quick(sleep(between, 3_000)),
     ]
 }
@@ -753,19 +809,14 @@ fn next_turn_tip(name: &str) {
     let mut steps = start();
     steps.extend(quick_turn(&mock, "Hello there.", "between"));
     steps.extend(next_prompt("Say it again.", ""));
+    let last = states.len() - 1;
+    steps.extend(held_and_redrawn(&states[last - 1]["rows"]));
     steps.extend([
-        quick(sleep("early", 3_000)),
-        quick(sleep("timer", 14_500)),
-        quick(sleep("before-resize", 12_800)),
-        quick(resize("narrower", SIZE.0, SIZE.1 - 1)),
-        quick(sleep("narrower-idle", 300)),
-        quick(resize("restored", SIZE.0, SIZE.1)),
-        quick(sleep("redrawn", 1_000)),
         tick(&mock, "release", TWO_WORD_EVENTS),
-        wait_for("replied", "Goodbye now."),
-        sleep("final", 1_000),
+        quick(wait_for("replied", "Goodbye now.")),
+        wait_gone("final", TURN_RUNS),
     ]);
-    steps.extend(exit());
+    steps.extend(exit_by_ctrl_c_twice());
     let args: Vec<&str> = variant
         .get("argv")
         .map(|argv| argv.array().iter().map(Json::str).collect())
@@ -779,23 +830,14 @@ fn next_turn_tip(name: &str) {
             .map_or(String::new(), |text| text.str().to_owned());
         assert_eq!(row(between, index), want, "{name} between: row {index}");
     }
-    for (label, window) in [
-        ("early", 1_000..15_000),
-        ("timer", 16_500..30_000),
-        ("redrawn", 30_700..40_000),
-    ] {
-        let ms = after_enter(&capture, label);
-        assert!(window.contains(&ms), "{name}: {label} at {ms} ms");
-    }
-    let last = states.len() - 1;
     assert_eq!(states[last]["rows"], Json::Object(Vec::new()), "{name}");
-    for (label, state) in [("early", 0), ("timer", 1), ("redrawn", last - 1)] {
+    for (label, state, least) in [("early", 0, 0), ("timer", 1, 16), ("redrawn", last - 1, 31)] {
         assert_state(
             &capture,
             label,
             SETTINGS_ROWS,
             &states[state]["rows"],
-            ("Working", "{verb}"),
+            ("Working", "{verb}", least),
             &[],
             name,
         );
@@ -829,10 +871,11 @@ fn next_turn_tip_cooldown_across_launches() {
     );
     let held_turn = |label: &str, suffix: &str, prompt: &str, reply: &str| {
         let mut steps = next_prompt(prompt, suffix);
+        steps.extend(spinning(label));
         steps.extend([
-            quick(sleep(label, 3_000)),
             tick(&mock, &format!("release-{label}"), TWO_WORD_EVENTS),
-            wait_for(&format!("replied-{label}"), reply),
+            quick(wait_for(&format!("replied-{label}"), reply)),
+            wait_gone(&format!("ended-{label}"), TURN_RUNS),
         ]);
         steps
     };
@@ -841,11 +884,11 @@ fn next_turn_tip_cooldown_across_launches() {
     one.extend(held_turn("turn-2", "", "Say it again.", "Goodbye now."));
     one.push(quick(sleep("between-2", 3_000)));
     one.extend(held_turn("turn-3", "-3", "Once more.", "Third reply."));
-    one.extend(exit());
+    one.extend(exit_by_ctrl_c_twice());
     let mut two = start();
     two.extend(quick_turn(&mock, "Hello there.", "between-1"));
     two.extend(held_turn("turn-2", "", "Say it again.", "Fifth reply."));
-    two.extend(exit());
+    two.extend(exit_by_ctrl_c_twice());
     let captures = [one, two].map(|steps| launch(&probe, &mock, &[], &steps, &extra));
     for (capture, label, enter, turn) in [
         (&captures[0], "turn-2", "enter", &held[0]),
@@ -858,15 +901,13 @@ fn next_turn_tip_cooldown_across_launches() {
             turn["turn"].integer()
         );
         let first = &turn["states"].array()[0];
-        let last_seen = first["observedMsAfterEnter"]["r1"].array()[1].integer();
         let ms = capture.snapshot_time(label) - capture.input_times(enter)[0];
-        assert!((1_000..=last_seen).contains(&ms), "{context}: at {ms} ms");
         let screen = capture.screen(label);
         for index in SETTINGS_ROWS {
             let want = first["rows"]
                 .get(&index.to_string())
                 .map_or(String::new(), |text| expected_text(text.str()));
-            let got = normalized(&row(screen, index), "Working", "{verb}", ms, &context);
+            let got = normalized(&row(screen, index), ("Working", "{verb}", 0), ms, &context);
             assert_eq!(got, want, "{context}: row {index}");
         }
     }
@@ -948,9 +989,10 @@ fn reply_script(message: &str, events: &[Json]) -> String {
     script
 }
 
-/// Writes `scripts` to files of the probe and starts a mock that holds each event of them.
-fn paced_mock(probe: &Probe, scripts: &[String]) -> MockProvider {
-    let mut args = vec!["--reply", "ok", "--manual-ticks", "--target-model", MODEL];
+/// Writes `scripts` to files of the probe and starts a mock that holds each event of them and
+/// answers any other request with `reply`.
+fn paced_mock(probe: &Probe, scripts: &[String], reply: &str) -> MockProvider {
+    let mut args = vec!["--reply", reply, "--manual-ticks", "--target-model", MODEL];
     let folder = probe.dir("scripts");
     let write = |(at, script): (usize, &String)| {
         let path = folder.join(format!("{at}.sse"));
@@ -965,8 +1007,9 @@ fn paced_mock(probe: &Probe, scripts: &[String]) -> MockProvider {
 }
 
 /// Releases the events of `replies` as the recording's mock paced them, and takes the screen just
-/// before each next one, at the step `<reply>-<event>`.
-fn paced(mock: &MockProvider, replies: &[Vec<Json>]) -> Vec<Step> {
+/// before each next one, at the step `<reply>-<event>`. A footer row of an agent, `at_once`, has
+/// the recorded number with the event, so the wait begins when it stands there.
+fn paced(mock: &MockProvider, replies: &[Vec<Json>], at_once: bool) -> Vec<Step> {
     // What the two steps of an event take besides the wait.
     const STEPS: u64 = 40;
     let wait = |event: &Json| match event["event"].str() {
@@ -977,11 +1020,19 @@ fn paced(mock: &MockProvider, replies: &[Vec<Json>]) -> Vec<Step> {
     let waits = replies.iter().flatten().map(wait).skip(1).chain([400]);
     let labels = replies.iter().enumerate();
     let labels = labels.flat_map(|(at, reply)| (0..reply.len()).map(move |n| format!("{at}-{n}")));
-    let step = |(label, wait): (String, u64)| {
-        let release = tick(mock, &format!("tick-{label}"), 1);
-        [release, quick(sleep(&label, wait - STEPS))]
+    let events = replies.iter().flatten();
+    let step = |((label, wait), event): ((String, u64), &Json)| {
+        let mut steps = vec![tick(mock, &format!("tick-{label}"), 1)];
+        let row = event
+            .get("row")
+            .filter(|row| at_once && **row != Json::Null);
+        if let Some((_, count)) = row.and_then(|row| row.str().split_once("{s}s")) {
+            steps.push(quick(wait_for(&format!("{label} counted"), count)));
+        }
+        steps.push(quick(sleep(&label, wait - STEPS)));
+        steps
     };
-    labels.zip(waits).flat_map(step).collect()
+    labels.zip(waits).zip(events).flat_map(step).collect()
 }
 
 /// The number a row counts, 1.3k as 1,300, and the row with `{n}` in its place.
@@ -1112,12 +1163,12 @@ fn spinner_counts(name: &str, settings: &str) {
     probe.write_settings(settings);
     let scripts = replies.iter().enumerate();
     let scripts = scripts.map(|(at, reply)| reply_script(&format!("msg_{at}"), reply));
-    let mock = paced_mock(&probe, &scripts.collect::<Vec<_>>());
+    let mock = paced_mock(&probe, &scripts.collect::<Vec<_>>(), "ok");
     let mut steps = send();
     steps.push(quick(sleep("requested", 700)));
-    steps.extend(paced(&mock, &replies));
+    steps.extend(paced(&mock, &replies, false));
     steps.push(sleep("final", 1_000));
-    steps.extend(exit());
+    steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &mock, &[], &steps, &[]);
     assert_counted(&capture, name, &replies, &|label| {
         spinner_row(&capture, label)
@@ -1181,7 +1232,9 @@ fn agent_counts(name: &str, named: bool) {
         let script = reply_script(&format!("msg_{at}"), reply);
         format!("{held}\n\n{script}")
     }));
-    let mock = paced_mock(&probe, &scripts);
+    // After 30 s a Model writes what the agent does into its footer row, in place of the
+    // description: here it writes the same.
+    let mock = paced_mock(&probe, &scripts, "Worker Alpha");
     let mut steps = send();
     steps.push(tick(&mock, "call", events[0]));
     steps.push(quick(sleep("called", 1_500)));
@@ -1194,8 +1247,9 @@ fn agent_counts(name: &str, named: bool) {
     }
     steps.push(quick(sleep("ready", 500)));
     steps.push(quick(sleep("asked", 500)));
-    steps.extend(paced(&mock, &replies));
+    steps.extend(paced(&mock, &replies, !view));
     steps.push(terminate("end"));
+    steps.push(wait_exit("ended"));
     probe.seed_profile(&[&workspace]);
     let mut environment = vec![
         ("ANTHROPIC_BASE_URL", mock.base_url()),

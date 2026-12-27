@@ -14,8 +14,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    checkpoint, drawn_rows, exit_by_ctrl_c_twice, inverse_runs, keys, keys_apart, row, sleep, text,
-    wait_for, wait_for_rows, wait_for_within, wait_gone, Capture, Probe, Step,
+    acting, checkpoint, drawn_rows, exit_by_ctrl_c_twice, inverse_runs, keys, keys_apart, row,
+    sleep, text, wait_for, wait_for_rows, wait_for_within, wait_gone, Capture, Probe, Step,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -431,6 +431,12 @@ fn submit(label: &str, prompt: &str) -> [Step; 2] {
 /// One press of `key` under the step `label`.
 fn press(label: &str, key: &str) -> Step {
     keys(label, &[key])
+}
+
+/// One press of `key`, and the wait for the screen that `shows` what it changed under the step
+/// `label`.
+fn pressed(label: &str, key: &str, shows: &str) -> [Step; 2] {
+    [acting(press(label, key)), wait_for(label, shows)]
 }
 
 /// The steps that wait for the review dialog of a prompt.
@@ -2207,30 +2213,33 @@ fn a_runs_view_shows_failures_and_long_contents() {
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn the_list_views_a_run_and_goes_back() {
     let case = Case::held("wb-l-order", &[(1, "WF32-CHILD hold.")]);
+    // The marked run of the list, and the name over the view of a run.
+    let (second, first) = ("❯ ✔ second-run", "❯ ● slow-one");
+    let (second_view, first_view) = ("\n  second-run\n", "\n  slow-one\n");
+    let composer = "manual mode on";
     let mut steps = submit("run-1", "Run one.").to_vec();
     steps.push(wait_for("ran-1", "LAUNCHED-1-THIRTY-TWO"));
     steps.extend(submit("run-2", "Run two."));
     steps.push(wait_for("ran-2", "NOTIFIED-2-THIRTY-TWO"));
     steps.extend(browse("list", "1 running"));
-    steps.extend([
-        press("up", "Up"),
-        press("enter", "Enter"),
-        press("left", "Left"),
-        press("down", "Down"),
-        press("enter-2", "Enter"),
-        press("back", "Escape"),
-        press("left-list", "Left"),
-        press("escape", "Escape"),
-    ]);
+    // Up on the first run and Left in the list change nothing.
+    steps.push(press("up", "Up"));
+    steps.extend(pressed("enter", "Enter", second_view));
+    steps.extend(pressed("left", "Left", second));
+    steps.extend(pressed("down", "Down", first));
+    steps.extend(pressed("enter-2", "Enter", first_view));
+    steps.extend(pressed("back", "Escape", first));
+    steps.push(press("left-list", "Left"));
+    steps.extend(pressed("escape", "Escape", composer));
     steps.extend(browse("reopened", "1 running"));
-    steps.push(press("escape-2", "Escape"));
+    steps.extend(pressed("escape-2", "Escape", composer));
     steps.extend(submit("clear", "/clear"));
     steps.extend([
-        checkpoint(sleep("release", 1500)),
+        checkpoint(wait_gone("release", "NOTIFIED-2-THIRTY-TWO")),
         wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
     ]);
     steps.extend(browse("after-clear", "Esc to close"));
-    steps.push(press("escape-3", "Escape"));
+    steps.extend(pressed("escape-3", "Escape", composer));
     let capture = case.launch(steps, |label| {
         if label == "release" {
             case.open_gate(1);
@@ -2258,7 +2267,7 @@ fn the_list_views_a_run_and_goes_back() {
     steps.extend(submit("run-2", "Run two."));
     steps.push(wait_for("ran-2", "NOTIFIED-2-THIRTY-TWO"));
     steps.extend(browse("list", "2 completed"));
-    steps.push(press("escape", "Escape"));
+    steps.extend(pressed("escape", "Escape", composer));
     let capture = case.launch(steps, |_| {});
     case.assert_panel(&capture, "list");
 }

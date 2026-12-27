@@ -21,6 +21,8 @@ mod isolation;
 mod logs;
 #[path = "background/messaging.rs"]
 mod messaging;
+#[path = "background/options.rs"]
+mod options;
 #[path = "background/remove.rs"]
 mod remove;
 #[path = "background/reply.rs"]

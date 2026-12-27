@@ -56,11 +56,13 @@ Each step has exactly one action:
 - `paste`: pasted text. The `bracketed` option is `auto`, `always` or `never`; `auto` follows DECSET 2004. Line breaks become CR, as Windows Terminal sends them.
 - `raw`: input bytes sent unchanged.
 - `resize`: `{columns, rows}`.
-- `post`: an `http://` URL on a loopback address. The harness sends an empty POST and records the response status, for example to release a mock provider's held events (`http://127.0.0.1:<port>/__mock/tick?n=1`). Other hosts are refused.
+- `post`: an `http://` URL on a loopback address. The harness sends an empty POST and records the response status, for example to release a mock provider's held events (`http://127.0.0.1:<port>/__mock/tick?n=1`). Other hosts are refused. While Windows has no socket buffer left (os error 10055), the harness sends the request again for up to five seconds.
 - `sleepMs`
 - `waitFor` (string or list) and `waitForGone`, matched against the visible text.
 - `waitForInverse` waits for inverse video at the zero-based cell `[row, column]`.
 - `waitForNotInverse` waits until the zero-based cell `[row, column]` is not drawn in inverse video, as when a selection shrinks.
+- `waitForBackground` waits until the zero-based cell `[row, column, colour]` has that background, written as in the styled spans (`#373737`, or the index of a palette colour). An empty colour is the default background.
+- `waitForTitleChange` waits until the terminal's title is another than when the step started: output that follows a frame without changing it.
 - `waitExit`
 - `terminate`: an exit code. With `whenRaw`, the harness first waits up to `timeoutMs` for output that arrives after the step starts and contains that text, even across chunks, then terminates at once. The step outcome records the chunk that completed the match, the time and raw offset of the termination, and whether a synchronized update (DECSET 2026) was still open then.
 - `closeConsole`

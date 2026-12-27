@@ -60,6 +60,7 @@ pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Unfinished, Usage};
 use crate::domain::workspace::PrintValues;
 use crate::domain::worktree::{self, resuming};
+pub(super) use records::cut;
 use records::{Prompt, Records, StateEvents};
 
 pub(super) const NO_INPUT: &str =
