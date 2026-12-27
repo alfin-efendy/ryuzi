@@ -137,6 +137,16 @@ impl Probe {
         probe
     }
 
+    /// A probe that reads the profile and the Workspace of a shell on a pseudo console.
+    fn beside(profile: &Path, workspace: &Path) -> Probe {
+        Probe {
+            dirs: FreshDirs::new(),
+            profile: profile.to_path_buf(),
+            workspace: workspace.to_path_buf(),
+            key: DUMMY_KEY,
+        }
+    }
+
     /// A probe whose profile and Workspace are the folders `profile` and `workspace` below the
     /// observed config folder and Workspace, when given.
     fn in_folders(profile: Option<&str>, workspace: Option<&str>) -> Probe {

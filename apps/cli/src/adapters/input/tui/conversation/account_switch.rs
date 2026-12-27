@@ -14,14 +14,27 @@ impl Conversation {
         let moved = !moves.is_empty();
         for (provider, line) in moves {
             transcript.push(Entry::Notice(line));
-            // These list their Models for each account.
-            if provider == "openai" || provider == OpenCodeGo::ID {
-                let key = self.chat.credential(&provider).ok().flatten();
-                let account = key.as_ref().and_then(|(key, _)| codex_account(key));
-                self.switch_catalog(&provider, account);
-            }
+            self.list_models_of(&provider);
         }
         moved
+    }
+
+    /// Takes the Models that the account in use lists, for a Provider that lists them for each.
+    fn list_models_of(&mut self, provider: &str) {
+        if provider == "openai" || provider == OpenCodeGo::ID {
+            let key = self.chat.credential(provider).ok().flatten();
+            let account = key.as_ref().and_then(|(key, _)| codex_account(key));
+            self.switch_catalog(provider, account);
+        }
+    }
+
+    /// The Session started on `accounts`, those the process before this one was on: whether its
+    /// requests go out on one of them, so that the conversation goes to nobody new.
+    pub(in super::super) fn goes_on_with(&mut self, accounts: &[(String, String)]) -> bool {
+        for (provider, _) in accounts {
+            self.list_models_of(provider);
+        }
+        self.chat.goes_on_with(accounts)
     }
 
     /// The row that says that all accounts of a Provider are used up and until when, where a

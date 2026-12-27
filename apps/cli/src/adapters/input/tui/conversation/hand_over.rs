@@ -370,6 +370,7 @@ impl Conversation {
             tasks,
             words: words.filter(|_| left),
             ended,
+            accounts: self.chat.accounts_in_use(),
             ..self.grants()
         }
     }

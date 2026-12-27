@@ -267,6 +267,10 @@ fn a_paused_turn_is_left_at_once() {
             pressed.elapsed() < Duration::from_secs(5),
             "agents: {agents}"
         );
+        // It starts there on the account that it moved to here, which is named by its identifier.
+        let accounts = &launch.carried.as_ref().unwrap().accounts;
+        assert_eq!(*accounts, [("anthropic".into(), "id-spare".into())]);
+        assert!(!launch.to_json().to_string().contains("secret-"));
         assert!(asks_again(&launch) && launch.prompt.is_none(), "{launch:?}");
         for (line, prompt) in [
             ("/background", None),

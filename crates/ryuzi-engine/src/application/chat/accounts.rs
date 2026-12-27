@@ -933,5 +933,6 @@ impl Chat {
     }
 }
 
+mod goes_along;
 #[cfg(test)]
 mod tests;

@@ -370,7 +370,13 @@ pub(super) fn session<P: Profile>(
     // (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]).
     let mut added = Vec::new();
     let mut left_out = Vec::new();
-    let carried = hosted.as_ref().and_then(|hosted| hosted.carried());
+    let kept = hosted.as_ref().and_then(|hosted| hosted.carried());
+    let handed = hosted.as_ref().is_some_and(|hosted| hosted.handed_over());
+    // The account goes along with any background Session, the rest with one a shell handed over.
+    let accounts = kept
+        .as_ref()
+        .map_or(Vec::new(), |kept| kept.accounts.clone());
+    let carried = kept.filter(|_| handed);
     let requested = match &carried {
         // The person was asked in the shell that handed the Session over.
         Some(carried) => {
@@ -434,6 +440,8 @@ pub(super) fn session<P: Profile>(
         Ok(blocked) => blocked,
         Err(ending) => return Ok(ending),
     };
+    // Before that, for nobody is at a background Session to be asked about another account.
+    chat.go_on_with(&accounts);
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
     let opened = launch.opened.expect("refusal handled after trust");
@@ -684,7 +692,6 @@ pub(super) fn session<P: Profile>(
     if let Some(record) = &record {
         conversation.found_job(&opened.id, record);
     }
-    let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
     let launched_into = launch.worktree.clone();
     if let Some(worktree) = launch.worktree {
         startup_actions
@@ -761,7 +768,9 @@ pub(super) fn session<P: Profile>(
         conversation.hooks = Some(hooks.following(judgement.clone()));
     }
     conversation.memory = memory::Memory::new(&workspace, assembled.instructions);
-    if let Some(provider) = conversation.transfer_target(&opened.reopened) {
+    let goes_on = conversation.goes_on_with(&accounts);
+    let transfer = conversation.transfer_target(&opened.reopened);
+    if let Some(provider) = transfer.filter(|_| !goes_on) {
         if let Some(hosted) = &hosted {
             // One registration per process: the earlier one goes before this one is written.
             drop(waiting.take());
