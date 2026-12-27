@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::super::keys::{Input, Key, Parser, ESCAPE_HOLD};
+use super::super::keys::{Input, Key, Parser, ESCAPE_HOLD, ONE_GO};
 use super::super::view::{COMMAND, PRODUCT};
 use super::{
     mode, mouse, progress, reader, title, write, HISTORY_QUIET, PASTE_IDLE, RESET_MOUSE,
@@ -74,7 +74,9 @@ impl Read {
 #[derive(Default)]
 pub(super) struct Reader {
     pub(super) frame: u64,
-    pending: usize,
+    /// The records that stood unread as a frame was published, oldest first: the frame they came
+    /// under, and how many. Several frames can follow each other before a busy reader reads.
+    unread: VecDeque<(u64, usize)>,
     pub(super) reset_decoder: bool,
     /// The Console is gone: its reader thread takes no more records.
     closed: bool,
@@ -87,15 +89,33 @@ impl Reader {
     }
 
     pub(super) fn batch(&self, available: usize) -> (u64, usize) {
-        if self.pending == 0 {
-            (self.frame, available)
-        } else {
-            (self.frame - 1, available.min(self.pending))
+        match self.unread.front() {
+            Some(&(frame, count)) => (frame, available.min(count)),
+            None => (self.frame, available),
         }
     }
 
-    pub(super) fn consumed(&mut self, count: usize) {
-        self.pending = self.pending.saturating_sub(count);
+    pub(super) fn consumed(&mut self, mut count: usize) {
+        while let Some((_, left)) = self.unread.front_mut() {
+            let taken = count.min(*left);
+            *left -= taken;
+            count -= taken;
+            if *left > 0 {
+                break;
+            }
+            self.unread.pop_front();
+        }
+    }
+
+    /// The next frame stands from now on, with `available` records still unread.
+    fn publish(&mut self, available: usize) {
+        let known: usize = self.unread.iter().map(|(_, count)| count).sum();
+        // The editor reads the same input.
+        self.consumed(known.saturating_sub(available));
+        if available > known {
+            self.unread.push_back((self.frame, available - known));
+        }
+        self.frame += 1;
     }
 }
 
@@ -104,7 +124,7 @@ pub struct Console {
     pub(in super::super) alternate: bool,
     restored: bool,
     modes: mode::Saved,
-    received: Receiver<Received>,
+    pub(super) received: Receiver<Received>,
     pub(super) buffered: VecDeque<Received>,
     following: Option<Received>,
     pub(super) prompt_deadline: Option<Instant>,
@@ -128,6 +148,12 @@ pub struct Console {
     pub(super) available: fn() -> io::Result<usize>,
     /// Startup screens discard older reads. A Turn prompt keeps them for the composer.
     discard_before: u64,
+    /// The frame that stood while the last prompt was first drawn. A key read under it may have
+    /// been pressed with the prompt already on the screen.
+    first_draw: Option<u64>,
+    /// When the last key was read that reached no screen, because it was split or a dialog was
+    /// not taking keys yet.
+    pub(in super::super) lost: Option<Instant>,
     pub(in super::super) input_frame: u64,
     pub(in super::super) frame: u64,
     /// When the last text arrived at the console: the time of its keys, by which two presses are
@@ -182,6 +208,8 @@ impl Console {
             reader,
             available: reader::available,
             discard_before: 0,
+            first_draw: None,
+            lost: None,
             input_frame: 0,
             frame: 0,
             last_read: Instant::now(),
@@ -332,6 +360,10 @@ impl Console {
                         }
                         if self.held.is_none() {
                             self.history_ready = Some(ready.max(at + HISTORY_QUIET));
+                            // A moving mouse types nothing.
+                            if !text.starts_with("\x1b[<") {
+                                self.lost = Some(arrived);
+                            }
                         }
                         continue;
                     }
@@ -345,10 +377,16 @@ impl Console {
                         }
                     }
                     // Compare read times even when both batches were queued during
-                    // a draw. A cutoff never buys a prefix another hold interval.
+                    // a draw. A cutoff never buys a prefix another hold interval. A key begun
+                    // before a new screen is dropped; a later frame of the same screen leaves
+                    // it whole.
+                    let screen = (self.first_draw)
+                        .map_or(self.discard_before, |f| f.max(self.discard_before));
                     if self.parser.prefix()
-                        && (frame < self.discard_before || self.input_frame < frame)
+                        && (frame < self.discard_before
+                            || self.input_frame < screen && screen <= frame)
                     {
+                        self.lost = Some(arrived);
                         if self.held.is_some_and(|until| at >= until) {
                             self.parser.reset();
                         } else {
@@ -368,9 +406,17 @@ impl Console {
                     }
                     if frame < self.discard_before {
                         self.input_frame = frame;
-                        let inputs = self.parser.push_waiting(&text, at);
-                        self.inputs
-                            .extend(inputs.into_iter().filter(Input::cancels));
+                        // The first frame was being written: its reader may have seen it, so
+                        // no move of the focus is lost, and nothing is answered.
+                        let shown =
+                            self.first_draw == Some(frame) && frame + 1 == self.discard_before;
+                        for input in self.parser.push_waiting(&text, at) {
+                            if input.cancels() || shown && input.moves() {
+                                self.inputs.push_back(input);
+                            } else if input.types() {
+                                self.lost = Some(arrived);
+                            }
+                        }
                         self.parser.discard();
                         self.held = self.parser.prefix().then(|| at + ESCAPE_HOLD);
                         continue;
@@ -442,6 +488,7 @@ impl Console {
                         {
                             self.parser.reset();
                             self.held = None;
+                            self.lost = Some(self.last_read);
                             continue;
                         }
                         self.inputs.extend(self.parser.flush());
@@ -516,6 +563,10 @@ impl Console {
     ) -> io::Result<()> {
         self.publish(available, true)?;
         self.discard_before = self.frame;
+        let dropped = |input: &Input| input.types() && !input.cancels();
+        if self.inputs.iter().any(dropped) {
+            self.lost = Some(self.last_read);
+        }
         self.inputs.retain(Input::cancels);
         self.parser.discard();
         self.partial_char = false;
@@ -531,11 +582,24 @@ impl Console {
         reset_decoder: bool,
     ) -> io::Result<()> {
         let mut reader = self.reader.lock().unwrap();
-        reader.pending = available()?;
+        reader.publish(available()?);
         reader.reset_decoder |= reset_decoder;
-        reader.frame += 1;
         self.frame = reader.frame;
         Ok(())
+    }
+
+    /// The first frame of a prompt is about to be written. What was read or stands unread by now
+    /// was typed before anybody saw the prompt; what comes until the frame is published may
+    /// answer to it.
+    pub fn begin_prompt(&mut self) -> io::Result<()> {
+        self.publish(self.available, false)?;
+        self.first_draw = Some(self.frame);
+        Ok(())
+    }
+
+    /// Whether a key typed in one go with the last one reached no screen.
+    pub fn lost_in_one_go(&self) -> bool {
+        self.lost.is_some_and(|at| self.last_read < at + ONE_GO)
     }
 
     /// Whether keys read together with the last one are still waiting, as when text is typed in
@@ -556,8 +620,19 @@ impl Console {
         self.publish(self.available, false)
     }
 
-    /// Bound the initial drain at arrival. Only publication after draw transfers focus.
+    /// Draws the first frame of a prompt.
+    #[cfg(test)]
     pub fn draw_prompt(&mut self, draw: impl FnOnce() -> io::Result<()>) -> io::Result<bool> {
+        self.redraw_prompt(true, draw)
+    }
+
+    /// Bound the initial drain at arrival. Only publication after draw transfers focus, unless
+    /// the prompt had it before: its `first` frame is written by itself.
+    pub fn redraw_prompt(
+        &mut self,
+        first: bool,
+        draw: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<bool> {
         if self.prompt_deadline.is_none() {
             self.prompt_deadline = Some(Instant::now() + ESCAPE_HOLD);
             self.buffered.extend(self.following.take());
@@ -578,6 +653,9 @@ impl Console {
             return Ok(false);
         }
         self.prompt_deadline = None;
+        if first {
+            self.begin_prompt()?;
+        }
         draw()?;
         self.publish(self.available, false)?;
         Ok(true)
@@ -771,6 +849,8 @@ pub(super) fn console() -> Console {
         reader: Arc::default(),
         available: || Ok(0),
         discard_before: 0,
+        first_draw: None,
+        lost: None,
         input_frame: 0,
         frame: 0,
         last_read: Instant::now(),
@@ -798,7 +878,7 @@ pub(in super::super) fn scripted(answer: &str) -> Console {
     if !answer.is_empty() {
         // An ignored NUL ends the parser's hold on a lone Escape before EOF.
         console.buffered.push_back(Received::Text(
-            1,
+            2,
             format!("{answer}\0"),
             Read::new(false, false),
         ));

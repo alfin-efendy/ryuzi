@@ -41,8 +41,11 @@ impl Conversation {
     }
 
     /// Starts the settle time of the command's dialog that the frame published at `now` first
-    /// shows.
+    /// shows, and of a prompt that this frame shows on another size of screen.
     pub fn dialog_drawn(&mut self, now: Instant) {
+        if self.prompt_shown() == Some(true) {
+            self.prompt_appeared.get_or_insert(now);
+        }
         let dialog = self.command_dialog();
         if dialog != self.dialog_shown.map(|(shown, _)| shown) {
             self.dialog_shown = dialog.map(|dialog| (dialog, now));
@@ -63,7 +66,7 @@ impl Conversation {
         let drawn = match &self.panel {
             Some(Panel::Permission(prompt)) => prompt.drawn,
             Some(Panel::Collect(dialog)) => dialog.drawn,
-            Some(Panel::Plan(dialog)) => dialog.first_frame.is_some() && !dialog.covered,
+            Some(Panel::Plan(dialog)) => dialog.shown,
             _ => {
                 let dialog = self.command_dialog()?;
                 return (self.dialog_shown)

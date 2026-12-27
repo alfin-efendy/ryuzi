@@ -21,6 +21,7 @@ mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
+mod prompt_keys;
 mod replay;
 mod resumed;
 mod running;
@@ -275,8 +276,13 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
-    /// When the frame that first showed the open prompt was published.
+    /// When the frame that first showed the open prompt was published; none while the choices of
+    /// a resized one stand where no frame shows them yet.
     prompt_appeared: Option<Instant>,
+    /// That frame's number: a key read under an earlier one is not the prompt's.
+    prompt_first: Option<u64>,
+    /// Until when a key is typed in one go with one that went past an open prompt.
+    one_go: Option<Instant>,
     /// The command's dialog with options to click, and when a frame first showed it.
     dialog_shown: Option<(clicks::Dialogue, Instant)>,
     powerup_start: Instant,
@@ -1721,6 +1727,8 @@ impl Conversation {
             turns,
             panel: None,
             prompt_appeared: None,
+            prompt_first: None,
+            one_go: None,
             dialog_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
@@ -2449,12 +2457,12 @@ impl Conversation {
     }
 
     /// Once published, these prompts keep their own answer keys. An interrupt
-    /// read before publication still belongs to the running Turn.
-    pub(super) fn prompt_owns_interrupt(&self) -> bool {
+    /// read before publication, under frame `read`, still belongs to the running Turn.
+    pub(super) fn prompt_owns_interrupt(&self, read: Option<u64>) -> bool {
         matches!(
             self.panel,
             Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
-        ) && !self.undrawn_prompt()
+        ) && self.reads_key(read)
     }
 
     pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
@@ -2506,35 +2514,6 @@ impl Conversation {
 
     pub(super) fn panel_open(&self) -> bool {
         self.panel.is_some()
-    }
-
-    /// A key can precede the latest frame even if the console delivers it afterwards.
-    pub fn route_input(&mut self, input: &super::Input, before_prompt: Option<u64>) -> bool {
-        if let Some(Panel::Status {
-            panel, first_frame, ..
-        }) = &self.panel
-        {
-            if panel.tab == Tab::Usage {
-                return first_frame
-                    .is_some_and(|first| before_prompt.is_none_or(|read| read >= first));
-            }
-        }
-        let early = before_prompt.is_some() || self.undrawn_prompt();
-        if let Some(Panel::Plan(dialog)) = &self.panel {
-            let after_first = dialog
-                .first_frame
-                .is_some_and(|first| before_prompt.is_none_or(|read| read >= first));
-            if dialog.edits_feedback(input) {
-                return after_first;
-            }
-            if after_first {
-                return !early && (dialog.visible.get() || *input == super::Input::Key(Key::CtrlG));
-            }
-        }
-        if early {
-            self.defer_prompt();
-        }
-        true
     }
 
     /// Whether a call's permission prompt is open, or its answer is not Yes and the Turn has not
@@ -2669,12 +2648,12 @@ impl Conversation {
 
     pub fn undrawn_prompt(&self) -> bool {
         match &self.panel {
-            Some(Panel::Rewind(picker)) => !picker.drawn,
+            Some(Panel::Rewind(picker)) => picker.drawn.is_none(),
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::PeerReview(review)) => !review.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
             Some(Panel::Status { first_frame, .. }) => first_frame.is_none(),
-            Some(Panel::Plan(dialog)) => !dialog.drawn,
+            Some(Panel::Plan(dialog)) => dialog.drawn.is_none(),
             _ => matches!(
                 self.history_frame(),
                 Some(PromptFrame::Pending | PromptFrame::Clipped)
@@ -2692,16 +2671,6 @@ impl Conversation {
         }
     }
 
-    /// Keys read before a question dialog's new page has been drawn and published are dropped
-    /// instead of deferred to the composer. Ryuzi's own rule until the comparator is measured
-    /// for cross-page keys.
-    pub fn dropping_page_input(&self, before_prompt: bool) -> bool {
-        matches!(
-            &self.panel,
-            Some(Panel::Collect(dialog)) if dialog.page_changed && (!dialog.drawn || before_prompt)
-        )
-    }
-
     /// Input already read belongs to the composer. Put the question back in
     /// the waiting slot in case that input opens a panel or withdraws the Turn.
     pub(super) fn defer_prompt(&mut self) {
@@ -2714,6 +2683,19 @@ impl Conversation {
             } else if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
                 running.waiting = Some(prompt);
             }
+        }
+    }
+
+    /// The screen has another size, and the next frame lays the open prompt out anew. The person
+    /// has it in front of them all the while, so its keys stay its own. Its choices settle again
+    /// for the pointer, a plan is approved only once it is drawn again, and a consent question
+    /// asks anew.
+    pub fn resized(&mut self) {
+        self.prompt_appeared = None;
+        if let Some(Panel::Plan(dialog)) = &mut self.panel {
+            dialog.invalidate();
+        } else if self.history_frame().is_some() {
+            Self::set_drawn(self.panel.as_mut(), PromptFrame::Pending);
         }
     }
 
@@ -2735,7 +2717,7 @@ impl Conversation {
             Some(Panel::Switch(switch)) => switch.drawn = value,
             Some(Panel::Plan(dialog)) => {
                 dialog.invalidate();
-                dialog.covered = true;
+                dialog.shown = false;
             }
             Some(Panel::Status { first_frame, .. }) => *first_frame = None,
             _ => {}
@@ -2787,25 +2769,22 @@ impl Conversation {
     /// Record the publication that transferred input to this prompt at `now`.
     pub fn drawn_at(&mut self, frame: u64, now: Instant) {
         // The plan dialog is drawn anew when it scrolls; that is not the prompt appearing.
-        let appears = match &self.panel {
-            Some(Panel::Permission(prompt)) => !prompt.drawn,
-            Some(Panel::Collect(dialog)) => !dialog.drawn,
-            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none() || dialog.covered,
-            _ => false,
-        };
-        if appears {
+        if self.prompt_shown() == Some(false) {
             self.prompt_appeared = Some(now);
+            self.prompt_first = Some(frame);
         }
         self.dialog_drawn(now);
         match &mut self.panel {
-            Some(Panel::Rewind(picker)) => picker.drawn = true,
+            Some(Panel::Rewind(picker)) => {
+                picker.shown = true;
+                picker.drawn.get_or_insert(frame);
+            }
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
             Some(Panel::PeerReview(review)) => review.drawn = true,
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
             Some(Panel::Plan(dialog)) => {
-                dialog.first_frame.get_or_insert(frame);
-                dialog.covered = false;
-                dialog.drawn = true;
+                dialog.shown = true;
+                dialog.drawn.get_or_insert(frame);
             }
             Some(Panel::Status { first_frame, .. }) => {
                 first_frame.get_or_insert(frame);

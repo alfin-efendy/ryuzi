@@ -274,6 +274,9 @@ pub(super) fn ask_with(
         let armed = hinted(console);
         let state = (focus, armed.is_some());
         if drawn != Some(state) {
+            if drawn.is_none() {
+                console.begin_prompt()?;
+            }
             draw(dialog.rows(size()?.0, focus, armed.is_some()))?;
             if drawn.is_none() {
                 console.first_frame()?;
@@ -381,6 +384,9 @@ pub(super) fn dialog_key(
         // Focus wraps from either end to the other.
         Key::Up => *focus = (*focus + choices - 1) % choices,
         Key::Down => *focus = (*focus + 1) % choices,
+        // A key typed in one go with this one was lost: the focus may stand elsewhere than the
+        // person left it.
+        Key::Enter if *focus != dialog.first_focus() && console.lost_in_one_go() => {}
         Key::Enter => return Some(dialog.choose(*focus)),
         Key::Esc => return Some(dialog.escape()),
         Key::CtrlC if second_press(console) => return Some(dialog.interrupt()),

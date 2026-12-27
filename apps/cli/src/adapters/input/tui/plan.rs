@@ -25,11 +25,11 @@ pub(super) struct Dialog {
     feedback: String,
     editor_notice: Option<(Instant, Result<(), String>)>,
     edited: bool,
-    pub drawn: bool,
-    pub first_frame: Option<u64>,
-    /// Whether another panel, a resize or the other renderer took its frame away since it was
-    /// drawn, so that its next frame shows it anew.
-    pub covered: bool,
+    /// The frame that first showed it as it is now: scrolled, edited and on this size of screen.
+    pub drawn: Option<u64>,
+    /// Whether a frame has shown it since it opened, or since another panel or the other renderer
+    /// took its place.
+    pub shown: bool,
     pub visible: Cell<bool>,
     reply: Sender<Answer>,
 }
@@ -107,9 +107,8 @@ impl Dialog {
             feedback: String::new(),
             editor_notice: None,
             edited: false,
-            drawn: false,
-            first_frame: None,
-            covered: false,
+            drawn: None,
+            shown: false,
             visible: Cell::new(false),
             reply,
         }
@@ -164,15 +163,21 @@ impl Dialog {
     }
 
     pub fn invalidate(&mut self) {
-        self.drawn = false;
+        self.drawn = None;
     }
 
-    pub fn edits_feedback(&self, input: &super::Input) -> bool {
-        self.focus == 2
-            && matches!(
-                input,
-                super::Input::Paste(_) | super::Input::Key(Key::Char(_) | Key::Backspace)
-            )
+    /// Whether `key` approves the plan.
+    pub fn approves(&self, key: Key) -> bool {
+        if !self.has_plan() {
+            return key.folded_digit() == Key::Char('1') || key == Key::Enter && self.focus == 0;
+        }
+        match key.folded_digit() {
+            Key::BackTab => true,
+            Key::Enter => self.focus != 2,
+            Key::Char('1') => self.focus != 2 && !self.bypass,
+            Key::Char('2') => self.focus != 2,
+            _ => false,
+        }
     }
 
     // svt (chunk-mj5w9p1s.js) passes no maxVisibleLines to NI

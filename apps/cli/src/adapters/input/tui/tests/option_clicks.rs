@@ -696,7 +696,10 @@ fn cover(shell: &mut Shell) {
         shell.read_input(Some(0), Input::Key(key), Instant::now(), WIDTH, HEIGHT);
     }
     shell.conversation.show_waiting_prompt();
-    assert!(!shell.conversation.prompt_owns_interrupt(), "not covered");
+    assert!(
+        !shell.conversation.prompt_owns_interrupt(None),
+        "not covered"
+    );
     shell.key(Key::Esc);
     shell.conversation.show_waiting_prompt();
 }

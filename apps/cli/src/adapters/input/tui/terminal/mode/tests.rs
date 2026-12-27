@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 mod pair_reads;
+mod prompt_keys;
 
 fn deliver(console: &Console, text: &str) {
     let units: Vec<_> = text.encode_utf16().collect();
@@ -246,6 +247,7 @@ fn question_early_enter() {
         })
         .unwrap();
     assert!(!shell.conversation.undrawn_prompt());
+    shell.conversation.typing_paused();
     shell.input(Input::Key(Key::Enter), Instant::now(), 120, 40);
     assert!(!shell.conversation.modal());
 }
@@ -517,13 +519,14 @@ fn a_focus_report_split_across_reads_reaches_no_screen() {
                     _ => {}
                 }
                 let at = |after| frame + Duration::from_millis(after);
+                let send = |text, after| send_at(&console, console.frame, text, at(after));
                 if report == "\x1b[I" {
-                    send_at(&console, 1, "\x1b[O", at(1000));
+                    send("\x1b[O", 1000);
                 }
-                send_at(&console, 1, &report[..cut], at(2000));
-                send_at(&console, 1, &report[cut..], at(2001));
-                send_at(&console, 1, CLICK, at(2300));
-                send_at(&console, 1, "1", at(3000));
+                send(&report[..cut], 2000);
+                send(&report[cut..], 2001);
+                send(CLICK, 2300);
+                send("1", 3000);
                 let one = vec![Input::Key(Key::Char('1'))];
                 assert_eq!(
                     presses_and_keys(&mut console),
@@ -866,7 +869,7 @@ fn history_approval(shell: &mut Shell<'_>, line: &str, prefix: &str, focus: &str
         &console,
         console.frame,
         "\r",
-        now + Duration::from_millis(1300),
+        now + Duration::from_millis(2300),
     );
     console.wake.send(Received::Wake).unwrap();
     step(shell, &mut console, &mut screen);
@@ -990,6 +993,8 @@ fn turn_keys_frame_extra_bytes() {
 }
 
 const READ_GAP: Duration = Duration::from_millis(400);
+/// A pause after which a key is not typed in one go with the key before it.
+const PAUSE: Duration = Duration::from_millis(1600);
 
 #[test]
 fn turn_keys_frame_native_bytes() {
@@ -1093,7 +1098,8 @@ fn launch_key_reads(opener: &str, dropped: &[&str], arrow: &[&str]) {
             for text in arrow {
                 send_at(&launch, 1, text, at);
             }
-            send_at(&launch, 1, "\r", at + READ_GAP);
+            // The focus was moved in one go with the dropped reads.
+            send_at(&launch, 1, "\r", at + PAUSE);
         }
         launch.wake.send(Received::Closed).unwrap();
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
@@ -1182,7 +1188,7 @@ fn single_key_reads(opener: &str, dropped: &[&str]) {
                 .unwrap()
                 .is_none());
             assert!(focused(&shell, moved));
-            send_at(&console, console.frame, "\r", at + READ_GAP * 2);
+            send_at(&console, console.frame, "\r", at + READ_GAP + PAUSE);
             console.wake.send(Received::Closed).unwrap();
             step(&mut shell, &mut console, &mut screen);
             assert!(!shell.conversation.modal());
@@ -1627,9 +1633,9 @@ fn turn_keys_frame_launch() {
     let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
     deliver(&console, "\x1bO");
     let now = Instant::now();
-    send_at(&console, 1, "\x1b[200~\x1b[A\r\x1b[201~", now);
-    send_at(&console, 1, "\x1b[B\r", now + Duration::from_millis(150));
-    send_at(&console, 1, "\r", now + Duration::from_millis(500));
+    send_at(&console, 2, "\x1b[200~\x1b[A\r\x1b[201~", now);
+    send_at(&console, 2, "\x1b[B\r", now + Duration::from_millis(150));
+    send_at(&console, 2, "\r", now + Duration::from_millis(500));
     console.wake.send(Received::Closed).unwrap();
     assert!(matches!(
         ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal).unwrap(),
@@ -1779,9 +1785,19 @@ fn turn_keys_frame_question_fresh() {
 fn turn_keys_frame_question_unicode() {
     let mut console = across_question("\x1b[1;");
     let mut units = vec![0xd83d];
-    assert!(reader::send_text(&mut units, &console.wake, 1, 0));
+    assert!(reader::send_text(
+        &mut units,
+        &console.wake,
+        console.frame,
+        0
+    ));
     units.push(0xde00);
-    assert!(reader::send_text(&mut units, &console.wake, 1, 1));
+    assert!(reader::send_text(
+        &mut units,
+        &console.wake,
+        console.frame,
+        1
+    ));
     assert_eq!(
         console.next(Some(Instant::now() + ESCAPE_HOLD)).unwrap(),
         Some(Event::Input(Input::Key(Key::Char('😀'))))
@@ -1818,11 +1834,15 @@ fn turn_keys_frame_permission_digit() {
     assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
     console.prompt_deadline = Some(Instant::now());
     shell.draw_prompt(&mut console, &mut screen).unwrap();
-    // Complete the old sequence within its hold, then choose Yes once.
+    // Complete the old sequence within its hold. The key it was reached nobody, so the Enter
+    // typed in one go with it chooses nothing; the one after a pause chooses Yes once.
     deliver(&console, "1Bx\r");
-    take(&mut console, &mut shell);
-    assert!(!console.before_prompt());
-    assert!(shell.conversation.modal());
+    for _ in 0..2 {
+        take(&mut console, &mut shell);
+        assert!(!console.before_prompt());
+        assert!(shell.conversation.modal());
+    }
+    send_at(&console, console.frame, "\r", Instant::now() + PAUSE);
     take(&mut console, &mut shell);
     assert!(!shell.conversation.modal());
     shell.take_until(|s| !s.conversation.busy());
@@ -1936,7 +1956,7 @@ fn turn_keys_boundary_refocus() {
         assert!(shell.conversation.undrawn_prompt());
         assert!(console.draw_prompt(|| Ok(())).unwrap());
         shell.conversation.drawn();
-        deliver(&console, "\r");
+        send_at(&console, console.frame, "\r", Instant::now() + PAUSE);
         take(&mut console, &mut shell);
         assert!(!shell.conversation.modal());
     }
@@ -1970,10 +1990,14 @@ fn turn_keys_renderer_switch() {
             // A key pending at publication still belongs to the composer.
             console.available = || Ok(1);
             assert!(console.draw_prompt(|| Ok(())).unwrap());
-            shell.conversation.drawn();
+            shell.conversation.drawn_at(console.frame, Instant::now());
             deliver(&console, "1\r");
-            take(&mut console, &mut shell);
-            assert_eq!(shell.composer.draft().text(), "1");
+            for _ in 0..2 {
+                take(&mut console, &mut shell);
+                assert_eq!(shell.composer.draft().text(), "1");
+                assert!(shell.conversation.modal());
+            }
+            send_at(&console, console.frame, "\r", Instant::now() + PAUSE);
             take(&mut console, &mut shell);
             assert!(!shell.conversation.modal());
         }
@@ -1995,8 +2019,12 @@ fn turn_keys_boundary_pending() {
         take(&mut console, &mut shell);
         assert_eq!(shell.composer.draft().text(), "1");
         assert!(console.before_prompt());
+        // One write typed both: the Enter is the prompt's, but no answer.
         take(&mut console, &mut shell);
         assert!(!console.before_prompt());
+        assert!(shell.conversation.modal());
+        send_at(&console, console.frame, "\r", Instant::now() + PAUSE);
+        take(&mut console, &mut shell);
         assert!(!shell.conversation.modal());
     }
 }
@@ -2147,12 +2175,12 @@ fn turn_keys_permission_batch() {
     let send = console.wake.clone();
     assert!(console
         .draw_prompt(|| {
-            send.send(Received::Text(0, "1".into(), Read::new(false, false)))
+            send.send(Received::Text(1, "1".into(), Read::new(false, false)))
                 .unwrap();
             Ok(())
         })
         .unwrap());
-    shell.conversation.drawn();
+    shell.conversation.drawn_at(console.frame, Instant::now());
     // Ctrl+C leaves a published permission open. Esc cancels it and the
     // remaining digit and Enter still belong to the composer.
     deliver(&console, "\x03\x1b[27u1\r");
@@ -2181,14 +2209,14 @@ fn turn_keys_during_draw() {
     assert!(console
         .draw_prompt(|| {
             for text in ["1", "2"] {
-                send.send(Received::Text(0, text.into(), Read::new(false, false)))
+                send.send(Received::Text(1, text.into(), Read::new(false, false)))
                     .unwrap();
             }
             Ok(())
         })
         .unwrap());
-    shell.conversation.drawn();
-    deliver(&console, "\r");
+    shell.conversation.drawn_at(console.frame, Instant::now());
+    send_at(&console, console.frame, "\r", Instant::now() + PAUSE);
     for expected in ["1", "12"] {
         take(&mut console, &mut shell);
         assert_eq!(shell.composer.draft().text(), expected);

@@ -736,6 +736,16 @@ impl Dialog {
             }
     }
 
+    /// Whether `key` answers the page: Enter, or an option's number outside a text field. The
+    /// screen-reader mode reads a number as text until Enter.
+    pub fn answers(&self, key: Key) -> bool {
+        match key.folded_digit() {
+            Key::Enter => true,
+            Key::Char('0'..='9') => !self.reader.get() && !self.on_other(),
+            _ => false,
+        }
+    }
+
     pub fn edit_other(&mut self, console: &mut super::Console) {
         let state = &mut self.states[self.page];
         if state.noting {

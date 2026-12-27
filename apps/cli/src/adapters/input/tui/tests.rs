@@ -40,6 +40,7 @@ use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::ToolStep;
 use crate::application::tools::{web_fetch, web_search, Actions, Effects};
+use crate::application::workflow;
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::journal::SavedMode;
 use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
@@ -4850,6 +4851,35 @@ struct MemoryEffects {
     ended: Arc<Mutex<Vec<(String, i32)>>>,
 }
 
+/// Notes the start of a script among the commands that ran, and runs none.
+struct RecordedScripts(Arc<Mutex<Vec<String>>>);
+
+impl workflow::Runner for RecordedScripts {
+    fn start(
+        &self,
+        _script: workflow::Script,
+        _host: Box<dyn workflow::Host>,
+        _stop: workflow::Stop,
+        _ended: Box<dyn FnOnce(workflow::Outcome) + Send>,
+    ) -> io::Result<thread::JoinHandle<()>> {
+        self.0.lock().unwrap().push("a workflow".into());
+        Err(io::Error::other("no script runs here"))
+    }
+
+    fn run(
+        &self,
+        _script: &workflow::Script,
+        _host: Box<dyn workflow::Host>,
+        _stop: &workflow::Stop,
+    ) -> workflow::Outcome {
+        unreachable!("the shell's workflows run in the background")
+    }
+
+    fn check(&self, _body: &str) -> Result<(), workflow::Diagnostic> {
+        Ok(())
+    }
+}
+
 /// The ID of a background command the in-memory effects start, and its output file.
 const TASK: &str = "b1a2b3c4d";
 const TASK_FILE: &str = r"D:\t\ryuzi\0123456789abcdef\S1\tasks\b1a2b3c4d.output";
@@ -4857,6 +4887,17 @@ const TASK_FILE: &str = r"D:\t\ryuzi\0123456789abcdef\S1\tasks\b1a2b3c4d.output"
 impl Effects for MemoryEffects {
     fn has_shell(&self) -> bool {
         true
+    }
+
+    /// Only a test that stores a file under the tool's name is offered Workflow.
+    fn workflow_runner(&self) -> Option<Arc<dyn workflow::Runner + Send + Sync>> {
+        file(&self.files, Path::new("Workflow"))?;
+        Some(Arc::new(RecordedScripts(self.ran.clone())))
+    }
+
+    fn agent_output(&mut self, id: &str, _cwd: &Path, _session: &str) -> Result<PathBuf, String> {
+        file(&self.files, Path::new("Workflow")).ok_or("There is no folder for its output")?;
+        Ok(Path::new(r"D:\p\output").join(id))
     }
 
     fn bash(
@@ -8815,6 +8856,33 @@ pub(super) fn recorded_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
     (shell, record)
 }
 
+/// The review of a Workflow call, whose choices are Yes, View raw script and No.
+pub(super) fn workflow_review(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
+    let script = "export const meta = {\n  name: 'one',\n  description: 'Ask one agent',\n  \
+                  phases: [{ title: 'Ask' }],\n}\nphase('Ask')\nreturn await agent('Hi')\n";
+    let call = tool_call("w1", "Workflow", serde_json::json!({ "script": script }));
+    let provider = anthropic().turns(vec![vec![call], text("Done.")]).shared();
+    let (policy, places) = (Policy::default(), read_places());
+    let files = vec![("Workflow".into(), Vec::new())];
+    let (mut shell, record) = tool_shell_with(boot, provider, policy, None, places, files, true);
+    shell.enter("Run it.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    (shell, record)
+}
+
+/// The permission prompt of a background sub-agent, which no Turn holds. Its reply follows the
+/// answer while the sender is kept.
+pub(super) fn agent_permission(
+    boot: &mut Boot,
+) -> (Shell<'_>, ToolRecord, std::sync::mpsc::Sender<Vec<Content>>) {
+    let (mut shell, record, agent) = subagent_recordings::held_kill_agent(boot);
+    let call = bash_call("c1", "mkdir marker", "Create a marker directory");
+    agent.send(vec![call]).unwrap();
+    agent.send(text("Agent done.")).unwrap();
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    (shell, record, agent)
+}
+
 pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../tests/fixtures/authorization/ask-user-question-single-and-other-120x40.json"
@@ -8847,7 +8915,7 @@ fn question_shell_with(boot: &mut Boot, input: serde_json::Value) -> Shell<'_> {
     shell
 }
 
-fn three_question_shell(boot: &mut Boot) -> Shell<'_> {
+pub(super) fn three_question_shell(boot: &mut Boot) -> Shell<'_> {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../tests/fixtures/authorization/ask-user-question-three-questions-120x40.json"
     ))
@@ -8878,8 +8946,9 @@ fn question_page_change_drops_keys_before_drawn() {
     assert!(q2.iter().any(|r| r == "❯ 1. [ ] A"), "{q2:?}");
     assert!(!q2.iter().any(|r| r.contains("early")), "{q2:?}");
 
-    // After Q2's frame is published, a single Enter acts on Q2 (toggles A).
+    // After Q2's frame is published and a pause, a single Enter acts on Q2 (toggles A).
     shell.conversation.drawn();
+    shell.conversation.typing_paused();
     shell.key(Key::Enter);
     let q2 = shell.conversation.panel_at(WIDTH, HEIGHT).unwrap();
     assert!(q2.iter().any(|r| r == "❯ 1. [✔] A"), "{q2:?}");
@@ -8906,8 +8975,9 @@ fn question_page_change_drops_keys_before_drawn() {
         "{review:?}"
     );
 
-    // After Review's frame is published, a single Enter submits.
+    // After Review's frame is published and a pause, a single Enter submits.
     shell.conversation.drawn();
+    shell.conversation.typing_paused();
     shell.key(Key::Enter);
     shell.wait(|s| !s.conversation.busy());
     assert!(shell.screen().iter().any(|r| r.contains("Done.")));
@@ -8920,8 +8990,7 @@ fn question_page_change_drops_before_prompt_after_draw() {
     let mut shell = three_question_shell(&mut boot);
     shell.conversation.drawn();
     // Advance Q1 -> Q2 and mark Q2 drawn, then deliver a key whose console read predated
-    // Q2's frame publication (before_prompt = true). Removing `|| before_prompt` from
-    // `dropping_page_input` lets `defer_prompt` route it to the composer draft.
+    // Q2's frame. The page change keeps `defer_prompt` from giving it to the composer.
     shell.key(Key::Enter);
     assert!(shell.conversation.undrawn_prompt());
     shell.conversation.drawn();
@@ -8975,6 +9044,11 @@ fn planning_with<'a>(boot: &'a mut Boot, plan: &str, policy: Policy) -> Shell<'a
     let mut shell = shell(boot, conversation);
     shell.login_recording("anthropic");
     shell
+}
+
+/// The choices of /rewind for the last of two prompts, before a frame showed them.
+pub(super) fn rewind_choices<'a>(boot: &'a mut Boot, scratch: &Scratch) -> Shell<'a> {
+    dialog_clicks::rewinding(boot, scratch, 1)
 }
 
 pub(super) fn plan_dialog_shell(boot: &mut Boot) -> Shell<'_> {
@@ -9039,6 +9113,7 @@ fn plan_dialog_changed_area() {
             shell.key_at(Key::Enter, width, height);
             assert!(shell.conversation.modal(), "{classic} {width}x{height}");
             shell.screen();
+            shell.conversation.typing_paused();
             shell.key(Key::Enter);
             assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
         }
@@ -9050,7 +9125,7 @@ fn plan_dialog_resize_before_escape() {
     let mut boot = Boot::default();
     let mut shell = plan_dialog_shell(&mut boot);
     publish_plan(&mut shell, HEIGHT);
-    shell.conversation.renderer_changed();
+    shell.conversation.resized();
     shell.read_input(Some(0), Input::Key(Key::Esc), Instant::now(), WIDTH, HEIGHT);
     assert!(!shell.conversation.modal());
     assert_eq!(shell.conversation.mode(), Mode::Plan);
@@ -9074,7 +9149,7 @@ fn plan_dialog_long_feedback() {
     assert!(shell.inverse().contains(&(36, 45)));
     assert!(shell
         .conversation
-        .route_input(&Input::Key(Key::BackTab), None));
+        .route_input(&Input::Key(Key::BackTab), None, Instant::now()));
     shell.key(Key::Backspace);
     assert!(shell.screen().iter().any(|row| row.ends_with("tail")));
     shell.conversation.renderer_changed();
@@ -9086,6 +9161,7 @@ fn plan_dialog_long_feedback() {
     assert!(shell.conversation.modal());
     shell.conversation.renderer_changed();
     publish_plan(&mut shell, HEIGHT);
+    shell.conversation.typing_paused();
     shell.key(Key::BackTab);
     assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
     assert!(
@@ -9189,6 +9265,7 @@ fn plan_dialog_scroll_batch() {
     assert!(publish_plan(&mut shell, HEIGHT)
         .iter()
         .any(|row| row.ends_with('↑')));
+    shell.conversation.typing_paused();
     shell.key(Key::Enter);
     assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
 }
@@ -9212,15 +9289,16 @@ fn plan_dialog_resize_boundary() {
     let mut boot = Boot::default();
     let mut shell = plan_dialog_shell(&mut boot);
     publish_plan(&mut shell, HEIGHT);
-    shell.conversation.renderer_changed();
+    shell.conversation.resized();
     publish_plan(&mut shell, 4);
     shell.key_at(Key::Enter, WIDTH, 4);
     assert_eq!(shell.conversation.mode(), Mode::Plan);
-    shell.conversation.renderer_changed();
+    shell.conversation.resized();
     shell.key(Key::Char('1'));
     assert_eq!(shell.composer.draft().text(), "");
     assert_eq!(shell.conversation.mode(), Mode::Plan);
     publish_plan(&mut shell, HEIGHT);
+    shell.conversation.typing_paused();
     shell.key(Key::Enter);
     assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
 }
@@ -9481,6 +9559,7 @@ fn plan_dialog_digit_before_frame_goes_to_composer_and_does_not_approve() {
     assert!(publish_plan(&mut shell, HEIGHT)
         .iter()
         .any(|r| r.contains("Ready to code?")));
+    shell.conversation.typing_paused();
     shell.key(Key::Char('1'));
     shell.take_until(|s| !s.conversation.busy());
     assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
@@ -9728,6 +9807,34 @@ fn screen_reader_keeps_early_digits_out_of_the_answer() {
     assert!(record.ran().is_empty());
 }
 
+/// The answer line's number and Enter follow the rule of the other keys: they allow nothing in
+/// one go with a key that went to the composer.
+#[test]
+fn screen_reader_answer_in_one_go_with_an_early_key_allows_nothing() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.reader = Some(shell::Reader::new(
+        reader::Settings::read(true, |_| None).unwrap(),
+    ));
+    shell.enter("Ping it.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell.conversation.drawn_at(2, Instant::now());
+    let start = Instant::now();
+    let early = Input::Key(Key::Char('x'));
+    shell.read_input(Some(0), early, start, WIDTH, HEIGHT);
+    assert_eq!(shell.composer.draft().text(), "x");
+    shell.conversation.show_waiting_prompt();
+    for (after, asking) in [(600, true), (2200, false)] {
+        for key in [Key::Char('1'), Key::Enter] {
+            let at = start + Duration::from_millis(after);
+            shell.input(Input::Key(key), at, WIDTH, HEIGHT);
+        }
+        assert_eq!(shell.conversation.asking(), asking, "{after} ms");
+    }
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
+}
+
 /// In the screen-reader mode a text field that has the focus takes a typed digit, a full-width
 /// one as typed; the answer line takes none (chunk-yvcsrpsf.js, `if(F)` above `Nq`). The words
 /// of the rule, then the words of a No.
@@ -9917,6 +10024,9 @@ fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
     assert_eq!(shell.screen()[39], " Esc to cancel");
     shell.key(Key::BackTab);
     assert_eq!(shell.screen()[39], " Esc to cancel · Tab to amend");
+    shell.key(Key::Char('2'));
+    assert!(shell.conversation.modal(), "typed in one go with the draft");
+    shell.conversation.typing_paused();
     shell.key(Key::Char('2'));
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
@@ -13610,7 +13720,7 @@ fn resume_previous(shell: &mut Shell<'_>, answer: &str) -> bool {
     let redraw = shell
         .resume(source.clone(), &mut console, &mut drawing)
         .unwrap();
-    assert_eq!(console.input_frame, u64::from(!answer.is_empty()));
+    assert_eq!(console.input_frame, if answer.is_empty() { 0 } else { 2 });
     if answer == "\x1b" {
         assert!(console.read_complete());
         assert!(!console.holding_escape());
@@ -13763,7 +13873,7 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
         let switched = shell
             .resume(source.clone(), &mut console, &mut drawing)
             .unwrap();
-        assert_eq!(console.input_frame, 1);
+        assert_eq!(console.input_frame, 2);
         assert_eq!(switched, proceed);
         assert_eq!(target.requests(), before);
         if !proceed {

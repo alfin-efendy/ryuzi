@@ -436,7 +436,7 @@ impl Shell<'_> {
         // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
         // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
         let vim_escape = input == Input::Key(Key::Esc) && self.composer.vim_editing();
-        let mut input = match self.bind(input, read, now, width, height) {
+        let mut input = match self.bind(input, before_prompt, read, now, width, height) {
             Ok(Bound::Input(input)) => input,
             Ok(Bound::Command(name)) => {
                 self.composer.has_session_store = self.session_data.is_some();
@@ -471,7 +471,7 @@ impl Shell<'_> {
             && self.export.is_none()
             && !self.conversation.local_interrupt()
         {
-            if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
+            if self.conversation.prompt_owns_interrupt(before_prompt) {
                 return Vec::new();
             }
             // A press at the idle prompt that cancels the pending wake-up keeps the draft and does
@@ -504,12 +504,11 @@ impl Shell<'_> {
         }
         self.conversation.summary_notice = None;
         self.sync_effort_levels();
+        // A key for the /rewind panel was routed as the console gave it.
+        let routed = self.conversation.rewind_open()
+            || self.conversation.route_input(&input, before_prompt, read);
         if !input.cancels()
-            && (self
-                .conversation
-                .dropping_page_input(before_prompt.is_some())
-                || !self.conversation.route_input(&input, before_prompt)
-                || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
+            && (!routed || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
         {
             return Vec::new();
         }
@@ -550,6 +549,9 @@ impl Shell<'_> {
                     _ => {}
                 }
             }
+        }
+        if self.conversation.holds_back(&input, read) {
+            return Vec::new();
         }
         if input.paging() {
             let Input::Key(key) = input else {
@@ -993,6 +995,7 @@ impl Shell<'_> {
     fn bind(
         &mut self,
         input: Input,
+        before_prompt: Option<u64>,
         read: Instant,
         now: Instant,
         width: usize,
@@ -1026,9 +1029,11 @@ impl Shell<'_> {
         // its options and, in the Other input, the image paste key and, with images, the
         // Attachments keys (chunk-mj5w9p1s.js `bt`, `svt`; question-attachments-120x40.json,
         // question-bindings-120x40.json). The paste reads only an image there: without one it
-        // does nothing.
+        // does nothing. A key read before the dialog's first frame is not the dialog's.
         let table = self.composer.key_table();
-        if let Some(route) = self.conversation.question_action(table, key, read) {
+        let route = (self.conversation.reads_key(before_prompt))
+            .then(|| self.conversation.question_action(table, key, read));
+        if let Some(route) = route.flatten() {
             match route {
                 Route::Key(key) => return Ok(Bound::Input(Input::Key(key))),
                 Route::Paste => {
@@ -2551,9 +2556,13 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let cancel = input.cancels();
+        let earlier = console.before_prompt().then_some(console.input_frame);
+        if let Some(at) = console.lost {
+            self.conversation.key_went_past(at);
+        }
         if !cancel
             && self.conversation.rewind_open()
-            && (console.before_prompt() || self.conversation.undrawn_prompt())
+            && !(self.conversation).route_input(&input, earlier, console.last_read)
         {
             return Vec::new();
         }
@@ -2563,10 +2572,10 @@ impl Shell<'_> {
                     || frame == PromptFrame::Pending
                     || (frame == PromptFrame::Clipped && !input.paging()))
             {
+                self.conversation.key_went_past(console.last_read);
                 return Vec::new();
             }
         }
-        let earlier = console.before_prompt().then_some(console.input_frame);
         self.composer.key_read = Some(console.last_read);
         let at = if input == Input::Key(Key::CtrlC) {
             console.last_read
@@ -2654,9 +2663,10 @@ impl Shell<'_> {
             console.history_clicks = self.conversation.takes_clicks();
             self.conversation.dialog_drawn(Instant::now());
         } else {
+            let first = self.conversation.prompt_shown() == Some(false);
             self.publish_prompt(|shell| {
                 console
-                    .draw_prompt(|| {
+                    .redraw_prompt(first, || {
                         // A covering panel may have opened and closed within one batch.
                         drawing.shown = None;
                         shell.draw(drawing).map(|_| ())
@@ -2790,7 +2800,7 @@ impl Shell<'_> {
                 } else {
                     drawing.shown = None;
                 }
-                self.conversation.renderer_changed();
+                self.conversation.resized();
                 self.conversation.turn_redrawn(now);
             }
             Some(Event::Input(input)) => {
