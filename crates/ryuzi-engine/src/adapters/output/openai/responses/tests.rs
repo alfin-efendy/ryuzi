@@ -1256,7 +1256,7 @@ fn codex_session_reports_a_deleted_account_in_context() {
         let error = store
             .subscription_key("openai", &saved, &Interrupt::default())
             .unwrap_err();
-        assert_eq!(error, TurnError::Invalid(message.into()));
+        assert_eq!(error.told(), TurnError::Invalid(message.into()));
     }
 }
 
@@ -1279,7 +1279,7 @@ fn codex_session_cannot_follow_a_different_account_under_the_same_label() {
         .subscription_key("openai", &saved, &Interrupt::default())
         .unwrap_err();
     assert_eq!(
-        error,
+        error.told(),
         TurnError::Invalid("The subscription account changed. Select it again.".into())
     );
     assert_eq!(store.named("openai", "one").unwrap(), current);
@@ -1429,6 +1429,7 @@ fn codex_401_recovery() {
             super::super::recover_codex(&store, &key, &stop, |_| Err("invalid_grant".into()))
         })),
     );
+    let refused = refused.map_err(TurnError::told);
     assert!(matches!(refused, Err(TurnError::Invalid(reason)) if reason == "invalid_grant"));
     assert_eq!(worker.join().unwrap().len(), 1);
     // In a Combo, a refresh the service refuses for the account moves the Combo on.

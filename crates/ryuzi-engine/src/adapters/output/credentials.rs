@@ -167,12 +167,13 @@ pub(super) fn grant_failure(combo: bool, error: GrantError) -> TurnError {
 }
 
 /// [`grant_failure`] of the sign-in that a request goes out on: outside a Combo it says whether the
-/// sign-in itself was refused, for the switch between the accounts (ADR 0101).
+/// sign-in itself was refused, by its service or as one that lacks what requests need, changed or is
+/// gone, for the switch between the accounts (ADR 0101).
 pub(super) fn sign_in_failure(combo: bool, error: GrantError) -> TurnError {
     let refused = match &error {
-        GrantError::Refused(..) | GrantError::Forbidden(_) => true,
+        GrantError::Refused(..) | GrantError::Forbidden(_) | GrantError::Invalid(_) => true,
         GrantError::Unanswered(_) => false,
-        GrantError::Invalid(_) | GrantError::Interrupted => return grant_failure(combo, error),
+        GrantError::Interrupted => return grant_failure(combo, error),
     };
     match (combo, grant_failure(combo, error)) {
         (true, error) => error,
@@ -1684,8 +1685,34 @@ pub mod tests {
         );
     }
 
+    /// A sign-in that lacks what requests need is refused by Ryuzi itself, before anything is sent:
+    /// the switch between the accounts passes it over as one that its service refuses. What the
+    /// request ends with without the switch, and in a Combo, is the same as ever (ADR 0101).
+    #[test]
+    fn a_sign_in_that_lacks_what_it_needs_is_refused() {
+        let scratch = Scratch::new("lacking-plan");
+        let store = Protected::at(Some(scratch.0.join(FILE)), Dpapi);
+        for provider in ["anthropic", "openai"] {
+            let mut grant = authorization(KEY, OTHER, u64::MAX);
+            grant["plan_provider"] = json!(provider);
+            grant["client_id"] = json!("old");
+            let mut key = Credential::oauth(grant, None).unwrap();
+            key.account_id = Some("one".into());
+            let ended = |key: &Credential| {
+                let ended = store.subscription_key(provider, key, &Interrupt::default());
+                ended.err().unwrap()
+            };
+            let TurnError::SignIn { refused, error } = ended(&key) else {
+                panic!("no word of the sign-in")
+            };
+            assert!(refused && matches!(*error, TurnError::Invalid(_)));
+            key.combo = true;
+            assert_eq!(ended(&key), *error);
+        }
+    }
+
     /// Saved accounts that cannot be read for a moment, as while another program holds the file, say
-    /// nothing against a sign-in, while one that changed or is gone does as before (ADR 0101).
+    /// nothing against a sign-in, while one that changed or is gone is refused (ADR 0101).
     #[test]
     fn accounts_that_cannot_be_read_refuse_no_sign_in() {
         let scratch = Scratch::new("unread-plan");
@@ -1708,9 +1735,11 @@ pub mod tests {
             panic!("no word of the sign-in")
         };
         assert!(!refused && matches!(*error, TurnError::Invalid(_)));
-        assert!(
-            matches!(ended("{}"), TurnError::Invalid(why) if why.contains("changed or was removed"))
-        );
+        let TurnError::SignIn { refused, error } = ended("{}") else {
+            panic!("no word of the sign-in")
+        };
+        let gone = |why: &str| why.contains("changed or was removed");
+        assert!(refused && matches!(*error, TurnError::Invalid(why) if gone(&why)));
     }
 
     #[test]
