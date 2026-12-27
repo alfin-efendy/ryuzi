@@ -443,6 +443,33 @@ fn ctrl_c_on_the_question_stops_the_workflow_that_waits() {
     assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
 }
 
+/// A Ctrl+C pressed as the question opens, meant for the shell before it, is no answer: the
+/// question stands, and the next key answers it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_as_the_question_opens_is_dropped() {
+    let script = "export const meta = { name: 'late', description: 'Late reviewer' };\n\
+                  await new Promise((done) => setTimeout(done, 4000));\n\
+                  return await agent('REVIEW_LATE', { model: 'openai::gpt-mock' });\n";
+    let mut run = Run::new();
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("WORKFLOW_LAUNCHED");
+    run.says("WORKFLOW_NOTED");
+    let left = run.launch(&[], &[], |_| {
+        asked(vec![
+            wait_for_within("launched", "WORKFLOW_LAUNCHED", 60_000),
+            wait_for_within("asked", QUESTION, 60_000),
+            keys("press", &["Ctrl+C"]),
+            sleep("after", 1_500),
+            keys("escape", &["Esc"]),
+            wait_for_within("noted", "WORKFLOW_NOTED", 60_000),
+        ])
+    });
+    left.assert_shows("after", QUESTION);
+    assert!(left.first_got().contains(DECLINED));
+    assert_eq!(left.sent_elsewhere(), Vec::<Value>::new());
+}
+
 /// The question lets a person write on: it opens once the composer had no key for a while, a digit
 /// meant for the draft does not answer it, and the draft is there again after the answer.
 #[test]

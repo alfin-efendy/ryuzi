@@ -147,8 +147,8 @@ pub(super) const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
-/// How long the composer has had no key when the person is taken to write no prompt, so that a
-/// question may open in its place: Ryuzi's own (ADR 0100).
+/// How long the shell has had no key when the person is taken to write no prompt and to answer no
+/// panel, so that a question may open in the composer's place: Ryuzi's own (ADR 0100).
 const COMPOSING: Duration = Duration::from_millis(1_500);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
@@ -282,12 +282,14 @@ pub struct Conversation {
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
-    /// When the composer's last key was read.
-    pub(super) composed: Option<Instant>,
+    /// When the last key was read, whatever it went to.
+    pub(super) last_key: Option<Instant>,
     /// When the frame that first showed the open prompt was published.
     prompt_appeared: Option<Instant>,
     /// The command's dialog with options to click, and when a frame first showed it.
     dialog_shown: Option<(clicks::Dialogue, Instant)>,
+    /// The question about another Provider that is open, and when a frame first showed it.
+    release_shown: Option<(u64, Instant)>,
     powerup_start: Instant,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -2011,9 +2013,10 @@ impl Conversation {
             interrupted: Vec::new(),
             turns,
             panel: None,
-            composed: None,
+            last_key: None,
             prompt_appeared: None,
             dialog_shown: None,
+            release_shown: None,
             powerup_start: Instant::now(),
             points: Vec::new(),
             omitted: Vec::new(),

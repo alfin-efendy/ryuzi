@@ -1055,26 +1055,40 @@ impl Conversation {
         actions.release_subagents(self.chat.elsewhere().clone());
     }
 
-    /// Asks the question of a sub-agent that is to go to another Provider, once no other panel is
-    /// open, the input read before it is handled and the person writes nothing, and closes it when
-    /// no sub-agent waits for its answer anymore (ADR 0100). Whether the panel changed.
-    pub(in super::super) fn poll_release(&mut self, now: Instant, input_pending: bool) -> bool {
-        let asked = self.chat.elsewhere().question();
-        let shown = match &self.panel {
+    /// The open question of a sub-agent that is to go to another Provider.
+    pub(super) fn release_open(&self) -> Option<u64> {
+        match &self.panel {
             Some(Panel::Switch(Switch {
                 reason: SwitchReason::SubAgents(release),
                 ..
             })) => Some(release.id),
             _ => None,
+        }
+    }
+
+    /// Whether that question had not stood for a moment yet when the key read at `read` was
+    /// pressed: the key was meant for something else, and does nothing (ADR 0100).
+    pub(in super::super) fn release_unsettled(&self, read: Instant) -> bool {
+        let settled = |(shown, at): (u64, Instant)| {
+            self.release_open() == Some(shown) && read.saturating_duration_since(at) >= SETTLE
         };
+        self.release_open().is_some() && !self.release_shown.is_some_and(settled)
+    }
+
+    /// Asks the question of a sub-agent that is to go to another Provider, once no other panel is
+    /// open, the input read before it is handled and the person presses nothing, and closes it
+    /// when no sub-agent waits for its answer anymore (ADR 0100). Whether the panel changed.
+    pub(in super::super) fn poll_release(&mut self, now: Instant, input_pending: bool) -> bool {
+        let asked = self.chat.elsewhere().question();
+        let shown = self.release_open();
         if shown.is_some() && shown == asked.as_ref().map(|release| release.id) {
             return false;
         }
         if shown.is_some() {
             self.panel = None;
         }
-        let writing = |read| now.saturating_duration_since(read) < COMPOSING;
-        if input_pending || self.panel.is_some() || self.composed.is_some_and(writing) {
+        let pressing = |read| now.saturating_duration_since(read) < COMPOSING;
+        if input_pending || self.panel.is_some() || self.last_key.is_some_and(pressing) {
             return shown.is_some();
         }
         let Some(release) = asked else {

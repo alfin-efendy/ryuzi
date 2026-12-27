@@ -476,7 +476,7 @@ fn a_resumed_agents_metadata_names_what_it_went_on_with() {
     }
     shell.enter("Send it on.");
     // Its conversation goes back to the Provider it ran on, which is another one now.
-    shell.wait(|s| s.conversation.asking());
+    elsewhere::asked(&mut shell);
     shell.key(Key::Up);
     shell.key(Key::Enter);
     let (row, meta) = ended(&mut shell, 2);

@@ -397,9 +397,15 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let read = self.composer.key_read.take().unwrap_or(now);
-        let pointing = input.paging() || matches!(input, Input::Key(Key::Mouse(_)));
-        if !pointing && self.export.is_none() && !self.conversation.modal() {
-            self.conversation.composed = Some(read);
+        let pointing = matches!(
+            input,
+            Input::Key(Key::Mouse(_) | Key::WheelUp | Key::WheelDown)
+        );
+        if !pointing {
+            self.conversation.last_key = Some(read);
+            if self.conversation.release_unsettled(read) {
+                return Vec::new();
+            }
         }
         // With Vim on, INSERT and both visual modes take a pressed Esc before a running Turn
         // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
@@ -2497,6 +2503,10 @@ impl Shell<'_> {
         }
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
+        // The keys that a consent panel drops do not come here.
+        if self.conversation.history_frame().is_some() {
+            self.conversation.last_key = Some(console.last_read);
+        }
         // A lone ESC can still cancel the summary, even if a wake or an
         // earlier key in the same read reaches us before the hold expires.
         let defer_summary = self.conversation.rewind_open()
