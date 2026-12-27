@@ -21,11 +21,16 @@ const COLUMN: usize = 3;
 /// The cells of a rule between the rows of a list at most.
 const RULE: usize = 40;
 
-/// The rows of the table that starts at `at` in a reply `width` cells wide, and the line after it.
+/// The cells of the place a table is drawn in that it leaves free (`we`).
+const FREE: usize = 4;
+
+/// The rows of the table that starts at `at`, and the line after it: fitted to a `place` of so
+/// many cells, the terminal for a reply, in rows of at most `width` cells.
 pub(super) fn table(
     lines: &[&str],
     at: usize,
     width: usize,
+    place: usize,
     struck: bool,
 ) -> (Vec<ListRow>, usize) {
     let mut next = at + 2;
@@ -48,9 +53,7 @@ pub(super) fn table(
                 .collect()
         })
         .collect();
-    // The reply starts two cells in, and four cells of the screen stay free: two of the
-    // reply's width.
-    let room = width.saturating_sub(2);
+    let room = place.saturating_sub(FREE);
     let natural = widest(&table, columns, cells_of);
     // A border before each column and one after the last, and a space on each side of a cell.
     let widths = narrowed(&table, natural, room.saturating_sub(1 + columns * 3));

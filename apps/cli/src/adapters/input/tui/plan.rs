@@ -215,7 +215,9 @@ impl Dialog {
         } else {
             std::borrow::Cow::Borrowed(plan)
         };
-        for line in markdown::rows(&display, body_width) {
+        // The box between the rules; its text starts one cell in.
+        let place = width.saturating_sub(4);
+        for line in markdown::plan_rows(&display, body_width, place).0 {
             if line.is_empty() {
                 lines.push(String::new());
             } else {
@@ -593,7 +595,8 @@ pub(super) fn approved_rows(plan: &str, shown_path: Option<&str>, width: usize) 
             shown(path)
         ));
     }
-    let (lines, joins) = markdown::joined_rows(plan, width.saturating_sub(5).max(1));
+    let body_width = width.saturating_sub(5).max(1);
+    let (lines, joins) = markdown::plan_rows(plan, body_width, body_width);
     let first = rows.len();
     for line in lines {
         if line.is_empty() {
@@ -610,20 +613,19 @@ pub(super) fn approved_rows(plan: &str, shown_path: Option<&str>, width: usize) 
 
 pub(super) fn rejected_rows(text: &str, width: usize) -> Vec<String> {
     let body_width = width.saturating_sub(9).max(1);
-    let rendered: Vec<String> = markdown::rows(text, body_width)
+    let rendered: Vec<String> = markdown::plan_rows(text, body_width, body_width)
+        .0
         .into_iter()
         .map(|line| shown(&line).into_owned())
         .collect();
+    let title = format!("Rejected {}'s plan:", view::PRODUCT);
+    // The box is as wide as its title at least (fixtures/terminal/plan-table-120x40.json, narrow).
     let inner = rendered
         .iter()
         .map(|line| wrap::cells(line))
-        .max()
-        .unwrap_or(0);
+        .fold((wrap::cells(&title) - 4).min(body_width), usize::max);
     let border = "─".repeat(inner + 2);
-    let mut rows = vec![
-        format!("  ⎿ \u{a0}Rejected {}'s plan:", view::PRODUCT),
-        format!("     ╭{border}╮"),
-    ];
+    let mut rows = vec![format!("  ⎿ \u{a0}{title}"), format!("     ╭{border}╮")];
     for line in rendered {
         let pad = inner.saturating_sub(wrap::cells(&line));
         rows.push(format!("     │ {line}{} │", " ".repeat(pad)));
@@ -818,5 +820,132 @@ mod tests {
             }
         );
         assert_eq!(transcript, [Entry::Row("● Exited plan mode".into())]);
+    }
+
+    const TABLES: &str =
+        include_str!("../../../../../../tests/fixtures/terminal/plan-table-120x40.json");
+
+    /// The recorded plans with a table, each with its name.
+    fn recorded_plans() -> Vec<(String, serde_json::Value)> {
+        let recording: serde_json::Value = serde_json::from_str(TABLES).unwrap();
+        let plans = recording["plans"].as_array().unwrap();
+        plans
+            .iter()
+            .map(|plan| (plan["name"].as_str().unwrap().to_owned(), plan.clone()))
+            .collect()
+    }
+
+    /// Recorded rows with this product's name, the editor of this machine and the plan file of
+    /// [`sample_dialog`].
+    fn as_drawn(recorded: &serde_json::Value) -> Vec<String> {
+        let rows = recorded["rows"].as_array().unwrap().iter();
+        rows.map(|row| {
+            row.as_str()
+                .unwrap()
+                .replace("Claude", view::PRODUCT)
+                .replace("Notepad", &editor_name())
+                .replace("plan-it-{adj}-{noun}", "plan-the-marker-airy-alder")
+        })
+        .collect()
+    }
+
+    fn trimmed_rows(rows: Vec<String>) -> Vec<String> {
+        rows.iter().map(|row| row.trim_end().to_owned()).collect()
+    }
+
+    #[test]
+    fn the_dialog_fits_a_plans_tables_as_recorded() {
+        for (name, plan) in recorded_plans() {
+            let (dialog, _rx, _) = sample_dialog(plan["plan"].as_str());
+            let drawn = trimmed_rows(dialog.rows(120, 40));
+            assert_eq!(drawn, as_drawn(&plan["dialog"]), "{name}: {drawn:#?}");
+        }
+    }
+
+    #[test]
+    fn the_keys_reach_the_last_row_of_a_plan_whose_tables_wrap() {
+        let mut paged = 0;
+        for (name, plan) in recorded_plans() {
+            let (mut dialog, _rx, judgement) = sample_dialog(plan["plan"].as_str());
+            for page in plan["pageDown"].as_array().into_iter().flatten() {
+                assert!(!dialog.key(Key::PageDown, (120, 40), &judgement, &mut Vec::new()));
+                let drawn = trimmed_rows(dialog.rows(120, 40));
+                assert_eq!(drawn, as_drawn(page), "{name}: {drawn:#?}");
+                paged += 1;
+            }
+            for _ in 0..3 {
+                dialog.key(Key::PageDown, (120, 40), &judgement, &mut Vec::new());
+            }
+            let rows = dialog.rows(120, 40);
+            let last = "   After the table.";
+            assert!(rows.iter().any(|row| row == last), "{name}: {rows:#?}");
+            assert!(!rows.iter().any(|row| row.ends_with('↓')), "{name}");
+        }
+        assert_eq!(paged, 4);
+    }
+
+    /// A recorded box that its title made so wide, as wide as this product's title.
+    fn boxed_under_the_title(rows: Vec<String>) -> Vec<String> {
+        let recorded = wrap::cells("Rejected Claude's plan:");
+        let titled = |row: &String| row.starts_with("     ╰") && wrap::cells(row) == 5 + recorded;
+        if !rows.iter().any(titled) {
+            return rows;
+        }
+        let title = wrap::cells(&format!("Rejected {}'s plan:", view::PRODUCT));
+        let mut rows = rows.into_iter();
+        let mut out: Vec<String> = rows.next().into_iter().collect();
+        out.extend(rows.map(|row| {
+            let mut cells: Vec<char> = row.chars().collect();
+            cells.drain(4 + title..4 + recorded);
+            cells.into_iter().collect()
+        }));
+        out
+    }
+
+    fn assert_answered(answer: &str, entry: impl Fn(String) -> Entry) {
+        for (name, plan) in recorded_plans() {
+            let mut recorded = as_drawn(&plan[answer]);
+            if answer == "rejected" {
+                recorded = boxed_under_the_title(recorded);
+            }
+            let drawn = trimmed_rows(entry(plan["plan"].as_str().unwrap().to_owned()).rows(120));
+            // A plan taller than the screen is recorded from the screen's first row on.
+            let hidden = match plan[answer]["tail"] == true {
+                true => drawn.len().saturating_sub(recorded.len()),
+                false => 0,
+            };
+            assert_eq!(drawn[hidden..], recorded[..], "{name}: {drawn:#?}");
+        }
+    }
+
+    #[test]
+    fn an_approved_plan_fits_its_tables_as_recorded() {
+        assert_answered("approved", |text| Entry::ApprovedPlan {
+            text,
+            path: Some(r"~\profile\plans\plan-the-marker-airy-alder.md".into()),
+        });
+    }
+
+    #[test]
+    fn a_rejected_plan_fits_its_tables_as_recorded() {
+        assert_answered("rejected", |text| Entry::RejectedPlan {
+            preceding: Vec::new(),
+            text,
+        });
+    }
+
+    /// Four cells less than the place a plan is drawn in, at another width too
+    /// (chunk-jqy333nh.js, `Cr`).
+    #[test]
+    fn a_plans_tables_follow_the_screens_width() {
+        let plan = format!("| a | b |\n|---|---|\n| 1 | {} |", "word ".repeat(40));
+        let widest = |rows: Vec<String>, start: usize| {
+            let rule = rows.iter().find(|row| row.contains('┌')).unwrap();
+            wrap::cells(rule.trim_end_matches([' ', '│'])) - start
+        };
+        let (dialog, _rx, _) = sample_dialog(Some(&plan));
+        assert_eq!(widest(dialog.rows(80, 40), 3), 72);
+        assert_eq!(widest(approved_rows(&plan, None, 80).rows, 5), 71);
+        assert_eq!(widest(rejected_rows(&plan, 80), 7), 67);
     }
 }
