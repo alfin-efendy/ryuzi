@@ -488,6 +488,44 @@ fn a_key_chosen_while_an_agent_reads_a_page_is_not_for_the_agent() {
     }
 }
 
+/// The key of the environment, chosen during a pause, counts as any chosen key, also one that
+/// belongs to a subscription: the Turn goes on with it, its errors stay as they are, and the Session
+/// stays there while an agent moves.
+#[test]
+fn the_environments_key_takes_up_the_conversation_as_any_key() {
+    let mut plan = Wallet::account("env");
+    (plan.account_id, plan.account_label, plan.revision) = (None, None, None);
+    for key in [Credential::api_key("secret-env"), plan] {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        it.home.refuse("work", Some(weekly(3)));
+        it.home.refuse("spare", Some(weekly(2)));
+        let outgoing = Arc::new(it.chat.submit("One").unwrap());
+        let variable = ("home".to_owned(), "HOME_KEY".to_owned(), key);
+        it.chat.environment.push(variable);
+        let stop = Interrupt::default();
+        let main = it.sends(&outgoing, None, &stop);
+        it.waiting(1);
+        let agent = AgentTurn::new("a".into());
+        let agent = it.sends(&outgoing, Some(&agent), &Interrupt::default());
+        it.waiting(2);
+        it.chat.select_environment("home").unwrap();
+        assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went(), ["work", "spare", "env"]);
+        it.home.refuse("spare", None);
+        it.wallet.pass(2 * HOUR + MARGIN);
+        assert!(agent.recv_timeout(PROMPT).unwrap().is_ok());
+        assert_eq!(it.went()[3..], ["spare"]);
+        it.lines();
+        let (_, source) = it.chat.credential("home").unwrap().unwrap();
+        assert_eq!(source, Source::Environment("HOME_KEY".into()));
+        it.home.refuse("env", Some(weekly(70)));
+        let ended = it.sends(&outgoing, None, &stop);
+        let ended = ended.recv_timeout(PROMPT).unwrap();
+        assert_eq!(ended.unwrap_err(), weekly(70));
+    }
+}
+
 /// A personal key of OpenCode Go belongs to a subscription, so it takes part.
 #[test]
 fn only_what_is_billed_by_use_is_left_out() {

@@ -2627,7 +2627,10 @@ impl Chat {
                             != saved.as_ref().and_then(|(_, key)| key.account_id.as_ref())
                     }));
         let prior = self.selected_accounts.clone();
-        let chosen = saved.as_ref().map(|(_, key)| key.clone());
+        let chosen = match &saved {
+            Some((_, key)) => Some(key.clone()),
+            None => self.environment_credential(provider).cloned(),
+        };
         self.selected_accounts.retain(|(p, _, _)| p != provider);
         if let Some((label, key)) = saved {
             self.selected_accounts

@@ -303,8 +303,8 @@ impl Recording {
     /// without one is answered again.
     pub fn refuse(&self, label: &str, error: Option<TurnError>) {
         let mut refusing = self.refusing.lock().unwrap();
-        refusing.remove(&format!("id-{label}"));
-        refusing.extend(error.map(|error| (format!("id-{label}"), error)));
+        refusing.remove(&format!("secret-{label}"));
+        refusing.extend(error.map(|error| (format!("secret-{label}"), error)));
     }
 
     pub fn shared(self) -> Arc<Recording> {
@@ -412,10 +412,8 @@ impl Provider for Recording {
                 return Err(error);
             }
         }
-        if let Some(id) = &credential.account_id {
-            if let Some(error) = self.refusing.lock().unwrap().get(id) {
-                return Err(error.clone());
-            }
+        if let Some(error) = self.refusing.lock().unwrap().get(credential.secret()) {
+            return Err(error.clone());
         }
         let held = match request.messages.last() {
             Some(crate::domain::session::Message::User(prompt)) => {
