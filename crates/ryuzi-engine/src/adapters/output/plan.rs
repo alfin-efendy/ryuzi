@@ -133,6 +133,7 @@ fn observe_at(
             let offered = row.get("at").cloned().unwrap_or_default();
             row.entry("choices_at").or_insert(offered);
         }
+        row.remove(BEYOND);
         row.insert("at".into(), json!(at));
         row.insert("codex".into(), Value::Bool(codex));
         for (k, window) in [("session", session), ("weekly", weekly)] {
@@ -170,31 +171,55 @@ fn observe_at(
     });
 }
 
+/// Until when the last reply said that the account goes on beyond its plan.
+const BEYOND: &str = "beyond_plan_until";
+
+/// Keeps a reply's own word that the account goes on beyond its plan until `until`, on extra usage.
+pub(super) fn observe_beyond(provider: &str, key: &Credential, until: u64) {
+    if let (Some(root), Some(file)) = (profile::data_dir(), scope(provider, key)) {
+        observe_beyond_at(&root.join(file), until);
+    }
+}
+
+fn observe_beyond_at(path: &Path, until: u64) {
+    let _ = profile::update_object(path, |row| {
+        if row.get("redeeming") != Some(&Value::Bool(true)) {
+            row.insert(BEYOND.into(), json!(until));
+        }
+    });
+}
+
 /// Missing observations and expired resets do not establish overage.
 pub(super) fn claude_overage(key: &Credential) -> bool {
     extra_usage("anthropic", key).is_some()
 }
 
-/// The window of the plan that is used up while the account goes on answering, on extra usage that
-/// is billed: the claim it goes by, where that is known, and when it resets. Claude's and ChatGPT's
-/// replies tell it.
-pub(super) fn extra_usage(provider: &str, key: &Credential) -> Option<(&'static str, u64)> {
+/// The window of the plan that is used up while the account goes on answering: the claim it goes by,
+/// where that is known, and when it resets. Claude's and ChatGPT's replies tell it. And whether the
+/// account is known to go on on extra usage that is billed, by a reply's own word or that of the
+/// usage page: a full window alone may be the last of the plan.
+pub(super) fn extra_usage(provider: &str, key: &Credential) -> Option<(&'static str, u64, bool)> {
     extra_usage_at(&profile::data_dir()?.join(scope(provider, key)?), provider)
 }
 
-fn extra_usage_at(path: &Path, provider: &str) -> Option<(&'static str, u64)> {
+fn extra_usage_at(path: &Path, provider: &str) -> Option<(&'static str, u64, bool)> {
     let row = usage::load(path).filter(|row| row["stale"] != true)?;
+    let ahead = |field: &str| row[field].as_u64().filter(|reset| *reset > now());
+    let beyond = ahead(BEYOND);
     let windows = [
         ("session_overage_until", "five_hour"),
         ("weekly_overage_until", "seven_day"),
     ];
     let full = windows.iter().filter_map(|(field, claim)| {
-        let reset = row[*field].as_u64().filter(|reset| *reset > now())?;
+        let reset = ahead(field)?;
         // ChatGPT's windows have the length of its plan.
-        let claim = if provider == "anthropic" { claim } else { "" };
-        Some((claim, reset))
+        let claim = if provider == "anthropic" { claim } else { &"" };
+        Some((*claim, reset))
     });
-    full.max_by_key(|(_, reset)| *reset)
+    let full = full.max_by_key(|(_, reset)| *reset);
+    let (claim, reset) = full.or(beyond.map(|reset| ("", reset)))?;
+    let on = row["extra_usage"] == true || row["credits"]["has_credits"] == true;
+    Some((claim, reset, on || beyond.is_some()))
 }
 
 pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {

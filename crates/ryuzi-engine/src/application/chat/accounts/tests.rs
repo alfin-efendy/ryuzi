@@ -618,13 +618,7 @@ fn only_what_is_billed_by_use_is_left_out() {
 /// a limit. When none is free it goes on, and nothing waits.
 #[test]
 fn extra_usage_is_the_last_that_a_session_goes_on_with() {
-    let extra = |it: &Fixture, label: &str| {
-        let TurnError::Answered(answer) = weekly(70) else {
-            unreachable!()
-        };
-        let one = (label.to_owned(), answer.reached.unwrap());
-        it.wallet.extra.lock().unwrap().push(one);
-    };
+    let extra = |it: &Fixture, label: &str| over_the_plan(it, label, true);
     let mut it = session(&["work", "spare", "third"]);
     it.chat.accounts().wait_at_limits();
     assert!(it.turn("One").is_ok());
@@ -663,6 +657,37 @@ fn extra_usage_is_the_last_that_a_session_goes_on_with() {
     assert_eq!(it.turn("One").unwrap_err(), weekly(70));
 }
 
+/// The account saved as `label` answers with its plan used up, which is `known` to be extra usage.
+fn over_the_plan(it: &Fixture, label: &str, known: bool) {
+    let TurnError::Answered(answer) = weekly(70) else {
+        unreachable!()
+    };
+    let one = (label.to_owned(), answer.reached.unwrap(), known);
+    it.wallet.extra.lock().unwrap().push(one);
+}
+
+/// An account that is at exactly its limit may have used the last of its plan and have no extra usage:
+/// it is left as any used-up one, and going on with it for want of another says nothing of it.
+#[test]
+fn a_full_account_is_said_to_be_on_extra_usage_only_when_that_is_known() {
+    for (known, line) in [
+        (true, "Going on with work, on extra usage."),
+        (false, "Going on with work."),
+    ] {
+        let mut it = session(&["work", "spare"]);
+        it.chat.accounts().wait_at_limits();
+        over_the_plan(&it, "work", known);
+        assert!(it.turn("One").is_ok());
+        assert_eq!(it.went(), ["spare"]);
+        assert_eq!(it.lines().len(), 1);
+        it.home.refuse("spare", Some(weekly(60)));
+        assert!(it.turn("Two").is_ok());
+        assert_eq!(it.went()[1..], ["spare", "work"]);
+        let lines = it.lines();
+        assert!(lines.len() == 1 && lines[0].ends_with(line), "{lines:?}");
+    }
+}
+
 /// The account a person chose is tried whatever is known, extra usage too.
 #[test]
 fn a_chosen_account_on_extra_usage_is_used() {
@@ -675,7 +700,7 @@ fn a_chosen_account_on_extra_usage_is_used() {
         .extra
         .lock()
         .unwrap()
-        .push(("work".into(), reached));
+        .push(("work".into(), reached, true));
     let work = Wallet::account("work");
     it.chat.select_account("home", "work", work).unwrap();
     assert!(it.turn("One").is_ok());

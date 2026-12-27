@@ -75,6 +75,25 @@ pub(super) fn plan_levels<'a>(
     Some((window("5h"), window("7d")))
 }
 
+/// Until when a reply that succeeded says that its account goes on beyond the plan, on extra usage:
+/// a window is above the full one, or the limiter refused while overage is allowed, or overage is in
+/// use (static reading of the reference 2.1.201, `isUsingOverage` and `overageInUse`).
+pub(super) fn beyond_plan<'a>(header: impl Fn(&str) -> Option<&'a str>, now: u64) -> Option<u64> {
+    let field = |name: &str| header(&format!("anthropic-ratelimit-unified-{name}"));
+    let reset = |name: &str| plan_reset(plan_seconds(field(name))?, now);
+    let allowed = matches!(field("overage-status"), Some("allowed" | "allowed_warning"));
+    let told = field("status")? == "rejected" && allowed || field("overage-in-use") == Some("true");
+    let windows = [
+        ("5h-utilization", "5h-reset"),
+        ("7d-utilization", "7d-reset"),
+    ];
+    let full = windows.into_iter().filter_map(|(used, until)| {
+        let used = plan_seconds(field(used))?;
+        (used > 1.0 || told && used == 1.0).then(|| reset(until))?
+    });
+    full.max().or_else(|| reset("reset").filter(|_| told))
+}
+
 /// The answer of an error `status` with `body`, its headers as `header` gives them: the error's
 /// message and type from the body (the whole body when it names no message), the request's ID,
 /// the `retry-after` and `x-should-retry` headers, the rate limit the Provider names as the one
@@ -193,6 +212,44 @@ mod tests {
             panic!("missing answer");
         };
         assert_eq!(answer.limit.unwrap().reset, Some(2_000_000_000));
+    }
+
+    /// Served beyond the plan is a reply with a window above the full one, or one that says so: its
+    /// limiter refused and overage is allowed, or overage is in use (tests/fixtures/print/
+    /// rate-limit-unified-200.json, `unified-rejected-overage-reply-sj`). A full window alone is not.
+    #[test]
+    fn a_reply_beyond_the_plan_says_so() {
+        let beyond = |status: &str, used: &str, word: Option<(&str, &str)>| {
+            let mut headers = vec![
+                ("status", status),
+                ("reset", "1800003600"),
+                ("7d-utilization", used),
+                ("7d-reset", "1800691200"),
+            ];
+            headers.extend(word);
+            let header = |name: &str| {
+                let name = name.strip_prefix("anthropic-ratelimit-unified-")?;
+                let mut headers = headers.iter().filter(|(other, _)| *other == name);
+                headers.next().map(|(_, value)| *value)
+            };
+            beyond_plan(header, 1_800_000_000)
+        };
+        let (week, told) = (Some(1_800_691_200), Some(1_800_003_600));
+        assert_eq!(beyond("allowed", "1.02", None), week);
+        assert_eq!(beyond("allowed", "1", None), None);
+        assert_eq!(beyond("rejected", "1", None), None);
+        for allowed in ["allowed", "allowed_warning"] {
+            let word = Some(("overage-status", allowed));
+            assert_eq!(beyond("rejected", "1", word), week);
+            assert_eq!(beyond("rejected", "0.4", word), told);
+            assert_eq!(beyond("allowed", "1", word), None);
+        }
+        let word = Some(("overage-status", "rejected"));
+        assert_eq!(beyond("rejected", "1", word), None);
+        assert_eq!(
+            beyond("allowed", "1", Some(("overage-in-use", "true"))),
+            week
+        );
     }
 
     /// The levels need the status header; a window needs a used fraction from 0 to 1 and a reset

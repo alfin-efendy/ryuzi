@@ -15,8 +15,8 @@ use super::identity::{
     self, plan_catalog_beta, select_plan_beta, Lane, DEFAULT_BASE_URL, OWN_HEADERS,
 };
 use super::plan_headers::{
-    answered, plan_levels, plan_reset, plan_seconds, pointed, unix_now, ANSWER_HEADERS,
-    PLAN_LIMIT_HEADERS,
+    answered, beyond_plan, plan_levels, plan_reset, plan_seconds, pointed, unix_now,
+    ANSWER_HEADERS, PLAN_LIMIT_HEADERS,
 };
 use super::request::{request_body, tool_definitions, wire_messages, Outbound};
 use super::stream::{failed, request_id, unstreamed, SearchResults, Stream};
@@ -630,6 +630,10 @@ impl Anthropic {
                             session,
                             weekly,
                         );
+                    }
+                    let beyond = beyond_plan(|name| response.header(name), now);
+                    if let Some(until) = beyond.filter(|_| response.status == 200) {
+                        super::super::plan::observe_beyond(Self::PROVIDER, credential, until);
                     }
                     if response.status == 429
                         && PLAN_LIMIT_HEADERS
@@ -2057,6 +2061,11 @@ mod tests {
                 window("5h", "-0", reset),
                 window("7d", "0.999996", week)
             )),
+            // One at the seven-day limit that says it is on extra usage.
+            ok(format!(
+                "{status}rejected\r\nanthropic-ratelimit-unified-overage-status: allowed{}",
+                window("7d", "1", week)
+            )),
         ]);
         let base = format!("http://{}/api", endpoint.host_header());
         let plan = plan_client(endpoint);
@@ -2222,8 +2231,14 @@ mod tests {
         assert!(!edge.exhausted);
         assert_eq!(edge.session.unwrap().remaining, Some(1.0));
         assert!(edge.weekly.unwrap().remaining > Some(0.0));
+
+        // A reply at the limit that says so is known to be on extra usage.
+        send(&plan, &one).unwrap();
+        let known = crate::adapters::output::plan::extra_usage("anthropic", &one);
+        assert_eq!(known, Some(("seven_day", week, true)));
+        assert!(!quota(&one).unwrap().exhausted);
         let requests = worker.join().unwrap();
-        assert_eq!(requests.len(), 10);
+        assert_eq!(requests.len(), 11);
         // Only the next request to four follows a successful full window.
         // An API key (4) and that extra-usage request (6) stay at five minutes.
         let hours = requests
@@ -2234,7 +2249,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             hours,
-            [true, true, true, true, false, true, false, true, true, true]
+            [true, true, true, true, false, true, false, true, true, true, true]
         );
     }
 

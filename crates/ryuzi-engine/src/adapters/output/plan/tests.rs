@@ -966,9 +966,23 @@ fn an_answer_at_the_limit_is_not_an_exhaustion() {
             "{provider}"
         );
         assert_eq!(answered.session.unwrap().remaining, Some(1.0));
-        // The account is on extra usage until then, which the switch between accounts reads.
+        // Its plan is used up until then, which the switch between accounts reads. That it goes on
+        // on extra usage is known only by the Provider's own word: the reply's, or the usage page's.
         let claim = ["", "seven_day"][usize::from(provider == "anthropic")];
-        assert_eq!(extra_usage_at(&path, provider), Some((claim, week)));
+        assert_eq!(extra_usage_at(&path, provider), Some((claim, week, false)));
+        let saved = fs::read_to_string(&path).unwrap();
+        for (member, word) in [
+            ("extra_usage", json!(true)),
+            ("credits", json!({"has_credits": true, "unlimited": false})),
+        ] {
+            let mut row: Value = serde_json::from_str(&saved).unwrap();
+            row[member] = word;
+            fs::write(&path, row.to_string()).unwrap();
+            assert_eq!(extra_usage_at(&path, provider), Some((claim, week, true)));
+        }
+        fs::write(&path, &saved).unwrap();
+        observe_beyond_at(&path, week);
+        assert_eq!(extra_usage_at(&path, provider), Some((claim, week, true)));
         observe_at(&path, provider, false, None, Some(window(100.0, week)));
         let refused = read_snapshot(&path).unwrap();
         assert!(refused.exhausted, "{provider}");
@@ -977,6 +991,9 @@ fn an_answer_at_the_limit_is_not_an_exhaustion() {
             Some(UNIX_EPOCH + Duration::from_secs(week))
         );
         assert_eq!(extra_usage_at(&path, provider), None, "{provider}");
+        // Also a level above the full one, which is kept as no window.
+        observe_beyond_at(&path, reset);
+        assert_eq!(extra_usage_at(&path, provider), Some(("", reset, true)));
         // A window just below the limit is kept as carried, and is not an exhaustion.
         observe_at(&path, provider, true, None, Some(window(99.99, week)));
         assert_eq!(usage::load(&path).unwrap()["weekly"], window(99.99, week));

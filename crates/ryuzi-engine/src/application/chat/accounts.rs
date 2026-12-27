@@ -29,9 +29,9 @@ pub trait SavedAccounts: Send + Sync {
     /// The limits that keep `model` off the account of `key` as far as anything was kept of them:
     /// the levels last read for it, and what it is remembered to have refused for.
     fn limits(&self, provider: &str, key: &Credential, model: &str) -> Vec<Known>;
-    /// The limit of its plan that the account of `key` is over while it goes on answering, on extra
-    /// usage that is billed, as far as its replies tell it.
-    fn extra_usage(&self, provider: &str, key: &Credential) -> Option<Reached>;
+    /// The limit of its plan that the account of `key` is at while it goes on answering, as far as
+    /// its replies tell it, and whether that is known to be on extra usage, which is billed.
+    fn extra_usage(&self, provider: &str, key: &Credential) -> Option<(Reached, bool)>;
     /// Reads the levels of the account anew where its replies carry none, for a refusal that proves
     /// nothing by itself: at most once a minute for one account.
     fn read_levels(&self, provider: &str, key: &Credential, stop: &Interrupt);
@@ -103,8 +103,8 @@ struct Look {
 struct Candidate {
     key: Credential,
     limits: Vec<Vec<Known>>,
-    /// Whether it answers on extra usage.
-    extra: bool,
+    /// Whether it goes on answering with its plan used up, and that is known to be on extra usage.
+    extra: Option<bool>,
 }
 
 /// A Provider's ID and the identifier of one of its accounts.
@@ -186,8 +186,9 @@ pub(super) struct Ask<'a> {
 /// Which account takes a request over.
 enum Next {
     Goes(Credential),
-    /// It answers on extra usage, and no account is free.
-    Extra(Credential),
+    /// Its plan is used up while it goes on answering, known to be on extra usage or not, and no
+    /// account is free.
+    Extra(Credential, bool),
     /// None before this moment, and whether the first is out for no more than that it was not
     /// reached.
     Waits(u64, bool),
@@ -366,7 +367,7 @@ impl Accounts {
                 limits: (models.iter())
                     .map(|model| saved.limits(provider, &key, model))
                     .collect(),
-                extra: saved.extra_usage(provider, &key).is_some(),
+                extra: saved.extra_usage(provider, &key).map(|(_, known)| known),
                 key,
             })
             .collect();
@@ -506,7 +507,7 @@ impl Accounts {
     ) -> Option<Credential> {
         let (id, model) = (ask.provider.id(), ask.model);
         let at = place(id, key)?;
-        let reached = saved.extra_usage(id, key)?;
+        let (reached, _) = saved.extra_usage(id, key)?;
         let look = self.look(saved, id, model, true);
         let now = saved.now();
         let state = self.state();
@@ -734,7 +735,7 @@ impl Accounts {
             let mut state = self.state();
             match Self::next(&state, &look, key, model, now) {
                 // What another request found may be over: the switch, before all.
-                Next::Goes(_) | Next::Extra(_) if !fresh => {
+                Next::Goes(_) | Next::Extra(..) if !fresh => {
                     fresh = true;
                     continue;
                 }
@@ -742,9 +743,9 @@ impl Accounts {
                     let why = state.why(provider.id(), key, model);
                     return Ok(self.takes_over(state, ask, key, next, why, false));
                 }
-                Next::Extra(next) => {
+                Next::Extra(next, known) => {
                     let why = state.why(provider.id(), key, model);
-                    return Ok(self.takes_over(state, ask, key, next, why, true));
+                    return Ok(self.takes_over(state, ask, key, next, why, known));
                 }
                 Next::Waits(until, unreached) if waits => {
                     state.waiting.retain(|waiting| waiting.id != seat.1);
@@ -805,7 +806,9 @@ impl Accounts {
                 .max(known.map(|until| (until.saturating_add(MARGIN), true)))
                 .filter(|_| !chosen);
             match until {
-                None if candidate.extra && !chosen => on_extra = on_extra.or(Some(one)),
+                None if candidate.extra.is_some() && !chosen => {
+                    on_extra = on_extra.or(candidate.extra.map(|known| (one, known)));
+                }
                 None => return Next::Goes(one.clone()),
                 Some((u64::MAX, _)) => {}
                 // Of two at the same moment the limit is told.
@@ -816,7 +819,7 @@ impl Accounts {
             }
         }
         match (on_extra, first) {
-            (Some(one), _) => Next::Extra(one.clone()),
+            (Some((one, known)), _) => Next::Extra(one.clone(), known),
             (None, Some((until, unreached))) => Next::Waits(until, unreached),
             (None, None) => Next::Nobody,
         }
