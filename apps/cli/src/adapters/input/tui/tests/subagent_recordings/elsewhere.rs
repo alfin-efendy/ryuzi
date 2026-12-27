@@ -590,3 +590,17 @@ fn a_turn_taken_over_unanswered_refuses_another_provider() {
     assert!(told.contains("which a sub-agent cannot ask for"), "{told}");
     assert!(second.requests().is_empty());
 }
+
+/// So are those of a Turn that a due job starts, which can be the first one of its Session too.
+#[test]
+fn a_turn_of_a_due_job_refuses_another_provider() {
+    let mut boot = Boot::default();
+    let (mut shell, record, second) = two_providers(&mut boot);
+    shell.conversation.hosted = true;
+    scheduled::plant(&record, scheduled::job("Start it.", 0.0));
+    shell.wait(|shell| !record.provider.requests().is_empty() && !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let told = result(follow_up(&requests, "toolu_away"), "toolu_away");
+    assert!(told.contains("which a sub-agent cannot ask for"), "{told}");
+    assert!(second.requests().is_empty());
+}
