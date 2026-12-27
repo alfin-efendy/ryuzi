@@ -679,7 +679,8 @@ fn x_stops_a_run_from_its_row_and_the_next_prompt_says_so() {
     let mut steps = submit("run", "Run it.").to_vec();
     steps.extend([
         wait_for("launched", "✻ Waiting for 1 dynamic workflow"),
-        press("down", "Down"),
+        acting(press("down", "Down")),
+        wait_for("down", "enter to view"),
         press("key-stop", "x"),
         wait_for("stop", "✘ Stopped"),
     ]);
@@ -983,7 +984,8 @@ fn tab_adds_words_to_a_reviews_answer() {
     let case = Case::new("r-inline-amend-yes");
     let mut steps = review();
     steps.extend([
-        press("tab", "Tab"),
+        acting(press("tab", "Tab")),
+        wait_for("tab", "what to do"),
         acting(text("words", "mind the gap")),
         wait_for("words", "mind the gap"),
         press("accept", "Enter"),
@@ -1002,11 +1004,12 @@ fn tab_adds_words_to_a_reviews_answer() {
     steps.extend([
         press("down-1", "Down"),
         press("down-2", "Down"),
-        press("tab", "Tab"),
+        acting(press("tab", "Tab")),
+        wait_for("tab", "what to do"),
         acting(text("words", "not this one")),
         wait_for("words", "not this one"),
-        press("enter", "Enter"),
-        wait_for("answered", "AGAIN-ANSWER"),
+        acting(press("enter", "Enter")),
+        wait_for("enter", "AGAIN-ANSWER"),
     ]);
     let capture = case.launch(steps, |_| {});
     case.assert_dialog(&capture, "tab");
@@ -1054,12 +1057,10 @@ fn ctrl_g_edits_the_reviewed_script() {
 fn the_review_shows_the_raw_script() {
     let case = Case::new("r-inline-raw");
     let mut steps = review();
-    steps.extend([
-        press("down-1", "Down"),
-        press("raw", "Enter"),
-        press("raw-down", "Down"),
-        press("raw-enter", "Enter"),
-    ]);
+    steps.extend(drawing("down-1", "Down", "❯ 2. View raw script"));
+    steps.extend(drawing("raw", "Enter", "❯ 2. View workflow summary"));
+    steps.extend(drawing("raw-down", "Down", "❯ 3. No"));
+    steps.extend(drawing("raw-enter", "Enter", "? for shortcuts"));
     let capture = case.launch(steps, |_| {});
     case.assert_dialog(&capture, "down-1");
     case.assert_dialog(&capture, "raw");
@@ -2019,6 +2020,8 @@ fn assert_closed(capture: &Capture, step: &str) {
 /// Types /workflows, sends it and waits for `shows`, the panel under the step `label`.
 fn browse(label: &str, shows: &str) -> Vec<Step> {
     let mut steps = submit(&format!("open-{label}"), "/workflows").to_vec();
+    // The panel's last row: with it the whole panel is drawn.
+    steps.push(wait_for(&format!("footer-{label}"), "Esc to close"));
     steps.push(wait_for(label, shows));
     steps
 }
@@ -2034,8 +2037,8 @@ fn workflows_without_a_run_opens_an_empty_panel_that_esc_closes() {
         press("empty-enter", "Enter"),
         text("again-q", "q"),
         press("third-left", "Left"),
-        press("closed", "Escape"),
     ]);
+    steps.extend(drawing("closed", "Escape", "? for shortcuts"));
     let capture = case.launch(steps, |_| {});
     for label in [
         "empty",
@@ -2070,8 +2073,8 @@ fn workflows_lists_running_completed_and_failed_runs() {
     steps.extend(drawing("running-down-2", "Down", "❯ ✘ thrower"));
     steps.push(press("running-down-3", "Down"));
     steps.extend(drawing("running-up", "Up", "❯ ✔ second-run"));
+    steps.extend(drawing("running-escape", "Escape", "◯ held-one"));
     steps.extend([
-        press("running-escape", "Escape"),
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-3-THIRTY-TWO"),
     ]);
@@ -2079,7 +2082,7 @@ fn workflows_lists_running_completed_and_failed_runs() {
     steps.extend(drawing("done-down", "Down", "❯ ✔ second-run"));
     steps.extend(drawing("done-enter", "Enter", "Esc to go back"));
     steps.extend(drawing("done-enter-escape", "Escape", "Esc to close"));
-    steps.push(press("done-escape", "Escape"));
+    steps.extend(drawing("done-escape", "Escape", "? for shortcuts"));
     let capture = case.launch(steps, |label| {
         if label == "release" {
             case.open_gate(2);
@@ -2140,21 +2143,19 @@ fn a_runs_view_shows_each_phases_agents() {
     let mut steps = submit("run", "Run one.").to_vec();
     steps.push(wait_for("launched", "LAUNCHED-1-THIRTY-TWO"));
     steps.extend(browse("running", "1/2 agents"));
+    steps.extend(drawing("down", "Down", "❯ 2 Check"));
+    steps.extend(drawing("down-2", "Down", "❯ 3 Later"));
+    steps.push(press("down-3", "Down"));
+    steps.extend(drawing("up", "Up", "❯ 2 Check"));
+    steps.extend(drawing("left", "Left", "? for shortcuts"));
     steps.extend([
-        press("down", "Down"),
-        press("down-2", "Down"),
-        press("down-3", "Down"),
-        press("up", "Up"),
-        press("left", "Left"),
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-1-THIRTY-TWO"),
     ]);
-    steps.extend(browse("done", "· done"));
-    steps.extend([
-        press("done-down", "Down"),
-        press("done-down-2", "Down"),
-        press("done-escape", "Escape"),
-    ]);
+    steps.extend(browse("done", "Esc to close"));
+    steps.extend(drawing("done-down", "Down", "❯ ✔ Check"));
+    steps.extend(drawing("done-down-2", "Down", "❯ 3 Later"));
+    steps.push(press("done-escape", "Escape"));
     let capture = case.launch(steps, |label| {
         if label == "release" {
             case.open_gate(2);
@@ -2180,26 +2181,27 @@ fn a_runs_view_shows_each_phases_agents() {
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn a_runs_view_shows_failures_and_long_contents() {
-    for (name, labels) in [
-        ("wb-g-late-throw", &["done"][..]),
-        ("wb-d-throw", &["done"]),
-        ("wb-g-agentfail", &["done"]),
-        ("wb-d-loose", &["done"]),
-        ("wb-g-mixed", &["done", "down"]),
-        ("wb-g-labels", &["done", "down"]),
-        ("wb-d-many", &["done"]),
+    for (name, second) in [
+        ("wb-g-late-throw", None),
+        ("wb-d-throw", None),
+        ("wb-g-agentfail", None),
+        ("wb-d-loose", None),
+        ("wb-g-mixed", Some("❯ ✔ Phase 0")),
+        ("wb-g-labels", Some("❯ ✔ Extra")),
+        ("wb-d-many", None),
     ] {
         let case = Case::new(name);
         let mut steps = submit("run", "Run one.").to_vec();
         steps.push(wait_for("ran", "NOTIFIED-1-THIRTY-TWO"));
         steps.extend(browse("done", "Esc to close"));
-        if labels.len() > 1 {
-            steps.push(press("down", "Down"));
+        if let Some(second) = second {
+            steps.extend(drawing("down", "Down", second));
         }
         steps.push(press("close", "Escape"));
         let capture = case.launch(steps, |_| {});
-        for label in labels {
-            case.assert_panel(&capture, label);
+        case.assert_panel(&capture, "done");
+        if second.is_some() {
+            case.assert_panel(&capture, "down");
         }
     }
 }
@@ -2279,7 +2281,8 @@ fn workflows_opens_at_once_while_a_turn_runs() {
     steps.extend([
         checkpoint(sleep("release", 100)),
         wait_for("answered", "✻ Waiting for 1 dynamic workflow to finish"),
-        press("opened-escape", "Escape"),
+        acting(press("opened-escape", "Escape")),
+        wait_for("opened-escape", "Dynamic workflows dialog dismissed"),
         keys_apart("leave", &["Ctrl+C", "Ctrl+C"], 100),
         wait_for(
             "question",
@@ -2304,9 +2307,10 @@ fn workflows_opens_at_once_while_a_turn_runs() {
     steps.push(wait_for("working", "esc to interrupt"));
     steps.extend(browse("opened", "No dynamic workflows yet"));
     steps.extend([
-        press("opened-escape", "Escape"),
+        acting(press("opened-escape", "Escape")),
+        wait_for("opened-escape", "Dynamic workflows dialog dismissed"),
         checkpoint(sleep("release", 100)),
-        wait_for("answered", "SLOW-THIRTY-TWO"),
+        wait_for("answered", "✻ Worked for"),
     ]);
     let capture = case.launch(steps, |label| {
         if label == "release" {
@@ -2372,7 +2376,7 @@ fn a_running_agents_row_tells_its_tokens_so_far() {
         checkpoint(sleep("end", 100)),
         wait_for("told", "NOTIFIED-1-THIRTY-TWO"),
     ]);
-    steps.extend(browse("done", "· done"));
+    steps.extend(browse("done", "Esc to close"));
     steps.push(press("done-close", "Escape"));
     let capture = case.launch(steps, |label| {
         if label == "end" {
@@ -2558,7 +2562,7 @@ fn p_pauses_a_run_and_p_again_has_the_model_resume_it() {
         checkpoint(sleep("release", 100)),
         wait_for("ended", "NOTIFIED-4-EIGHTY-EIGHT"),
     ]);
-    steps.extend(browse("done", "· done"));
+    steps.extend(browse("done", "s to save"));
     steps.push(press("done-escape", "Escape"));
     let mut asked = Vec::new();
     let capture = case.launch(steps, |label| match label {
@@ -2678,7 +2682,7 @@ fn s_saves_a_run_as_a_workflow_that_runs_by_its_name() {
         .join("quick-one.js");
     let mut steps = submit("run-1", "Run 1.").to_vec();
     steps.push(wait_for("ended-1", "NOTIFIED-1-EIGHTY-EIGHT"));
-    steps.extend(browse("view", "· done"));
+    steps.extend(browse("view", "s to save"));
     let (saves, overwrites) = ("Enter to save", "Enter to overwrite");
     for (label, key, shows) in [
         ("form", "s", saves),
@@ -2789,8 +2793,8 @@ fn a_save_during_a_turn_is_told_by_a_notice() {
         steps.extend(submit("two", "Run 2."));
         steps.push(wait_for("working", "esc to interrupt"));
         match name {
-            "wa-save-turn" => steps.extend(browse("view", "· done")),
-            _ => steps.extend(from_row("· done")),
+            "wa-save-turn" => steps.extend(browse("view", "s to save")),
+            _ => steps.extend(from_row("s to save")),
         }
         steps.extend(drawing("form", "s", "Enter to save"));
         steps.extend(drawing("saved", "Enter", "Saved workflow to"));
