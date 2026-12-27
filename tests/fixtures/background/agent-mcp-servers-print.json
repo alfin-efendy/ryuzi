@@ -13,14 +13,14 @@
  "conditions": [
   "Offline harness: fresh home, profile, app data and temporary directories per run; loopback mock Provider; dead proxy; no sign-in; one comparator process at a time. The trusted workspace {ws} is the working directory. User settings are {\"disableAutoMode\": \"disable\"}.",
   "argv: -p \"Do the work.\" --model claude-opus-5-5 --agents agents.json --output-format stream-json --verbose, then --mcp-config servers.json where a case gives mcpConfig, then given.argv. given.permissions are the rules of the local settings, given.localSettings their other members, given.projectFile the servers of .mcp.json and given.userServers those of the user's state file.",
-  "The main conversation calls Agent once, for the type reviewer unless the case's name says otherwise, with run_in_background false, or true in inline-parallel (two calls), the cases named inline-background, inline-resume and session-background; inline-main has --agent reviewer and session-plan plan mode, and neither calls Agent, so that the server's call is the main conversation's; session-loaded first loads WebFetch and mcp__probe__echo with ToolSearch. Its reply after the call is held for 2.5 s. In inline-nested-same the sub-agent first starts one of its own type, which calls the tool with the text inner. The sub-agent calls mcp__probe__echo with {\"text\": \"hello\"}, after a ToolSearch for select:mcp__probe__echo where results show one, and then ends with text.",
-  "{server MARKER mode} stands for the declaration of a stdio server, mcp_probe_77.py, which serves the tools echo and second, gives the instructions INSTRUCTIONS_<MARKER> and answers a call ANSWER:<MARKER>:<tool>:<text>. mode: exit ends at once, hang never answers, slow answers initialize after 1.5 s, linger goes on for 8 s after its input ended, silent gives no instructions. Members given beside server replace or join the declaration's."
+  "The main conversation calls Agent once, for the type reviewer unless the case's name says otherwise, with run_in_background false, or true in inline-parallel (two calls), the cases named inline-background, inline-resume and session-background; inline-main has --agent reviewer and the cases named session-plan plan mode, and none of them calls Agent, so that the server's call is the main conversation's; session-loaded first loads WebFetch and mcp__probe__echo with ToolSearch. Its reply after the call is held for 2.5 s. In inline-nested-same the sub-agent first starts one of its own type, which calls the tool with the text inner. The sub-agent calls mcp__probe__echo with {\"text\": \"hello\"}, after a ToolSearch for select:mcp__probe__echo where results show one, and then ends with text.",
+  "{server MARKER mode} stands for the declaration of a stdio server, mcp_probe_77.py, which serves the tools echo and second, gives the instructions INSTRUCTIONS_<MARKER> and answers a call ANSWER:<MARKER>:<tool>:<text>. mode: exit ends at once, hang never answers, slow answers initialize after 1.5 s, linger goes on for 8 s after its input ended, silent gives no instructions, readonly gives its tools the annotation readOnlyHint true. Members given beside server replace or join the declaration's."
  ],
  "provider": {
   "tool": "f12_77_mock.py, with a queue for the main conversation and one for each type of sub-agent",
   "targetModel": "claude-opus-5-5"
  },
- "summary": "A definition's own (inline) servers start at the launch of its sub-agent, all at once, and its first request waits for them. Their tools are offered after the tools of the definition's list, not deferred, without being named in that list; a definition without a list has them behind ToolSearch. The Session's rules and mode hold for a call: a deny rule leaves the tool in the offer and stops the call. The definition's disallowedTools take a tool out of the offer. The server's input is closed and its process gone as soon as the sub-agent ended, before the main conversation's next request; two sub-agents of the type at once share one process, a resumed one gets a new one, and an inner sub-agent has the outer's servers, one of the same type by the same process. Of two servers with one name the sub-agent is told what the definition's own says of its tools, and calls the Session's; where its own says nothing, it is told what the Session's says. A name in mcpServers means a server of the user's, the project's or the local scope: its tools are offered the same way, on the Session's own connection, which stays. A name of a --mcp-config server, or of a project server the settings disable, gives nothing, without a word; with --strict-mcp-config every name is skipped with a notification record. A sub-agent of a type without a tools list has the Session's servers' tools too, behind ToolSearch, also those the main conversation has loaded; one whose list does not name them has not. What the type of the conversation that starts a sub-agent leaves out is not kept from it: neither the denials of a sub-agent's type nor the list of the type that --agent runs. A launch in the background answers at once, whether the servers start or not; the sub-agent's side waits for them. A server that does not start leaves its tools out without a word, and a launch that is left without a tool is refused as one without servers is, or fails the same way in the background. --strict-mcp-config leaves a definition's own servers alone. Under --agent they are servers of the Session, with the source agent. Plan mode refuses the main conversation's call of a server's tool with the words a sub-agent's gets.",
+ "summary": "A definition's own (inline) servers start at the launch of its sub-agent, all at once, and its first request waits for them. Their tools are offered after the tools of the definition's list, not deferred, without being named in that list; a definition without a list has them behind ToolSearch. The Session's rules and mode hold for a call: a deny rule leaves the tool in the offer and stops the call. The definition's disallowedTools take a tool out of the offer. The server's input is closed and its process gone as soon as the sub-agent ended, before the main conversation's next request; two sub-agents of the type at once share one process, a resumed one gets a new one, and an inner sub-agent has the outer's servers, one of the same type by the same process. Of two servers with one name the sub-agent is told what the definition's own says of its tools, and calls the Session's; where its own says nothing, it is told what the Session's says. A name in mcpServers means a server of the user's, the project's or the local scope: its tools are offered the same way, on the Session's own connection, which stays. A name of a --mcp-config server, or of a project server the settings disable, gives nothing, without a word; with --strict-mcp-config every name is skipped with a notification record. A sub-agent of a type without a tools list has the Session's servers' tools too, behind ToolSearch, also those the main conversation has loaded; one whose list does not name them has not. What the type of the conversation that starts a sub-agent leaves out is not kept from it: neither the denials of a sub-agent's type nor the list of the type that --agent runs. A launch in the background answers at once, whether the servers start or not; the sub-agent's side waits for them. A server that does not start leaves its tools out without a word, and a launch that is left without a tool is refused as one without servers is, or fails the same way in the background. --strict-mcp-config leaves a definition's own servers alone. Under --agent they are servers of the Session, with the source agent. Plan mode refuses the main conversation's call of a server's tool with the words a sub-agent's gets, also where a rule allows the tool; one that says it only reads is judged by the rules as in the default mode.",
  "cases": [
   {
    "name": "inline-call",
@@ -2924,6 +2924,259 @@
    ],
    "denials": [
     "mcp__probe__echo"
+   ]
+  },
+  {
+   "name": "session-plan-allowed",
+   "given": {
+    "agents": {
+     "reviewer": {
+      "description": "DESC_REVIEWER_PROMPT",
+      "prompt": "REVIEWER_PROMPT"
+     }
+    },
+    "mcpConfig": {
+     "probe": "{server SESSION}"
+    },
+    "permissions": {
+     "allow": [
+      "mcp__probe__echo"
+     ]
+    },
+    "argv": [
+     "--permission-mode",
+     "plan"
+    ]
+   },
+   "main": {
+    "first": {
+     "offered": [
+      "ToolSearch"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "last": {
+     "offered": [
+      "ToolSearch",
+      "mcp__probe__echo"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 1,
+     "SESSION": {
+      "message": 2,
+      "of": 2,
+      "role": "system"
+     }
+    },
+    "results": [
+     {
+      "tool": "ToolSearch",
+      "references": [
+       "mcp__probe__echo"
+      ]
+     },
+     {
+      "tool": "mcp__probe__echo",
+      "text": "Cannot call mcp__probe__echo while in plan mode.",
+      "isError": true
+     }
+    ]
+   },
+   "processes": [
+    {
+     "marker": "SESSION",
+     "received": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "requestsAfterItsInputEnded": []
+    }
+   ],
+   "initServers": [
+    {
+     "name": "probe",
+     "status": "connected",
+     "source": "dynamic"
+    }
+   ],
+   "denials": [
+    "mcp__probe__echo"
+   ]
+  },
+  {
+   "name": "session-plan-readonly",
+   "given": {
+    "agents": {
+     "reviewer": {
+      "description": "DESC_REVIEWER_PROMPT",
+      "prompt": "REVIEWER_PROMPT"
+     }
+    },
+    "mcpConfig": {
+     "probe": "{server SESSION readonly}"
+    },
+    "argv": [
+     "--permission-mode",
+     "plan"
+    ]
+   },
+   "main": {
+    "first": {
+     "offered": [
+      "ToolSearch"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "last": {
+     "offered": [
+      "ToolSearch",
+      "mcp__probe__echo"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 1,
+     "SESSION": {
+      "message": 2,
+      "of": 2,
+      "role": "system"
+     }
+    },
+    "results": [
+     {
+      "tool": "ToolSearch",
+      "references": [
+       "mcp__probe__echo"
+      ]
+     },
+     {
+      "tool": "mcp__probe__echo",
+      "text": "Claude requested permissions to use mcp__probe__echo, but you haven't granted it yet.",
+      "isError": true
+     }
+    ]
+   },
+   "processes": [
+    {
+     "marker": "SESSION",
+     "received": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "requestsAfterItsInputEnded": []
+    }
+   ],
+   "initServers": [
+    {
+     "name": "probe",
+     "status": "connected",
+     "source": "dynamic"
+    }
+   ],
+   "denials": [
+    "mcp__probe__echo"
+   ]
+  },
+  {
+   "name": "session-plan-readonly-allowed",
+   "given": {
+    "agents": {
+     "reviewer": {
+      "description": "DESC_REVIEWER_PROMPT",
+      "prompt": "REVIEWER_PROMPT"
+     }
+    },
+    "mcpConfig": {
+     "probe": "{server SESSION readonly}"
+    },
+    "permissions": {
+     "allow": [
+      "mcp__probe__echo"
+     ]
+    },
+    "argv": [
+     "--permission-mode",
+     "plan"
+    ]
+   },
+   "main": {
+    "first": {
+     "offered": [
+      "ToolSearch"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "last": {
+     "offered": [
+      "ToolSearch",
+      "mcp__probe__echo"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 1,
+     "SESSION": {
+      "message": 2,
+      "of": 2,
+      "role": "system"
+     }
+    },
+    "results": [
+     {
+      "tool": "ToolSearch",
+      "references": [
+       "mcp__probe__echo"
+      ]
+     },
+     {
+      "tool": "mcp__probe__echo",
+      "text": "ANSWER:SESSION:echo:hello"
+     }
+    ]
+   },
+   "processes": [
+    {
+     "marker": "SESSION",
+     "received": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+     ],
+     "requestsAfterItsInputEnded": []
+    }
+   ],
+   "initServers": [
+    {
+     "name": "probe",
+     "status": "connected",
+     "source": "dynamic"
+    }
    ]
   },
   {
