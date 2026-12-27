@@ -141,8 +141,8 @@ struct State {
     /// What the person chose while something waited, each with the interrupt and the Provider of
     /// what goes on with it, as what that waits for does: a key ([`is_apart`]) or an account.
     put: Vec<(Interrupt, String, Credential)>,
-    /// The key ([`is_apart`]) the person put the Session on for a Provider: what starts from then on
-    /// runs on it.
+    /// The key ([`is_apart`]) the person put the Session on for a Provider: what the conversation
+    /// starts from then on runs on it.
     keys: Vec<(String, Credential)>,
     /// The moves the chat did not take up yet.
     moves: Vec<(String, Credential)>,
@@ -503,6 +503,11 @@ impl Accounts {
             Some(used) if self.lets(provider, key).is_some() => used,
             _ => key.clone(),
         }
+    }
+
+    /// Whether a limit may move a request that holds `key`.
+    pub(super) fn moves(&self, provider: &str, key: &Credential) -> bool {
+        self.lets(provider, key).is_some()
     }
 
     /// What an agent goes out on that starts now from a Turn on the subscription of `key`, when the
@@ -994,8 +999,8 @@ impl Accounts {
     /// The person chose the account of `key` for `provider`: it is tried whatever is known about it.
     /// An API key and the environment's key are for the conversation: the Turn or the summary that
     /// waits, by itself or for a sub-agent, goes on with the key, and so does all it waits for and
-    /// what starts from then on. The agents at work in the background stay with the subscriptions,
-    /// for each request on a key costs money.
+    /// what the conversation starts from then on. The agents at work in the background and what they
+    /// start stay with the subscriptions, for each request on a key costs money.
     pub(super) fn chose(&self, provider: &str, key: Option<&Credential>) {
         let saved = self.0.saved.as_ref();
         let on = saved.is_some_and(|saved| saved.switches(provider));

@@ -236,6 +236,77 @@ fn a_chosen_key_takes_up_the_turn_and_the_sub_agent_it_waits_for() {
     assert_eq!(row(&shell), background());
 }
 
+/// A key that the person chooses for the conversation is not for what an agent at work in the
+/// background starts either: whether that waits already or starts after the choice, it waits on for a
+/// subscription, as the one that started it does.
+#[test]
+fn what_a_background_agent_starts_stays_off_a_chosen_key() {
+    for waits_already in [true, false] {
+        let mut boot = Boot::default();
+        let mut turns = vec![vec![]];
+        turns.extend(vec![text("Later."); 20]);
+        let mut provider = anthropic().turns(turns);
+        let calls = provider.hold_prompt("AGENT_PROMPT");
+        let side = provider.hold_prompt("Look beside.");
+        let first = provider.hold_prompt("Say hello.");
+        let (mut shell, record, wallet) = over(&mut boot, provider);
+        shell.enter("AGENT_PROMPT");
+        calls
+            .send(vec![
+                agent_call("side", "Look beside.", true),
+                agent_call("one", "Say hello.", false),
+            ])
+            .unwrap();
+        shell.wait(|_| record.provider.requests().len() == 3);
+        use_up(&record);
+        let mut nested = Some(vec![agent_call("nested", "Look deeper.", true)]);
+        if waits_already {
+            side.send(nested.take().unwrap()).unwrap();
+        }
+        let note = serde_json::json!({"file_path": r"D:\p\ws\a"});
+        first.send(vec![tool_call("read", "Read", note)]).unwrap();
+        shell.wait(|shell| shell.conversation.paused());
+        // The agents in the background join the wait.
+        for _ in 0..20 {
+            shell.tick(Instant::now());
+            thread::sleep(Duration::from_millis(5));
+        }
+        (shell.conversation).use_saved_account(Wallet::key("key"));
+        shell.wait(|shell| !shell.conversation.busy());
+        if let Some(call) = nested {
+            side.send(call).unwrap();
+        }
+        for _ in 0..20 {
+            shell.tick(Instant::now());
+            thread::sleep(Duration::from_millis(5));
+        }
+        // The main conversation holds the one that it started.
+        assert_eq!(shell.conversation.agent_count(), 1);
+        assert_eq!(row(&shell), background());
+        for label in ["work", "spare"] {
+            record.provider.refuse(label, None);
+        }
+        wallet.pass(70 * HOUR);
+        shell.wait(|shell| shell.conversation.agent_count() == 0 && !shell.conversation.busy());
+        let (keys, requests) = (record.provider.keys(), record.provider.requests());
+        let of = |prompt: &str| {
+            let sent = requests.iter().zip(&keys);
+            let of = sent.filter(|(sent, _)| sent.messages.first() == Some(&user(prompt)));
+            of.map(|(_, key)| key.as_str()).collect::<Vec<_>>()
+        };
+        for prompt in ["Look beside.", "Look deeper."] {
+            let went = of(prompt);
+            assert!(!went.is_empty(), "{prompt}");
+            assert!(
+                !went.contains(&"secret-key"),
+                "{waits_already}: {prompt} {went:?}"
+            );
+        }
+        // What the Turn waited for went on with it.
+        assert_eq!(of("Say hello.").last(), Some(&"secret-key"));
+    }
+}
+
 /// The Session that the service is asked for after `/background`, which it refuses.
 fn moved_by(shell: &mut Shell, line: &str) -> Launch {
     shell.enter(line);

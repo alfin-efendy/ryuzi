@@ -11,8 +11,9 @@
 mod common;
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output, Stdio};
 
 use common::accounts::seed_plan_accounts;
 use common::json::Json;
@@ -326,6 +327,8 @@ struct Shell {
     /// Moves the program's clock on, once it holds the seconds.
     clock: PathBuf,
     args: [Vec<String>; 2],
+    /// What answers on an API key that is saved as `key`, if one is.
+    key: Option<&'static str>,
     vars: Vec<(&'static str, String)>,
 }
 
@@ -334,6 +337,7 @@ struct Left {
     capture: Capture,
     work: Vec<Json>,
     home: Vec<Json>,
+    key: Vec<Json>,
     probe: Probe,
 }
 
@@ -352,8 +356,35 @@ impl Shell {
             ws,
             clock,
             args: Default::default(),
+            key: None,
             vars: Vec::new(),
         }
+    }
+
+    /// Saves the API key `key` beside the accounts, with a mock that answers `says` on it.
+    fn save_key(&mut self, says: &str) -> MockProvider {
+        let mock = MockProvider::start_with(&self.probe.dir("key"), &["--reply", says]);
+        let base = format!("http://127.0.0.1:{}", mock.port());
+        let mut login = Command::new(env!("CARGO_BIN_EXE_ryuzi"))
+            .args(["auth", "login", "anthropic", "--account", "key"])
+            .env_remove("ANTHROPIC_API_KEY")
+            .env("RYUZI_CONFIG_DIR", self.probe.dir("profile"))
+            .env("USERPROFILE", &self.probe.home)
+            .env("HOME", &self.probe.home)
+            .env("ANTHROPIC_BASE_URL", &base)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = login.stdin.take().unwrap();
+        input.write_all(b"sk-ant-synthetic-key").unwrap();
+        drop(input);
+        let login = login.wait_with_output().unwrap();
+        assert!(login.status.success(), "{login:?}");
+        self.vars.push(("ANTHROPIC_BASE_URL", base));
+        (self.vars).push(("NO_PROXY", "127.0.0.1,localhost".into()));
+        mock
     }
 
     /// The mock of account `at` takes `args` too.
@@ -370,13 +401,14 @@ impl Shell {
     }
 
     /// Runs the shell; as the step `label` is done, its clock goes on by `seconds`.
-    fn run(self, steps: &[Step], later: Option<(&str, u64)>) -> Left {
+    fn run(mut self, steps: &[Step], later: Option<(&str, u64)>) -> Left {
         let start = |at: usize, name: &str| {
             let args: Vec<&str> = self.args[at].iter().map(String::as_str).collect();
             MockProvider::start_with(&self.probe.dir(name), &args)
         };
         let (work, home) = (start(0, "work"), start(1, "home"));
         save(&self.probe.dir("profile"), &[&work, &home]);
+        let key = self.key.map(|says| self.save_key(says));
         let clock = self.clock.clone();
         let mut env = self.vars.clone();
         env.push(("RYUZI_TEST_CLOCK", clock.to_string_lossy().into_owned()));
@@ -394,6 +426,7 @@ impl Shell {
             capture,
             work: work.finish(),
             home: home.finish(),
+            key: key.map_or_else(Vec::new, MockProvider::finish),
             probe: self.probe,
         }
     }
@@ -728,6 +761,56 @@ fn a_workflows_agents_wait_and_the_shell_can_be_left() {
             false => assert_eq!(sent, 2),
         }
     }
+}
+
+/// A workflow waits in the background, and the person puts the conversation on a saved API key, which
+/// is billed by use. At the reset the agent that waited goes on on a subscription, and so does the one
+/// that the workflow starts after that.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_workflow_at_work_starts_no_agent_on_a_chosen_key() {
+    let script = "export const meta = { name: 'two', description: 'Two looks' };\n\
+                  const a = await agent('FLOW_TASK_A', { label: 'look-a' });\n\
+                  const b = await agent('FLOW_TASK_B', { label: 'look-b' });\n\
+                  return { a, b };\n";
+    let reset = process::unix_now() + 2 * HOUR;
+    let mut shell = Shell::new(ON);
+    shell.key = Some("KEY_SAYS");
+    let call = json!({ "script": script }).to_string();
+    let call = tool_use_script("msg_flow", "toolu_flow", "Workflow", &call);
+    shell.queue(0, &format!("@match {MAIN}"), &call);
+    for (at, claim) in [(0, "seven_day"), (1, "five_hour")] {
+        let status = limit(claim, reset).replace("status:", "@status ");
+        let directives = format!("@match FLOW_TASK\n@unless MAIN_PROMPT\n@delay 1200\n{status}");
+        shell.queue(at, &directives, "");
+    }
+    shell.mock(0, &["--reply", "WORK_SAYS"]);
+    shell.mock(1, &["--reply", "HOME_SAYS"]);
+    let waits = "Background agents go on";
+    let steps = vec![
+        wait_for_within("paused", waits, 60_000),
+        text("type-connect", "/connect"),
+        sleep("typed-connect", 300),
+        keys("open-connect", &["Enter"]),
+        wait_for("providers", "Select a provider:"),
+        keys("open-accounts", &["Enter"]),
+        wait_for("accounts", "When an account reaches its limit › On"),
+        keys("choose-key", &["Down", "Down", "s"]),
+        sleep("asked", 1_500),
+        keys("accept", &["Up", "Enter"]),
+        wait_for("chosen", "Using anthropic account key for this Session."),
+        wait_gone("went-on", waits),
+        sleep("later", 8_000),
+    ];
+    let later = Some(("chosen", 2 * HOUR + 10));
+    let left = shell.run(&prompt(steps, exit_when_idle()), later);
+    for task in ["FLOW_TASK_A", "FLOW_TASK_B"] {
+        let sent = Left::agents(&left.work, task) + Left::agents(&left.home, task);
+        assert!(sent > 0, "{task}: {:#?}", left.rows("later"));
+        assert_eq!(Left::agents(&left.key, task), 0, "{task}");
+    }
+    // The end of the workflow is the conversation's to hear of.
+    assert!(!left.key.is_empty(), "{:#?}", left.rows("later"));
 }
 
 /// A teammate goes on with the next account too.

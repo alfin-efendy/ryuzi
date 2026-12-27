@@ -139,6 +139,49 @@ fn a_chosen_key_takes_up_an_agent_within_the_turn() {
     assert_eq!(it.went().last().unwrap(), "key");
 }
 
+/// Who started a run says whose key it takes: the conversation, for whose Turn an agent in the
+/// foreground stands, or an agent in the background.
+#[test]
+fn a_run_is_the_conversations_or_the_backgrounds() {
+    let turn = Interrupt::default();
+    let (front, beside) = (run(Some(&turn)), run(None));
+    let below = run(Some(&beside));
+    for (one, by_background) in [
+        (&beside, false),
+        (&front, false),
+        (&run(Some(&front)), false),
+        (&below, true),
+        (&run(Some(&below)), true),
+    ] {
+        assert_eq!(one.is_by_background(), by_background);
+    }
+}
+
+/// An agent that a workflow at work starts later keeps to the subscription that the workflow began
+/// on, although the conversation went on with a key meanwhile, and moves on from there at a limit.
+/// Without the switch it goes where the last Turn went, as it always did.
+#[test]
+fn what_a_workflow_starts_later_keeps_to_its_subscription() {
+    for on in [true, false] {
+        let mut it = session(&["work", "spare", "key"]);
+        it.wallet.accounts.lock().unwrap()[2] = Wallet::key("key");
+        it.wallet.on.store(on, Ordering::SeqCst);
+        let began = Arc::new(it.chat.submit("One").unwrap()).starting();
+        it.chat.finish("Done.");
+        (it.chat)
+            .select_account("home", "key", Wallet::key("key"))
+            .unwrap();
+        let last = Arc::new(it.chat.submit("Two").unwrap());
+        for (refused, goes) in [(None, "work"), (Some(weekly(70)), "spare")] {
+            it.home.refuse("work", refused);
+            let agent = AgentTurn::new("a".into());
+            let sent = it.sends(&last.keeping_to(Some(&began)), Some(&agent), &run(None));
+            assert!(sent.recv_timeout(PROMPT).unwrap().is_ok());
+            assert_eq!(it.went().last().unwrap(), if on { goes } else { "key" });
+        }
+    }
+}
+
 /// What starts after the choice runs on what the Session uses then: on the key, and after a
 /// subscription was chosen again on that. Without the switch it runs on what answered the Turn it
 /// starts from, as it always did.

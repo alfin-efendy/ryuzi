@@ -77,6 +77,12 @@ impl Cancel {
         self.dispatch().stopping
     }
 
+    /// Whether an agent in the background started the run that this stops
+    /// ([`retry::Interrupt::is_by_background`]).
+    pub(in crate::application) fn is_by_background(&self) -> bool {
+        self.interrupt.is_by_background()
+    }
+
     pub(super) fn start(&self, worker: Worker) -> bool {
         let mut dispatch = self.dispatch();
         if dispatch.stopping {

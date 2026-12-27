@@ -339,6 +339,13 @@ impl Interrupt {
         }
     }
 
+    /// Whether an agent in the background started the run that this interrupts, by a call or a
+    /// message, and not the conversation: its Turn, or something that the Turn waits for.
+    pub(crate) fn is_by_background(&self) -> bool {
+        let by = self.5.as_ref().and_then(|waits| waits());
+        by.is_some_and(|by| by.conversations().is_none())
+    }
+
     /// An interrupt of its own for what this one is for, set apart from it.
     pub(crate) fn apart(&self) -> Self {
         Self {

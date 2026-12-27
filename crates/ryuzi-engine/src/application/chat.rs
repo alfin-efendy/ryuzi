@@ -1251,11 +1251,31 @@ impl Outgoing {
         Some(self.beside(self.responding()?))
     }
 
-    /// This for an agent that starts from it now: on what the Session uses since a person chose
-    /// that, or a limit moved it there (ADR 0101).
+    /// Whether no Combo routes it.
+    fn is_plain(&self) -> bool {
+        self.attempts.is_none() && self.route.is_none()
+    }
+
+    /// This for an agent that a workflow at work starts now, which `began` on that: on the same
+    /// subscription, and not on a key or an account that the person chose for the conversation since
+    /// (ADR 0101).
+    pub(super) fn keeping_to(self: &Arc<Self>, began: Option<&Outgoing>) -> Arc<Outgoing> {
+        let (provider, _, model) = self.destination();
+        let kept = began.filter(|began| {
+            let same = began.provider.id() == provider.id();
+            same && began.is_plain() && self.is_plain()
+        });
+        let kept = kept.map(|began| &began.credential);
+        match kept.filter(|key| self.accounts.moves(provider.id(), key)) {
+            Some(key) => Arc::new(self.beside((provider, key.clone(), model))),
+            None => self.starting(),
+        }
+    }
+
+    /// This for an agent that the conversation starts now: on what the Session uses since a person
+    /// chose that, or a limit moved it there (ADR 0101).
     pub(super) fn starting(self: &Arc<Self>) -> Arc<Outgoing> {
-        let plain = self.attempts.is_none() && self.route.is_none();
-        let put = plain.then(|| {
+        let put = self.is_plain().then(|| {
             self.accounts
                 .starts_on(self.provider.id(), &self.credential)
         });

@@ -323,7 +323,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
     }
 
     /// A launcher whose sub-agents' ends go to their completions alone, for no main
-    /// conversation to take up: a workflow's agents (F12 R66).
+    /// conversation to take up: a workflow's agents (F12 R66). They run on `outgoing` as it is.
     pub(super) fn detached(outgoing: Arc<Outgoing>, session: Arc<SessionState>) -> Self {
         Self {
             parent: Parent::Detached,
@@ -380,9 +380,14 @@ impl<E: Effects + Send + 'static> Launcher<E> {
             replying,
             follows,
         } = child;
-        // What it goes out on, its helpers' requests and what it starts included.
+        // What it goes out on, its helpers' requests and what it starts included. A run that an
+        // agent in the background starts keeps to the account of that one (ADR 0101).
         let launched = task.launched.as_ref();
-        let starting = self.outgoing.starting();
+        let settled = matches!(self.parent, Parent::Detached) || cancel.is_by_background();
+        let starting = match settled {
+            true => self.outgoing.clone(),
+            false => self.outgoing.starting(),
+        };
         let outgoing =
             launched.map_or_else(|| starting.clone(), |agent| starting.for_agent(&agent.turn));
         if let Some(nesting) = nesting {
@@ -876,6 +881,8 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
         let ask = ask.clone();
         let isolate = template.isolator(effects.clone());
         let template = Mutex::new(template);
+        // What the run begins on: the agents it starts later keep to that subscription.
+        let began = (lock(&session.launching).as_ref()).map(|turn| turn.outgoing.starting());
         let start: Start = Arc::new(move |attempt: Attempt| -> Waiting {
             let launching = lock(&session.launching)
                 .as_ref()
@@ -892,6 +899,7 @@ pub(super) fn workflow_spawner<E: Effects + Send + 'static>(
                     retyped: None,
                 });
             };
+            let outgoing = outgoing.keeping_to(began.as_deref());
             let folder = attempt.folder.as_deref();
             let prompt = attempt.prompt.clone();
             let asked = Requested {
@@ -1100,7 +1108,7 @@ pub(super) fn observer_delivery<E: Effects + Send + 'static>(
                 }
                 let ask = shows.as_ref().map(|shows| shows.ask.clone());
                 let ask = ask.unwrap_or_else(|| mpsc::channel().0);
-                let launcher = Launcher::detached(outgoing.clone(), held.clone());
+                let launcher = Launcher::detached(outgoing.starting(), held.clone());
                 let (_, completion) = launcher.launch(child, ask, cancel);
                 let (usage, failed) = match completion.recv() {
                     Ok(done) => (done.usage, matches!(done.outcome, Outcome::Failed(_))),
@@ -1363,7 +1371,7 @@ pub(super) fn start_teammates<E: Effects + Send + 'static>(
         Some(launching) => (launching.outgoing.clone(), launching.hooks.clone()),
         None => return,
     };
-    let launcher = Launcher::detached(outgoing, mating.session.clone());
+    let launcher = Launcher::detached(outgoing.starting(), mating.session.clone());
     let stall = parent.agents.stall();
     let effects = mating.effects.clone();
     while let Some((worker, task, cancel)) = parent.next_teammate(|| effects()) {

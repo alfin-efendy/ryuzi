@@ -1050,7 +1050,7 @@ impl<E: Effects> Actions<E> {
         }
         match self.agents.ancestors.last() {
             Some((_, by)) if nesting::waits(self) => {
-                let by = by.interrupt.clone();
+                let by = by.interrupt.of_agent();
                 run.waited_for(move || Some(by.clone()))
             }
             _ => run,
