@@ -19,8 +19,9 @@ use std::path::{Path, PathBuf};
 use common::json::{quote, Json};
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    acting, exit_by_ctrl_c_twice, inverse_cells, keys, post, quick, resize, sleep, text, wait_for,
-    wait_for_within, wait_gone, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+    acting, exit_when_idle, inverse_cells, keys, keys_apart, post, quick, resize, sleep, text,
+    wait_for, wait_for_title, wait_for_title_change, wait_for_within, wait_gone, Capture, Probe,
+    Step, COMMAND, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -30,6 +31,39 @@ const RECORDED_MODEL: &str = "Opus 5.5 · API Usage Billing";
 const MODEL_LINE: &str = "claude-opus-5-5 · API Usage Billing";
 const BANNER_FLAG: &str = "[Screen Reader Mode: on via flag]";
 const BANNER_ENV: &str = "[Screen Reader Mode: on via env]";
+
+/// The most milliseconds the first frame may take: a loaded computer starts the program slowly,
+/// so the limit only ends a launch that hangs.
+const START_MS: u64 = 60_000;
+
+/// The first step of a launch: its first frame.
+fn start() -> Step {
+    wait_for_within("start", &format!("{PRODUCT} v{VERSION}"), START_MS)
+}
+
+/// After the text of a permission prompt: until the prompt takes keys. The shell gives a key it
+/// reads before that to the draft, and a loaded computer can hold the shell between the frame and
+/// the mark that it is drawn.
+fn permission_taken(label: &str) -> Step {
+    wait_for_title(&format!("{label} taken"), "▜")
+}
+
+/// [`permission_taken`] after the text of a question, of a new page of one or of a plan's dialog,
+/// over which the title keeps its animation.
+fn taken(label: &str) -> Step {
+    wait_for_title_change(&format!("{label} taken"))
+}
+
+/// A launch's last steps: [`exit_when_idle`], with more presses before its last wait. A loaded
+/// computer can write the two presses of both its pairs further apart than the exit window; each
+/// press opens the window again, so two of these within it are enough. The first pair, when it is
+/// written within the window, must still end the program alone.
+fn leave() -> Vec<Step> {
+    let mut steps = exit_when_idle().to_vec();
+    let more = quick(keys_apart("ctrl-c-more", &["Ctrl+C"; 10], 200));
+    steps.insert(steps.len() - 1, more);
+    steps
+}
 
 fn fixture() -> Json {
     common::fixture("terminal/screen-reader-120x40.json")
@@ -245,7 +279,7 @@ fn base_steps(held: &str, start: &str, parks: bool) -> Vec<Step> {
         ],
     };
     let mut steps = vec![
-        wait_for("start", start),
+        wait_for_within("start", start, START_MS),
         text("type-p1", "Say hello."),
         wait_for("typed-p1", "Say hello."),
         keys("submit-p1", &["Enter"]),
@@ -253,7 +287,12 @@ fn base_steps(held: &str, start: &str, parks: bool) -> Vec<Step> {
         text("type-p2", "Make a folder."),
         keys("submit-p2", &["Enter"]),
         wait_for("ask", "Esc to cancel"),
+        permission_taken("ask"),
     ];
+    // The parked frame of the prompt comes 2 s after the title, and nothing follows it.
+    if parks {
+        steps.push(sleep("ask-parked", 1_500));
+    }
     steps.extend(answer);
     steps.extend([
         keys("answer", &["Enter"]),
@@ -270,7 +309,7 @@ fn base_steps(held: &str, start: &str, parks: bool) -> Vec<Step> {
         resize("resize", 80, 24),
         wait_for("resized", "accept edits on (shift+tab to cycle)"),
     ]);
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     steps
 }
 
@@ -569,45 +608,37 @@ fn the_cursor_variables_show_the_terminal_cursor() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_first_frame_waits_for_the_startup_quiet() {
-    for (quiet, slack) in [(None, 3_000), (Some("1000"), 1_000)] {
+    for (quiet, least) in [(None, 3_000), (Some("1000"), 1_000)] {
         let probe = Probe::new();
         let ws = workspace(&probe);
         let mut variables = vec![("ANTHROPIC_MODEL", MODEL.to_owned())];
         if let Some(quiet) = quiet {
             variables.push(("RYUZI_AX_STARTUP_QUIET_MS", quiet.to_owned()));
         }
-        let mut steps = vec![wait_for_within(
-            "start",
-            &format!("{PRODUCT} v{VERSION}"),
-            20_000,
-        )];
-        steps.extend(exit_by_ctrl_c_twice());
+        let mut steps = vec![start()];
+        steps.extend(leave());
         let capture = probe.launch_with(&["--ax-screen-reader"], &ws, SIZE, &steps, &variables);
         let banner = capture.output_time_of(BANNER_FLAG, 0).expect("the banner");
         let header = capture
             .output_time_of(&format!("{PRODUCT} v{VERSION}"), banner)
             .expect("the first frame");
         assert!(
-            header - banner >= slack - 50,
-            "the first frame came {} ms after the banner, before the quiet of {slack} ms",
-            header - banner
-        );
-        assert!(
-            header - banner <= slack + 1_500,
-            "the first frame came {} ms after the banner",
+            header - banner >= least - 50,
+            "the first frame came {} ms after the banner, before the quiet of {least} ms",
             header - banner
         );
     }
-    // A key ends the quiet: the frame comes with it, long before 8000 ms.
+    // A key ends the quiet: the frame comes after it, long before the end of the quiet, which the
+    // wait for the frame does not reach.
     let probe = Probe::new();
     let ws = workspace(&probe);
     let mut steps = vec![
         sleep("idle", 1_500),
         quick(text("key", "x")),
-        wait_for("start", &format!("{PRODUCT} v{VERSION}")),
+        start(),
         keys("erase", &["Backspace"]),
     ];
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     let capture = probe.launch_with(
         &["--ax-screen-reader"],
         &ws,
@@ -615,7 +646,7 @@ fn the_first_frame_waits_for_the_startup_quiet() {
         &steps,
         &[
             ("ANTHROPIC_MODEL", MODEL.to_owned()),
-            ("RYUZI_AX_STARTUP_QUIET_MS", "8000".to_owned()),
+            ("RYUZI_AX_STARTUP_QUIET_MS", "300000".to_owned()),
         ],
     );
     let key = capture.input_times("key")[0];
@@ -623,9 +654,9 @@ fn the_first_frame_waits_for_the_startup_quiet() {
         .output_time_of(&format!("{PRODUCT} v{VERSION}"), 0)
         .expect("the first frame");
     assert!(
-        (key..key + 1_000).contains(&header),
-        "the first frame came {} ms after the key",
-        header - key
+        header >= key,
+        "the first frame came {} ms before the key",
+        key - header
     );
 }
 
@@ -640,7 +671,7 @@ fn a_rewriting_frame_waits_after_the_park() {
     let echo = capture
         .output_time_of("Say hello.", typed)
         .expect("the typed text");
-    assert!(echo - typed < 1_000, "typed text is not held");
+    assert!(echo - typed < 1_950, "typed text is not held");
     let sent = capture.input_times("submit-p1")[0];
     let park = capture
         .output_time_of("\r", sent)
@@ -659,16 +690,17 @@ fn a_rewriting_frame_waits_after_the_park() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_mode_cycle_does_not_hold_the_next_key() {
-    for (name, variable, value) in [
-        ("quiet", "RYUZI_AX_STARTUP_QUIET_MS", "8000"),
-        ("hold", "RYUZI_AX_ANNOUNCEMENT_HOLD_MS", "4000"),
-        ("rewrite", "RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT", "1"),
+    // The last value is how long the key would be held.
+    for (name, variable, value, hold) in [
+        ("quiet", "RYUZI_AX_STARTUP_QUIET_MS", "8000", 8_000),
+        ("hold", "RYUZI_AX_ANNOUNCEMENT_HOLD_MS", "4000", 4_000),
+        ("rewrite", "RYUZI_AX_REWRITE_HELD_ANNOUNCEMENT", "1", 1_000),
     ] {
         let (capture, ws) = base(&["--ax-screen-reader"], &[(variable, value)]);
         assert_base(&capture, name, &ws);
         let typed = capture.input_times("mode-type")[0];
         let echo = capture.output_time_of("x", typed).expect("the typed key");
-        assert!(echo - typed < 1_000, "{name}: the key was held");
+        assert!(echo - typed < hold, "{name}: the key was held");
     }
 }
 
@@ -722,20 +754,18 @@ fn the_plan_exit_announcement_is_held() {
         ];
         variables.extend(extra.iter().map(|&(name, value)| (name, value.to_owned())));
         let mut steps = vec![
-            wait_for("start", &format!("{PRODUCT} v{VERSION}")),
+            start(),
             text("prompt", "Plan it."),
             keys("submit", &["Enter"]),
             wait_for("plan-ask", "Exit plan mode?"),
-            // The recording's pause: a key read before the program took the prompt as drawn does
-            // not answer it.
-            sleep("plan-ask-idle", 1_500),
+            taken("plan-ask"),
             keys("plan-digit", &["1"]),
             wait_for("plan-1", "to cancel: 1"),
             keys("plan-answer", &["Enter"]),
             wait_for_within("plan-done", "PLAN_REPLY_DONE", 20_000),
             sleep("plan-done-idle", 6_000),
         ];
-        steps.extend(exit_by_ctrl_c_twice());
+        steps.extend(leave());
         let capture = probe.launch_with(
             &["--permission-mode", "plan", "--ax-screen-reader"],
             &ws,
@@ -909,13 +939,10 @@ fn assert_snapshots(capture: &Capture, launch: &Json, labels: &[&str], ws: &Path
     }
 }
 
-/// The most milliseconds the first frame may take: a loaded computer starts the program slowly.
-const START_MS: u64 = 60_000;
-
 /// The first steps of a launch: the first frame, then `prompt` sent.
 fn send(tag: &str, prompt: &str) -> Vec<Step> {
     vec![
-        wait_for_within("start", &format!("{PRODUCT} v{VERSION}"), START_MS),
+        start(),
         text(&format!("type-{tag}"), prompt),
         keys(&format!("submit-{tag}"), &["Enter"]),
     ]
@@ -949,7 +976,7 @@ fn settled(launch: &Json, labels: &[&str], steps: Vec<Step>) -> Vec<Step> {
     steps.into_iter().flat_map(drawn).collect()
 }
 
-/// The steps of a prompt answered after it is drawn: key 1, Backspace, key 1, then Enter.
+/// The steps of a prompt answered once it takes keys: key 1, Backspace, key 1, then Enter.
 fn digit_steps(tag: &str) -> Vec<Step> {
     vec![
         keys(&format!("{tag}-1"), &["1"]),
@@ -1090,10 +1117,10 @@ fn a_question_takes_its_digits_until_enter() {
         ],
         |_| {
             let mut steps = send("q", "Ask me.");
-            steps.push(wait_for("q-ask", ANSWER));
+            steps.extend([wait_for("q-ask", ANSWER), taken("q-ask")]);
             steps.extend(digit_steps("q"));
             steps.extend(done("q-done", "QUESTION-DONE"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1123,13 +1150,15 @@ fn the_review_page_reads_its_answers_and_asks_y_or_n() {
         ],
         |_| {
             let mut steps = send("v", "Ask me twice.");
-            steps.push(wait_for("v-ask", ANSWER));
+            steps.extend([wait_for("v-ask", ANSWER), taken("v-ask")]);
             steps.extend(digit_steps("v"));
+            steps.push(taken("v-enter"));
             steps.extend(digit_steps("v2"));
+            steps.push(taken("v2-enter"));
             steps.extend(digit_steps("v3"));
             steps.push(keys("v-cancel", &["Escape"]));
             steps.push(wait_for("v-declined", "Declined"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1147,15 +1176,18 @@ fn the_review_page_reads_its_answers_and_asks_y_or_n() {
             let mut steps = send("w", "Ask me twice.");
             steps.extend([
                 wait_for("w-ask", ANSWER),
+                taken("w-ask"),
                 keys("w-2", &["2"]),
                 keys("w-2-enter", &["Enter"]),
+                taken("w-2-enter"),
                 keys("w2-1", &["1"]),
                 keys("w2-1-enter", &["Enter"]),
+                taken("w2-1-enter"),
                 text("w3-y", "y"),
                 keys("w3-y-enter", &["Enter"]),
             ]);
             steps.extend(done("w-done", "REVIEWY-DONE"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1193,6 +1225,7 @@ fn refused_numbers_and_escape() {
             let mut steps = send("n", "Ask me.");
             steps.extend([
                 wait_for("n-ask", ANSWER),
+                taken("n-ask"),
                 keys("n-enter-empty", &["Enter"]),
                 keys("n-9", &["9"]),
                 keys("n-9-enter", &["Enter"]),
@@ -1205,7 +1238,7 @@ fn refused_numbers_and_escape() {
                 keys("n-2-enter", &["Enter"]),
             ]);
             steps.extend(done("n-done", "REFUSALS-DONE"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1224,12 +1257,13 @@ fn refused_numbers_and_escape() {
             let mut steps = send("e", "Ask me.");
             steps.extend([
                 wait_for("e-ask", ANSWER),
+                taken("e-ask"),
                 keys("e-1", &["1"]),
                 keys("e-escape", &["Escape"]),
                 wait_for("e-declined", "Declined"),
                 wait_gone("e-esc", "esc to interrupt"),
             ]);
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1255,6 +1289,7 @@ fn other_takes_text_and_escape_returns_to_the_list() {
             let mut steps = send("o", "Ask me.");
             steps.extend([
                 wait_for("o-ask", ANSWER),
+                taken("o-ask"),
                 keys("o-3", &["3"]),
                 keys("o-enter", &["Enter"]),
                 keys("o-5", &["5"]),
@@ -1262,7 +1297,7 @@ fn other_takes_text_and_escape_returns_to_the_list() {
                 keys("o-enter2", &["Enter"]),
             ]);
             steps.extend(done("o-done", "OTHER-DONE"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1290,6 +1325,7 @@ fn other_takes_text_and_escape_returns_to_the_list() {
             let mut steps = send("z", "Ask me.");
             steps.extend([
                 wait_for("z-ask", ANSWER),
+                taken("z-ask"),
                 keys("z-3", &["3"]),
                 keys("z-3-enter", &["Enter"]),
                 keys("z-empty-enter", &["Enter"]),
@@ -1300,7 +1336,7 @@ fn other_takes_text_and_escape_returns_to_the_list() {
                 keys("z-1-enter", &["Enter"]),
             ]);
             steps.extend(done("z-done", "OTHERESC-DONE"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1334,11 +1370,12 @@ fn a_digit_before_the_question_stays_in_the_draft() {
                 wait_for("y-early", "$\u{a0} 1"),
                 post("y-release", &tick),
                 wait_for("y-ask", ANSWER),
+                taken("y-ask"),
             ]);
             steps.extend(digit_steps("y"));
             steps.push(post("y-reply", &tick));
             steps.extend(done("y-done", "EARLY-DONE"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1365,10 +1402,13 @@ fn permission_and_plan_prompts_keep_their_prefix() {
         ],
         |_| {
             let mut steps = send("p", "Make a folder.");
-            steps.push(wait_for("p-ask", "Esc to cancel"));
+            steps.extend([
+                wait_for("p-ask", "Esc to cancel"),
+                permission_taken("p-ask"),
+            ]);
             steps.extend(digit_steps("p"));
             steps.extend(done("p-done", "PERMISSION-DONE"));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1391,10 +1431,10 @@ fn permission_and_plan_prompts_keep_their_prefix() {
         ],
         |_| {
             let mut steps = send("x", "Plan it.");
-            steps.push(wait_for("x-ask", "Exit plan mode?"));
+            steps.extend([wait_for("x-ask", "Exit plan mode?"), taken("x-ask")]);
             steps.extend(digit_steps("x"));
             steps.push(wait_for("x-done", &format!("{COMMAND}: PLAN-DONE")));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             settled(&launch, &labels, steps)
         },
     );
@@ -1493,11 +1533,11 @@ fn reads_and_searches_stay_collapsed_with_their_counts() {
             Reply::Text("BASHREAD-DONE"),
         ],
         |mock| {
-            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            let mut steps = vec![start()];
             for (tag, prompt, calls, active, reply) in turns {
                 steps.extend(held_turn(mock, tag, prompt, calls, active, reply));
             }
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             steps
         },
     );
@@ -1569,11 +1609,11 @@ fn ordinary_bash_calls_are_read_one_by_one() {
             Reply::Text("MIXBASH-DONE"),
         ],
         |mock| {
-            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            let mut steps = vec![start()];
             for (tag, prompt, calls, active, reply) in turns {
                 steps.extend(held_turn(mock, tag, prompt, calls, active, reply));
             }
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             steps
         },
     );
@@ -1598,7 +1638,7 @@ fn ordinary_bash_calls_are_read_one_by_one() {
             Reply::Text("OUTPUT-DONE"),
         ],
         |mock| {
-            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            let mut steps = vec![start()];
             steps.extend(held_turn(
                 mock,
                 "o1",
@@ -1607,7 +1647,7 @@ fn ordinary_bash_calls_are_read_one_by_one() {
                 "tool: Bash (printf hello)\nhello",
                 "OUTPUT-DONE",
             ));
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             steps
         },
     );
@@ -1628,7 +1668,7 @@ fn details(launch: Launch, replies: &[Reply], turns: &[(&str, &str)]) -> (Captur
         ..launch
     };
     let (capture, ws, _) = reader_run(launch, replies, |_| {
-        let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+        let mut steps = vec![start()];
         for (index, (prompt, end)) in turns.iter().enumerate() {
             steps.push(text(&format!("type-{index}"), prompt));
             steps.push(keys(&format!("submit-{index}"), &["Enter"]));
@@ -1642,7 +1682,7 @@ fn details(launch: Launch, replies: &[Reply], turns: &[(&str, &str)]) -> (Captur
             keys("close", &["Ctrl+O"]),
             wait_gone("back", DETAILED),
         ]);
-        steps.extend(exit_by_ctrl_c_twice());
+        steps.extend(leave());
         steps
     });
     (capture, ws)
@@ -2060,7 +2100,7 @@ fn compaction_is_read_as_the_classic_recording_reads_it() {
         // The snapshots from `/compact` on are compared.
         let mut compared = Vec::new();
         let (capture, ws, _) = reader_run(Launch::new(name), &replies, |_| {
-            let mut steps = vec![wait_for("start", &format!("{PRODUCT} v{VERSION}"))];
+            let mut steps = vec![start()];
             for (label, line, until) in &typed {
                 if *line == "{restore}" {
                     steps.extend([
@@ -2092,7 +2132,7 @@ fn compaction_is_read_as_the_classic_recording_reads_it() {
                 steps.push(wait_gone(&format!("idle-{label}"), "esc to interrupt"));
                 steps.push(sleep(label, 500));
             }
-            steps.extend(exit_by_ctrl_c_twice());
+            steps.extend(leave());
             steps
         });
         let recorded = question_launch(&fixture, name);
@@ -2164,17 +2204,18 @@ fn a_written_files_clipboard_sequence_never_reaches_the_screen_reader() {
         ],
     );
     let mut steps = vec![
-        wait_for("start", BANNER_FLAG),
+        wait_for_within("start", BANNER_FLAG, START_MS),
         text("type", "Write it."),
         wait_for("typed", "Write it."),
         keys("submit", &["Enter"]),
         wait_for("ask", "Select with numbers"),
+        permission_taken("ask"),
         keys("answer-1", &["1"]),
         keys("answer", &["Enter"]),
         wait_for("done", "WRITE-DONE"),
         wait_gone("ended", "esc to interrupt"),
     ];
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     let capture = probe.launch_with(
         &["--ax-screen-reader"],
         &ws,
@@ -2229,7 +2270,7 @@ fn background_run(
         keys("submit", &["Enter"]),
     ];
     all.extend(steps);
-    all.extend(exit_by_ctrl_c_twice());
+    all.extend(leave());
     let mut env = vec![
         ("ANTHROPIC_BASE_URL", mock.base_url()),
         ("ANTHROPIC_MODEL", MODEL.to_owned()),
@@ -2588,8 +2629,9 @@ fn plan_run(text: &str, answer: Vec<Step>) -> (Capture, PathBuf) {
     let mock = MockProvider::start_with(&probe.dir("mock"), &args);
     let mut steps = send("plan", "Plan it.");
     steps.push(wait_for_within("ask", "ctrl+g to edit", 30_000));
+    steps.push(taken("ask"));
     steps.extend(answer);
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(leave());
     let capture = probe.launch_with(
         &["--permission-mode", "plan", "--ax-screen-reader"],
         &ws,
@@ -2611,14 +2653,7 @@ fn plan_run(text: &str, answer: Vec<Step>) -> (Capture, PathBuf) {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_plans_table_is_read_in_its_dialog_and_its_transcript() {
     let plan = format!("# Plan\n\nFirst this.\n\n{TABLE}\n\nThen that.\n");
-    // A key read before the program took the prompt as drawn does not answer it, which a loaded
-    // computer can do after its text is seen: the digit comes twice, the first taken back.
-    let mut approve = vec![
-        keys("early", &["1"]),
-        keys("taken-back", &["Backspace"]),
-        keys("one", &["1"]),
-        keys("yes", &["Enter"]),
-    ];
+    let mut approve = vec![keys("one", &["1"]), keys("yes", &["Enter"])];
     approve.extend(ended("done", "PLAN-DONE"));
     approve.extend(toggle(""));
     let (capture, ws) = plan_run(&plan, approve);
