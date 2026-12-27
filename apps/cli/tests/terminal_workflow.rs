@@ -15,8 +15,8 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    checkpoint, drawn_rows, exit_by_ctrl_c_twice, inverse_runs, keys, keys_apart, row, sleep, text,
-    wait_for, wait_for_rows, wait_for_within, wait_gone, Capture, Probe, Step,
+    acting, checkpoint, drawn_rows, exit_by_ctrl_c_twice, inverse_runs, keys, keys_apart, row,
+    sleep, text, wait_for, wait_for_rows, wait_for_within, wait_gone, Capture, Probe, Step,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -438,6 +438,12 @@ fn submit(label: &str, prompt: &str) -> [Step; 2] {
 /// One press of `key` under the step `label`.
 fn press(label: &str, key: &str) -> Step {
     keys(label, &[key])
+}
+
+/// One press of `key`, and under the step `label` the screen that shows what it brings, `shows`:
+/// under load that takes longer than the harness waits for an answer.
+fn drawing(label: &str, key: &str, shows: &str) -> [Step; 2] {
+    [acting(press(label, key)), wait_for(label, shows)]
 }
 
 /// The steps that wait for the review dialog of a prompt.
@@ -2431,12 +2437,9 @@ fn x_in_a_runs_view_stops_it_and_the_next_prompt_says_so() {
     let mut steps = submit("run-1", "Run 1.").to_vec();
     steps.push(wait_for("ran-1", "✻ Waiting for 1 dynamic workflow"));
     steps.extend(browse("view", "0/1 agent"));
-    steps.extend([
-        checkpoint(press("view-x", "x")),
-        press("view-x-again", "x"),
-        press("view-p", "p"),
-        press("view-escape", "Escape"),
-    ]);
+    steps.extend(drawing("view-x", "x", "to navigate · s to save").map(checkpoint));
+    steps.extend([press("view-x-again", "x"), press("view-p", "p")]);
+    steps.extend(drawing("view-escape", "Escape", "◯ held-one"));
     steps.extend(submit("go", "Go on."));
     steps.extend([
         wait_for("answered", "REPLIED-2-EIGHTY-EIGHT"),
@@ -2478,15 +2481,20 @@ fn x_in_the_list_stops_the_chosen_run() {
     steps.push(wait_for("ran-2", "LAUNCHED-2-EIGHTY-EIGHT"));
     steps.extend(browse("list", "1 running"));
     let pressed = [
-        ("list-p", "p"),
-        ("list-down", "Down"),
-        ("list-ended-x", "x"),
-        ("list-ended-p", "p"),
-        ("list-up", "Up"),
-        ("list-x", "x"),
-        ("list-x-again", "x"),
+        ("list-p", "p", None),
+        ("list-down", "Down", Some("❯ ✔ quick-one")),
+        ("list-ended-x", "x", None),
+        ("list-ended-p", "p", None),
+        ("list-up", "Up", Some("❯ ● held-one")),
+        ("list-x", "x", Some("❯ ✘ held-one")),
+        ("list-x-again", "x", None),
     ];
-    steps.extend(pressed.map(|(label, key)| press(label, key)));
+    for (label, key, shows) in pressed {
+        match shows {
+            Some(shows) => steps.extend(drawing(label, key, shows)),
+            None => steps.push(press(label, key)),
+        }
+    }
     steps.push(press("list-escape", "Escape"));
     steps.extend(submit("go", "Go on."));
     steps.extend([
@@ -2495,7 +2503,7 @@ fn x_in_the_list_stops_the_chosen_run() {
     ]);
     let capture = case.launch(steps, |_| {});
     case.assert_panel(&capture, "list");
-    for (label, _) in pressed {
+    for (label, ..) in pressed {
         case.assert_panel(&capture, label);
     }
     // The recording took longer than the 30 s after which the first run's row leaves.
@@ -2522,15 +2530,14 @@ fn p_pauses_a_run_and_p_again_has_the_model_resume_it() {
     steps.push(wait_for("ran-1", "✻ Waiting for 1 dynamic workflow"));
     steps.push(wait_for("second", "1/2"));
     steps.extend(browse("view", "1/2 agents"));
+    steps.push(press("view-down", "Down"));
+    steps.extend(drawing("view-p", "p", "p to resume"));
     steps.extend([
-        press("view-down", "Down"),
-        press("view-p", "p"),
         checkpoint(sleep("view-later", 1_500)),
         press("view-paused-x", "x"),
-        press("view-escape", "Escape"),
-        press("row-down", "Down"),
-        press("row-x", "x"),
     ]);
+    steps.extend(drawing("view-escape", "Escape", "? for shortcuts"));
+    steps.extend([press("row-down", "Down"), press("row-x", "x")]);
     steps.extend(submit("go", "Go on."));
     steps.extend([
         wait_for("answered", "REPLIED-2-EIGHTY-EIGHT"),
@@ -2598,6 +2605,18 @@ fn p_pauses_a_run_and_p_again_has_the_model_resume_it() {
     assert!(told.contains(result), "{told}");
 }
 
+/// The rows below the header without the notice of a resume, which stands for a while, and the
+/// title of the call that resumes a run, which names it, by its beginning.
+fn resumed(rows: &[String]) -> Vec<String> {
+    let title = "● Workflow(two-steps-";
+    let row = |row: &String| match row.trim_start() {
+        "Workflow resume queued" => String::new(),
+        _ if row.starts_with(title) => title.to_owned(),
+        _ => settled(row).trim_end().to_owned(),
+    };
+    rows[4..].iter().map(row).collect()
+}
+
 /// wa-resume-turn: p on a run paused while a Turn runs closes the panel under a notice, and the
 /// Model is asked once that Turn ended, together with the notice of the pause.
 #[test]
@@ -2608,9 +2627,9 @@ fn a_resume_waits_for_the_running_turn() {
     let mut steps = submit("run-1", "Run 1.").to_vec();
     steps.push(wait_for("second", "1/2"));
     steps.extend(browse("view", "1/2 agents"));
+    steps.extend(drawing("view-p", "p", "p to resume"));
+    steps.extend(drawing("resume", "p", "Workflow resume queued"));
     steps.extend([
-        press("view-p", "p"),
-        press("resume", "p"),
         checkpoint(sleep("queued", 500)),
         wait_for("launched", "LAUNCHED-2-EIGHTY-EIGHT"),
         checkpoint(sleep("release", 500)),
@@ -2631,17 +2650,8 @@ fn a_resume_waits_for_the_running_turn() {
     let rows = shown(&capture, "queued");
     assert!(rows.contains(&case.screen("resume")[33]), "{rows:#?}");
     assert!(!rows.iter().any(|row| row.starts_with('▔')), "{rows:#?}");
-    // Its call's title, which names the run, is compared by its beginning.
-    let settled_rows = |rows: Vec<String>| -> Vec<String> {
-        let title = "● Workflow(two-steps-";
-        let row = |row: &String| match row.starts_with(title) {
-            true => title.to_owned(),
-            false => settled(row).trim_end().to_owned(),
-        };
-        rows[4..].iter().map(row).collect()
-    };
-    let recorded = settled_rows(case.screen("ended"));
-    assert_eq!(settled_rows(shown(&capture, "later")), recorded);
+    let recorded = resumed(&case.screen("ended"));
+    assert_eq!(resumed(&shown(&capture, "later")), recorded);
     let requests = case.main_requests();
     assert_eq!(requests.len(), 5);
     let texts = requests[2]["messages"].to_string();
@@ -2667,24 +2677,27 @@ fn s_saves_a_run_as_a_workflow_that_runs_by_its_name() {
     let mut steps = submit("run-1", "Run 1.").to_vec();
     steps.push(wait_for("ended-1", "NOTIFIED-1-EIGHTY-EIGHT"));
     steps.extend(browse("view", "· done"));
-    steps.extend([
-        press("form", "s"),
-        press("form-tab", "Tab"),
-        press("form-tab-again", "Tab"),
-        press("form-escape", "Escape"),
-        press("form-second", "s"),
-        checkpoint(press("saved", "Enter")),
-    ]);
+    let (saves, overwrites) = ("Enter to save", "Enter to overwrite");
+    for (label, key, shows) in [
+        ("form", "s", saves),
+        ("form-tab", "Tab", "User scope"),
+        ("form-tab-again", "Tab", "Project scope"),
+        ("form-escape", "Escape", "to navigate · s to save"),
+        ("form-second", "s", saves),
+    ] {
+        steps.extend(drawing(label, key, shows));
+    }
+    steps.extend(drawing("saved", "Enter", "Saved workflow to").map(checkpoint));
     steps.extend(submit("two", "Run 2."));
     steps.push(wait_for("ended-2", "NOTIFIED-2-EIGHTY-EIGHT"));
     steps.extend(browse("list", "2 completed"));
+    steps.extend(drawing("list-form", "s", saves).map(checkpoint));
+    steps.extend(drawing("list-exists", "Enter", overwrites));
+    steps.extend(drawing("list-exists-tab", "Tab", "User scope"));
+    steps.extend(drawing("list-exists-tab-again", "Tab", "Project scope"));
+    steps.extend(drawing("list-exists-again", "Enter", overwrites).map(checkpoint));
+    steps.extend(drawing("list-overwritten", "Enter", "? for shortcuts").map(checkpoint));
     steps.extend([
-        checkpoint(press("list-form", "s")),
-        press("list-exists", "Enter"),
-        press("list-exists-tab", "Tab"),
-        press("list-exists-tab-again", "Tab"),
-        checkpoint(press("list-exists-again", "Enter")),
-        checkpoint(press("list-overwritten", "Enter")),
         text("type-menu", "/quick"),
         wait_for("menu", "[dynamic workflow]"),
         press("clear-menu", "Escape"),
@@ -2747,46 +2760,115 @@ fn s_saves_a_run_as_a_workflow_that_runs_by_its_name() {
     assert_eq!(case.agent_requests().len(), 3);
 }
 
-/// wa-save-turn: a save from a panel that was opened while a Turn runs is told by a notice alone,
-/// cut to one row.
+/// The steps that open the view of the run whose row is the only one under the composer.
+fn from_row(drawn: &str) -> [Step; 4] {
+    [
+        press("row-down", "Down"),
+        wait_for("selected", "enter to view"),
+        press("open", "Enter"),
+        wait_for("row-view", drawn),
+    ]
+}
+
+/// wa-save-turn and wa-row-turn-save: a save while a Turn runs, from the panel or from the view
+/// Enter on the run's row opens, is told by a notice alone, cut to one row.
 #[test]
 #[ignore = "needs a Windows pseudo console; run with --ignored"]
 fn a_save_during_a_turn_is_told_by_a_notice() {
-    let case = Case::gated("wa-save-turn", &[], Some(3));
-    let saved = case
-        .ws
-        .join(".ryuzi")
-        .join("workflows")
-        .join("quick-one.js");
+    for name in ["wa-save-turn", "wa-row-turn-save"] {
+        let case = Case::gated(name, &[], Some(3));
+        let saved = case
+            .ws
+            .join(".ryuzi")
+            .join("workflows")
+            .join("quick-one.js");
+        let mut steps = submit("run-1", "Run 1.").to_vec();
+        steps.push(wait_for("ended-1", "NOTIFIED-1-EIGHTY-EIGHT"));
+        steps.extend(submit("two", "Run 2."));
+        steps.push(wait_for("working", "esc to interrupt"));
+        match name {
+            "wa-save-turn" => steps.extend(browse("view", "· done")),
+            _ => steps.extend(from_row("· done")),
+        }
+        steps.extend(drawing("form", "s", "Enter to save"));
+        steps.extend(drawing("saved", "Enter", "Saved workflow to"));
+        steps.extend([
+            checkpoint(sleep("release", 100)),
+            wait_for("replied", "REPLIED-2-EIGHTY-EIGHT"),
+            wait_gone("gone", "Saved workflow to"),
+        ]);
+        let capture = case.launch(steps, |label| {
+            if label == "release" {
+                case.open_gate(0);
+            }
+        });
+        // Below the rule, which the comparator draws in two ways.
+        case.assert_rows(&capture, "form", 33..40);
+        let said = format!(
+            "Saved workflow to {}. Run it as /quick-one or Workflow({{name: \"quick-one\"}}) in \
+             future sessions.",
+            saved.display()
+        );
+        let cut: String = said.chars().take(115).collect();
+        let rows = shown(&capture, "saved");
+        assert!(rows.contains(&format!("  {cut}…")), "{name}: {rows:#?}");
+        let gone = shown(&capture, "gone");
+        assert!(!gone.iter().any(|row| row.contains("Saved")), "{gone:#?}");
+        assert!(saved.is_file());
+    }
+}
+
+/// wa-row-save and wa-row-wait: in the view that Enter on the run's row opens, a save leaves a row
+/// of its own, which the Model is not told of, and a resume a notice alone. The Turn that resumes
+/// the run does not say again that it waits for one, which only a prompt's Turn does.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn the_view_a_row_opens_tells_a_save_by_a_row_and_a_resume_by_a_notice() {
+    let case = Case::new("wa-row-save");
     let mut steps = submit("run-1", "Run 1.").to_vec();
     steps.push(wait_for("ended-1", "NOTIFIED-1-EIGHTY-EIGHT"));
-    steps.extend(submit("two", "Run 2."));
-    steps.push(wait_for("working", "esc to interrupt"));
-    steps.extend(browse("view", "· done"));
+    steps.extend(from_row("s to save"));
+    steps.extend(drawing("form", "s", "Enter to save"));
+    steps.extend(drawing("saved", "Enter", "Saved workflow to"));
+    steps.extend(submit("go", "Go on."));
+    steps.push(wait_for("went", "REPLIED-2-EIGHTY-EIGHT"));
+    let capture = case.launch(steps, |_| {});
+    let noted = |rows: &[String]| -> String {
+        let rows = rows.iter().skip_while(|row| !row.starts_with('∷'));
+        let rows = rows.take_while(|row| !row.trim().is_empty());
+        rows.flat_map(|row| row.split_whitespace()).collect()
+    };
+    for label in ["saved", "went"] {
+        let rows = shown(&capture, label);
+        assert_eq!(noted(&rows), noted(&case.screen(label)), "{rows:#?}");
+    }
+    let asked = &case.main_requests()[3];
+    assert!(last_texts(asked).contains("Go on."), "{asked}");
+    assert!(!asked.to_string().contains("Saved workflow to"), "{asked}");
+
+    let two = "WF88-CHILD two.";
+    let case = Case::held("wa-row-wait", &[(2, two), (3, two)]);
+    let mut steps = submit("run-1", "Run 1.").to_vec();
     steps.extend([
-        press("form", "s"),
-        press("key-saved", "Enter"),
-        wait_for("saved", "Saved workflow to"),
+        wait_for("launched-1", "LAUNCHED-1-EIGHTY-EIGHT"),
+        wait_for("second", "1/2"),
+    ]);
+    steps.extend(submit("go", "Go on."));
+    steps.push(wait_for("went", "REPLIED-2-EIGHTY-EIGHT"));
+    steps.extend(from_row("p to pause"));
+    steps.extend(drawing("view-p", "p", "p to resume"));
+    steps.extend(drawing("resume", "p", "Workflow resume queued"));
+    steps.extend([
+        wait_for("launched-3", "LAUNCHED-3-EIGHTY-EIGHT"),
         checkpoint(sleep("release", 100)),
-        wait_for("replied", "REPLIED-2-EIGHTY-EIGHT"),
-        wait_gone("gone", "Saved workflow to"),
+        wait_for("ended", "NOTIFIED-4-EIGHTY-EIGHT"),
+        wait_gone("later", "Workflow resume queued"),
     ]);
     let capture = case.launch(steps, |label| {
         if label == "release" {
-            case.open_gate(0);
+            case.open_gate(3);
         }
     });
-    case.assert_rows(&capture, "form", 32..40);
-    let said = format!(
-        "Saved workflow to {}. Run it as /quick-one or Workflow({{name: \"quick-one\"}}) in \
-         future sessions.",
-        saved.display()
-    );
-    let cut: String = said.chars().take(115).collect();
-    let rows = shown(&capture, "saved");
-    assert_eq!(rows[33], format!("  {cut}…"), "{rows:#?}");
-    assert!(!shown(&capture, "gone")
-        .iter()
-        .any(|row| row.contains("⎿  Saved")));
-    assert!(saved.is_file());
+    let recorded = resumed(&case.screen("ended"));
+    assert_eq!(resumed(&shown(&capture, "later")), recorded);
 }
