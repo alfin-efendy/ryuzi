@@ -357,6 +357,18 @@ mod tests {
         super::super::private::check_private(&listener.waiting);
     }
 
+    /// A sender writes and closes at once, on a busy computer before its connection is reached;
+    /// its process is known all the same.
+    #[test]
+    fn a_client_that_has_left_is_still_known() {
+        let name = name();
+        let mut listener = Listener::bind(&name).unwrap();
+        let client = Connection::connect(&name, Instant::now() + Duration::from_secs(5)).unwrap();
+        client.into_file().write_all(b"x\n").unwrap();
+        let left = listener.accept_written().unwrap();
+        assert_eq!(left.client_id().unwrap(), std::process::id());
+    }
+
     #[test]
     fn the_connected_server_must_be_the_live_lock_holder() {
         use super::super::Holder;
