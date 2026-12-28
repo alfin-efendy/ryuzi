@@ -5,7 +5,7 @@
 
 use super::super::background_footer::monitoring;
 use super::super::mcp_move::{moving, slow};
-use super::super::panel::rewind_turns;
+use super::super::panel::{rewind_turns, REWIND_ID};
 use super::super::scheduled::{job, plant};
 use super::emptied::{answered, got, moved, providers, question, By, Clear, Rewind, FOUND};
 use super::*;
@@ -117,6 +117,57 @@ fn a_jobs_prompt_goes_to_another_provider_by_a_yes_alone() {
     }
 }
 
+/// A shell in Session [`REWIND_ID`] whose file of saved jobs holds a due one of Session `maker`,
+/// and the second Provider.
+fn with_saved_job<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+    maker: &str,
+) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
+    let extra = vec![text("NOTED"), text("NOTED")];
+    let (mut shell, record) = rewind_turns(boot, scratch, 1, extra);
+    let (_, second) = providers(Vec::new());
+    let second = second.shared();
+    shell.conversation.add_provider(second.clone());
+    let mut due = job(FOUND, 0.0);
+    due.durable = true;
+    due.session = Some(maker.into());
+    let task = json!({"id": due.id, "cron": due.cron, "prompt": due.prompt, "createdAt": 0,
+        "createdBySessionId": maker, "createdByPid": 1, "createdInProject": scratch.0,
+        "createdUnderSignIn": "none"});
+    let file = scratch.0.join(".ryuzi").join("scheduled_tasks.json");
+    let tasks = json!({ "tasks": [task] }).to_string();
+    (record.files.lock().unwrap()).push((file, tasks.into_bytes()));
+    plant(&record, due);
+    (shell, record, second)
+}
+
+/// A job that the project's file keeps holds words of the conversation that made it all the same.
+#[test]
+fn a_saved_jobs_prompt_goes_to_another_provider_by_a_yes_alone() {
+    for case in CASES {
+        let scratch = Scratch::new("emptied-saved-job");
+        let mut boot = Boot::default();
+        let (mut shell, record, second) = with_saved_job(&mut boot, &scratch, REWIND_ID);
+        goes_by_a_yes_alone((&mut shell, &record), &second, (case, &scratch), || ());
+    }
+}
+
+/// One of another Session, perhaps of an earlier day, is not asked about at each change.
+#[test]
+fn a_saved_job_of_another_session_is_not_asked_about() {
+    for by in [Clear, Rewind] {
+        let scratch = Scratch::new("emptied-others-job");
+        let mut boot = Boot::default();
+        let (mut shell, _record, second) = with_saved_job(&mut boot, &scratch, "another");
+        by.empties(&mut shell, &scratch);
+        shell.enter("/model openai::far");
+        assert_eq!(question(&shell), None, "{by:?}");
+        assert!(moved(&shell), "{by:?}");
+        shell.wait(|s| got(&second, FOUND) && !s.conversation.busy());
+    }
+}
+
 /// Sends the next prompt after asking for the second Provider's Model: the note that holds `words`
 /// goes with it there after a yes, and to the first Provider after a no.
 fn waits_for_a_yes(
@@ -215,8 +266,8 @@ fn a_restored_files_lines_go_to_another_provider_by_a_yes_alone() {
     }
 }
 
-/// Neither what ended and was told, nor a job that the project's file keeps for all its Sessions,
-/// is asked about.
+/// Neither what ended and was told, nor a job that the project's file keeps without saying which
+/// Session made it, is asked about.
 #[test]
 fn nothing_is_asked_about_what_holds_nothing_of_the_conversation() {
     for by in [Clear, Rewind] {

@@ -894,6 +894,7 @@ impl<E: Effects> Actions<E> {
             timeouts: Timeouts::default(),
             plan_profile: None,
             session: None,
+            emptied: Vec::new(),
             tasks: Vec::new(),
             board: Default::default(),
             agent_owner: None,

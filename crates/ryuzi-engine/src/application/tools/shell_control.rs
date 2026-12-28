@@ -166,9 +166,12 @@ impl<E: Effects> Actions<E> {
         self
     }
 
-    /// Runs calls for Session `id`, saving a command's long output in `results`.
+    /// Runs calls for Session `id`, saving a command's long output in `results`. A Session that
+    /// was not left first ([`Actions::leave_session`]) goes on in this one with what works for it,
+    /// as after /clear.
     pub fn set_session(&mut self, id: &str, results: PathBuf) {
-        self.session = Some((id.to_owned(), results));
+        let before = self.session.replace((id.to_owned(), results));
+        self.emptied.extend(before.map(|(before, _)| before));
     }
 
     /// Ends the Session's part of the Actions. A notification still queued
@@ -187,6 +190,7 @@ impl<E: Effects> Actions<E> {
         self.mcp_tasks.stop_all();
         self.taken.clear();
         self.untold.clear();
+        self.emptied.clear();
         if let Some((id, _)) = self.session.take() {
             self.effects.remove_task_output(&id);
         }
@@ -339,7 +343,7 @@ impl<E: Effects> Actions<E> {
 
     /// Whether what works for the conversation is still at work, or left something the conversation
     /// is still to be told: an agent, a workflow, a background command, a monitor, a call of a tool
-    /// server, or a job of the Session that is still to run. What each of them tells holds words or
+    /// server, or a job it made that is still to run. What each of them tells holds words or
     /// output of the conversation it began in, and goes where the conversation goes (ADR 0100).
     pub fn awaits_reports(&mut self) -> bool {
         self.take_arrivals();
@@ -348,7 +352,7 @@ impl<E: Effects> Actions<E> {
         self.works()
             || !self.mcp_tasks.is_empty()
             || self.awaits_agent_turn()
-            || self.holds_session_job()
+            || self.holds_own_job()
             || !(agents.queued.is_empty() && agents.resumed.is_empty())
             || agents.known.sub_agents().iter().any(runs)
             || agents.team.reports()

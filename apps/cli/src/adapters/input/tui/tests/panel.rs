@@ -214,7 +214,7 @@ fn plugin_panel_records_only_the_command_and_recalls_it() {
     assert_eq!((snapshot(&profile.0), snapshot(&workspace.0)), before);
 }
 
-const REWIND_ID: &str = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+pub(super) const REWIND_ID: &str = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
 
 fn rewind_path(ws: &Path) -> PathBuf {
     crate::adapters::output::journal::path(ws, ws, REWIND_ID)
