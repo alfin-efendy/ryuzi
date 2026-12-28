@@ -65,6 +65,11 @@ fn mate(marker: &str, ms: u64, script: String) -> String {
     format!("@match {MATE}\n@match {marker}: report ready.\n@delay {ms}\n\n{script}")
 }
 
+/// As [`mate`], sent once the step labelled `after` has passed ([`Team::run_with`]).
+fn mate_after(marker: &str, after: &str, script: String) -> String {
+    format!("@match {MATE}\n@match {marker}: report ready.\n@hold {{passed}}/{after}\n\n{script}")
+}
+
 /// A reply for the sub-agent whose task holds `marker`.
 fn child(marker: &str, script: String) -> String {
     format!("@match {CHILD}\n@match {marker}: report ready.\n\n{script}")
@@ -113,7 +118,8 @@ impl Team {
         let mut args = vec!["--target-tools".to_owned()];
         for (n, script) in queue.iter().enumerate() {
             let file = dir.join(format!("queue-{}.sse", n + 1));
-            fs::write(&file, script).unwrap();
+            let passed = probe.dir("passed").to_string_lossy().into_owned();
+            fs::write(&file, script.replace("{passed}", &passed)).unwrap();
             args.push("--queue-events".into());
             args.push(file.to_string_lossy().into_owned());
         }
@@ -139,9 +145,12 @@ impl Team {
             (VARIABLE, "1".into()),
         ];
         let args: Vec<&str> = ["--model", MODEL].iter().chain(options).copied().collect();
-        let capture = self
-            .probe
-            .launch_with(&args, &self.ws, (120, 40), &all, &env);
+        // Each step that passed leaves a file of its name, for the replies that wait for it.
+        let passed = self.probe.dir("passed");
+        let capture =
+            (self.probe).launch_observed(&args, &self.ws, (120, 40), &all, &env, |record| {
+                fs::write(passed.join(record["label"].str()), "").unwrap()
+            });
         let requests = self.mock.finish();
         // Each body with the mock's time of its arrival.
         let bodies = requests
@@ -438,19 +447,21 @@ fn a_busy_teammate_reads_its_inbox_after_its_turn() {
     let shell = Team::new(&[
         lead(load()),
         lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
-        mate("MATE_ALPHA", 4_000, read),
+        mate_after("MATE_ALPHA", "sent", read),
         lead(send("toolu_s1", "alpha", "first note", "BUSY_ONE_27")),
         lead(send("toolu_s2", "alpha", "second note", "BUSY_TWO_27")),
         lead(call("toolu_list", "ListAgents", json!({}))),
         lead(say("SENT-DONE")),
         mate("MATE_ALPHA", 1_000, say("ALPHA-ONE")),
         lead(say("NOTED-ONE")),
-        mate("MATE_ALPHA", 2_000, say("ALPHA-TWO")),
+        // The first notice has had its own Turn by then.
+        mate_after("MATE_ALPHA", "noted-one", say("ALPHA-TWO")),
         lead(say("NOTED-TWO")),
     ]);
     let mut steps = Vec::new();
     steps.extend(submit("go", "Run the team probe."));
     steps.push(wait_for("sent", "SENT-DONE"));
+    steps.push(wait_for_within("noted-one", "NOTED-ONE", WAIT));
     steps.push(wait_for_within("noted", "NOTED-TWO", WAIT));
     let (capture, bodies, _) = shell.run(steps);
     // A send that reached its inbox leaves no row.

@@ -366,6 +366,11 @@ fn subagent_recorded() -> Value {
     .unwrap()
 }
 
+/// `script`, whose reply waits until the file `hold` exists.
+fn held_until(hold: &Path, script: &str) -> String {
+    format!("@hold {}\n\n{script}", hold.display())
+}
+
 /// A text reply of `pieces` deltas: at one mock event every 300 ms, a sub-agent held that long.
 fn held_text(message: &str, pieces: usize) -> String {
     let script = text_script(message, "held");
@@ -382,6 +387,18 @@ fn held_text(message: &str, pieces: usize) -> String {
 /// time and can reach the mock before it. The mock sends an event every 300 ms, so the sub-agent
 /// that takes the first held reply ends about 12 s before the other.
 fn agents_mock(dir: &Path) -> MockProvider {
+    let replies = [
+        held_text("first", 20),
+        held_text("second", 60),
+        text_script("notified-1", "NOTIFIED-ONE"),
+        text_script("notified-2", "NOTIFIED-TWO"),
+    ];
+    agents_mock_with(dir, replies, &["--tick-ms", "300"])
+}
+
+/// [`agents_mock`] with other `replies` for the sub-agents and the notifications, and the mock's
+/// `options`.
+fn agents_mock_with(dir: &Path, replies: [String; 4], options: &[&str]) -> MockProvider {
     let fixture = subagent_recorded();
     let calls = fixture["queue"][0]["calls"].as_array().unwrap();
     let event = |data: Value| {
@@ -407,22 +424,15 @@ fn agents_mock(dir: &Path) -> MockProvider {
         "stop_sequence":null},"usage":{"output_tokens":5}}),
     ));
     two.push_str(&event(json!({"type":"message_stop"})));
-    let scripts = [
-        two,
-        format!(
-            "@match {LAUNCHED_AGENT}\n\n{}",
-            text_script("launched", "LAUNCHED")
-        ),
-        held_text("first", 20),
-        held_text("second", 60),
-        text_script("notified-1", "NOTIFIED-ONE"),
-        text_script("notified-2", "NOTIFIED-TWO"),
-    ];
-    let mut args: Vec<String> = ["--reply", "ok", "--tick-ms", "300"]
-        .map(str::to_owned)
-        .to_vec();
+    let launched = format!(
+        "@match {LAUNCHED_AGENT}\n\n{}",
+        text_script("launched", "LAUNCHED")
+    );
+    let scripts = [two, launched].into_iter().chain(replies);
+    let mut args = vec!["--reply".to_owned(), "ok".to_owned()];
+    args.extend(options.iter().map(|&option| option.to_owned()));
     args.extend(["--target-model".to_owned(), "claude-opus-5-5".to_owned()]);
-    for (i, script) in scripts.iter().enumerate() {
+    for (i, script) in scripts.enumerate() {
         let file = dir.join(format!("queue-{i}.sse"));
         fs::write(&file, script).unwrap();
         args.extend([
@@ -477,7 +487,61 @@ paste -d '|' <(printf '%s\n' "$ids") <(printf '%s\n' "$labels") | tac | while IF
   case $label in Beta*) text="$text $(printf '0123456789%.0s' {1..12})";; esac
   echo "{\"id\":\"$id\",\"content\":\"$text\"}"
 done
+echo "$n" >> ended
 "#;
+
+/// The calls of [`SUB_SH`] so far: what each read, and when it started.
+fn calls_of(ws: &Path) -> (Vec<Value>, Vec<i64>) {
+    let lines = |name: &str| fs::read_to_string(ws.join(name)).unwrap_or_default();
+    // A line without its end is still being written.
+    let whole = |text: &str| -> Vec<String> {
+        text.split_inclusive('\n')
+            .filter_map(|line| line.strip_suffix('\n').map(str::to_owned))
+            .collect()
+    };
+    let calls = whole(&lines("calls"));
+    let times = whole(&lines("times"));
+    (
+        (calls.iter().map(|call| serde_json::from_str(call).unwrap())).collect(),
+        times
+            .iter()
+            .map(|time| time.trim().parse().unwrap())
+            .collect(),
+    )
+}
+
+/// The statuses of the Tasks a call read, sorted.
+fn statuses(call: &Value) -> Vec<&str> {
+    let tasks = call["tasks"].as_array().unwrap().iter();
+    let mut statuses: Vec<&str> = tasks.map(|task| task["status"].as_str().unwrap()).collect();
+    statuses.sort_unstable();
+    statuses
+}
+
+/// Whether two calls in a row started as far apart as the clock says: every 5 s, but for the time
+/// each took to start. On a busy machine only some do.
+fn clock_seen(times: &[i64]) -> bool {
+    times
+        .windows(2)
+        .any(|two| (3_500..=9_000).contains(&(two[1] - two[0])))
+}
+
+/// Waits until `seen` holds for the calls so far. The limit only ends a hang.
+fn wait_for_calls(ws: &Path, what: &str, seen: impl Fn(&[Value], &[i64]) -> bool) {
+    let started = std::time::Instant::now();
+    loop {
+        let (calls, times) = calls_of(ws);
+        if seen(&calls, &times) {
+            return;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(60),
+            "no call {what}: {times:?} {:?}",
+            calls.iter().map(statuses).collect::<Vec<_>>()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
 
 /// The rows under the panel's `● main` row.
 fn agent_rows(screen: &Json) -> Vec<String> {
@@ -522,21 +586,50 @@ fn subagent_status_line_rows_follow_each_task() {
         settings["subagentStatusLine"]["command"] = json!("bash sub.sh");
         probe.write_settings(&settings.to_string());
         fs::write(ws.join("sub.sh"), SUB_SH).unwrap();
-        let mock = agents_mock(&probe.dir("mock"));
+        // Each reply comes once the rows and the calls before it were seen, however long the
+        // command takes: the first sub-agent's after `two`, the second's after `one`, and the
+        // last once a call has read both as ended.
+        let dir = probe.dir("mock");
+        let [first, second, last] = ["first", "second", "last"].map(|name| dir.join(name));
+        let replies = [
+            held_until(&first, &text_script("first", "held")),
+            held_until(&second, &text_script("second", "held")),
+            text_script("notified-1", "NOTIFIED-ONE"),
+            held_until(&last, &text_script("notified-2", "NOTIFIED-TWO")),
+        ];
+        let mock = agents_mock_with(&dir, replies, &[]);
         let mut steps = vec![
             wait_for("composer", "manual mode on"),
             text("prompt", "Run two agents."),
             keys("send", &["Enter"]),
-            wait_for_within("two", "DECO-1 Beta task", 30_000),
-            wait_for_within("notified", "NOTIFIED-ONE", 30_000),
-            wait_for_within("one", "◯ DECO-", 10_000),
-            wait_for_within("both", "NOTIFIED-TWO", 30_000),
+            wait_for("two", "Beta task 0123456789"),
+            wait_for("notified", "NOTIFIED-ONE"),
+            wait_for("one", "◯ DECO-"),
+            wait_for("both", "NOTIFIED-TWO"),
             wait_gone("none", "● main"),
         ];
         steps.extend(exit_when_idle());
         let env = [("ANTHROPIC_BASE_URL", mock.base_url())];
         let args = ["--model", "claude-opus-5-5"];
-        let cap = probe.launch_with(&args, &ws, (120, 40), &steps, &env);
+        let cap = probe.launch_observed(&args, &ws, (120, 40), &steps, &env, |record| match record
+            ["label"]
+            .str()
+        {
+            "two" => fs::write(&first, "").unwrap(),
+            "one" => {
+                wait_for_calls(&ws, "read one ended and one running", |calls, times| {
+                    let one = |call| statuses(call) == ["completed", "running"];
+                    calls.iter().any(one) && clock_seen(times)
+                });
+                fs::write(&second, "").unwrap();
+                wait_for_calls(&ws, "read both ended", |calls, _| {
+                    let ended = |call| statuses(call) == ["completed", "completed"];
+                    calls.last().is_some_and(ended)
+                });
+                fs::write(&last, "").unwrap();
+            }
+            _ => {}
+        });
         assert_eq!(cap.exit_code(), 0, "{case}");
         // D17 excludes the recorded notice at startup and while the panel is open.
         for screen in ["composer", "two", "one"] {
@@ -545,8 +638,7 @@ fn subagent_status_line_rows_follow_each_task() {
                 "{case} {screen}"
             );
         }
-        // Both rows from the first call: the last valid line per id, the long one cut to 114
-        // cells.
+        // Both rows from one call: the last valid line per id, the long one cut to 114 cells.
         let two = snapshot(case, "two");
         assert!(two.contains(&"  ● main".to_owned()));
         let expected: Vec<String> = two
@@ -554,7 +646,24 @@ fn subagent_status_line_rows_follow_each_task() {
             .filter(|r| r.contains("◯ DECO-1"))
             .cloned()
             .collect();
-        assert_eq!(agent_rows(cap.screen("two")), expected, "{case} two");
+        let rows = agent_rows(cap.screen("two"));
+        let n = call_shown(&rows[0]);
+        let of_call = |n: &str| {
+            let rows = expected.iter();
+            rows.map(|r| numbered(r, n)).collect::<Vec<_>>()
+        };
+        assert_eq!(rows, of_call(&n), "{case} two");
+        // And from the first one that ended: a slow one's rows are soon the next one's.
+        let (mut calls, mut times) = calls_of(&ws);
+        // A call between the launches of the two reads one Task, and its rows are dropped.
+        let alone = calls.iter().take_while(|call| statuses(call).len() == 1);
+        let alone = alone.count();
+        calls.drain(..alone);
+        times.drain(..alone);
+        let ended = fs::read_to_string(ws.join("ended")).unwrap();
+        let mut ended = ended.lines().map(|n| n.trim().parse::<usize>().unwrap());
+        let shown = format!("DECO-{} Alpha task", ended.find(|n| *n > alone).unwrap());
+        assert!(cap.output_time_of(&shown, 0).is_some(), "{case}: {shown}");
         // The panel follows the footer row and a blank row, with the notice beside or under
         // the footer row and not after the panel.
         let rows: Vec<String> = (0..40).map(|i| row(cap.screen("two"), i)).collect();
@@ -565,14 +674,8 @@ fn subagent_status_line_rows_follow_each_task() {
         // One Task left: its row alone, with the content of a later call.
         let one = agent_rows(cap.screen("one"));
         assert_eq!(one.len(), 1, "{case} one: {one:?}");
-        let n: String = one[0]["  ◯ DECO-".len()..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
         assert!(
-            expected
-                .iter()
-                .any(|r| r.replace("DECO-1 ", &format!("DECO-{n} ")) == one[0]),
+            of_call(&call_shown(&one[0])).contains(&one[0]),
             "{case} one: {one:?}"
         );
         // None left: the panel is gone.
@@ -581,16 +684,6 @@ fn subagent_status_line_rows_follow_each_task() {
         if case == "classic" {
             continue;
         }
-        let calls: Vec<Value> = fs::read_to_string(ws.join("calls"))
-            .unwrap()
-            .lines()
-            .map(|s| serde_json::from_str(s).unwrap())
-            .collect();
-        let times: Vec<i64> = fs::read_to_string(ws.join("times"))
-            .unwrap()
-            .lines()
-            .map(|s| s.trim().parse().unwrap())
-            .collect();
         let recorded = cases[case]["calls"].as_array().unwrap();
         let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         let first = &calls[0];
@@ -657,27 +750,39 @@ fn subagent_status_line_rows_follow_each_task() {
             .iter()
             .all(|c| c["tasks"].as_array().unwrap().len() == 2));
         // Two running, then one, then none: ended Tasks stay with their status and tokens.
-        let statuses = |c: &Value| {
-            let mut s: Vec<String> = c["tasks"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|t| t["status"].as_str().unwrap().to_owned())
-                .collect();
-            s.sort();
-            s
-        };
         assert!(calls
             .iter()
             .any(|c| statuses(c) == ["completed", "running"]));
         let last = calls.last().unwrap();
         assert_eq!(statuses(last), ["completed", "completed"]);
-        // The clock: every 5 s after the first call (the command reads the time once started).
+        // The clock: 300 ms after the second Task and every 5 s after it, but none while one runs.
+        // The command reads the time once started, so a call can only seem later than it was due.
         assert!(times.len() >= 3, "{times:?}");
-        for gap in times.windows(2).map(|w| w[1] - w[0]) {
-            assert!((3_500..=9_000).contains(&gap), "{times:?}");
+        assert!(clock_seen(&times), "{times:?}");
+        let tasks = first["tasks"].as_array().unwrap().iter();
+        let begun = tasks.map(|t| t["startTime"].as_i64().unwrap()).max();
+        for (at, time) in times.iter().enumerate() {
+            let due = begun.unwrap() + if at == 0 { 300 } else { 5_000 * at as i64 };
+            assert!(*time >= due, "call {at} before {due}: {times:?}");
         }
     }
+}
+
+/// The number of the call whose content the agent row `row` shows.
+fn call_shown(row: &str) -> String {
+    let (_, content) = row.split_once("◯ DECO-").expect("a decorated row");
+    content.chars().take_while(char::is_ascii_digit).collect()
+}
+
+/// The recorded agent row `row` of the first call as call `n` draws it: a content that was cut is
+/// cut at the same cell.
+fn numbered(row: &str, n: &str) -> String {
+    let numbered = row.replace("DECO-1 ", &format!("DECO-{n} "));
+    let Some(cut) = numbered.strip_suffix('…') else {
+        return numbered;
+    };
+    let kept = row.chars().count() - 1;
+    format!("{}…", cut.chars().take(kept).collect::<String>())
 }
 
 fn agent_panel(command: &str, steps: Vec<Step>) -> (Probe, Capture) {
