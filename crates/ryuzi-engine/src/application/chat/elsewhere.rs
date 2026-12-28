@@ -205,6 +205,8 @@ struct No {
 struct Readied {
     /// The conversation's own Provider.
     own: Route,
+    /// The same and a Combo's other targets ([`Chat::own_providers`]).
+    providers: Arc<[String]>,
     offers: Offers,
     wording: Wording,
     /// Whether a person sits at the client.
@@ -277,11 +279,13 @@ impl Elsewhere {
 
     /// Where the sub-agent `agent`, which ended, has to be let go again before a message resumes
     /// it: its conversation goes back to the Provider it ran on and to no other. None on the
-    /// conversation's own Provider, and in a Combo, whose targets the user chose for all of it.
+    /// conversation's own Provider, a Combo's targets among them, and in the Combo it started in,
+    /// whose targets the user chose for all of the conversation.
     pub(in crate::application) fn returning(&self, agent: &AgentTurn) -> Option<Arc<Destination>> {
         let turn = self.state().turn.clone()?;
         let ran = agent.ran()?.model;
-        let own = ran.provider == turn.own.provider.id() || turn.own.credential.combo;
+        let along = turn.own.credential.combo && agent.had(&turn.providers);
+        let own = along || turn.providers.contains(&ran.provider);
         let apart = agent.route.get().is_some();
         (apart || !own).then(|| turn.offers.destination(ran, turn.wording))
     }
@@ -499,6 +503,7 @@ impl Chat {
         let offers = Offers::of(self);
         self.elsewhere.ready(Readied {
             own: Route::new(provider, credential),
+            providers: outgoing.own.clone(),
             offers: offers.clone(),
             wording,
             person,

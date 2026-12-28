@@ -747,17 +747,26 @@ pub struct AgentTurn {
     helper: bool,
 }
 
-/// What a sub-agent started on, whether its requests can ask for just that ([`settles`]), and
-/// the Provider and account that served it last.
+/// What a sub-agent started on, whether its requests can ask for just that ([`settles`]), the
+/// Provider and account that served it last, and the Providers its conversation had as it started
+/// there ([`Chat::own_providers`]).
 struct Ran {
     route: AgentRoute,
     settled: bool,
     via: Route,
+    own: Arc<[String]>,
 }
 
 impl Ran {
     fn on(&self, provider: &str) -> bool {
         self.route.model.provider == provider
+    }
+
+    /// Whether it goes along to `now`, which answers the conversation: to a target of a Combo,
+    /// where the user had chosen that Provider for the conversation it is part of (ADR 0062), and
+    /// not where the Combo was chosen once that conversation was emptied.
+    fn goes_along(&self, now: &Route) -> bool {
+        now.credential.combo && self.own.iter().any(|own| own == now.provider.id())
     }
 }
 
@@ -836,6 +845,13 @@ impl AgentTurn {
     /// What its requests go out on, once it started ([`Outgoing::start_agent`]).
     pub fn ran(&self) -> Option<AgentRoute> {
         self.routes().last().map(|ran| ran.route.clone())
+    }
+
+    /// Whether its conversation had all of `providers` as it started.
+    pub(super) fn had(&self, providers: &[String]) -> bool {
+        let routes = self.routes();
+        let ran = routes.last();
+        ran.is_some_and(|ran| providers.iter().all(|provider| ran.own.contains(provider)))
     }
 
     /// `turn`, its requests carrying the level told of it as it started: they ask for that by its
@@ -1408,8 +1424,8 @@ impl Outgoing {
 
     /// The route and the Model that serve `agent` from here: the route a person opened for it;
     /// else what it ran on before, when that is another Provider than the one that answers the
-    /// Turn, for its conversation goes to no other (a Combo's targets are the user's own choice
-    /// for all of it, ADR 0062); else what serves the sub-agent within whose call it runs; else
+    /// Turn, for its conversation goes to no other, unless it goes along with its Combo
+    /// ([`Ran::goes_along`]); else what serves the sub-agent within whose call it runs; else
     /// what answers the Turn. None before a Combo's first answer, and while its route to another
     /// Provider is not open.
     fn serving(&self, agent: &AgentTurn) -> Option<(Route, String)> {
@@ -1424,7 +1440,7 @@ impl Outgoing {
             None => self.own_route()?,
         };
         match agent.routes().last() {
-            Some(ran) if !ran.on(turn.provider.id()) && !turn.credential.combo => {
+            Some(ran) if !ran.on(turn.provider.id()) && !ran.goes_along(&turn) => {
                 Some((ran.via.clone(), ran.route.model.id.clone()))
             }
             _ => Some((turn, model)),
@@ -1471,10 +1487,15 @@ impl Outgoing {
         let mut ran = agent.routes();
         let known = ran.iter().position(|ran| ran.on(&route.model.provider));
         let known = known.map(|at| ran.remove(at));
+        let (settled, own) = match known {
+            Some(known) => (known.settled, known.own),
+            None => (settled, self.own.clone()),
+        };
         ran.push(Ran {
-            settled: known.map_or(settled, |known| known.settled),
             route: route.clone(),
+            settled,
             via,
+            own,
         });
         route
     }

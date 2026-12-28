@@ -4001,8 +4001,8 @@ impl Provider for Levelled {
 /// What a sub-agent's requests go out on is told as it is sent: the Model and the effort chosen
 /// for it, weighed against what the Model has, or the Turn's Model at the level in force. It keeps
 /// both when the Session's change, also in the run a message resumes, and goes back to the
-/// Provider it ran on when the Session is on another one (ADR 0100), but for another target of a
-/// Combo, on which it takes the Turn's Model.
+/// Provider it ran on when the Session is on another one (ADR 0100), but for another target of the
+/// Combo it started in, on which it takes the Turn's Model.
 #[test]
 fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
     let sent = Routes::default();
@@ -4035,7 +4035,9 @@ fn a_sub_agent_keeps_the_model_and_effort_it_started_on() {
         AgentTurn::chosen(id, model.map(str::to_owned), effort.map(str::to_owned))
     };
     chat.choose_headless("first::large").unwrap();
-    let outgoing = chat.submit("prompt").unwrap();
+    let mut outgoing = chat.submit("prompt").unwrap();
+    // The Combo further on is the conversation's from its start.
+    outgoing.own = ["first", "second"].map(str::to_owned).into();
     let (plain, asking) = (chosen(None, None), chosen(None, Some("low")));
     let (small, wrong) = (
         chosen(Some("small"), Some("high")),

@@ -762,11 +762,16 @@ fn a_combos_sub_agent_is_told_with_a_provider_that_is_no_target() {
 
 /// Puts `chat`, whose Session is empty, on a Combo of both Providers.
 fn on_both(chat: &mut Chat) {
-    let settings = json!({"combos": {"both": {"strategy": "priority", "targets": [
-        {"provider": "home", "model": "main"}, {"provider": "away", "model": "far"}]}}});
+    on_combo(chat, [("home", "main"), ("away", "far")]);
+}
+
+/// As [`on_both`], on a Combo of the Models `targets`.
+fn on_combo(chat: &mut Chat, targets: [(&str, &str); 2]) {
+    let targets = targets.map(|(provider, model)| json!({"provider": provider, "model": model}));
+    let settings = json!({"combos": {"team": {"strategy": "priority", "targets": targets}}});
     let mut combos = crate::application::combo::parse_combos(&settings).unwrap();
     let keys = [HOME_KEY, AWAY_KEY].map(Credential::api_key);
-    chat.select_combo(combos.remove("both").unwrap(), keys.to_vec())
+    chat.select_combo(combos.remove("team").unwrap(), keys.to_vec())
         .unwrap();
 }
 
@@ -819,6 +824,43 @@ fn a_sub_agents_observers_go_to_no_provider_that_came_since() {
         let away = if goes { "away::far" } else { "home::main" };
         assert_eq!(watching(on(&two.away, "far")), away);
         assert_eq!(watching(on(&third, "third")), "home::main");
+    }
+}
+
+/// A Combo takes along the sub-agents of the conversation it was chosen for, and none from before
+/// that one was emptied: such a one goes back to the Provider it ran on, however often it is
+/// resumed, and that Provider is asked about unless it is a target.
+#[test]
+fn a_combo_takes_along_only_the_sub_agents_of_its_conversation() {
+    let before = AgentTurn::new("a1".into());
+    two(true).outgoing.start_agent(&before);
+    let team = two_with(true, on_both);
+    // What a Turn starts its sub-agents on once a target answered it.
+    let answered = |by: &Arc<Recording>, model: &str| {
+        let mut key = Credential::api_key(HOME_KEY);
+        key.combo = true;
+        team.outgoing.beside((by.clone(), key, model.into()))
+    };
+    let within = AgentTurn::new("a2".into());
+    answered(&team.home, "main").start_agent(&within);
+    let now = answered(&team.away, "far");
+    for _ in 0..2 {
+        let goes = |agent: &AgentTurn| now.start_agent(&agent.fresh()).model.qualified();
+        assert_eq!(goes(&before), "home::main");
+        assert_eq!(goes(&within), "away::far");
+    }
+
+    let other = two_with(true, |chat| {
+        on_combo(chat, [("away", "far"), ("other", "third")])
+    });
+    for (two, agent, asks) in [
+        (&team, &before, None),
+        (&team, &within, None),
+        (&other, &before, Some("home::main".to_owned())),
+        (&other, &within, None),
+    ] {
+        let to = two.chat.elsewhere().returning(agent);
+        assert_eq!(to.map(|to| to.model.qualified()), asks);
     }
 }
 

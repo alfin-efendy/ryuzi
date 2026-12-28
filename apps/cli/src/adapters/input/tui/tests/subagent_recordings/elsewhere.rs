@@ -2,6 +2,7 @@
 //! and takes it. What reaches each Provider is told in `terminal_agent_providers.rs`.
 
 use super::*;
+use crate::adapters::input::combos;
 use crate::adapters::input::tui::option_clicks::SETTLE;
 use crate::application::tools::agent::observers::SPEC;
 use crate::domain::agent::{agent, Agent, Definition, Source, Tools};
@@ -750,6 +751,52 @@ fn a_sub_agents_message_there_after_the_yes_ended_needs_another() {
         );
         assert_eq!(second.requests().len(), 1, "{kind}");
     }
+}
+
+/// A Combo that the person chose once a rewind had emptied the conversation is no choice for what
+/// ran before. A sub-agent from then that a message resumes goes on where it ran, which is asked
+/// about, and on no target (ADR 0100).
+#[test]
+fn a_combo_takes_along_no_sub_agent_from_before_it() {
+    let scratch = Scratch::new("combo-chosen-later");
+    let file = scratch.0.join("settings.json");
+    let targets = json!([{"provider": "opencode-free", "model": "far"}]);
+    let settings = json!({"combos": {"later": {"strategy": "priority", "targets": targets}}});
+    std::fs::write(&file, settings.to_string()).unwrap();
+    combos::TEST_FILE.with(|path| path.set(file).unwrap());
+    let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+    let ends = first.hold_prompt("EARLIER");
+    let mut turns = vec![launching("toolu_ran", "general-purpose", "ran", "EARLIER")];
+    turns.extend(vec![text("NOTED"); 3]);
+    let second = Recording::new("opencode-free", "OpenCode Free", &["far"], None);
+    let mut replies = sending("ran", "GO_ON").to_vec();
+    replies.extend(vec![text("NOTED"); 2]);
+    let second = second.turns(replies).shared();
+    let setup = Setup {
+        others: vec![second.clone()],
+        ..Setup::default()
+    };
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, first.turns(turns), setup);
+    shell.prompt("Start it.");
+    ends.send(text("FOUND")).unwrap();
+    at_rest(&mut shell, false, || record.provider.requests().len() == 4);
+
+    shell.enter("/rewind");
+    for key in [Key::Home, Key::Enter, Key::Enter, Key::CtrlU] {
+        shell.key(key);
+    }
+    shell.enter("/model combo::later");
+    shell.enter("Send it on.");
+    let ran = |provider: &Recording| {
+        let requests = provider.requests();
+        let its = |request: &&Request| request.messages.first() == Some(&user("EARLIER"));
+        requests.iter().filter(its).count()
+    };
+    shell.wait(|shell| shell.conversation.asking() || ran(&second) > 0);
+    assert_eq!((ran(&record.provider), ran(&second)), (1, 0));
+    at_rest(&mut shell, true, || ran(&record.provider) == 2);
+    assert_eq!(ran(&second), 0);
 }
 
 /// A sub-agent that asks nobody by its definition starts none on another Provider, though a person
