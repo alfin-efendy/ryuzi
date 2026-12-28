@@ -17,9 +17,9 @@ use super::observers::Tap;
 use super::{Child, Final, Queued};
 use crate::application::chat::USER_INTERRUPT;
 use crate::domain::action::{Content, ToolUse};
-use crate::domain::context::Context;
+use crate::domain::context::{Context, RestoredSkills};
 use crate::domain::permission::{DeclaredMode, Places};
-use crate::domain::session::Message;
+use crate::domain::session::{ContextAnchor, Message};
 use crate::domain::turn::{Reply, TurnError};
 use crate::domain::worktree;
 use serde_json::Value;
@@ -38,6 +38,29 @@ pub(super) struct Ran {
     pub(super) reads: Reads,
     pub(super) calls: usize,
     pub(super) tap: Option<Tap>,
+    pub(super) condensed: Condensed,
+}
+
+/// What the summaries of a teammate's history go by, and what they leave to its later requests.
+#[derive(Clone, Default)]
+pub(super) struct Condensed {
+    /// The size of the history, as the last reply reported it.
+    pub(super) reported: ContextAnchor,
+    /// The Skills loaded in what was summarized (team-interrupt-120x40.json, t-compact-skill).
+    pub(super) skills: RestoredSkills,
+}
+
+impl Condensed {
+    /// `context` with the instructions of those Skills, as the main conversation has them.
+    pub(super) fn restored(&self, context: &Arc<Context>) -> Arc<Context> {
+        let mut context = context.clone();
+        if self.skills != RestoredSkills::default() {
+            if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
+                self.skills.prepend_to(environment);
+            }
+        }
+        context
+    }
 }
 
 /// The context and places a sub-agent had before it moved into a worktree of its own.
@@ -87,6 +110,7 @@ pub(super) struct Resumed {
     /// The answered calls of its runs before this one.
     pub(super) calls: usize,
     pub(super) reads: Reads,
+    pub(super) condensed: Condensed,
     /// It goes on from a run that ended with the message waiting, so that its notification names
     /// no call (agent-resume-print.json, p-race).
     pub(super) continued: bool,
@@ -228,6 +252,7 @@ impl<E: Effects> Actions<E> {
             appended,
             calls,
             reads: ran.reads,
+            condensed: ran.condensed,
             continued: call.is_none(),
             worktree,
             resumer: self.inbox().filter(|_| call.is_some()).cloned(),
@@ -281,6 +306,7 @@ impl<E: Effects> Actions<E> {
             appended: vec![message],
             calls: ran.calls,
             reads: ran.reads,
+            condensed: ran.condensed,
             continued: false,
             worktree: None,
             resumer: None,

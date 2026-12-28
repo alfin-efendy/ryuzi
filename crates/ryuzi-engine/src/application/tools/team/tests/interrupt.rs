@@ -1,5 +1,5 @@
-//! A Turn of a teammate that the person interrupts in its view, and what ends the wait of one
-//! that is to send a request again (F12 R62, ticket 97;
+//! A Turn of a teammate that the person interrupts in its view, what ends the wait of one that is
+//! to send a request again, and what outlasts the summary of its history (F12 R62, ticket 97;
 //! fixtures/background/team-interrupt-120x40.json, the cases named below), with the Model's
 //! replies given directly.
 
@@ -8,6 +8,7 @@ use super::*;
 use crate::application::chat::USER_INTERRUPT;
 use crate::application::retry::{self, Interrupt};
 use crate::application::tools::REJECTED;
+use crate::domain::command::{Catalog, Command, Origin, PromptFile, SkillPrompt};
 use crate::domain::turn::Answer as Refusal;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -340,4 +341,93 @@ fn escape_ends_the_wait_and_the_turn() {
     let reply = sent_again(&turn.interrupt, 1, |_| assert!(team.interrupt(ID)));
     assert_eq!(reply.unwrap_err(), TurnError::Interrupted);
     assert!(!cancel.is_cancelled());
+}
+
+/// Runs the teammate the lead started last with `replies` and stops it at the last of them: its
+/// requests. A line is typed to it at the reply ALPHA-ONE, and its history is summarized before
+/// the first Turn that finds no summary there.
+fn summarized<'a>(
+    actions: &mut Actions<&'a mut Memory>,
+    own: &'a mut Memory,
+    replies: Vec<Reply>,
+) -> Vec<Request> {
+    let team = actions.agents.team.clone();
+    let mut replies = VecDeque::from(replies);
+    let mut requests = Vec::new();
+    let (mut worker, _, cancel) = actions.next_teammate(|| own).expect("a teammate");
+    let due = |_: &_, history: &[Message], _| !matches!(history[0], Message::Summary(_));
+    worker.agents.condense_when(Arc::new(due));
+    let end = worker.run_agent(
+        &cancel,
+        &mut |request, _, _| {
+            requests.push(request);
+            let reply = replies.pop_front().expect("no more requests");
+            if reply.text == "ALPHA-ONE" {
+                assert!(team.type_to(&id(&team), "TYPED".into()));
+            }
+            if replies.is_empty() {
+                team.stop("alpha");
+            }
+            Ok(reply)
+        },
+        &mut |_, _| Ok(()),
+        &mut |_, _| Answer::Unanswerable,
+        &mut |_, _, _| None,
+    );
+    assert!(end.is_none(), "a teammate ends only when it is stopped");
+    requests
+}
+
+/// t-compact-skill: the instructions of a Skill that the teammate loaded go with its requests
+/// once its history is summarized, also after it was started again.
+#[test]
+fn a_loaded_skill_outlasts_the_summary() {
+    let (mut main, mut own, mut again) = Default::default();
+    let skill = Command {
+        name: "probe".into(),
+        description: "The probe's.".into(),
+        aliases: vec![],
+        hint: None,
+        origin: Origin::User,
+        fullscreen_only: false,
+        file: Some(PromptFile {
+            path: "probe".into(),
+            skill: true,
+            user_invocable: true,
+            model_invocable: true,
+            workflow: None,
+        }),
+    };
+    let mut actions = lead(&mut main, Vec::new(), true).with_skills(
+        Catalog::new(vec![skill], vec![], false),
+        |_, _| {
+            Ok(SkillPrompt {
+                body: "SKILL_BODY".into(),
+                declares_tools: false,
+            })
+        },
+        |_, _| panic!("searched"),
+    );
+    launch(&mut actions, SPAWN, Vec::new());
+    let replies = vec![
+        uses("toolu_s", "Skill", r#"{"skill":"probe"}"#),
+        says("ALPHA-ONE"),
+        says("<summary>SUMMED_UP</summary>"),
+        says("ALPHA-TWO"),
+    ];
+    let mut requests = summarized(&mut actions, &mut own, replies);
+    send_to(&mut actions, "alpha", false);
+    let replies = vec![says("ALPHA-THREE")];
+    requests.extend(summarized(&mut actions, &mut again, replies));
+
+    // Its history holds them until the summary takes its place.
+    let holds = |text: &str| text.matches("SKILL_BODY").count();
+    let held: Vec<(usize, usize)> = (requests.iter())
+        .map(|request| {
+            let environment = request.context.environment.as_deref();
+            let messages = format!("{:?}", request.messages);
+            (holds(&messages), holds(environment.unwrap()))
+        })
+        .collect();
+    assert_eq!(held, [(0, 0), (1, 0), (1, 0), (0, 1), (0, 1)]);
 }

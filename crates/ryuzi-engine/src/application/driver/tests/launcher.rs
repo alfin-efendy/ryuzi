@@ -1772,7 +1772,9 @@ struct Compacting {
     mate: Replies,
     summary: Replies,
     asked: Receiver<Asked>,
-    _handle: Handle<Ran>,
+    handle: Handle<Ran>,
+    chat: Chat,
+    actions: SharedActions<Ran>,
 }
 
 impl Compacting {
@@ -1821,13 +1823,16 @@ impl Compacting {
         let submitted = handle.submit(turn);
         let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
         result.unwrap();
+        chat.fail();
         Self {
             provider,
             team,
             mate,
             summary,
             asked,
-            _handle: handle,
+            handle,
+            chat,
+            actions,
         }
     }
 
@@ -1849,6 +1854,28 @@ impl Compacting {
         let replies = self.provider.conversation(prompt);
         let id = self.team.members()[0].id.clone();
         assert!(self.team.type_to(&id, prompt.into()));
+        replies
+    }
+
+    /// The lead's Turn that sends the teammate, which left the team, `message`, and where the
+    /// replies of the Turn it starts come from.
+    fn starts_again(&mut self, message: &str) -> Replies {
+        let replies = self.provider.conversation(message);
+        let main = self.provider.conversation("Send.");
+        let search = serde_json::json!({"query": "select:SendMessage"});
+        let send = serde_json::json!({"to": "alpha", "message": message});
+        for reply in [
+            call("find", "ToolSearch", search),
+            call("send", "SendMessage", send),
+            text("Sent."),
+        ] {
+            main.send((vec![reply], Usage::default())).unwrap();
+        }
+        let actions = self.actions.clone();
+        let options = Options::default();
+        let turn = limited(&mut self.handle, &mut self.chat, "Send.", actions, options);
+        turn.1.unwrap();
+        self.chat.fail();
         replies
     }
 
@@ -1952,10 +1979,12 @@ fn a_teammates_long_history_stays_without_a_summary() {
 }
 
 /// t-compact-fail: a teammate whose history cannot be summarized leaves the team, and the lead is
-/// told why. A message starts it again from its history.
+/// told why. A message starts it again, unlike the comparator (t-compact-fail-again), from its
+/// history, the line it did not answer included, which is summarized before that Turn too
+/// (t-compact-again).
 #[test]
 fn a_teammate_without_its_summary_leaves_the_team() {
-    let run = Compacting::new(|_| AutoCompact {
+    let mut run = Compacting::new(|_| AutoCompact {
         window: Some(1000),
         ..AutoCompact::default()
     });
@@ -1970,6 +1999,26 @@ fn a_teammate_without_its_summary_leaves_the_team() {
     assert!(told.contains(reason), "{told}");
     assert!(run.team.members().is_empty());
     assert_eq!(run.provider.sent("GO_ON"), 0);
+
+    run.summary
+        .send(sized("<summary>SUMMED_UP</summary>", 1000))
+        .unwrap();
+    let again = run.starts_again("START_AGAIN");
+    again.send(sized("ALPHA-TWO", 100)).unwrap();
+    let told = run.told();
+    assert!(told.contains(r#""result":"ALPHA-TWO""#), "{told}");
+    assert_eq!(run.provider.sent(CONDENSE), 2);
+    let asked = format!("{:?}", run.sent(CONDENSE));
+    assert!(asked.contains("ALPHA-ONE"), "{asked}");
+    assert!(asked.contains("GO_ON"), "{asked}");
+    assert!(!asked.contains("START_AGAIN"), "{asked}");
+    let sent = run.sent("START_AGAIN");
+    let [Message::Summary(summary), Message::User(prompt)] = &sent[..] else {
+        panic!("{sent:?}");
+    };
+    assert!(summary.contains("SUMMED_UP"), "{summary}");
+    assert!(prompt.contains("START_AGAIN"), "{prompt}");
+    run.team.stop("alpha");
 }
 
 /// The notice of a teammate's Turn whose last reply breaks off carries the text of the finished

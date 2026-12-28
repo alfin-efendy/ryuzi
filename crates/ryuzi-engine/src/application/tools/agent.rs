@@ -3736,8 +3736,9 @@ fn drive<E: Effects>(
     if let (Some(_), Some(prompt)) = (&child.mate, messages.last()) {
         let _ = record(prompt, None);
     }
-    // The size of the conversation, as its last reply reported it.
-    let mut reported = ContextAnchor::default();
+    let kept = child.resumed.as_ref().map(|resumed| &resumed.condensed);
+    let mut condensed = kept.cloned().unwrap_or_default();
+    let mut context = condensed.restored(&child.context);
     // The conversation as last sent: what a run without a last reply is kept as, and the history
     // a teammate's failed Turn leaves. A teammate starts each Turn with none.
     let mut sent = Vec::new();
@@ -3749,6 +3750,46 @@ fn drive<E: Effects>(
         || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
     let mut refused = 0;
     let result = loop {
+        // Before its first Turn too, when it was started again (team-interrupt-120x40.json,
+        // t-compact and t-compact-again).
+        if let Some(prompt) = child.mate.as_ref().and_then(|_| messages.pop()) {
+            let condenses = actions.agents.condenses.as_ref();
+            let condenses = condenses.filter(|_| !messages.is_empty());
+            if condenses.is_some_and(|is_due| is_due(&child.turn, &messages, condensed.reported)) {
+                // It rests until the summary has come (t-compact-view and t-compact-escape).
+                team.rests(&child.turn.id);
+                let request = condensing(Request {
+                    model: String::new(),
+                    messages: messages.clone(),
+                    tools: judged(&inventory).offered(shell),
+                    context: context.clone(),
+                });
+                match send(TurnRequest::Isolated(request, Some(&child.turn), apart)) {
+                    Ok(reply) => {
+                        if let Some(summary) = rewind_summary(&reply.text, None, &messages) {
+                            condensed.reported = ContextAnchor::default();
+                            condensed.skills.collect_loads(&messages);
+                            context = condensed.restored(&child.context);
+                            messages = vec![Message::Summary(summary)];
+                            judged(&inventory).discovery.compact();
+                            actions.compact_reads();
+                            let _ = record(&messages[0], None);
+                            let _ = record(&prompt, None);
+                        }
+                    }
+                    Err(_) if cancel.of_turn().is_cancelled() => {}
+                    // It cannot go on (t-compact-fail). A message starts it again, with the one
+                    // that was not answered.
+                    Err(error) => {
+                        team.fails(&child.turn.id, &failure::reason_in(&error, true));
+                        messages.push(prompt);
+                        break Err(TurnError::Interrupted);
+                    }
+                }
+                team.works(&child.turn.id);
+            }
+            messages.push(prompt);
+        }
         let listed = denials.len();
         // A teammate's Turn is stopped by a handle of its own ([`Team::interrupt`]).
         let turn_cancel = &cancel.of_turn();
@@ -3782,12 +3823,7 @@ fn drive<E: Effects>(
                             None => inventory.offered(shell),
                         };
                         inventory.agents = Scope::Child(tools.iter().map(|t| t.name).collect());
-                        (
-                            wire.to_vec(),
-                            tools,
-                            child.context.clone(),
-                            Some(&child.turn),
-                        )
+                        (wire.to_vec(), tools, context.clone(), Some(&child.turn))
                     }
                     TurnRequest::WebFetch(prompt) => (
                         vec![Message::User(prompt.into())],
@@ -3822,7 +3858,7 @@ fn drive<E: Effects>(
                 })?;
                 last = reply.usage.clone();
                 if conversation {
-                    reported.observe(reply.usage.context());
+                    condensed.reported.observe(reply.usage.context());
                 }
                 let requested = reply.content.iter().filter_map(|content| match content {
                     Content::ToolUse(tool) if conversation && print => Some(tool),
@@ -3942,39 +3978,6 @@ fn drive<E: Effects>(
             };
             let prompt = Message::User(prompt);
             let _ = record(&prompt, None);
-            let condenses = actions.agents.condenses.as_ref();
-            if condenses.is_some_and(|condenses| condenses(&child.turn, &messages, reported)) {
-                // It rests until the summary has come (team-interrupt-120x40.json,
-                // t-compact-view and t-compact-escape).
-                team.rests(&child.turn.id);
-                let request = condensing(Request {
-                    model: String::new(),
-                    messages: messages.clone(),
-                    tools: judged(&inventory).offered(shell),
-                    context: child.context.clone(),
-                });
-                match send(TurnRequest::Isolated(request, Some(&child.turn), apart)) {
-                    Ok(reply) => {
-                        if let Some(summary) = rewind_summary(&reply.text, None, &messages) {
-                            messages = vec![Message::Summary(summary)];
-                            reported = ContextAnchor::default();
-                            judged(&inventory).discovery.compact();
-                            actions.compact_reads();
-                            let _ = record(&messages[0], None);
-                            let _ = record(&prompt, None);
-                        }
-                    }
-                    Err(_) if cancel.of_turn().is_cancelled() => {}
-                    // It cannot go on (t-compact-fail). A message starts it again, with the one
-                    // that was not answered.
-                    Err(error) => {
-                        team.fails(&child.turn.id, &failure::reason_in(&error, true));
-                        messages.push(prompt);
-                        break Err(TurnError::Interrupted);
-                    }
-                }
-                team.works(&child.turn.id);
-            }
             messages.push(prompt);
             refused = 0;
             continue;
@@ -4083,6 +4086,7 @@ fn drive<E: Effects>(
             reads: own_reads,
             calls,
             tap: watched,
+            condensed,
         });
     }
     // A resumed run is not counted again (agent-resume-print.json, subagentStats).
