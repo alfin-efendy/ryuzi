@@ -1728,7 +1728,9 @@ impl Conversation {
                     let mut earlier = said.lock().unwrap_or_else(|p| p.into_inner());
                     let counted = earlier.counted();
                     earlier.go_on_from(counted);
-                    earlier.goes_on(&[]);
+                    if let Some(agent) = &task.launched {
+                        earlier.goes_on(agent, outgoing);
+                    }
                     said.clone()
                 }
                 None => kept.entry(task.task.id.clone()).or_insert_with(new).clone(),
