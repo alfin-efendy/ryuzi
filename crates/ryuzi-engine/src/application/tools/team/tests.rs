@@ -17,13 +17,14 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 use std::sync::{mpsc, Arc, Mutex};
 
+mod interrupt;
 mod lifecycle;
 mod shutdown;
 
 /// A team with one teammate `alpha`, in its first Turn, and the handle that stops it.
 fn team() -> (Team, Cancel) {
     let team = Team::default();
-    let cancel = Cancel::default();
+    let cancel = Cancel::for_teammate();
     let joining = Joining {
         name: "alpha".into(),
         id: "aalpha-0123456789abcdef".into(),

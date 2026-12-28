@@ -2768,8 +2768,8 @@ mod tests {
     /// A watched command is stopped at its watch's timeout by its keeper, while nothing looks
     /// at it, as a request that is out or a call that runs leaves it: two seconds after its
     /// start it is killed, what it would have written and done later never happens, and no end
-    /// is sent. The stop that comes afterwards reports the keeper's stop and finds the watch
-    /// holding the event and the notice of the expiry.
+    /// is sent. The stop that comes afterwards reports the keeper's stop, and the watch then
+    /// holds the event and the notice of the expiry.
     #[cfg(windows)]
     #[test]
     fn a_watched_command_is_stopped_at_its_timeout_while_nothing_looks() {
@@ -2793,6 +2793,8 @@ mod tests {
         assert_eq!(local.ended_task(None), None);
         assert_eq!(local.tasks.len(), 1, "held until the stop is taken up");
         assert!(local.stop_task(&task.id));
+        // As the Actions say it: the keeper may not have come to it yet.
+        monitor::locked(&watched).stopped(&task.file);
         assert!(local.tasks.is_empty());
         assert!(!local.stop_task(&task.id));
         let (events, last) = monitor::locked(&watched).told();

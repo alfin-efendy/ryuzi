@@ -12,6 +12,13 @@ use std::time::{Duration, Instant};
 
 /// How long a lone ESC waits for a following character before it is the Escape key.
 pub const ESCAPE_HOLD: Duration = Duration::from_millis(50);
+/// Keys that follow each other within this time are typed in one go. The comparator holds a
+/// permission prompt back for as long after the last key typed into the draft
+/// (chunk-7efwbsvy.js `UG`).
+pub const ONE_GO: Duration = Duration::from_millis(1500);
+/// Longer than the time between two repeats of a held key, of which the first comes half a second
+/// after the press unless the system is set otherwise.
+pub const REPEAT: Duration = Duration::from_millis(600);
 
 /// A key the shell can act on. A decoded key with no key of its own here is [`Key::Other`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +248,20 @@ impl Input {
 
     pub fn cancels(&self) -> bool {
         matches!(self, Self::Key(Key::Esc | Key::CtrlC))
+    }
+
+    /// Whether it only moves the focus of a prompt or scrolls it, and so gives no answer.
+    pub fn moves(&self) -> bool {
+        self.paging()
+            || matches!(
+                self,
+                Self::Key(Key::Up | Key::Down | Key::Left | Key::Right | Key::Tab)
+            )
+    }
+
+    /// Whether it can write, choose or move a focus, which page keys and the mouse do not.
+    pub fn types(&self) -> bool {
+        !self.paging() && !matches!(self, Self::Key(Key::Mouse(_)))
     }
 }
 

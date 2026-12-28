@@ -544,7 +544,7 @@ fn blocks(reply: &Value) -> Vec<Content> {
 }
 
 /// The rows of the agent's view of `conversation` at `now`, without its prompt.
-fn viewed(conversation: &Conversation, now: Instant, detailed: bool) -> Vec<String> {
+pub(super) fn viewed(conversation: &Conversation, now: Instant, detailed: bool) -> Vec<String> {
     let running = conversation.agent_running(now, WIDTH, detailed);
     let (running, counted) = running.map_or((None, false), |(rows, counted)| (Some(rows), counted));
     let entries = conversation.agent_entries(counted).iter();

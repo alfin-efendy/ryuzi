@@ -440,6 +440,22 @@ fn an_interrupt_still_closes_a_question() {
     assert!(shell.conversation.yes_no().is_none());
 }
 
+/// The question refuses early keys itself, and a typed answer names its option: a key that went
+/// past the question holds it back no longer than that.
+#[test]
+#[cfg(windows)]
+fn a_typed_answer_counts_in_one_go_with_a_key_that_went_past() {
+    let shown = Instant::now();
+    let mut boot = Boot::default();
+    let mut shell = Switch.open(&mut boot, shown);
+    shell.conversation.key_went_past(shown);
+    for (ms, key) in [(400, Key::Char('y')), (600, Key::Enter)] {
+        let at = shown + Duration::from_millis(ms);
+        shell.input(Input::Key(key), at, WIDTH, HEIGHT);
+    }
+    assert!(!shell.conversation.modal());
+}
+
 /// A question that opens after another one starts with an empty answer line and its own time.
 #[test]
 #[cfg(windows)]

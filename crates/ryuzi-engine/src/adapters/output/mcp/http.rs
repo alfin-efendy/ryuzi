@@ -401,11 +401,7 @@ fn startup_fault(io: &mut Session, fault: Fault) -> Fault {
     }
 }
 
-pub(super) fn connect(
-    name: String,
-    config: Config,
-    refused: &mut BTreeMap<String, Protocol<Session>>,
-) -> Connection {
+pub(super) fn connect(name: String, config: Config, refused: &mut super::Refused) -> Connection {
     let io = session_for(name, config)?;
     let mut protocol = Protocol {
         io,
@@ -423,7 +419,8 @@ pub(super) fn connect(
                 )
             {
                 // Keep the retry worker or POST socket until a call names this server.
-                refused.insert(protocol.io.name.clone(), protocol);
+                let name = protocol.io.name.clone();
+                refused.insert(name, Arc::new(Mutex::new(protocol)));
             }
             return Err(Error::Http(fault));
         }
@@ -437,6 +434,7 @@ pub(super) fn connect(
             transport: Transport::Http(Arc::new(Mutex::new(Some(protocol)))),
             relisted: None,
             apart: Default::default(),
+            again: Default::default(),
         },
         tools,
     ))
@@ -617,6 +615,14 @@ impl Session {
         }
     }
 
+    /// The connection kept from an earlier exchange, taken out, unless the server has ended it
+    /// since. No byte of the next request has gone out on such a one, so sending that request on
+    /// a new connection sends it once. From the first byte on nothing says whether the server
+    /// acted on a request: one that fails after it is never sent again.
+    fn kept(&mut self) -> Option<Persistent> {
+        self.post.take().filter(Persistent::is_open)
+    }
+
     fn dial(&self, clock: &PageClock) -> Result<Persistent, Fault> {
         match &self.proxy {
             Some(proxy) if self.endpoint.secure() => tunnel(proxy, &self.endpoint, clock),
@@ -735,7 +741,7 @@ impl Session {
             self.endpoint.host_header()
         );
         let clock = self.clock(deadline);
-        let mut connection = match self.post.take() {
+        let mut connection = match self.kept() {
             Some(c) => c,
             None => self.dial(&clock).ok()?,
         };
@@ -952,7 +958,7 @@ impl Session {
     ) -> Result<Value, Fault> {
         let first = std::mem::take(&mut self.first_request);
         let clock = self.clock(deadline);
-        let mut connection = match self.post.take() {
+        let mut connection = match self.kept() {
             Some(c) => c,
             None => match self.dial(&clock) {
                 Err(Fault::Tunnel(407)) if first => self.dial(&clock)?,
@@ -2040,8 +2046,8 @@ mod tests {
     #[test]
     fn a_skipped_server_does_not_hide_a_refused_one() {
         use crate::application::tools::mcp::Mcp;
-        let refuse: fn(&mut BTreeMap<String, Protocol<Session>>) -> Connection = |refused| {
-            refused.insert("plugin_a_b".into(), loopback().1);
+        let refuse: fn(&mut super::super::Refused) -> Connection = |refused| {
+            refused.insert("plugin_a_b".into(), Arc::new(Mutex::new(loopback().1)));
             Err(Error::Http(Fault::Forbidden(String::new())))
         };
         let entries = vec![
@@ -2392,6 +2398,8 @@ mod tests {
         Streamed(Value),
         /// These bytes, and nothing more while the client keeps the connection.
         Part(String),
+        /// The answer, if any, and then the end of the connection, which the head does not tell.
+        Last(Option<Value>),
     }
 
     type Answer = dyn Fn(&Value, Option<&str>) -> Reply + Send + Sync;
@@ -2584,6 +2592,19 @@ mod tests {
                 Reply::Streamed(answer) => {
                     tell(streams, &answer);
                     ("202 Accepted".into(), String::new(), String::new())
+                }
+                Reply::Last(answer) => {
+                    let body = answer.map(|answer| answer.to_string());
+                    let reply = body.map_or(String::new(), |body| {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                             Content-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                    });
+                    let _ = writer.write_all(reply.as_bytes());
+                    let _ = writer.shutdown(std::net::Shutdown::Both);
+                    return;
                 }
                 Reply::Part(part) => {
                     let _ = writer.write_all(part.as_bytes());
@@ -3194,6 +3215,57 @@ mod tests {
                     assert_eq!(later, Ok(json!(format!("ECHO:{id}"))), "{part:?}");
                 }
             }
+        }
+    }
+
+    /// A call is sent on a new connection when the server ended the kept one while nothing used
+    /// it: no byte of the call went out on that one, so the server gets the call once.
+    #[test]
+    fn a_call_after_the_server_ended_the_idle_connection_goes_on_a_new_one() {
+        let server = Streams::start(
+            false,
+            Box::new(|message, _| match message["method"].as_str() {
+                Some("tools/call") => Reply::Last(Some(echoed(message).1)),
+                _ => standard(message, "s1", &["echo"]).unwrap(),
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        for (id, said) in [("t1", "one"), ("t2", "two"), ("t3", "three")] {
+            let reply = peer.call_tool("echo", json!({"text":said}), id).unwrap();
+            assert_eq!(reply.content[0]["text"], format!("ECHO:{said}"));
+            assert!(!reply.is_error);
+            wait(|| {
+                session_of(&peer, |session| {
+                    let kept = session.post.as_ref();
+                    kept.is_none_or(|kept| !kept.is_open())
+                })
+            });
+        }
+        let calls = sent(&server, "tools/call");
+        let said: Vec<_> = calls.iter().map(|call| echoed(call).0).collect();
+        assert_eq!(said, ["one", "two", "three"]);
+    }
+
+    /// A call whose connection ends without an answer once it was sent fails and is not made
+    /// again, on a kept connection and on a new one: the server may have run the tool.
+    #[test]
+    fn a_call_the_server_may_have_acted_on_is_never_sent_again() {
+        let server = Streams::start(
+            false,
+            Box::new(|message, _| match message["method"].as_str() {
+                Some("tools/call") => Reply::Last(None),
+                _ => standard(message, "s1", &["echo"]).unwrap(),
+            }),
+        );
+        let (mut peer, _) = server.peer();
+        assert!(session_of(&peer, |session| session.post.is_some()));
+        for (count, id) in [(1, "t1"), (2, "t2")] {
+            let reply = peer.call_tool("echo", json!({"text":"one"}), id).unwrap();
+            assert!(reply.is_error);
+            let why = reply.content[0]["text"].as_str().unwrap();
+            assert!(why.starts_with("ECONNRESET: "), "{why}");
+            assert_eq!(sent(&server, "tools/call").len(), count);
+            assert!(session_of(&peer, |session| session.post.is_none()));
         }
     }
 

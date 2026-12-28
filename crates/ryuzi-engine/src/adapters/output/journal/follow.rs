@@ -7,9 +7,10 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::decode::{checked_object, decode_through, preview_record};
+use super::decode::{checked_object, decode_through, keep_result, preview_record};
 use super::record::is_api_error;
-use crate::domain::journal::Record;
+use crate::domain::journal::{KeptResults, Record};
+use crate::domain::session::Message;
 
 /// How far a journal was read.
 #[derive(Debug, Default)]
@@ -18,6 +19,7 @@ pub struct Follow {
     read: u64,
     /// The ID of the last record read, which the next one names as its parent.
     last: Option<String>,
+    results: KeptResults,
 }
 
 /// What [`Follow::read`] read.
@@ -30,6 +32,11 @@ pub enum Found {
 }
 
 impl Follow {
+    /// What the journal keeps of the calls' results beside the records read so far.
+    pub fn results(&self) -> &KeptResults {
+        &self.results
+    }
+
     /// The records of the journal at `journal` since the last call. It takes no writer lock, so
     /// that a conversation can be read while it goes on.
     pub fn read(&mut self, journal: &Path) -> io::Result<Found> {
@@ -47,9 +54,10 @@ impl Follow {
         file.read_to_end(&mut bytes)?;
         let mut last = None;
         let copied = |row: Map<String, Value>, _, _| last = id(&row);
-        let records = decode_through(&bytes, None, copied, preview_record, None).records;
+        let decoded = decode_through(&bytes, None, copied, preview_record, None);
         (self.read, self.last) = (whole(&bytes) as u64, last);
-        Ok(Found::All(records))
+        self.results = decoded.results;
+        Ok(Found::All(decoded.records))
     }
 
     /// The records in the `bytes` after those read, or none when they do not just follow: a damaged
@@ -74,7 +82,12 @@ impl Follow {
             }
             match preview_record(&row) {
                 Some(Record::RewindSummary(_)) => return None,
-                record => records.extend(record),
+                record => {
+                    if let Some(Record::Message(Message::UserBlocks(blocks))) = &record {
+                        keep_result(&row, blocks, &mut self.results);
+                    }
+                    records.extend(record);
+                }
             }
         }
         (self.read, self.last) = (self.read + end as u64, last);

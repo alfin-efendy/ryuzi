@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 mod agent_modes;
 mod agent_switches;
 mod choices;
-mod elsewhere;
+pub(super) mod elsewhere;
 mod limits;
 mod messages;
 mod names;
@@ -1056,6 +1056,8 @@ fn subagent_bash_prompt() {
     let steps = &fixture["steps"];
     shell.enter(steps[0]["input"]["text"].as_str().unwrap());
     shell.wait(|s| s.conversation.panel(WIDTH).is_some() || !s.conversation.busy());
+    // The prompt can open before the row says what the sub-agent calls.
+    shell.wait(|s| s.screen()[9] != "  ⎿ \u{a0}Initializing…");
     let screen = shell.screen();
     let rows = &steps[0]["rows"];
     for row in [6, 8, 27, 28, 31] {

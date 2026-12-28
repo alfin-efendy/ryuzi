@@ -183,6 +183,7 @@ fn a_stop_ends_the_wait_of_one_sub_agent_alone() {
     assert_eq!(row(&shell), own());
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
+    shell.wait(|shell| shell.conversation.pause_rows(WIDTH).is_some());
     assert_eq!(row(&shell), background());
     assert!(!shell.conversation.paused());
     for label in ["work", "spare"] {
@@ -785,7 +786,7 @@ fn all_that_meet_a_limit_together_make_one_move_and_one_line() {
     let (mut shell, record, _wallet, observer) = watched(&mut boot, provider);
     let went = |count: usize| {
         let record = &record;
-        move |_: &Shell| record.provider.requests().len() == count
+        move |_: &Shell| record.provider.requests().len() >= count
     };
     shell.enter("AGENT_PROMPT");
     let launches = prompts.iter().enumerate();
@@ -840,6 +841,10 @@ fn all_that_meet_a_limit_together_make_one_move_and_one_line() {
     let went = keys[before..].iter().filter(|key| *key == "secret-spare");
     assert!(went.count() >= 12, "{keys:?}");
     assert_eq!(keys.last().unwrap(), "secret-spare");
-    let sent = format!("{:?}", record.provider.requests().last().unwrap().messages);
+    // The agents and their observers can send something after the conversation's last request.
+    let requests = record.provider.requests();
+    let observes = |r: &Request| r.tools.iter().any(|tool| tool.name == SPEC.name);
+    let own = |r: &&Request| !observes(r) && format!("{:?}", r.messages).contains("Say hello.");
+    let sent = format!("{:?}", requests.iter().rfind(own).unwrap().messages);
     assert!(sent.contains("MAIL for you."), "{sent}");
 }

@@ -264,6 +264,8 @@ impl Write for TimedSocket {
 pub(super) struct Persistent {
     reader: BufReader<Box<dyn Wire>>,
     clock: Arc<std::sync::Mutex<PageClock>>,
+    /// Set once the peer ended the connection ([`ReceivingSocket::ended`]).
+    ended: Arc<AtomicBool>,
 }
 
 /// A single response carrying multiple messages, each with its own deadline.
@@ -303,6 +305,12 @@ impl Persistent {
             body: BufReader::new(reader),
             clock: self.clock,
         }
+    }
+
+    /// Whether the peer had not ended the connection when this was asked. Between two exchanges
+    /// an ended one has taken no byte of the next, which can go on a new connection.
+    pub(super) fn is_open(&self) -> bool {
+        !self.ended.load(Ordering::Acquire)
     }
 
     pub(super) fn has_more(&mut self) -> bool {
@@ -371,6 +379,7 @@ impl Persistent {
                 Duration::ZERO,
                 Cancel::default(),
             ))),
+            ended: Arc::default(),
         }
     }
 
@@ -378,9 +387,12 @@ impl Persistent {
         let socket = clock.connect(endpoint)?;
         socket.set_nodelay(true)?;
         let clock = Arc::new(std::sync::Mutex::new(clock.clone()));
+        let sending = SendingSocket::new(&socket)?;
+        let socket = ReceivingSocket::new(socket)?;
+        let ended = socket.ended.clone();
         let mut wire: Box<dyn Wire> = Box::new(TimedSocket {
-            sending: SendingSocket::new(&socket)?,
-            socket: ReceivingSocket::new(socket)?,
+            sending,
+            socket,
             clock: clock.clone(),
         });
         if endpoint.scheme == Scheme::Https {
@@ -389,6 +401,7 @@ impl Persistent {
         Ok(Self {
             reader: BufReader::new(wire),
             clock,
+            ended,
         })
     }
 
@@ -1066,6 +1079,8 @@ struct ReceivingSocket {
     received: std::sync::Mutex<std::sync::mpsc::Receiver<io::Result<Vec<u8>>>>,
     current: Vec<u8>,
     offset: usize,
+    /// Set once the peer sends nothing more: it closed the connection or reset it.
+    ended: Arc<AtomicBool>,
 }
 
 impl ReceivingSocket {
@@ -1075,12 +1090,17 @@ impl ReceivingSocket {
         tests::note_receiving(&receiving);
         let (send, received) = std::sync::mpsc::sync_channel(RECEIVED_AHEAD);
         let (started, starting) = std::sync::mpsc::sync_channel(1);
+        let ended = Arc::new(AtomicBool::new(false));
+        let end = ended.clone();
         std::thread::Builder::new().spawn(move || {
             let mut buf = vec![0; 16 * 1024];
             let _ = started.send(());
             loop {
                 match receiving.read(&mut buf) {
-                    Ok(0) => break,
+                    Ok(0) => {
+                        end.store(true, Ordering::Release);
+                        break;
+                    }
                     Ok(read) => {
                         if send.send(Ok(buf[..read].to_vec())).is_err() {
                             break;
@@ -1088,6 +1108,7 @@ impl ReceivingSocket {
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                     Err(error) => {
+                        end.store(true, Ordering::Release);
                         let _ = send.send(Err(error));
                         break;
                     }
@@ -1103,6 +1124,7 @@ impl ReceivingSocket {
             received: std::sync::Mutex::new(received),
             current: Vec::new(),
             offset: 0,
+            ended,
         })
     }
 

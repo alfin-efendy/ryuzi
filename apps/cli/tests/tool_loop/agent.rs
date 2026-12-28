@@ -1626,7 +1626,10 @@ fn stream_hides_child_rounds() {
         .filter(|path| path.ends_with(".jsonl"))
         .map(|path| {
             let text = fs::read_to_string(run.dirs.dir("config").join(&path)).unwrap();
-            (path.contains("subagents"), text.contains("HIDDEN_CHILD_ID"))
+            (
+                path.contains("/subagents/"),
+                text.contains("HIDDEN_CHILD_ID"),
+            )
         })
         .collect();
     assert_eq!(journals.len(), 2, "{journals:?}");
