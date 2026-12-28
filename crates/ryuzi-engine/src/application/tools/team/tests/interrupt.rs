@@ -289,6 +289,20 @@ fn a_typed_line_or_an_earlier_message_leaves_the_wait_as_it_is() {
     assert_eq!(stretches, 3);
 }
 
+/// t-retry-shutdown: a request to shut down ends the wait as a message does.
+#[test]
+fn a_request_to_shut_down_ends_the_wait_for_the_next_try() {
+    let (team, cancel) = team();
+    let turn = cancel.of_turn();
+    let mut stretches = 0;
+    let reply = sent_again(&turn.interrupt, 1, |_| {
+        stretches += 1;
+        team.ask_to_shut_down(Sender::Lead, "alpha", None).unwrap();
+    });
+    assert!(reply.is_ok());
+    assert_eq!(stretches, 1);
+}
+
 /// The wait itself ends at the message, not at its time.
 #[test]
 fn a_message_wakes_a_waiting_request() {
