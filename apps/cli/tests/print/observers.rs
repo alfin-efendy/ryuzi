@@ -1211,6 +1211,41 @@ fn the_end_of_a_turn_is_sent_while_stdin_is_open() {
     assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
 }
 
+/// An observer whose type has a hook is not started as long as Ryuzi runs no hook of a definition,
+/// as a call of such a type is refused (ruling 05). Nobody calls an observer, so the launch says
+/// it, once, in the words of that refusal; the other observers and the Turn go on.
+#[test]
+fn an_observer_whose_type_has_a_hook_is_not_started_and_the_launch_says_so() {
+    let hook = json!({"PostToolUse": [{"hooks": [{"type": "command", "command": "exit 0"}]}]});
+    let types = json!({"hooked": {"description": "D", "prompt": "OBS_HOOKED: watch.",
+        "hooks": hook}});
+    let types = types.to_string();
+    let said = "Agent type 'hooked' was not started: its definition sets hooks, which is not \
+                supported yet for a sub-agent. Take hooks out of the definition in --agents to \
+                run this type.\n";
+    for on in [true, false] {
+        let mut replies = vec![("main", "", text_script("msg_1", "LEAD_DONE"))];
+        if on {
+            replies.push(("OBS_WATCHER", "", text_script("msg_2", "OBS_ONE")));
+        }
+        let case = led("hooked, watcher", &replies);
+        let argv = [&LED[..], &["--agents", &types, "Say done."]].concat();
+        let switch = |command: &mut Command| {
+            if on {
+                observed(command);
+            }
+        };
+        let ran = case.run_with(&argv, "", true, None, switch).finish();
+        let stderr = ran.stderr.replace("\r\n", "\n");
+        assert_eq!(
+            (stderr.as_str(), ran.code),
+            (if on { said } else { "" }, Some(0))
+        );
+        assert!(case.requests(&["OBS_HOOKED"]).is_empty());
+        assert_eq!(case.requests(&["OBS_WATCHER"]).len(), usize::from(on));
+    }
+}
+
 /// An observer runs in the mode of the conversation it watches, whatever its type names: one that
 /// names acceptEdits writes nothing while the Session asks, and one that names plan writes where
 /// the Session accepts edits. The engine starts each delivery with that conversation's mode, over

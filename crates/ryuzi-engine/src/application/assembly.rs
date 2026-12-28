@@ -314,6 +314,8 @@ pub enum Notice {
     WithheldProjectServers { count: usize },
     /// What the tool servers' adapter says of a server it could not read or start, in its words.
     ToolServer(String),
+    /// Why an observer that an agent type declares is not started, in full.
+    Observer(String),
 }
 
 /// Why a Session could not be opened: the message a client reports and its exit code.
@@ -606,6 +608,12 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     let coordinator = super::tools::coordinator::Coordinator::from_env(environment, entrypoint);
     switches.coordinator = coordinator.is_some();
     actions.enable_agents_with(&context, agents, agent_turns, switches);
+    notices.extend(
+        actions
+            .refused_observers()
+            .into_iter()
+            .map(Notice::Observer),
+    );
     // RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE, RYUZI_SUBAGENT_EFFORT and
     // RYUZI_WORKFLOW_SUBAGENT_MODEL: the comparator's CLAUDE_CODE_ variables of those names (ADR
     // 0004).

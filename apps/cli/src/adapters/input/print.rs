@@ -2240,7 +2240,7 @@ pub fn notices(notices: Vec<Notice>, key: &str, state_file: &str) -> Vec<String>
             Notice::WithheldProjectServers { count } => {
                 lines.push(withheld_project_servers(count, key, state_file));
             }
-            Notice::ToolServer(line) => lines.push(line),
+            Notice::ToolServer(line) | Notice::Observer(line) => lines.push(line),
         }
     }
     lines

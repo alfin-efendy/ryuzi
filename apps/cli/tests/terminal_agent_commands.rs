@@ -190,6 +190,42 @@ fn check_fork(fork: &Value, main: Option<&Value>, reply: &str, task: &str, facts
     }
 }
 
+/// The shell says at launch which observer a hook keeps from starting, as print mode does, and
+/// the conversation goes on without it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_launch_names_an_observer_that_a_hook_keeps_from_starting() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "LEAD-DONE");
+    let hook = json!({"Stop": [{"hooks": [{"type": "command", "command": "exit 0"}]}]});
+    let types = json!({
+        "lead": {"description": "D", "prompt": "LEAD_PROMPT", "observer": "hooked"},
+        "hooked": {"description": "D", "prompt": "HOOKED_PROMPT", "hooks": hook},
+    });
+    let types = types.to_string();
+    let args = ["--model", MODEL, "--agents", &types, "--agent", "lead"];
+    let mut steps = vec![
+        wait_for("told", "Agent type 'hooked' was not started"),
+        text("prompt", "Say done."),
+        keys("send", &["Enter"]),
+        wait_for("done", "LEAD-DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS", "1".to_owned()),
+    ];
+    let capture = probe.launch_with(&args, &ws, (120, 40), &steps, &env);
+    let screen = capture.screen("told")["rows"].strings().join("\n");
+    let words = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+    let said = "its definition sets hooks, which is not supported yet for a sub-agent";
+    assert!(words.contains(said), "{screen}");
+    let first = mock.finish()[0]["bodyUtf8"].str().to_owned();
+    assert!(first.contains("LEAD_PROMPT"), "{first}");
+}
+
 /// /subtask without a task answers with its usage; with one it sends a fork of the conversation
 /// off, listed under its name while it runs, and its end starts a Turn of the main conversation
 /// with the command's blocks and the notification (subtask-command-120x40.json, launch 1).

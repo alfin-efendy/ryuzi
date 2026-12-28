@@ -1036,6 +1036,15 @@ fn watchers<'a>(
         .collect()
 }
 
+/// Why no observer of the type `kind` starts, if so: its definition has a hook, which Ryuzi does
+/// not run yet.
+fn refusal(kind: Kind<'_>) -> Option<String> {
+    match kind {
+        Kind::File(agent) => super::defined::mode(agent).err(),
+        Kind::BuiltIn(_) => None,
+    }
+}
+
 /// What a worker of the observer type `kind` is made from, armed by the conversation of
 /// `actions`: the type's own instructions and tools as a background sub-agent has them, without
 /// those that act beyond it, and ObserverReport.
@@ -1118,7 +1127,8 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
 }
 
 /// The observers the definition `observed` declares, for its conversation named `name`, whose
-/// reports go to the sub-agent `target`, or the main conversation.
+/// reports go to the sub-agent `target`, or the main conversation. One that is refused is left
+/// out, which the launch said ([`Actions::refused_observers`]).
 fn declared<E: Effects>(
     actions: &Actions<E>,
     observed: &Agent,
@@ -1132,6 +1142,7 @@ fn declared<E: Effects>(
     let (agents, built_ins) = (&actions.agents.file_agents, &actions.agents.built_ins);
     let observed_name = tag_name(name);
     (watchers(agents, built_ins, &judged, member).into_iter())
+        .filter(|(_, found)| refusal(*found).is_none())
         .map(|(kind, found)| {
             let (results, shares) = match found {
                 Kind::File(agent) => (
@@ -1232,6 +1243,26 @@ impl<E: Effects> Actions<E> {
             let shell = self.judged().entrypoint == Entrypoint::Shell;
             self.agents.observing = Some(Observing::new(deliver, shell));
         }
+    }
+
+    /// Why each observer that would start but for a hook of its type does not, once each, in the
+    /// words a call of the type is refused with: nobody calls an observer, so the launch says it.
+    pub(in crate::application) fn refused_observers(&self) -> Vec<String> {
+        if !self.agents.observers_on {
+            return Vec::new();
+        }
+        let judged = self.judged();
+        let (agents, built_ins) = (&self.agents.file_agents, &self.agents.built_ins);
+        let mut refused = Vec::new();
+        let members = agents
+            .iter()
+            .filter_map(|it| it.definition.observer.as_ref());
+        for (_, kind) in members.flat_map(|it| watchers(agents, built_ins, &judged, it)) {
+            if let Some(why) = refusal(kind).filter(|why| !refused.contains(why)) {
+                refused.push(why);
+            }
+        }
+        refused
     }
 
     /// The Session's observers, once they run, for a Client that shows them while a Turn holds
@@ -1484,6 +1515,7 @@ mod tests {
     use crate::application::tools::tests::{call, places, reply, Memory};
     use crate::application::tools::{Answer, Check, Grant, Mode};
     use crate::domain::agent::agent;
+    use crate::domain::permission::{Rule, Source};
     use crate::domain::turn::Reply;
     use std::sync::mpsc::{channel, Receiver};
 
@@ -1845,6 +1877,59 @@ mod tests {
         };
         let expected = "Permission to use Write has been denied. ";
         assert!(refused.content.starts_with(expected), "{}", refused.content);
+    }
+
+    /// The observers that a hook of their type keeps from starting are named once each, whoever
+    /// declares them, as far as they would start without it: among the first four of a member,
+    /// denied by no rule, with observers on. The others start.
+    #[test]
+    fn the_observers_a_hook_keeps_from_starting_are_named_once() {
+        let mut hooked = agent("hooked", "Watches");
+        hooked.definition.hooks = true;
+        let watched = |name: &str, observers: &str| {
+            let mut watched = agent(name, "Works");
+            watched.definition.observer = Some(observers.into());
+            watched
+        };
+        for (member, denied, on, told) in [
+            ("hooked, w1", false, true, true),
+            ("w1, hooked, nosuch", false, true, true),
+            ("w1, a, b, c, hooked", false, true, false),
+            ("hooked, w1", true, true, false),
+            ("hooked, w1", false, false, false),
+        ] {
+            let agents = vec![
+                watched("lead", member),
+                watched("worker", member),
+                agent("w1", "Watches"),
+                hooked.clone(),
+            ];
+            let switches = Switches {
+                observers: on,
+                ..Switches::default()
+            };
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Default::default(), places(), &mut memory);
+            if denied {
+                let rule = Rule::parse("Agent(hooked)").unwrap();
+                let policy = &mut actions.judged().policy;
+                policy.add(RuleKind::Deny, rule, Source::Project);
+            }
+            actions.enable_agents_with(&Context::default(), agents, None, switches);
+            let what = format!("{member}, {denied}, {on}");
+            let refusal = "Agent type 'hooked' was not started: its definition sets hooks, ";
+            let refused = actions.refused_observers();
+            assert_eq!(refused.len(), usize::from(told), "{what}: {refused:?}");
+            assert!(refused.iter().all(|line| line.starts_with(refusal)));
+            actions.observe_with(Arc::new(|_, _| {}));
+            let lead = actions.agents.file_agents[0].clone();
+            let started = declared(&actions, &lead, "lead", None);
+            assert!(
+                started.iter().all(|observer| observer.kind == "w1"),
+                "{what}"
+            );
+            assert_eq!(started.len(), 1, "{what}");
+        }
     }
 
     /// Leaving the Session stops its observers: a delivery that runs is cut, what waits for them
