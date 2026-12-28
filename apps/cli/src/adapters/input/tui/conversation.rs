@@ -122,7 +122,7 @@ pub(super) use replay::previewed;
 use replay::{last_compaction, transcript, Changes, Of, Source as Replayed};
 use running::{
     leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
-    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, MONITOR_RUNNING, STILL_RUNNING,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, WORKED,
 };
 pub(super) use running::{INTERRUPTION, MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
@@ -137,6 +137,7 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
+pub(super) use background::{counted_row, settled};
 #[cfg(test)]
 pub(super) use hand_over::Held;
 pub(super) use hand_over::{HandedOff, Service};

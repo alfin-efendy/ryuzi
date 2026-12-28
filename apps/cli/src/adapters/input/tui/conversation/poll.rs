@@ -417,7 +417,6 @@ impl Conversation {
                     &mut self.footer_mcp,
                     &mut self.shell_focus,
                     left,
-                    transcript,
                 ),
                 Event::End {
                     launch,
@@ -600,12 +599,7 @@ impl Conversation {
                 conversation.agents.mates.worked_since.get_or_insert(since);
                 return None;
             }
-            let mut row = worked_row(elapsed, &clock);
-            let counts = conversation.background_counts();
-            if let Some(tail) = counts.and_then(background::still_running) {
-                row.push_str(&tail);
-            }
-            Some(Entry::Row(row))
+            Some(Entry::Row(worked_row(elapsed, &clock)))
         };
         match ended {
             // The interruption follows the rejection in the history, and the next prompt joins
