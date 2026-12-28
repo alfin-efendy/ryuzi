@@ -468,12 +468,15 @@ impl Shell<'_> {
             }
             Err(effects) => return effects,
         };
+        // Whether the input names the option it chooses, wherever the focus is.
+        let mut named = false;
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
             let after_prompt = before_prompt.is_none().then_some(read);
             match self.mouse(mouse, read, after_prompt, now, width, height) {
                 Some(entered) => {
                     self.composer.cancel_chord();
+                    named = true;
                     input = entered;
                 }
                 None => return Vec::new(),
@@ -560,6 +563,7 @@ impl Shell<'_> {
                 input = Input::Key(match answer {
                     Some(true) => {
                         self.conversation.focus_on_yes();
+                        named = true;
                         Key::Enter
                     }
                     Some(false) => Key::Esc,
@@ -603,7 +607,7 @@ impl Shell<'_> {
                 }
             }
         }
-        if self.conversation.holds_back(&input, read) {
+        if !named && self.conversation.holds_back(&input, read) {
             return Vec::new();
         }
         if input.paging() {
