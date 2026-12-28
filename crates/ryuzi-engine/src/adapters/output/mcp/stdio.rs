@@ -917,6 +917,12 @@ mod tests {
     /// them all; `silent` never answers a listing after the first; `closing` ends, closing its
     /// output, when the second call arrives. `unanswering` never answers a call.
     fn list_changed_peer(mode: &str) {
+        if mode == "stuck" && Path::new("requests").exists() {
+            // Started again: it answers nothing, and the end of its input does not end it.
+            fs::write("again", std::process::id().to_string()).unwrap();
+            thread::sleep(Duration::from_secs(60));
+            return;
+        }
         let mut log = fs::File::create("requests").unwrap();
         let note = json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
         let (mut lists, mut calls) = (0, 0);
@@ -965,7 +971,7 @@ mod tests {
                 "tools/call" if mode == "unanswering" => continue,
                 "tools/call" => {
                     calls += 1;
-                    if mode == "closing" && calls == 2 {
+                    if matches!(mode, "closing" | "stuck") && calls == 2 {
                         break;
                     }
                     let content = json!([{"type":"text","text":"ECHO:one"}]);
@@ -1164,7 +1170,7 @@ mod tests {
         tasks: Tasks,
     ) -> std::sync::mpsc::Receiver<Answer> {
         use crate::application::tools::mcp::Mcp;
-        let started = client.start_call("probe", "echo", &echo_call("t1"), cancel, tasks);
+        let started = client.start_call("probe", "echo", &echo_call("t1"), (cancel, cancel), tasks);
         started.expect("the call runs apart")
     }
 
@@ -1334,7 +1340,13 @@ mod tests {
         let (cancel, other) = (Cancel::default(), Cancel::default());
         let answers = apart(&mut client, &cancel, Tasks::Inline);
         wait_for_peer(|| !sent(&requests(&scratch), "tasks/get").is_empty());
-        let held = client.start_call("probe", "echo", &echo_call("t2"), &other, Tasks::Off);
+        let held = client.start_call(
+            "probe",
+            "echo",
+            &echo_call("t2"),
+            (&other, &other),
+            Tasks::Off,
+        );
         wait_for_peer(|| sent(&requests(&scratch), "tools/call").len() == 2);
         cancel.cancel();
         let limit = Duration::from_secs(5);
@@ -1675,7 +1687,13 @@ mod tests {
     ) -> Result<crate::application::tools::mcp::CallResult, String> {
         use crate::application::tools::mcp::Mcp;
         let cancel = crate::application::tools::Cancel::default();
-        let answer = client.start_call("probe", "echo", &echo_call(id), &cancel, Tasks::Off);
+        let answer = client.start_call(
+            "probe",
+            "echo",
+            &echo_call(id),
+            (&cancel, &cancel),
+            Tasks::Off,
+        );
         let limit = Duration::from_secs(5);
         done(answer.unwrap().recv_timeout(limit).expect("an answer"))
     }
@@ -1691,6 +1709,53 @@ mod tests {
         assert!(answer_apart(&mut client, "t2").is_err());
         let third = answer_apart(&mut client, "t3").map(|reply| reply.content);
         assert_eq!(third, Ok(vec![json!({"type":"text","text":"ECHO:one"})]));
+    }
+
+    /// The Turn's end ends the wait for a server that is started again and does not answer, for
+    /// a call its caller waits for as for one that runs apart, and leaves nothing of that server
+    /// behind. The next call starts it once more.
+    #[test]
+    fn a_stopped_turn_ends_the_wait_for_a_server_started_again() {
+        use crate::application::tools::{mcp::Mcp, Cancel};
+        for runs_apart in [false, true] {
+            let scratch = Scratch::new("mcp-restart-stop");
+            let again = scratch.0.join("again");
+            let mut client = probe_client("stuck", &scratch);
+            assert!(answer_apart(&mut client, "t1").is_ok());
+            assert!(answer_apart(&mut client, "t2").is_err());
+            for id in ["t3", "t4"] {
+                let turn = Cancel::default();
+                let stop = {
+                    let (turn, again) = (turn.clone(), again.clone());
+                    thread::spawn(move || {
+                        let mut server: Option<u32> = None;
+                        wait_for_peer_within(Duration::from_secs(20), || {
+                            let id = fs::read_to_string(&again).ok();
+                            server = id.and_then(|id| id.parse().ok());
+                            server.is_some()
+                        });
+                        turn.stop();
+                        (server.unwrap(), Instant::now())
+                    })
+                };
+                let reply = if runs_apart {
+                    let own = Cancel::default();
+                    let both = (&turn, &own);
+                    let answer =
+                        client.start_call("probe", "echo", &echo_call(id), both, Tasks::Off);
+                    done(answer.unwrap().try_recv().expect("the answer"))
+                } else {
+                    client.call_with_cancel("probe", "echo", &echo_call(id), &turn)
+                };
+                let (server, stopped) = stop.join().unwrap();
+                // The start itself has thirty seconds.
+                let waited = stopped.elapsed();
+                assert!(waited < Duration::from_secs(5), "{waited:?}");
+                assert_eq!(reply.unwrap_err(), "MCP call cancelled");
+                wait_for_peer(|| process::gone(server));
+                fs::remove_file(&again).unwrap();
+            }
+        }
     }
 
     /// The tools a server listed again are taken up by the next call that runs apart, and told
@@ -1716,8 +1781,15 @@ mod tests {
         let scratch = Scratch::new("mcp-apart-pipe");
         let mut client = probe_client("unanswering", &scratch);
         let (first, second) = (Cancel::default(), Cancel::default());
-        let mut start =
-            |id, cancel| client.start_call("probe", "echo", &echo_call(id), cancel, Tasks::Off);
+        let mut start = |id, cancel| {
+            client.start_call(
+                "probe",
+                "echo",
+                &echo_call(id),
+                (cancel, cancel),
+                Tasks::Off,
+            )
+        };
         let held = start("t1", &first).unwrap();
         wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
         second.cancel();
@@ -1743,7 +1815,13 @@ mod tests {
         let scratch = Scratch::new("mcp-apart-other");
         let mut client = probe_client("unanswering", &scratch);
         let (first, second) = (Cancel::default(), Cancel::default());
-        let held = client.start_call("probe", "echo", &echo_call("t1"), &first, Tasks::Off);
+        let held = client.start_call(
+            "probe",
+            "echo",
+            &echo_call("t1"),
+            (&first, &first),
+            Tasks::Off,
+        );
         wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
         let (send, answer) = std::sync::mpsc::channel();
         let cancel = second.clone();
@@ -1793,7 +1871,13 @@ mod tests {
         cancel: &crate::application::tools::Cancel,
     ) -> (std::sync::mpsc::Receiver<Answer>, Value) {
         use crate::application::tools::mcp::Mcp;
-        let answer = client.start_call("probe", "echo", &text_call(id, text), cancel, Tasks::Off);
+        let answer = client.start_call(
+            "probe",
+            "echo",
+            &text_call(id, text),
+            (cancel, cancel),
+            Tasks::Off,
+        );
         let mut number = Value::Null;
         wait_for_peer(|| {
             let requests = requests(scratch);

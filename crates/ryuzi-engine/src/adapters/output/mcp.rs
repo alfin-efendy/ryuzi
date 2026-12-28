@@ -825,6 +825,7 @@ impl Startup {
                     deadline,
                     &process_slot,
                     Discovery::Interactive,
+                    None,
                 )?;
                 let managed = Peer {
                     launch: None,
@@ -1388,12 +1389,18 @@ impl Mcp for Client {
         server: &str,
         tool: &str,
         call: &ToolUse,
-        cancel: &Cancel,
+        (turn, cancel): (&Cancel, &Cancel),
         tasks: Tasks,
     ) -> Option<mpsc::Receiver<Answer>> {
         self.settle();
         let listed = self.lists(server, tool, call);
         let peer = self.peers.get_mut(server).filter(|_| listed)?;
+        if let Err(error) = peer.restart_closed(Some(turn)) {
+            let (send, answer) = mpsc::channel();
+            let timeout = peer.launch.as_ref().and_then(|launch| launch.timeout);
+            let _ = send.send(Answer::Done(answered(server, tool, timeout, Err(error))));
+            return Some(answer);
+        }
         peer.start_call(
             server,
             tool,
@@ -1902,9 +1909,12 @@ impl Peer {
             deadline,
             &Slot::default(),
             Discovery::Print,
+            None,
         )
     }
 
+    /// Starts the server and connects to it. `cancel`, once set, ends the wait for its answers
+    /// and the server with everything it started.
     fn connect_in_slot(
         config: &StdioConfig,
         workspace: &Path,
@@ -1912,6 +1922,7 @@ impl Peer {
         mut deadline: Instant,
         slot: &Slot,
         discovery: Discovery,
+        cancel: Option<&Cancel>,
     ) -> Connection {
         for retry in [false, true] {
             if retry {
@@ -1942,8 +1953,16 @@ impl Peer {
             protocol.io.step = process.step.clone();
             protocol.io.retry = retry;
             protocol.io.starting = true;
+            protocol.io.cancel = cancel.cloned();
             let result = protocol.discover(deadline, discovery);
+            protocol.io.cancel = None;
             protocol.io.starting = false;
+            if result.is_err() && cancel.is_some_and(Cancel::is_cancelled) {
+                process.end_tree();
+                // The wait for its end holds up nobody.
+                process.reap(thread::Builder::new());
+                return Err(Error::Failed(CANCELLED.into()));
+            }
             if !retry && protocol.io.restart {
                 process.end_tree();
                 continue;
@@ -2003,8 +2022,9 @@ impl Peer {
     }
 
     /// Starts the server again if a call found it closed. An interrupted call may have run:
-    /// only a later call reconnects, using the existing inventory and fresh request IDs.
-    fn restart_closed(&mut self) -> Result<(), Error> {
+    /// only a later call reconnects, using the existing inventory and fresh request IDs. `cancel`
+    /// ends the wait for the server, which the next call then starts again.
+    fn restart_closed(&mut self, cancel: Option<&Cancel>) -> Result<(), Error> {
         let Some(saved) = self.launch.as_ref().filter(|saved| saved.closed) else {
             return Ok(());
         };
@@ -2015,6 +2035,7 @@ impl Peer {
             Instant::now() + START_LIMIT,
             &Slot::default(),
             Discovery::Restart,
+            cancel,
         )?;
         self.replace(peer);
         Ok(())
@@ -2108,10 +2129,6 @@ impl Peer {
             return Some(answer);
         }
         let timeout = self.launch.as_ref().and_then(|launch| launch.timeout);
-        if let Err(error) = self.restart_closed() {
-            let _ = send.send(Answer::Done(answered(&server, &name, timeout, Err(error))));
-            return Some(answer);
-        }
         let mut call = self.pipe_call()?;
         // This Peer's own is a new one with a server that was started again: what a call to the
         // server before it still leaves is not taken for the new server's.
@@ -2160,7 +2177,7 @@ impl Peer {
         tool_use_id: &str,
         cancel: Option<&Cancel>,
     ) -> Result<CallResult, Error> {
-        self.restart_closed()?;
+        self.restart_closed(cancel)?;
         if let Some(mut call) = self.pipe_call() {
             let (reply, left) = call.make(name, &arguments, tool_use_id, cancel, false, false);
             let result = reply.map(|reply| match reply {
@@ -2826,7 +2843,9 @@ impl<W: Write> Pipes<W> {
                     false => USER_CANCEL,
                 };
                 let left = self.left.as_ref();
-                if !left.is_some_and(|left| left.load(Ordering::SeqCst)) {
+                // A server that is still starting is ended instead.
+                let untold = self.starting || left.is_some_and(|left| left.load(Ordering::SeqCst));
+                if !untold {
                     self.send(&cancellation(id.clone(), reason))?;
                 }
                 // Nothing waits for a late answer any more.

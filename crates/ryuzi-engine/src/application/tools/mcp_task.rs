@@ -1325,7 +1325,7 @@ mod tests {
             server: &str,
             tool: &str,
             _call: &ToolUse,
-            cancel: &Cancel,
+            (_turn, cancel): (&Cancel, &Cancel),
             tasks: Tasks,
         ) -> Option<Receiver<Answer>> {
             assert_eq!((server, tool), ("peer", "slow"));

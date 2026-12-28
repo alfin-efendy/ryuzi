@@ -47,14 +47,16 @@ pub trait Mcp: Send {
     }
     /// Starts the call on a thread of its own, for a call that may go on running after its Turn
     /// has moved on: the channel its [`Answer`] comes on, the call being cancelled through
-    /// `cancel` alone, and `tasks` saying what a Task the server makes of it may do. None when
-    /// this server's calls cannot run apart; the caller then makes the call as usual.
+    /// `cancel` alone, and `tasks` saying what a Task the server makes of it may do. What has to
+    /// be waited for before the call has its thread, a server that is started again, ends with
+    /// `turn`, the handle of the Turn that makes the call. None when this server's calls cannot
+    /// run apart; the caller then makes the call as usual.
     fn start_call(
         &mut self,
         _server: &str,
         _tool: &str,
         _call: &ToolUse,
-        _cancel: &Cancel,
+        (_turn, _cancel): (&Cancel, &Cancel),
         _tasks: Tasks,
     ) -> Option<Receiver<Answer>> {
         None
@@ -646,7 +648,7 @@ impl<E: Effects> Actions<E> {
         let began = Instant::now();
         let own = Cancel::default();
         let started = (delay.is_some() || tasks != Tasks::Off)
-            .then(|| client.start_call(&server, &tool, call, &own, tasks))
+            .then(|| client.start_call(&server, &tool, call, (cancel, &own), tasks))
             .flatten();
         let mut reply = match started {
             Some(answer) => {

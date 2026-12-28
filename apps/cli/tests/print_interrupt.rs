@@ -829,6 +829,100 @@ fn ctrl_c_during_a_servers_call_rejects_it_and_stops_the_turn() {
     }
 }
 
+/// The variable that makes `restarted_server_helper` a tool server: the folder it notes its
+/// starts in. `RESTARTED_PEER` names tools/mcp-peer, which answers for it.
+const RESTARTED: &str = "RYUZI_TEST_RESTARTED_SERVER";
+const RESTARTED_PEER: &str = "RYUZI_TEST_RESTARTED_PEER";
+
+/// Not a test of its own: with `RESTARTED` set it is a stdio tool server that ends at its first
+/// call and, started again, answers nothing. Without it it does nothing.
+#[test]
+fn restarted_server_helper() {
+    let Some(folder) = env::var_os(RESTARTED).map(std::path::PathBuf::from) else {
+        return;
+    };
+    if std::fs::create_dir(folder.join("once")).is_err() {
+        std::fs::write(folder.join("again"), "").unwrap();
+        thread::sleep(Duration::from_secs(60));
+        return;
+    }
+    let status = Command::new(env::var_os(RESTARTED_PEER).unwrap())
+        .args(["--name", "peer-server", "--list-names", "hold"])
+        .args(["--fault", "1=exit"])
+        .status();
+    std::process::exit(status.unwrap().code().unwrap_or(1));
+}
+
+/// Ctrl+C while a stdio server that ended is started again for a call, and does not answer,
+/// ends the wait at once: the call is rejected and the Turn interrupted as when the call itself
+/// waits, whether calls may move or not. Not recorded; a start has thirty seconds.
+#[test]
+fn ctrl_c_while_a_server_starts_again_rejects_the_call_and_stops_the_turn() {
+    if !ctrl_c_delivered() {
+        eprintln!(
+            "skipping: synthetic Ctrl+C is not delivered to spawned children in this session"
+        );
+        return;
+    }
+    let auto = ("RYUZI_AUTO_BACKGROUND_TASKS".to_owned(), "1".to_owned());
+    for env in [vec![], vec![auto]] {
+        let (dirs, scripts) = (FreshDirs::new(), FreshDirs::new());
+        let folder = scripts.harness();
+        let server = json!({
+            "command": env::current_exe().unwrap(),
+            "args": ["restarted_server_helper", "--exact", "--nocapture", "--quiet"],
+            "env": {RESTARTED: folder, RESTARTED_PEER: mcp_peer::peer()},
+        });
+        let config = json!({"mcpServers": {"peer": server}}).to_string();
+        std::fs::write(dirs.workspace.join("mcp.json"), config).unwrap();
+        let mut mock = Vec::new();
+        for id in ["toolu_1", "toolu_2"] {
+            let input = r#"{"text":"one"}"#;
+            let script = common::mock::tool_use_script(id, id, "mcp__peer__hold", input);
+            let queue = folder.join(format!("{id}.sse"));
+            std::fs::write(&queue, script).unwrap();
+            mock.extend([
+                "--queue-events".to_owned(),
+                queue.to_str().unwrap().to_owned(),
+            ]);
+        }
+        let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+        let argv = "-p Run --mcp-config mcp.json --allowedTools mcp__peer__hold \
+                    --output-format stream-json --verbose";
+        let argv: Vec<&str> = argv.split_whitespace().collect();
+        let running = Running::start_in(dirs, &argv, &mock, &env);
+        let until = Instant::now() + Duration::from_secs(20);
+        while !folder.join("again").exists() {
+            if Instant::now() >= until {
+                let lines: Vec<String> = running.lines.try_iter().collect();
+                panic!("the server was not started again: {lines:?}");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        raise(&running.child, CTRL_C_EVENT);
+        let raised = Instant::now();
+        let (stdout, stderr, code, log) = running.finish();
+        let waited = raised.elapsed();
+        assert!(waited < Duration::from_secs(10), "{waited:?}");
+        assert_eq!((stderr.as_str(), code), ("", Some(0)), "{stdout}");
+        let records = records(&stdout);
+        let [.., failed, _, rejected, interrupted, result] = &records[..] else {
+            panic!("{stdout}");
+        };
+        let text = |record: &Json| record["message"].to_text();
+        assert!(text(failed).contains("Connection closed"), "{stdout}");
+        assert!(text(rejected).contains("toolu_2"), "{stdout}");
+        let command = common::fixture("print/interrupt-during-tool-call.json");
+        let command = command["expected"]["records"].array();
+        let recorded = text(&command[2]).replace("toolu_c05w3_000001", "toolu_2");
+        assert_eq!(text(rejected), recorded);
+        assert_eq!(interrupted["message"], command[3]["message"]);
+        assert_eq!(result["type"].str(), "result");
+        let requests = log.iter().filter(|r| r["type"].str() == "request");
+        assert_eq!(requests.count(), 2, "the tool result was sent");
+    }
+}
+
 /// Ctrl+Break while a tool server's call waits ends Ryuzi at once with status 0 and no further
 /// record, as it does during a command
 /// (`tool_loop.rs::print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record`); not
