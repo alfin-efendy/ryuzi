@@ -1,5 +1,6 @@
 //! MCP servers selected for a launch. The tool loop sees their inventory,
 //! sign-in requirements and calls, never the underlying transport.
+use super::mcp_clients::{Client, Clients, SESSION};
 use super::mcp_result::{pictures, too_long, Limits};
 use super::{
     Actions, Cancel, Effects, Grant, Message, Report, ToolResult, ToolSpec, ToolUse, Worker,
@@ -13,10 +14,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 #[cfg(any(test, feature = "testing"))]
 pub use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub trait Mcp: Send {
@@ -101,6 +102,7 @@ pub struct ServerTask {
     pub left: Arc<AtomicBool>,
 }
 
+#[derive(Clone)]
 pub struct Server {
     pub name: String,
     pub source: &'static str,
@@ -152,15 +154,27 @@ impl Server {
     }
 }
 
-// ToolSpec borrows static strings. A server's tool is interned once, when it is first offered,
-// and never again: the adapter never admits a held name twice. With its cap of 10,000 tools per
-// server over a Session (both Ryuzi's bounds, not recorded), at most 10,000 definitions leak per
-// server for the life of the process, each from one answer of at most 16 MiB.
+/// `text` for the life of the process, held once however often a server gives it.
+fn interned(text: String) -> &'static str {
+    static HELD: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = held.get(text.as_str()) {
+        return known;
+    }
+    let text: &'static str = text.leak();
+    held.insert(text);
+    text
+}
+
+// ToolSpec borrows static strings. The adapter never admits a held name twice. With its cap of
+// 10,000 tools per server over a Session (both Ryuzi's bounds, not recorded), at most 10,000
+// definitions leak per server for the life of the process, each from one answer of at most 16 MiB.
+// A definition's server gives the same ones each time it starts, which are held once.
 fn spec(server: &Server, tool: &Tool) -> ToolSpec {
     ToolSpec {
-        name: server.full_name(tool).leak(),
-        description: tool.description.clone().unwrap_or_default().leak(),
-        schema: tool.input_schema.to_string().leak(),
+        name: interned(server.full_name(tool)),
+        description: interned(tool.description.clone().unwrap_or_default()),
+        schema: interned(tool.input_schema.to_string()),
     }
 }
 
@@ -170,6 +184,42 @@ pub(super) struct Definition {
     pub server: McpServer<'static>,
     /// One of the two sign-in tools supplied for a challenged server.
     pub is_auth_tool: bool,
+    /// The number of the client whose server has it.
+    pub client: u64,
+}
+
+impl Client {
+    /// The definitions of its servers' tools: all, or those `added` names.
+    pub(super) fn definitions(&self, added: Option<&[String]>) -> Vec<Definition> {
+        let client = self.lock();
+        client.map_or_else(Vec::new, |client| {
+            definitions(self.number, client.servers(), added, &[])
+        })
+    }
+
+    /// What its connected servers say of their tools, for the Model, each with the server's name.
+    pub(super) fn guidance(&self) -> Vec<(String, String)> {
+        let client = self.lock();
+        let servers = client.as_ref().map_or(&[][..], |client| client.servers());
+        let connected = servers
+            .iter()
+            .filter(|server| server.display_name.is_some());
+        let told = connected.filter_map(|server| Some((server.name.clone(), guidance(server)?)));
+        told.collect()
+    }
+}
+
+/// What `server` says of its tools, or why it did not start.
+fn guidance(server: &Server) -> Option<String> {
+    let text = server.instructions.as_deref()?;
+    let started = server.display_name.is_some();
+    (!text.trim().is_empty()).then(|| match started {
+        false => format!("MCP server failed to start\n{text}"),
+        true => format!(
+            "MCP server {} provides this tool guidance\n{text}",
+            server.name
+        ),
+    })
 }
 
 fn sign_in_tools() -> [Tool; 2] {
@@ -192,6 +242,7 @@ fn sign_in_tools() -> [Tool; 2] {
 }
 
 fn definitions(
+    client: u64,
     servers: &[Server],
     added: Option<&[String]>,
     needs_auth: &[String],
@@ -228,6 +279,7 @@ fn definitions(
                 spec,
                 server,
                 is_auth_tool,
+                client,
             });
         }
     }
@@ -545,24 +597,8 @@ impl<E: Effects> Actions<E> {
         // fixed inventory. Intern its definitions once, never per request.
         let shell = self.judged().entrypoint() == crate::domain::session::Entrypoint::Shell;
         let needs_auth = if shell { client.needs_auth() } else { &[] };
-        let specs = definitions(client.servers(), None, needs_auth);
-        let mut instructions = Vec::new();
-        for server in client.servers() {
-            if let Some(text) = server
-                .instructions
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-            {
-                if server.display_name.is_none() {
-                    instructions.push(format!("MCP server failed to start\n{text}"));
-                } else {
-                    instructions.push(format!(
-                        "MCP server {} provides this tool guidance\n{text}",
-                        server.name
-                    ));
-                }
-            }
-        }
+        let specs = definitions(SESSION, client.servers(), None, needs_auth);
+        let instructions: Vec<String> = client.servers().iter().filter_map(guidance).collect();
         {
             let mut judged = self.judged();
             if !judged.mcp_connecting.is_empty() {
@@ -577,22 +613,53 @@ impl<E: Effects> Actions<E> {
             judged.mcp_tools = specs;
             judged.mcp_instructions = instructions.join("\n\n");
         }
-        self.mcp = Some(client);
+        self.mcp = Clients::of_session(client);
     }
 
-    /// Interns the tools a list change added, and returns the announcement of those `model`, the
-    /// Model of the running Turn, can find with ToolSearch.
-    fn add_mcp_tools(&mut self, added: &[String], model: &str) -> Option<String> {
-        let specs = definitions(self.servers(), Some(added), &[]);
-        self.judged().add_mcp_tools(specs, model)
+    /// Takes up the tools that list changes added since this conversation last did, and returns
+    /// the announcement of those `model`, the Model of the running Turn, can find with
+    /// ToolSearch.
+    fn take_added_tools(&mut self, model: &str) -> Option<String> {
+        let added = self.mcp.take_added().into_iter();
+        let mut specs: Vec<Definition> = added
+            .flat_map(|(client, names)| client.definitions(Some(&names)))
+            .collect();
+        let mut judged = self.judged();
+        specs.retain(|new| {
+            !judged
+                .mcp_tools
+                .iter()
+                .any(|t| t.spec.name == new.spec.name)
+        });
+        if specs.is_empty() {
+            return None;
+        }
+        judged.add_mcp_tools(specs, model)
     }
 
-    pub fn servers(&self) -> &[Server] {
-        self.mcp.as_ref().map_or(&[], |mcp| mcp.servers())
+    /// What the Session's client gives by `read`, the default without one.
+    fn of_session<T: Default>(&self, read: impl FnOnce(&mut Box<dyn Mcp>) -> T) -> T {
+        let client = self.mcp.get(SESSION);
+        let given = client.and_then(|client| client.lock().map(|mut client| read(&mut client)));
+        given.unwrap_or_default()
     }
 
-    pub fn mcp_needs_auth(&self) -> &[String] {
-        self.mcp.as_ref().map_or(&[], |mcp| mcp.needs_auth())
+    /// The Session's tool servers.
+    pub fn servers(&self) -> Vec<Server> {
+        self.of_session(|client| client.servers().to_vec())
+    }
+
+    pub fn mcp_needs_auth(&self) -> Vec<String> {
+        self.of_session(|client| client.needs_auth().to_vec())
+    }
+
+    /// Tries the connection again of the server that a call of the unknown tool `tool` means and
+    /// whose sign-in failed: why the tool is not there yet.
+    pub(super) fn retry_refused_server(&self, tool: &str, cancel: &Cancel) -> Option<String> {
+        self.of_session(|client| {
+            let server = client.refused_server(tool)?;
+            client.retry_unavailable(&server, cancel)
+        })
     }
 
     /// How this call may run apart: after how long it moves to the background, and what a
@@ -630,9 +697,19 @@ impl<E: Effects> Actions<E> {
         {
             return Err("MCP server sign-in is not yet available in Ryuzi".into());
         }
-        let client = self.mcp.as_mut().expect("checked MCP inventory");
+        let (number, child) = {
+            let judged = self.judged();
+            let mut tools = judged.mcp_tools.iter();
+            let tool = tools.find(|definition| definition.spec.name == call.name);
+            let child = matches!(judged.agents, super::agent::Scope::Child(_));
+            (tool.expect("checked MCP inventory").client, child)
+        };
+        // The servers of the definition of a sub-agent that has ended since are gone.
+        let ended = || format!("The MCP server of {} is not running any more", call.name);
+        let client = self.mcp.get(number).ok_or_else(ended)?;
+        let mut held = client.lock().ok_or_else(ended)?;
         // Resolve against the advertised names. A name can itself contain "__".
-        let mut matches = client.servers().iter().flat_map(|server| {
+        let mut matches = held.servers().iter().flat_map(|server| {
             server.tools.iter().filter_map(move |tool| {
                 (server.full_name(tool) == call.name).then_some((&server.name, &tool.name))
             })
@@ -642,14 +719,17 @@ impl<E: Effects> Actions<E> {
             return Err(format!("Ambiguous MCP tool: {}", call.name));
         }
         let (server, tool) = (server.clone(), tool.clone());
-        let stdio = client.is_stdio(&server);
+        let stdio = held.is_stdio(&server);
         let began = Instant::now();
         let own = Cancel::default();
-        let started = (delay.is_some() || tasks != Tasks::Off)
-            .then(|| client.start_call(&server, &tool, call, &own, tasks))
+        // Beside a call of another conversation it runs apart from the client, which both share.
+        let apart = delay.is_some() || tasks != Tasks::Off || child || self.mcp.shares(number);
+        let started = apart
+            .then(|| held.start_call(&server, &tool, call, &own, tasks))
             .flatten();
         let mut reply = match started {
             Some(answer) => {
+                drop(held);
                 let moved = match super::mcp_task::wait(&answer, began, delay, cancel, &own) {
                     super::mcp_task::Waited::Answered(reply) => Err(reply?),
                     super::mcp_task::Waited::Moved(elapsed) => Ok((elapsed, None)),
@@ -664,7 +744,11 @@ impl<E: Effects> Actions<E> {
                     }
                 }
             }
-            None => client.call_with_cancel(&server, &tool, call, cancel)?,
+            None => {
+                let reply = held.call_with_cancel(&server, &tool, call, cancel);
+                drop(held);
+                reply?
+            }
         };
         // An error result is its text blocks alone: its pictures are not sent and not saved
         // (chunk-bh762e2f.js `sS`). A picture that cannot be read fails the result as a plain
@@ -735,11 +819,7 @@ impl<E: Effects> Actions<E> {
         }
         // A list change taken up during the call is announced after its result
         // (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json cases[1]).
-        let added = self.mcp.as_mut().map(|mcp| mcp.take_added());
-        if let Some(announcement) = added
-            .filter(|added| !added.is_empty())
-            .and_then(|added| self.add_mcp_tools(&added, model))
-        {
+        if let Some(announcement) = self.take_added_tools(model) {
             announcements.push(Message::System(announcement));
         }
         let mut sent = Vec::new();

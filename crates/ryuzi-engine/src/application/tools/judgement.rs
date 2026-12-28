@@ -68,6 +68,9 @@ pub struct Judgement {
     /// (fixtures/background/subagent-custom-print.json, request 2).
     pub(super) agent_tools: Option<Vec<&'static str>>,
     pub(super) agent_exclusions: Vec<&'static str>,
+    /// What its type's `disallowedTools` says of tool servers. It holds for a tool a list change
+    /// adds later too.
+    pub(super) server_exclusions: Vec<Rule>,
     /// The Bash rules a workflow agent's call clamps its commands to (F12 R66): a command they
     /// do not admit is denied before the Session's rules judge it.
     pub(super) clamp: Option<permission::Clamp>,
@@ -108,6 +111,9 @@ pub struct Judgement {
     pub(crate) mcp_pending: Vec<String>,
     pub(crate) mcp_connecting: Vec<String>,
     pub(crate) mcp_instructions: String,
+    /// What the tool servers say of their tools, until this sub-agent is told
+    /// ([`Judgement::take_guidance`]).
+    pub(super) untold_guidance: Vec<String>,
     pub(super) skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
     /// Whether the mode was ever changed to another one since the launch.
@@ -316,6 +322,10 @@ impl Judgement {
     pub(super) fn withheld_by_agent(&self, name: &str) -> bool {
         (self.agent_tools.as_ref()).is_some_and(|tools| !tools.contains(&name))
             || self.agent_exclusions.contains(&name)
+            || self.server_exclusions.iter().any(|rule| {
+                let server = self.mcp_server(name);
+                server.is_some() && rule.covers(name, server, permission::Kind::Deny)
+            })
     }
 
     /// Whether this conversation is a coordinator's: the main one, in coordinator mode.
@@ -382,7 +392,16 @@ impl Judgement {
             || (((name == messaging::LIST.name && !self.foreground_child)
                 || name == question::SPEC.name)
                 && matches!(self.agents, agent::Scope::Child(_)))
-            || self.policy.disables(name, server)
+            // A deny rule takes a tool of the Session's servers away, but not one of a
+            // definition's own, whose call it denies (agent-mcp-servers-print.json, session-deny
+            // and inline-deny).
+            || (self.policy.disables(name, server) && !self.owned_by_definition(name))
+    }
+
+    /// Whether `name` is a tool of a server that the definition of a sub-agent has of its own.
+    fn owned_by_definition(&self, name: &str) -> bool {
+        let mut tools = self.mcp_tools.iter();
+        tools.any(|tool| tool.client != mcp_clients::SESSION && tool.spec.name == name)
     }
 
     pub fn set_skills(&mut self, mut catalog: Catalog) -> &Catalog {
@@ -794,6 +813,7 @@ impl<E: Effects> Actions<E> {
                 no_background: false,
                 agent_tools: None,
                 agent_exclusions: Vec::new(),
+                server_exclusions: Vec::new(),
                 clamp: None,
                 declared_modes: Vec::new(),
                 asks_nobody: false,
@@ -811,6 +831,7 @@ impl<E: Effects> Actions<E> {
                 mcp_pending: Vec::new(),
                 mcp_connecting: Vec::new(),
                 mcp_instructions: String::new(),
+                untold_guidance: Vec::new(),
                 skills: None,
                 capabilities: ClientCapabilities::none(),
                 entrypoint: Entrypoint::Print,
@@ -839,7 +860,7 @@ impl<E: Effects> Actions<E> {
                 background: None,
             })),
             effects,
-            mcp: None,
+            mcp: Default::default(),
             expand_skill: None,
             find_skills: None,
             skill_body: None,

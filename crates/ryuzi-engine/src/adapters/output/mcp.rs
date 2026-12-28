@@ -251,7 +251,7 @@ fn stdio_members(name: &str, entry: &Value) -> Result<StdioConfig, String> {
 /// type`; read from its code, not recorded): a value that is not an object, a stdio entry
 /// without a command, a type it does not know. An entry of another transport with its `url`
 /// is one, although the shell does not start it.
-fn declares(entry: &Value) -> bool {
+pub(super) fn declares(entry: &Value) -> bool {
     match entry.get("type") {
         None => stdio_members("", entry).is_ok(),
         Some(Value::String(kind)) => match kind.as_str() {
@@ -1038,6 +1038,31 @@ impl Client {
                     (name, source, connect)
                 });
         Self::assemble(entries, entrypoint, notices)
+    }
+
+    /// Starts the server `name` that a definition of `--agents` declares as `entry`, as a server
+    /// of `--mcp-config` is started: both are the command line's (ADR 0052). A character that a
+    /// tool's name cannot have becomes an underscore, and a member that is no part of a stdio
+    /// declaration is ignored (fixtures/background/agent-mcp-servers-print.json, schema-name and
+    /// schema-extra). None when it does not start; the debug log says why.
+    pub fn own(name: &str, entry: &Value, workspace: &Path, entrypoint: &str) -> Option<Self> {
+        let plain = |c: char| match plain_name(c.encode_utf8(&mut [0; 4])) {
+            true => c,
+            false => '_',
+        };
+        let name: String = name.chars().map(plain).collect();
+        let mut entry = entry.clone();
+        if entry["type"].is_null() || entry["type"] == "stdio" {
+            let members = entry.as_object_mut()?;
+            members.retain(|member, _| {
+                matches!(member.as_str(), "command" | "args" | "env" | "timeout")
+            });
+        }
+        let config = Dynamic::dynamic(&name, &entry).ok()?;
+        let given = vec![(name, config)];
+        let saved = Scopes::default();
+        let client = Self::start(saved, given, vec![], workspace, entrypoint, &mut vec![]);
+        (!client.peers.is_empty()).then_some(client)
     }
 
     fn assemble<F: FnOnce(&mut Refused) -> Connection>(

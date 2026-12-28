@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/77
 type: story
 title: "Give a sub-agent the tools of its servers"
-status: ready-for-agent
+status: done
 blocked_by: [76]
 covers: [R14]
 areas: [agent-definition-servers]

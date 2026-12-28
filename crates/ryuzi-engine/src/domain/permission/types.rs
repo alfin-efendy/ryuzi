@@ -364,6 +364,8 @@ pub enum Denial {
     DangerousRemoval(PathBuf),
     /// A deny rule names the workflow this Workflow call runs by name.
     WorkflowRule(String),
+    /// A deny rule covers this tool of a tool server.
+    ServerRule,
 }
 
 /// What a call needs approval for.
