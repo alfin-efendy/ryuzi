@@ -155,6 +155,13 @@ impl Said {
             let label = format!("{} {}", self.preferences.clock(true), self.model);
             (self.labels).extend(std::iter::repeat_n(label, shown_texts(blocks)));
         }
+        if self.mate && matches!(message, Message::Summary(_)) {
+            // It stands for all that came before (team-interrupt-120x40.json, t-compact-view).
+            self.records.clear();
+            self.labels.clear();
+            self.changes.clear();
+            self.results.clear();
+        }
         self.records.push(Record::Message(message.clone()));
         self.came += 1;
         if self.mate {
@@ -205,6 +212,21 @@ impl Said {
         blocks.map_or_else(String::new, |blocks| {
             blocks.iter().filter_map(text).collect()
         })
+    }
+}
+
+/// Ends `entries` with the row of an interrupted Turn, unless the rows of a call it cut say so.
+pub(super) fn interrupted(entries: &mut Vec<Entry>) {
+    let last = match entries.last() {
+        Some(Entry::Rows(rows)) => rows.last(),
+        Some(Entry::Group(members)) => (members.last())
+            .and_then(|member| member.detail.as_ref())
+            .and_then(|(_, rows)| rows.last()),
+        Some(Entry::Row(row)) => Some(row),
+        _ => None,
+    };
+    if !last.is_some_and(|row| row.ends_with(INTERRUPTION)) {
+        entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
     }
 }
 
@@ -440,16 +462,8 @@ impl Conversation {
         // call's rows (subagent-row-ends-120x40.json, stopped-view-run-1). The view of a teammate
         // stopped at work, which no recording has, ends the same way.
         let stopped = self.agents.stopped_at(id).is_some();
-        let last = match entries.last() {
-            Some(Entry::Rows(rows)) => rows.last(),
-            Some(Entry::Group(members)) => (members.last())
-                .and_then(|member| member.detail.as_ref())
-                .and_then(|(_, rows)| rows.last()),
-            _ => None,
-        };
-        let told = last.is_some_and(|row| row.ends_with(INTERRUPTION));
-        if stopped && !told {
-            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        if stopped {
+            interrupted(&mut entries);
         }
         let viewed = Viewed {
             id: id.clone(),

@@ -321,6 +321,12 @@ pub fn sleep(label: &str, ms: u64) -> Step {
     Step(format!(r#"{{"label": {}, "sleepMs": {ms}}}"#, quote(label)))
 }
 
+/// Waits until the next key is no longer typed in one go with a key that went past the prompt on
+/// the screen: before that it approves nothing.
+pub fn pause(label: &str) -> Step {
+    sleep(label, 1600)
+}
+
 /// Terminates the program's job with exit code 1, as a forced kill does.
 pub fn terminate(label: &str) -> Step {
     Step(format!(

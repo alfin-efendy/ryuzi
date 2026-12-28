@@ -334,10 +334,7 @@ impl Conversation {
         if !self.exit_dialog_open() {
             self.panel = None;
         }
-        // A monitor's event, an observer's report and a message end nothing.
-        let ends = |told| !matches!(told, tools::Told::Report | tools::Told::Message);
-        let over = (batch.iter()).any(|ended| ended.event.is_none() && ends(ended.told));
-        self.shells_changed(transcript, over);
+        self.shells_changed();
         let at = transcript.len();
         for ended in &batch {
             // A sub-agent's messages show who sent them
@@ -625,7 +622,7 @@ impl Conversation {
     /// How many background commands and moved MCP calls run: while a Turn's thread holds the
     /// Actions the calls are not known, and the shell looks again. A command that ended is not
     /// counted, whether or not the Model was told of it (bg-monitor-tty-120x40.json, MON_T4).
-    pub(super) fn background_counts(&self) -> Option<Count> {
+    fn background_counts(&self) -> Option<Count> {
         let Some((actions, _)) = &self.actions else {
             return Some(Count::of(std::iter::empty(), 0));
         };
@@ -854,7 +851,6 @@ impl Conversation {
                     &mut self.footer_mcp,
                     &mut self.shell_focus,
                     left,
-                    transcript,
                 );
                 continue;
             }

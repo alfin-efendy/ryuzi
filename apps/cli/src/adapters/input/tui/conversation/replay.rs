@@ -229,6 +229,10 @@ impl<'a> Replay<'a> {
                 if starts_at == Some(at) {
                     self.starts_compacted(at, summary, command.and(self.checkpoint), points);
                 } else if recorder.is_none() {
+                    // A teammate's view starts there (team-interrupt-120x40.json, t-compact).
+                    if let Of::Agent { mate: true, .. } = self.source.of {
+                        self.push(compacted_entry(None, self.source.places, None));
+                    }
                     self.push(Entry::Summary(summary.clone()));
                 } else {
                     self.compacted(at, summary, points);
@@ -447,7 +451,12 @@ impl<'a> Replay<'a> {
     /// Adds the prompt or the command's line `prompt`; `typed`, the record holds it as it was typed.
     fn prompt(&mut self, prompt: &str, typed: bool) {
         if let Of::Agent { mate: true, .. } = self.source.of {
-            self.entries.extend(teammates::received(prompt));
+            if prompt != USER_INTERRUPT {
+                self.entries.extend(teammates::received(prompt));
+            } else {
+                self.calls.collapse_call(&mut self.entries);
+                subagent_view::interrupted(&mut self.entries);
+            }
             return;
         }
         // The note on missed jobs, and the prompt that resumes a workflow run, whose command has

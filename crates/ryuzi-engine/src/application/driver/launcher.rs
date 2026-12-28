@@ -6,6 +6,7 @@
 //! take up its end, as the notification of a Turn of its own, and the caller gets its completion:
 //! its usage and how it ended. What a Client shows of it stays with the Client.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
@@ -14,14 +15,14 @@ use std::time::{Duration, Instant};
 
 use super::{lock, spend, Event, SessionState, SharedActions, SharedRecorder, TurnHooks, TurnLog};
 use crate::application::chat::elsewhere::Denial;
-use crate::application::chat::{Delta, Outgoing};
+use crate::application::chat::{AutoCompact, Delta, Outgoing};
 use crate::application::pricing::Usd;
 use crate::application::retry::Interrupt;
 use crate::application::session::Recorder;
 use crate::application::tools::agent::observers::{Deliver, Observing, Pairing};
 use crate::application::tools::agent::{
-    summarize, tokens, Clock, Final, LabelRequest, Pace, Progress, Summaries, Template, Watch,
-    Watched, Writer, BOUNDS, TIMEOUT,
+    summarize, tokens, Clock, Condenses, Final, LabelRequest, Pace, Progress, Summaries, Template,
+    Watch, Watched, Writer, BOUNDS, TIMEOUT,
 };
 use crate::application::tools::workflow::agents::{
     Attempt, Began, End, Isolate, Replied, Requested, Resolved, Spawned, Spawner, Start, Waiting,
@@ -445,7 +446,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     // thread. Only the background agent's own requests have a watchdog, once
                     // no call waits for it, and only they are what its progress summaries
                     // describe and what a workflow counts its agent's blocks from.
-                    let own = agent.filter(|turn| turn.id == id && turn.converses());
+                    // A teammate's request for the summary of its conversation is no part of it.
+                    let own = agent.filter(|turn| {
+                        turn.id == id && turn.converses() && !request.context.compacting
+                    });
                     let seeing_own = seen.as_ref().filter(|_| own.is_some());
                     let waiting = awaited.as_ref().filter(|_| own.is_some());
                     let watched_now = own.is_some() && waiting.is_none_or(|call| call.moved());
@@ -596,11 +600,12 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     Some(kept) => kept.record(message, detail),
                     None => Ok(()),
                 },
-                &mut |call, question| ask_client(&ask, &id, &cancel, call, question),
+                &mut |call, question| ask_client(&ask, &id, &cancel.of_turn(), call, question),
                 &mut |call, mode, child| {
+                    let stop = cancel.of_turn();
                     hooks
                         .as_ref()?
-                        .before(call, mode, child, cancel.hooks(), &mut |text| {
+                        .before(call, mode, child, stop.hooks(), &mut |text| {
                             let _ = ask.send((id.clone(), Event::Notice(text)));
                         })
                 },
@@ -1367,6 +1372,8 @@ pub type KeepMate = dyn Fn(&Background, &Outgoing) -> (Box<dyn Transcript>, Foll
 pub(super) struct Mating<E: Effects> {
     pub(super) session: Arc<SessionState>,
     pub(super) effects: Arc<dyn Fn() -> E + Send + Sync>,
+    /// The settings of compaction in a workspace.
+    pub(super) auto_compact: fn(Option<&Path>) -> AutoCompact,
     pub(super) keep: Box<KeepMate>,
     pub(super) ask: Sender<Asked>,
 }
@@ -1388,7 +1395,14 @@ pub(super) fn start_teammates<E: Effects + Send + 'static>(
     let launcher = Launcher::detached(outgoing.starting(), mating.session.clone());
     let stall = parent.agents.stall();
     let effects = mating.effects.clone();
-    while let Some((worker, task, cancel)) = parent.next_teammate(|| effects()) {
+    let auto_compact = mating.auto_compact;
+    let root = parent.places().root().map(Path::to_path_buf);
+    let on = launcher.outgoing.clone();
+    let condenses: Condenses = Arc::new(move |agent, messages, reported| {
+        on.condenses(&auto_compact(root.as_deref()), agent, messages, reported)
+    });
+    while let Some((mut worker, task, cancel)) = parent.next_teammate(|| effects()) {
+        worker.agents.condense_when(condenses.clone());
         let (kept, follows) = (mating.keep)(&task, &launcher.outgoing);
         let child = ChildRequest::detached(worker, task, stall)
             .with_hooks(hooks.clone())

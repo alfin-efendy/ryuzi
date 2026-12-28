@@ -1,5 +1,6 @@
 use super::super::background_exit::{self, Choice};
 use super::super::glyphs::glyphs;
+use super::super::keys::ONE_GO;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, worktree_exit, Input};
 use super::observers::Observers;
@@ -52,15 +53,59 @@ impl Conversation {
         }
     }
 
-    /// What the footer counts changed, by a task's end when `ended`.
-    pub(super) fn shells_changed(&mut self, transcript: &mut [Entry], ended: bool) {
+    /// What the footer counts changed: its focus goes.
+    pub(super) fn shells_changed(&mut self) {
         self.snapshot_shells();
-        shells_left(
-            &self.footer_shells,
-            &mut self.shell_focus,
-            transcript,
-            ended,
-        );
+        self.shell_focus = false;
+    }
+
+    /// Ends the last completion row with what the footer counts, while nothing follows it, and
+    /// every other one without: a later prompt takes the count away
+    /// (shell-turn-footer-120x40.json, turn-running), and each task that ends or is stopped
+    /// changes it (mcp-move-servers-120x40.json, stdio-stop-one). It counts all that runs, not
+    /// only what the row's own Turn started (exit-dialog-kinds-120x40.json, busy-slash-stay).
+    pub(in super::super) fn count_running(&self, transcript: &mut [Entry]) {
+        let counted = (!self.turn_running())
+            .then(|| self.counting_row(transcript))
+            .flatten()
+            .zip(self.footer_counts().said());
+        for (at, entry) in transcript.iter_mut().enumerate() {
+            let Some(row) = completion_row(entry) else {
+                continue;
+            };
+            row.truncate(uncounted(row).len());
+            if let Some((_, what)) = counted.as_ref().filter(|(last, _)| *last == at) {
+                row.push_str(&format!(" · {what}{STILL_RUNNING}"));
+            }
+        }
+    }
+
+    /// The index of the completion row that nothing follows. A notice or a row that tells of no
+    /// Turn follows nothing (chunk-95501bc6.js `Dy`), nor does a command of shell mode while it
+    /// runs (exit-dialog-kinds-120x40.json, shell-mode), nor the `/exit` that the classic
+    /// renderer prints above its open question (classic-idle there).
+    fn counting_row(&self, transcript: &[Entry]) -> Option<usize> {
+        let asked = self.classic
+            && self.exit_dialog_open()
+            && matches!(transcript.last(), Some(Entry::Submitted { .. }));
+        let shown = &transcript[..transcript.len() - usize::from(asked)];
+        let aside = |entry: &Entry| match entry {
+            // A job's Turn shows no prompt of its own, only that it was interrupted.
+            Entry::Row(row) => !row.ends_with(INTERRUPTION),
+            Entry::Notice(_)
+            | Entry::Summary(_)
+            | Entry::Summarized(_)
+            | Entry::ToolError(_)
+            | Entry::Folded(_) => true,
+            _ => false,
+        };
+        let is_completion =
+            |entry: &Entry| matches!(entry, Entry::Row(row) if row.starts_with(WORKED));
+        let typed = self.user_shell_entry();
+        let mut entries = shown.iter().enumerate();
+        let at =
+            entries.rposition(|(at, e)| is_completion(e) || !(aside(e) || typed == Some(at)))?;
+        is_completion(&shown[at]).then_some(at)
     }
 
     /// What the person stopped or paused is told with the next prompt, under its row.
@@ -430,13 +475,12 @@ impl Conversation {
                         &mut self.footer_mcp,
                         &mut self.shell_focus,
                         left,
-                        transcript,
                     );
                     // The commands left name no moved call.
                     self.snapshot_shells();
                 }
             }
-            background_panel::Action::StopCall(id) => self.stop_call(&id, transcript),
+            background_panel::Action::StopCall(id) => self.stop_call(&id),
             background_panel::Action::View(id) => self.view_from_tasks(id, transcript),
         }
     }
@@ -454,7 +498,7 @@ impl Conversation {
 
     /// Stops the moved MCP call `id` for the person: the panel stays, and the next prompt tells
     /// the Model, under its row. A Turn holds the Actions, so nothing is stopped during one.
-    fn stop_call(&mut self, id: &str, transcript: &mut [Entry]) {
+    fn stop_call(&mut self, id: &str) {
         let Some((actions, _)) = &self.actions else {
             return;
         };
@@ -470,21 +514,20 @@ impl Conversation {
         if let Some(Panel::Background(panel)) = &mut self.panel {
             panel.stopped_call(id);
         }
-        shells_left(&self.footer_shells, &mut self.shell_focus, transcript, true);
+        self.shell_focus = false;
     }
 }
 
 /// A background task was stopped, a command by the user in the background panel, or any by the
 /// Model's TaskStop during a Turn: the background panel closes, the footer counts what is
-/// `left`, as the Actions list it, and the completion rows lose their tail. A Turn holds the
-/// Actions, so the stop's own list stands for them.
+/// `left`, as the Actions list it. A Turn holds the Actions, so the stop's own list stands for
+/// them.
 pub(super) fn stopped(
     panel: &mut Option<Panel>,
     footer: &mut Vec<tools::RunningShell>,
     calls: &mut Vec<McpRow>,
     focus: &mut bool,
     left: Vec<tools::RunningShell>,
-    transcript: &mut [Entry],
 ) {
     if matches!(panel, Some(Panel::Background(_))) {
         *panel = None;
@@ -493,53 +536,46 @@ pub(super) fn stopped(
     // two-shells-120x40.json opens A from the second row after starting A then B.
     let commands = left.into_iter().rev().filter(|task| !is_moved_call(task));
     *footer = commands.collect();
-    shells_left(footer, focus, transcript, true);
+    *focus = false;
 }
 
-/// What the footer counts changed, `left` being its commands: its focus goes, and the
-/// completion rows lose their tail, that of one command once none is left, and one that counts
-/// a moved call, or several tasks with a Monitor among them, once any task `ended`
-/// (bg-mcp-task-tty-120x40.json, two).
-fn shells_left(
-    left: &[tools::RunningShell],
-    focus: &mut bool,
-    transcript: &mut [Entry],
-    ended: bool,
-) {
-    *focus = false;
-    for entry in transcript.iter_mut() {
-        let Entry::Row(row) = entry else {
-            continue;
-        };
-        if !row.starts_with("✻ Worked for ") {
-            continue;
-        }
-        for alone in [STILL_RUNNING, MONITOR_RUNNING] {
-            if left.is_empty() && row.ends_with(alone) {
-                row.truncate(row.len() - alone.len());
-            }
-        }
-        if let Some(at) = moved_tail(row).filter(|_| ended) {
-            row.truncate(at);
-        }
+/// How the count at the end of a completion row ends.
+const STILL_RUNNING: &str = " still running";
+
+/// The text of a Turn's completion row.
+fn completion_row(entry: &mut Entry) -> Option<&mut String> {
+    match entry {
+        Entry::Row(row) if row.starts_with(WORKED) => Some(row),
+        _ => None,
     }
 }
 
-/// Where the tail of the completion row `row` that counts a moved call, or several tasks with a
-/// Monitor among them, starts.
-fn moved_tail(row: &str) -> Option<usize> {
-    let counted = row.strip_suffix(" still running")?;
-    let at = counted.rfind(" · ")?;
-    [
-        " MCP task",
-        " MCP tasks",
-        " background tasks",
-        " monitors",
-        ", 1 monitor",
-    ]
-    .iter()
-    .any(|kind| counted[at..].ends_with(kind))
-    .then_some(at)
+/// The completion row `row` without the count of what still runs.
+fn uncounted(row: &str) -> &str {
+    let counted = row.strip_suffix(STILL_RUNNING);
+    counted.map_or(row, |row| {
+        row.rsplit_once(" · ").map_or(row, |(row, _)| row)
+    })
+}
+
+/// The completion row that counts what runs, by its index, if one does.
+pub(in super::super) fn counted_row(transcript: &[Entry]) -> Option<(usize, &str)> {
+    let mut rows = transcript.iter().enumerate().rev();
+    rows.find_map(|(at, entry)| match entry {
+        Entry::Row(row) if row.starts_with(WORKED) && uncounted(row) != row => Some((at, &**row)),
+        _ => None,
+    })
+}
+
+/// The completion row `entry` as it stays once it is out of reach: without a count that would go
+/// stale. Any other entry as it is.
+pub(in super::super) fn settled(entry: &Entry) -> std::borrow::Cow<'_, Entry> {
+    match entry {
+        Entry::Row(row) if row.starts_with(WORKED) => {
+            std::borrow::Cow::Owned(Entry::Row(uncounted(row).to_owned()))
+        }
+        _ => std::borrow::Cow::Borrowed(entry),
+    }
 }
 
 /// The row of what the notification `prompt` tells, when it comes and in a reopened Session
@@ -603,15 +639,6 @@ pub(super) fn told_rows(message: &Message) -> Vec<Entry> {
 /// so a control character stays visible.
 fn stop_row(row: &str) -> Entry {
     Entry::Wrapped(format!("● {}", web_permission_text(row, false)))
-}
-
-/// The tail of a completion row while the tasks of `count` run. Shells alone are counted only
-/// when there is one.
-pub(super) fn still_running(count: background_panel::Count) -> Option<String> {
-    if count.shells > 1 && count.shells == count.total() {
-        return None;
-    }
-    count.said().map(|what| format!(" · {what} still running"))
 }
 
 impl Agents {
@@ -1621,13 +1648,18 @@ impl Conversation {
                 agents.focus = agents.focus.and_then(|i| i.checked_sub(1));
             }
             // In a view too, the first Escape drops the pointer alone. The next one stops a
-            // running sub-agent, whose view stays, and closes any other view
-            // (subagent-row-ends-120x40.json, view-escape-run-1 and stopped-view-run-1;
-            // teammate-view-tools-120x40.json, mate-escape-run-1, for the first one).
+            // running sub-agent or interrupts a teammate's Turn, and the view stays, as it does
+            // over a teammate at rest. It closes any other view (subagent-row-ends-120x40.json,
+            // view-escape-run-1 and stopped-view-run-1; team-interrupt-120x40.json, t-escape).
             Input::Key(Key::Esc) if agents.focus.is_some() => agents.focus = None,
             Input::Key(Key::Esc) if agents.view.is_some() => match agents.viewed_running() {
                 Some(id) => self.stop_sub_agent(&id),
-                None => agents.view = None,
+                None => match self.viewed_teammate().map(|mate| mate.id.clone()) {
+                    Some(id) => {
+                        self.agents.mates.team.interrupt(&id);
+                    }
+                    None => self.agents.view = None,
+                },
             },
             Input::Key(Key::Enter) if agents.focus.is_some() || agents.view.is_some() => {
                 match agents.focus {
@@ -1818,7 +1850,7 @@ impl Conversation {
         if shown.is_some() {
             self.panel = None;
         }
-        let pressing = |read| now.saturating_duration_since(read) < COMPOSING;
+        let pressing = |read| now.saturating_duration_since(read) < ONE_GO;
         if input_pending || self.panel.is_some() || self.last_key.is_some_and(pressing) {
             return shown.is_some();
         }
@@ -2304,7 +2336,7 @@ mod tests {
 
     /// A TaskStop during a Turn lists every task left, a moved call among them without a
     /// command, one that moved in that Turn too: none is counted as a command, the stopped call
-    /// leaves the footer's, and the row that counted three loses its tail.
+    /// leaves the footer's.
     #[test]
     fn a_task_stop_keeps_moved_calls_apart_from_commands() {
         let task = |id: &str, command: &str| tools::RunningShell {
@@ -2325,29 +2357,16 @@ mod tests {
         let mut footer = Vec::new();
         let mut calls = vec![call("kaaaaaaaa"), call("kbbbbbbbb")];
         let mut focus = true;
-        let row = "✻ Worked for 3s · 3 background tasks still running";
-        let mut transcript = vec![Entry::Row(row.into())];
         let left = vec![
             task("b1", "sleep 40"),
             task("kbbbbbbbb", ""),
             task("kcccccccc", ""),
         ];
-        stopped(
-            &mut panel,
-            &mut footer,
-            &mut calls,
-            &mut focus,
-            left,
-            &mut transcript,
-        );
+        stopped(&mut panel, &mut footer, &mut calls, &mut focus, left);
         let commands: Vec<_> = footer.iter().map(|task| task.id.as_str()).collect();
         assert_eq!(commands, ["b1"]);
         let calls: Vec<_> = calls.iter().map(|call| call.id.as_str()).collect();
         assert_eq!(calls, ["kbbbbbbbb"]);
         assert!(!focus);
-        let [Entry::Row(row)] = &transcript[..] else {
-            panic!("one row");
-        };
-        assert_eq!(row, "✻ Worked for 3s");
     }
 }

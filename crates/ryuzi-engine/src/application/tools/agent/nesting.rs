@@ -237,6 +237,12 @@ impl Runner {
         self.summaries.clone()
     }
 
+    /// The history of the teammate this worker runs is summarized before a Turn when `condenses`
+    /// says so.
+    pub(in crate::application) fn condense_when(&mut self, condenses: super::Condenses) {
+        self.condenses = Some(condenses);
+    }
+
     /// `outgoing` answers the conversation as this worker's sub-agent starts. What a sub-agent
     /// starts itself keeps what answered as that one did.
     pub(in crate::application) fn started_on(&mut self, outgoing: &Arc<Outgoing>) {

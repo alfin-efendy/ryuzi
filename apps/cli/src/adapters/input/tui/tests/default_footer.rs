@@ -703,6 +703,7 @@ fn narrow_and_empty_plan_approval_with_bypass() {
             rows.contains("switch to BYPASS PERMISSIONS"),
             !plan.is_empty()
         );
+        shell.conversation.typing_paused();
         shell.key(Key::Enter);
         shell.wait(|s| !s.conversation.busy());
         assert_eq!(

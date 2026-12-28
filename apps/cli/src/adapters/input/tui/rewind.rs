@@ -45,7 +45,10 @@ pub struct Picker {
     changes: Vec<Entry>,
     focus: usize,
     option: Option<usize>,
-    pub drawn: bool,
+    /// The frame that first showed the choices with their focus where it is now.
+    pub drawn: Option<u64>,
+    /// Whether a frame has shown this screen of it.
+    pub shown: bool,
     pub pending: bool,
     context: Draft,
     pub summary_error: bool,
@@ -107,7 +110,7 @@ impl Picker {
             Cancel => {
                 self.option = None;
                 self.context.clear();
-                self.drawn = false;
+                self.turned();
             }
             Conversation | Code | Both => {
                 return Decision::Restore {
@@ -223,10 +226,17 @@ impl Picker {
             option: None,
             failed: None,
             context: Draft::default(),
-            drawn: false,
+            drawn: None,
+            shown: false,
             pending: false,
             summary_error: false,
         }
+    }
+
+    /// Another screen of it takes the place of the last one, which no frame has shown yet.
+    pub fn turned(&mut self) {
+        self.shown = false;
+        self.drawn = None;
     }
 
     pub fn failure(&mut self, count: usize) {
@@ -248,7 +258,7 @@ impl Picker {
 
     pub fn summary_failure(&mut self, reason: String) {
         self.pending = false;
-        self.drawn = false;
+        self.turned();
         self.option = None;
         self.summary_error = true;
         self.failed = Some(["  ✘ Couldn't summarize:".into(), format!("    {reason}")]);
@@ -265,8 +275,26 @@ impl Picker {
     pub fn click(&mut self, index: usize) -> bool {
         let input = matches!(self.options()[index], From | Until);
         let moved = self.option.replace(index) != Some(index);
-        self.drawn &= !(input && moved);
+        if input && moved {
+            self.drawn = None;
+        }
         !input
+    }
+
+    /// Whether `key` chooses something: Enter, or a choice's number where no input takes it.
+    pub fn answers(&self, key: Key) -> bool {
+        let input = (self.option).is_some_and(|i| matches!(self.options()[i], From | Until));
+        match key.folded_digit() {
+            Key::Enter => true,
+            Key::Char('1'..='6') => self.confirming() && !input,
+            _ => false,
+        }
+    }
+
+    /// Whether a context stands in the field that has the focus.
+    pub fn filled(&self) -> bool {
+        let field = (self.option).is_some_and(|i| matches!(self.options()[i], From | Until));
+        field && !self.context.is_empty()
     }
 
     pub fn paste(&mut self, text: &str) {
@@ -313,6 +341,7 @@ impl Picker {
                 Key::Esc => {
                     self.option = None;
                     self.context.clear();
+                    self.turned();
                 }
                 Key::Up => self.option = Some((focus + n - 1) % n),
                 Key::Down => self.option = Some((focus + 1) % n),
@@ -327,7 +356,7 @@ impl Picker {
                 _ => {}
             }
             if self.option != Some(focus) {
-                self.drawn = false;
+                self.drawn = None;
             }
             return Decision::Stay;
         }
@@ -338,7 +367,7 @@ impl Picker {
             }
             Key::Enter if self.focus < count => {
                 self.option = Some(0);
-                self.drawn = false;
+                self.turned();
             }
             Key::Enter if count > 0 && self.focus == count => return Decision::Close,
             Key::Up | Key::CtrlP | Key::Char('k') => self.focus = self.focus.saturating_sub(1),

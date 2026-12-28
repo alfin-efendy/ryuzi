@@ -35,7 +35,10 @@ pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
 /// The automatic compaction switches loaded by the settings adapter.
 #[derive(Default)]
 pub struct AutoCompact {
+    /// The person turned automatic compaction off, by a setting or a variable.
     pub disabled: bool,
+    /// A variable turned every compaction off.
+    pub never: bool,
     pub window: Option<u64>,
     pub setting_window: Option<u64>,
     pub max_context: Option<u64>,
@@ -44,9 +47,11 @@ pub struct AutoCompact {
 
 impl AutoCompact {
     fn reached(&self, limits: ModelLimits, tokens: u64) -> bool {
-        if self.disabled {
-            return false;
-        }
+        !self.disabled && self.past(limits, tokens)
+    }
+
+    /// Whether `tokens` are at the size a conversation is summarized at, whatever is turned off.
+    fn past(&self, limits: ModelLimits, tokens: u64) -> bool {
         let preferred = self.setting_window.filter(|window| *window >= 100_000);
         let configured = self.window.or(preferred);
         let Some(window) = configured.or(limits.context_window) else {
@@ -243,6 +248,18 @@ fn summary_prompt(scope: &str, instructions: &str) -> String {
     }
     prompt.push_str("\nReturn a concise <summary>...</summary> section.");
     prompt
+}
+
+/// `request` as the one that asks for the summary of its messages.
+pub(super) fn condensing(mut request: Request) -> Request {
+    request.messages.push(Message::User(summary_prompt(
+        "Condense the conversation for the next turn.",
+        "",
+    )));
+    let context = Arc::make_mut(&mut request.context);
+    context.compacting = true;
+    context.compaction_attempts = 8;
+    request
 }
 
 /// One atomic prompt for the replacement. Escape includes a marker, the
@@ -1770,16 +1787,10 @@ impl Outgoing {
         let mut request = self.request.clone();
         request.model = model.to_owned();
         request.messages = messages.to_vec();
-        request.messages.push(Message::User(summary_prompt(
-            "Condense the conversation for the next turn.",
-            "",
-        )));
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(model);
         }
-        let context = Arc::make_mut(&mut request.context);
-        context.compacting = true;
-        context.compaction_attempts = 8;
+        let mut request = condensing(request);
         compacting();
         Some(
             heartbeat(COMPACTING_STATUS_EVERY, &compacting, || {
@@ -1796,6 +1807,28 @@ impl Outgoing {
                 (summary, reply)
             }),
         )
+    }
+
+    /// Whether the history `messages` of the teammate `agent`, whose last reply `reported` its
+    /// size, is summarized before its next Turn, on the route that serves it. The rule is the main
+    /// conversation's, but for what turns only the automatic compaction off, which does not reach a
+    /// teammate, and for how few replies are enough (fixtures/background/
+    /// team-interrupt-120x40.json, t-compact, t-compact-off, t-compact-setting and
+    /// t-compact-disabled).
+    pub(super) fn condenses(
+        &self,
+        settings: &AutoCompact,
+        agent: &AgentTurn,
+        messages: &[Message],
+        reported: ContextAnchor,
+    ) -> bool {
+        let Some((via, _)) = self.serving(agent).filter(|_| !settings.never) else {
+            return false;
+        };
+        let model = self.agent_route(agent).model.id;
+        let limits =
+            (via.provider).compaction_limits(&model, &via.credential, settings.max_context);
+        settings.past(limits, context_size(messages, reported, 0))
     }
 
     /// A persisted boundary makes deferred tool discovery start afresh.

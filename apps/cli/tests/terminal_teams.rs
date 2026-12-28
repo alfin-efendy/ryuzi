@@ -1,7 +1,8 @@
 //! In-process teammates in the interactive shell (F12 R62; ADR 0093) on a Windows pseudo console
 //! driven through `tools/conpty-capture` (seam AS2), with their requests checked at AS3 against
 //! the mock Provider: the replay of fixtures/background/team-in-process-120x40.json and, for
-//! shutting a teammate down, team-shutdown-120x40.json. The mock routes each queued reply to the
+//! shutting a teammate down, team-shutdown-120x40.json, for its interrupted Turn and its summarized
+//! history, team-interrupt-120x40.json. The mock routes each queued reply to the
 //! lead, to a teammate or to a teammate's sub-agent by the request's instructions and task.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
@@ -131,13 +132,24 @@ impl Team {
 
     /// [`Team::run`] with the `options` after the Model.
     fn run_with(self, options: &[&str], steps: Vec<Step>) -> (Capture, Vec<Value>, Probe) {
+        self.run_in(options, &[], steps)
+    }
+
+    /// [`Team::run_with`] and the `variables` in the environment.
+    fn run_in(
+        self,
+        options: &[&str],
+        variables: &[(&'static str, String)],
+        steps: Vec<Step>,
+    ) -> (Capture, Vec<Value>, Probe) {
         let mut all = vec![wait_for("composer", MODEL)];
         all.extend(steps);
         all.extend(exit_by_ctrl_c_twice());
-        let env = [
+        let mut env = vec![
             ("ANTHROPIC_BASE_URL", self.mock.base_url()),
             (VARIABLE, "1".into()),
         ];
+        env.extend_from_slice(variables);
         let args: Vec<&str> = ["--model", MODEL].iter().chain(options).copied().collect();
         let capture = self
             .probe
@@ -156,6 +168,11 @@ impl Team {
         assert_eq!(capture.exit_code(), 0);
         (capture, bodies, self.probe)
     }
+}
+
+/// The steps that leave a teammate's open view for the main conversation, by its row.
+fn back() -> [Step; 2] {
+    [keys("point-main", &["Down"]), keys("back", &["Enter"])]
 }
 
 /// The step that types `prompt` and submits it.
@@ -843,7 +860,7 @@ fn a_line_typed_in_a_teammates_view_reaches_it() {
     steps.push(wait_for("view", "Message @alpha…"));
     steps.extend(submit("sent", "USER_NOTE_27"));
     steps.push(wait_for_within("answered", "ALPHA-TWO", WAIT));
-    steps.push(keys("back", &["Escape"]));
+    steps.extend(back());
     steps.push(wait_for_within("noted2", "NOTED-TWO", WAIT));
     let (capture, bodies, _) = shell.run(steps);
 
@@ -942,6 +959,202 @@ fn the_teammate_mode_option_and_setting_choose_how_a_named_call_runs() {
             );
         }
     }
+}
+
+/// The recorded case `name` of interrupted Turns and summarized histories.
+fn interrupted(name: &str) -> Json {
+    let fixture = common::fixture("background/team-interrupt-120x40.json");
+    let cases = fixture["cases"].array();
+    let found = cases.iter().find(|case| case["name"].str() == name);
+    found.unwrap().clone()
+}
+
+/// Opens the view of the first teammate and waits until it shows `seen`.
+fn view(seen: &str) -> [Step; 4] {
+    [
+        keys("down-1", &["Down"]),
+        keys("down-2", &["Down"]),
+        keys("enter", &["Enter"]),
+        wait_for_within("view", seen, WAIT),
+    ]
+}
+
+/// t-escape: in the view of a teammate at work the first Escape drops the pointer and the next one
+/// interrupts its Turn alone. It stays on the team, idle, a further Escape does nothing, the lead is
+/// told that it was interrupted, and the line typed then starts a Turn with its history.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn escape_in_a_teammates_view_interrupts_its_turn() {
+    let read = call("toolu_read", "Read", json!({"file_path": "note.txt"}));
+    let case = interrupted("t-escape");
+    let shell = Team::new(&[
+        lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
+        lead(say("SPAWNED")),
+        mate("MATE_ALPHA", 0, read),
+        mate("MATE_ALPHA", 60_000, say("NEVER_97")),
+        lead(say("NOTED-ONE")),
+        mate("MATE_ALPHA", 500, say("ALPHA-TWO")),
+        lead(say("NOTED-TWO")),
+    ]);
+    let mut steps = Vec::new();
+    steps.extend(submit("go", "Run the team probe."));
+    steps.push(wait_for_within("started", "◯ alpha", WAIT));
+    steps.extend(view("Read 1 file"));
+    steps.push(keys("drop", &["Escape"]));
+    steps.push(wait_for("dropped", "? for shortcuts"));
+    steps.push(keys("escape", &["Escape"]));
+    steps.push(wait_for("interrupted", "Interrupted ·"));
+    steps.push(wait_for("idle", "  idle"));
+    steps.push(keys("again", &["Escape"]));
+    steps.extend(submit("typed", "TYPED_97"));
+    steps.push(wait_for_within("answered", "● ALPHA-TWO", WAIT));
+    steps.extend(back());
+    steps.push(wait_for_within("noted2", "NOTED-TWO", WAIT));
+    let (capture, bodies, _probe) = shell.run(steps);
+
+    // The recorded rows under the message that started the Turn, on the same rows.
+    let ours = |row: &String| row.replace("Claude", "Ryuzi");
+    let recording = recorded_screen(&case, "typed");
+    let expected: Vec<String> = recording[10..20].iter().map(ours).collect();
+    let shown = screen(&capture, "answered");
+    assert_eq!(shown[10..20], expected, "{shown:#?}");
+    let viewed = recorded_screen(&case, "idle");
+    let idle = screen(&capture, "idle");
+    for part in ["Viewing @alpha", "? for shortcuts", "● alpha"] {
+        let row = viewed.iter().find(|row| row.contains(part)).unwrap();
+        assert!(idle.contains(row), "{row:?} not in {idle:#?}");
+    }
+    shows(&capture, "noted2", &["● Teammate @alpha was interrupted"]);
+    shows(
+        &capture,
+        "noted2",
+        &["● Teammate @alpha finished", "  ALPHA-TWO"],
+    );
+
+    let alpha = mate_requests(&bodies, "MATE_ALPHA");
+    assert_eq!(alpha.len(), 3);
+    let texts = said(alpha[2], "user").join("\u{1f}");
+    let after = "\u{1f}[Request interrupted by user]\n\u{1f}TYPED_97";
+    assert!(texts.ends_with(after), "{texts:?}");
+    assert!(result(&bodies, "toolu_read").0.contains("NOTE_CONTENT_27"));
+    let told: Vec<Value> = (lead_requests(&bodies).iter())
+        .flat_map(|body| notices(body))
+        .collect();
+    let reasons: Vec<&str> = (told.iter())
+        .filter_map(|notice| notice["idleReason"].as_str())
+        .collect();
+    assert_eq!(reasons, ["interrupted", "available"], "{told:?}");
+    assert_eq!(told[0].get("result"), None, "{told:?}");
+}
+
+/// t-escape-tool: Escape while a command of a teammate's runs ends the command with the Turn. Its
+/// result says that it was stopped, no text of an interrupt follows, and the view says once that
+/// the Turn was interrupted: in the rows of the call, whose seconds the comparator counts on.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn escape_in_a_teammates_view_stops_its_command() {
+    let command = "ping -n 60 127.0.0.1 > /dev/null; echo NEVER_97";
+    let input = json!({"command": command, "description": "Wait"});
+    let shell = Team::new(&[
+        lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
+        lead(say("SPAWNED")),
+        mate("MATE_ALPHA", 0, call("toolu_cmd", "Bash", input)),
+        lead(say("NOTED-ONE")),
+        mate("MATE_ALPHA", 500, say("ALPHA-TWO")),
+        lead(say("NOTED-TWO")),
+    ]);
+    let mut steps = Vec::new();
+    steps.extend(submit("go", "Run the team probe."));
+    steps.push(wait_for_within("started", "◯ alpha", WAIT));
+    steps.extend(view("Running 1 shell command"));
+    steps.push(keys("drop", &["Escape"]));
+    steps.push(wait_for("dropped", "? for shortcuts"));
+    steps.push(keys("escape", &["Escape"]));
+    steps.push(wait_for("interrupted", "Interrupted ·"));
+    steps.push(wait_for("idle", "  idle"));
+    steps.extend(submit("typed", "TYPED_97"));
+    steps.push(wait_for_within("answered", "● ALPHA-TWO", WAIT));
+    steps.extend(back());
+    steps.push(wait_for_within("noted2", "NOTED-TWO", WAIT));
+    let (capture, bodies, _probe) = shell.run_with(&["--allowedTools", "Bash"], steps);
+
+    let idle = screen(&capture, "idle");
+    let row = "Interrupted · What should Ryuzi do instead?";
+    let told = idle.iter().filter(|shown| shown.ends_with(row)).count();
+    assert_eq!(told, 1, "{idle:#?}");
+    lacks(&capture, "idle", "Running 1 shell command");
+    let alpha = mate_requests(&bodies, "MATE_ALPHA");
+    assert_eq!(alpha.len(), 2);
+    let (result, failed) = result(&bodies, "toolu_cmd");
+    let refused = "The user doesn't want to proceed with this tool use.";
+    assert!(failed && result.starts_with(refused), "{result}");
+    let texts = said(alpha[1], "user").join("\u{1f}");
+    assert!(texts.ends_with("TYPED_97"), "{texts:?}");
+    assert!(
+        !texts.contains("[Request interrupted by user]"),
+        "{texts:?}"
+    );
+}
+
+/// t-compact-view: a line typed to a teammate whose last reply reported a history past the limit
+/// waits for the summary of that history, under it and with no spinner row; then the view starts
+/// at the summary, and the request holds the summary and the line alone.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_teammates_long_history_is_summarized_between_its_turns() {
+    let case = interrupted("t-compact-view");
+    let long = say("HISTORY_97").replace("\"input_tokens\":12", "\"input_tokens\":100000");
+    assert_ne!(long, say("HISTORY_97"));
+    let read = call("toolu_read", "Read", json!({"file_path": "note.txt"}));
+    let summary = say("<summary>\nSUMMARY_97 of MATE_ALPHA: report ready.\n</summary>");
+    let shell = Team::new(&[
+        lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
+        lead(say("SPAWNED")),
+        mate("MATE_ALPHA", 0, read),
+        mate("MATE_ALPHA", 0, long),
+        lead(say("NOTED-ONE")),
+        mate("MATE_ALPHA", 6_000, summary),
+        mate("MATE_ALPHA", 500, say("ALPHA-TWO")),
+        lead(say("NOTED-TWO")),
+    ]);
+    let mut steps = Vec::new();
+    steps.extend(submit("go", "Run the team probe."));
+    steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
+    steps.extend(view("● HISTORY_97"));
+    steps.extend(submit("typed", "TYPED_97"));
+    steps.push(wait_for("compacting", "❯ TYPED_97"));
+    steps.push(wait_for_within(
+        "compacted",
+        "∷ Conversation compacted",
+        WAIT,
+    ));
+    steps.push(wait_for_within("answered", "● ALPHA-TWO", WAIT));
+    steps.push(wait_for("idle", "  idle"));
+    let window = [("RYUZI_AUTO_COMPACT_WINDOW", "100000".to_owned())];
+    let (capture, bodies, _probe) = shell.run_in(&[], &window, steps);
+
+    let compacting = recorded_screen(&case, "compacting");
+    let shown = screen(&capture, "compacting");
+    assert_eq!(shown[10..18], compacting[10..18], "{shown:#?}");
+    assert!(
+        shown.iter().any(|row| row.ends_with("  idle")),
+        "{shown:#?}"
+    );
+    let done = recorded_screen(&case, "done");
+    let shown = screen(&capture, "idle");
+    assert_eq!(shown[8..18], done[8..18], "{shown:#?}");
+
+    let alpha = mate_requests(&bodies, "MATE_ALPHA");
+    // Its summary names its task, by which the mock and this test know it.
+    let [_, _, asked, after] = &alpha[..] else {
+        panic!("{} requests", alpha.len());
+    };
+    assert_eq!(said(asked, "assistant").last().unwrap(), "HISTORY_97");
+    assert!(!asked["messages"].to_string().contains("TYPED_97"));
+    let texts = said(after, "user").join("\u{1f}");
+    assert!(texts.contains("SUMMARY_97"), "{texts:?}");
+    assert!(texts.ends_with("\u{1f}TYPED_97"), "{texts:?}");
+    assert!(said(after, "assistant").is_empty(), "{after}");
 }
 
 /// The recorded shutdown case `name`.

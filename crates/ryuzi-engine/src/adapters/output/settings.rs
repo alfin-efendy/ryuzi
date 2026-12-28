@@ -983,10 +983,10 @@ pub fn auto_compact(workspace: Option<&Path>) -> crate::application::chat::AutoC
             .and_then(|value| value.parse::<u64>().ok())
             .filter(|value| *value > 0)
     };
+    let never = truthy("DISABLE_COMPACT");
     crate::application::chat::AutoCompact {
-        disabled: enabled == Some(false)
-            || truthy("DISABLE_AUTO_COMPACT")
-            || truthy("DISABLE_COMPACT"),
+        disabled: enabled == Some(false) || truthy("DISABLE_AUTO_COMPACT") || never,
+        never,
         window: tokens("RYUZI_AUTO_COMPACT_WINDOW"),
         setting_window: values
             .iter()

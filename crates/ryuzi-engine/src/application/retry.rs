@@ -3,7 +3,7 @@
 //! by an interrupt or by the end of what the request goes out on.
 
 use std::hash::{BuildHasher, RandomState};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -20,8 +20,9 @@ pub enum Streaming {
 
 /// Sends a request with `exchange` and, while it fails before any response content and the retry
 /// rules allow, sends it again after the rules' wait. Each wait is announced to `retrying` first,
-/// a wait over a minute again every 30 s with the time left. An interrupt during a wait ends it,
-/// and the Turn, before any further request, and so does the end of what the request goes out on
+/// a wait over a minute again every 30 s with the time left. A wait that [`Interrupt::wake`] ends
+/// is followed by the next attempt at once. An interrupt during a wait ends it, and the Turn, before
+/// any further request, and so does the end of what the request goes out on
 /// ([`Interrupt::while_open`]), which is asked before each one.
 pub fn send<T>(
     interrupt: &Interrupt,
@@ -32,16 +33,17 @@ pub fn send<T>(
         interrupt,
         &mut |streaming, _| exchange(streaming),
         retrying,
-        |due| interrupt.sleep_until(due),
+        |due, woken| interrupt.sleep_between_tries(due, woken),
     )
 }
 
-/// The exchange selects the retry policy for the phase that failed.
+/// The exchange selects the retry policy for the phase that failed. `wait` is given the time to
+/// wait for and how often the run had been woken before the wait.
 pub fn send_with<T>(
     interrupt: &Interrupt,
     exchange: &mut dyn FnMut(Streaming, &mut Policy) -> Result<T, TurnError>,
     retrying: &mut dyn FnMut(&Retrying),
-    mut wait: impl FnMut(Instant) -> bool,
+    mut wait: impl FnMut(Instant, u64) -> bool,
 ) -> Result<T, TurnError> {
     let mut retries = Retries::default();
     let mut random = random;
@@ -79,6 +81,7 @@ pub fn send_with<T>(
             } => {
                 let due = Instant::now() + delay;
                 let announced = retry::announcements(delay);
+                let woken = interrupt.woken();
                 for (at, left) in announced.iter().enumerate() {
                     retrying(&Retrying {
                         attempt,
@@ -88,8 +91,11 @@ pub fn send_with<T>(
                     });
                     // Until the next announcement's time left, or the end of the wait.
                     let next = announced.get(at + 1).copied().unwrap_or_default();
-                    if wait(due - next) {
+                    if wait(due - next, woken) {
                         return Err(interrupt.goes().err().unwrap_or(TurnError::Interrupted));
+                    }
+                    if interrupt.woken() != woken {
+                        break;
                     }
                 }
             }
@@ -116,6 +122,8 @@ pub struct Interrupt(
     Option<WaitedFor>,
     /// The interrupt of the run that the request was set apart from ([`Interrupt::apart`]).
     Option<Arc<Interrupt>>,
+    /// How often [`Interrupt::wake`] was called, of a run that can be woken.
+    Option<Arc<AtomicU64>>,
 );
 
 /// Whether what a request goes out on is still open, and if not why.
@@ -127,7 +135,8 @@ type Alive = Arc<dyn Fn() + Send + Sync>;
 /// The interrupt of the Turn or the sub-agent that waits for what this one stops, while it does.
 type WaitedFor = Arc<dyn Fn() -> Option<Interrupt> + Send + Sync>;
 
-/// How often a request that waits to be sent again asks [`Interrupt::while_open`]'s question.
+/// How often a request that waits to be sent again asks [`Interrupt::while_open`]'s question and
+/// looks whether it was woken.
 const STEP: Duration = Duration::from_millis(50);
 
 /// Shared by retries and tool continuations of one submission. The interrupt
@@ -372,6 +381,29 @@ impl Interrupt {
         }
     }
 
+    /// This interrupt for a run whose requests, and those of what is set apart from it, need not
+    /// wait out the time between two attempts ([`Interrupt::wake`]).
+    pub(crate) fn wakeable(self) -> Self {
+        Self {
+            7: Some(Arc::default()),
+            ..self
+        }
+    }
+
+    /// Ends the wait between two attempts that a request of this run is in now, if any: the next
+    /// one goes at once. It leaves a later wait as it is, and one for an account (ADR 0101).
+    pub(crate) fn wake(&self) {
+        if let Some(wakes) = &self.7 {
+            wakes.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// How often [`wake`](Self::wake) was called.
+    fn woken(&self) -> u64 {
+        let wakes = self.7.as_ref();
+        wakes.map_or(0, |wakes| wakes.load(Ordering::SeqCst))
+    }
+
     /// This interrupt for a request on something that can end under it, as a person's consent
     /// does: `open` is asked before each attempt and while one waits, and its error ends the
     /// request. A reply that comes already is still read.
@@ -470,17 +502,28 @@ impl Interrupt {
     /// Waits until `until`, or until the Turn is interrupted or what the request goes out on has
     /// ended; true if either did.
     pub(crate) fn sleep_until(&self, until: Instant) -> bool {
+        self.sleep(until, None)
+    }
+
+    /// [`Interrupt::sleep_until`] between two attempts at a request, which a call of
+    /// [`Interrupt::wake`] after the first `woken` ends too.
+    pub(crate) fn sleep_between_tries(&self, until: Instant, woken: u64) -> bool {
+        self.sleep(until, self.7.as_ref().map(|_| woken))
+    }
+
+    fn sleep(&self, until: Instant, woken: Option<u64>) -> bool {
+        let steps = woken.is_some() || self.2.is_some();
         let mut state = self.state();
         loop {
             if state.set || self.2.as_ref().is_some_and(|open| open().is_err()) {
                 return true;
             }
             let now = Instant::now();
-            if now >= until {
+            if now >= until || woken.is_some_and(|woken| self.woken() != woken) {
                 return false;
             }
             let left = until - now;
-            let step = self.2.as_ref().map_or(left, |_| left.min(STEP));
+            let step = if steps { left.min(STEP) } else { left };
             state = self
                 .0
                 .woken

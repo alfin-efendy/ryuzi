@@ -633,6 +633,36 @@ fn two_server_tasks_are_listed_newest_first() {
     assert!(footer.ends_with(" · 1 MCP task · ↓ to manage"), "{footer}");
 }
 
+/// stdio-stop-one: x stops one of two moved calls, and the completion row counts the other.
+#[test]
+fn the_completion_row_counts_the_call_left_of_two() {
+    let recording = case("stdio-stop-one");
+    let mut boot = Boot::default();
+    let turns = vec![
+        slow("toolu_one", "one"),
+        slow("toolu_two", "two"),
+        text("Started."),
+    ];
+    let mut moved = moving(&mut boot, "stop-one", "none", turns);
+    moved.shell.prompt("Run the tools.");
+    let ends_as = |moved: &Moving, label| {
+        let recorded = recorded(&recording, label);
+        let mut rows = recorded.iter().map(|(_, row)| row);
+        let row = rows.find(|row| row.starts_with("✻ ")).unwrap();
+        let end = row.split_once("{clock}").unwrap().1;
+        assert!(end.ends_with(" still running"), "{label}: {row}");
+        let shown = moved.row("✻ ");
+        assert!(shown.ends_with(end), "{label}: {shown}");
+    };
+    ends_as(&moved, "moved");
+    moved.shell.enter("/tasks");
+    ends_as(&moved, "list");
+    moved.shell.key(Key::Char('x'));
+    ends_as(&moved, "x");
+    moved.shell.key(Key::Esc);
+    ends_as(&moved, "closed");
+}
+
 /// mixed: a background command and a moved call are counted together, listed in their own
 /// sections, and each opens its own detail.
 #[test]

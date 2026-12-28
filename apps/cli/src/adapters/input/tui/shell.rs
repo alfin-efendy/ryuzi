@@ -103,6 +103,9 @@ pub(super) struct Shell<'a> {
     pub(super) first_composer: bool,
     /// Cell counts from the classic announcement through the composer, until the first Turn.
     pub(super) announcement_layout: Option<(usize, Vec<usize>)>,
+    /// The width of the classic frame that holds printed rows, the index of their first entry,
+    /// and the cells of the frame's rows.
+    pub(super) held_layout: Option<(usize, usize, Vec<usize>)>,
     /// The missing tools' errors the last change printed by the classic renderer held then.
     pub(super) printed_errors: usize,
     /// How many rows the detailed transcript had when the classic renderer opened it.
@@ -290,6 +293,8 @@ impl<B: Backend> Drawing<B> {
 pub(super) struct Shown {
     size: (usize, usize),
     transcript: usize,
+    /// The completion row that counts what runs, which changes with it.
+    counted: Option<String>,
     /// How often the viewed sub-agent's conversation was laid out again.
     agent_view: u64,
     draft: DraftView,
@@ -401,6 +406,7 @@ impl Shell<'_> {
             self.cancellation = Cancellation::default();
         }
         self.conversation.forget_dialog();
+        self.conversation.count_running(&mut self.transcript);
         self.follow_options(width, height);
         // What was typed for a question that this input closed answers no other one.
         if self.conversation.yes_no().is_none() {
@@ -450,6 +456,7 @@ impl Shell<'_> {
         if !pointing {
             self.conversation.last_key = Some(read);
             if self.conversation.release_unsettled(read) {
+                self.conversation.input_went_past(&input, read);
                 return Vec::new();
             }
         }
@@ -458,7 +465,7 @@ impl Shell<'_> {
         // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
         let vim_escape = input == Input::Key(Key::Esc) && self.composer.vim_editing();
         let interrupts = matches!(input, Input::Key(Key::CtrlC | Key::CtrlD));
-        let mut input = match self.bind(input, read, now, width, height) {
+        let mut input = match self.bind(input, before_prompt, read, now, width, height) {
             Ok(Bound::Input(input)) => input,
             Ok(Bound::Command(name)) => {
                 self.composer.has_session_store = self.session_data.is_some();
@@ -467,12 +474,15 @@ impl Shell<'_> {
             }
             Err(effects) => return effects,
         };
+        // Whether the input names the option it chooses, wherever the focus is.
+        let mut named = false;
         if let Input::Key(Key::Mouse(mouse)) = input {
             // A right click enters the clipboard's text as a paste does.
             let after_prompt = before_prompt.is_none().then_some(read);
             match self.mouse(mouse, read, after_prompt, now, width, height) {
                 Some(entered) => {
                     self.composer.cancel_chord();
+                    named = true;
                     input = entered;
                 }
                 None => return Vec::new(),
@@ -493,7 +503,7 @@ impl Shell<'_> {
             && self.export.is_none()
             && !self.conversation.local_interrupt()
         {
-            if before_prompt.is_none() && self.conversation.prompt_owns_interrupt() {
+            if self.conversation.prompt_owns_interrupt(before_prompt) {
                 return Vec::new();
             }
             // A press at the idle prompt that cancels the pending wake-up keeps the draft and does
@@ -526,14 +536,17 @@ impl Shell<'_> {
         }
         self.conversation.summary_notice = None;
         self.sync_effort_levels();
-        if !input.cancels()
-            && (self
-                .conversation
-                .dropping_page_input(before_prompt.is_some())
-                || !self.conversation.route_input(&input, before_prompt)
-                || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)))
-        {
-            return Vec::new();
+        if self.export.is_some() {
+            // The dialog covers an open prompt, which takes keys again from its next frame on.
+            self.conversation.renderer_changed();
+        }
+        if !input.cancels() {
+            // A key for the /rewind panel was routed as the console gave it.
+            let routed = self.conversation.rewind_open()
+                || self.conversation.route_input(&input, before_prompt, read);
+            if !routed || (before_prompt.is_some() && input == Input::Key(Key::CtrlB)) {
+                return Vec::new();
+            }
         }
         if let Some(state) = self.reader.as_mut() {
             // A key ends the startup quiet.
@@ -560,6 +573,7 @@ impl Shell<'_> {
                 input = Input::Key(match answer {
                     Some(true) => {
                         self.conversation.focus_on_yes();
+                        named = true;
                         Key::Enter
                     }
                     Some(false) => Key::Esc,
@@ -602,6 +616,9 @@ impl Shell<'_> {
                     _ => {}
                 }
             }
+        }
+        if !named && self.conversation.holds_back(&input, read) {
+            return Vec::new();
         }
         if input.paging() {
             let Input::Key(key) = input else {
@@ -1068,6 +1085,7 @@ impl Shell<'_> {
     fn bind(
         &mut self,
         input: Input,
+        before_prompt: Option<u64>,
         read: Instant,
         now: Instant,
         width: usize,
@@ -1101,9 +1119,11 @@ impl Shell<'_> {
         // its options and, in the Other input, the image paste key and, with images, the
         // Attachments keys (chunk-mj5w9p1s.js `bt`, `svt`; question-attachments-120x40.json,
         // question-bindings-120x40.json). The paste reads only an image there: without one it
-        // does nothing.
+        // does nothing. A key read before the dialog's first frame is not the dialog's.
         let table = self.composer.key_table();
-        if let Some(route) = self.conversation.question_action(table, key, read) {
+        let route = (self.conversation.reads_key(before_prompt))
+            .then(|| self.conversation.question_action(table, key, read));
+        if let Some(route) = route.flatten() {
             match route {
                 Route::Key(key) => return Ok(Bound::Input(Input::Key(key))),
                 Route::Paste => {
@@ -1816,7 +1836,8 @@ impl Shell<'_> {
                 terminal.draw(|area| area.render_widget(&frame, area.area()))?;
             }
             Screen::Classic(drawn) => {
-                rewrite_inline(drawn, &[], &view::classic_frame(width, height, &frame))?;
+                let held = self.release_held(&mut drawing.printed, &frame, width);
+                rewrite_inline(drawn, &held, &view::classic_frame(width, height, &frame))?;
             }
             Screen::Reader(_) => {}
         }
@@ -2308,7 +2329,9 @@ impl Shell<'_> {
         let took = self.poll(now, false);
         self.drain_queue(now);
         let told = self.tell_ended(now);
-        self.fire_scheduled(now) || told || took
+        let fired = self.fire_scheduled(now);
+        self.conversation.count_running(&mut self.transcript);
+        fired || told || took
     }
 
     /// Tells of ended work ([`Conversation::tell_ended`]), but not before what the user queued,
@@ -2648,9 +2671,13 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         let cancel = input.cancels();
+        let earlier = console.before_prompt().then_some(console.input_frame);
+        if let Some(at) = console.lost {
+            self.conversation.key_went_past(at);
+        }
         if !cancel
             && self.conversation.rewind_open()
-            && (console.before_prompt() || self.conversation.undrawn_prompt())
+            && !(self.conversation).route_input(&input, earlier, console.last_read)
         {
             return Vec::new();
         }
@@ -2660,10 +2687,10 @@ impl Shell<'_> {
                     || frame == PromptFrame::Pending
                     || (frame == PromptFrame::Clipped && !input.paging()))
             {
+                (self.conversation).input_went_past(&input, console.last_read);
                 return Vec::new();
             }
         }
-        let earlier = console.before_prompt().then_some(console.input_frame);
         self.composer.key_read = Some(console.last_read);
         let at = if input == Input::Key(Key::CtrlC) {
             console.last_read
@@ -2751,9 +2778,10 @@ impl Shell<'_> {
             console.history_clicks = self.conversation.takes_clicks();
             self.conversation.dialog_drawn(Instant::now());
         } else {
+            let first = self.conversation.prompt_shown() == Some(false);
             self.publish_prompt(|shell| {
                 console
-                    .draw_prompt(|| {
+                    .redraw_prompt(first, || {
                         // A covering panel may have opened and closed within one batch.
                         drawing.shown = None;
                         shell.draw(drawing).map(|_| ())
@@ -2891,7 +2919,7 @@ impl Shell<'_> {
                 } else {
                     drawing.shown = None;
                 }
-                self.conversation.renderer_changed();
+                self.conversation.resized();
                 self.conversation.turn_redrawn(now);
             }
             Some(Event::Input(input)) => {
@@ -2922,6 +2950,7 @@ impl Shell<'_> {
                         && (console.take_resize()
                             || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
                     {
+                        (shell.conversation).input_went_past(&input, console.last_read);
                         drawing.invalidate()?;
                         return Ok(None);
                     }
@@ -3185,10 +3214,14 @@ impl Shell<'_> {
         let Screen::Classic(drawn) = &mut drawing.screen else {
             return Ok(());
         };
+        let (width, height) = size()?;
+        let (_, frame) = self.frame(drawing.message, width, height);
+        let mut held = self.release_held(&mut drawing.printed, &frame, width);
         if self.conversation.worktree_exit_open() {
-            rewrite_inline(drawn, &[], &[])?;
+            rewrite_inline(drawn, &held, &[])?;
         } else if let Some(command) = command {
-            rewrite_inline(drawn, &view::echo(&command), &[])?;
+            held.extend(view::echo(&command));
+            rewrite_inline(drawn, &held, &[])?;
         } else {
             return Ok(());
         }
@@ -3268,7 +3301,7 @@ impl Shell<'_> {
     fn switch(
         &mut self,
         console: &mut Console,
-        drawing: Drawing,
+        mut drawing: Drawing,
         target: Renderer,
         command: &str,
     ) -> io::Result<Drawing> {
@@ -3298,7 +3331,9 @@ impl Shell<'_> {
                 frame.spinner = Some("· Working…".into());
                 frame.footer = self.mode_footer(width, true);
                 let rows = view::classic_frame(width, height, &frame);
-                rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
+                let mut above = self.release_held(&mut drawing.printed, &frame, width);
+                above.extend(view::echo(command));
+                rewrite_inline(&mut drawn, &above, &rows)?;
                 console.reset_modes()?;
                 terminal::write(terminal::SPARE_ROW)?;
                 console.set_modes()?;
@@ -3639,6 +3674,7 @@ impl Shell<'_> {
             status_rows,
             size: (width, height),
             transcript: self.transcript.len(),
+            counted: conversation::counted_row(&self.transcript).map(|(_, row)| row.to_owned()),
             agent_view: self.conversation.agent_view_revision(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_shell(self.composer.shell_mode(), self.composer.shell_suggestion())
@@ -3776,6 +3812,26 @@ impl Shell<'_> {
     fn verbose(&self) -> bool {
         self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
             && !self.conversation.preferences.focus
+    }
+
+    /// The index of the first entry that the classic renderer, having printed the first `printed`,
+    /// keeps in the redrawable frame because the completion row there counts what runs. The
+    /// detailed transcript is redrawn whole.
+    fn held_from(&self, printed: usize, detailed: bool) -> Option<usize> {
+        let (at, _) = conversation::counted_row(&self.transcript)?;
+        (!detailed && printed <= at).then_some(at)
+    }
+
+    /// The rows of the entries held in the frame, which the next one leaves out: they are printed
+    /// for good.
+    fn release_held(&self, printed: &mut usize, frame: &Frame<'_>, width: usize) -> Vec<String> {
+        let Some(at) = self.held_from(*printed, frame.detailed) else {
+            return Vec::new();
+        };
+        *printed = self.transcript.len();
+        let entries = self.transcript[at..].iter().filter(|e| prints(e));
+        let rows = |entry| classic_rows(&conversation::settled(entry), width, frame);
+        entries.flat_map(rows).collect()
     }
 
     /// How many transcript entries are drawn: all but a group that the running call joins, which
@@ -3921,6 +3977,7 @@ impl Shell<'_> {
     ) -> io::Result<bool> {
         let started = Instant::now();
         self.sync_effort_levels();
+        self.conversation.count_running(&mut self.transcript);
         let (width, height) = match drawing.screen {
             Screen::Fullscreen(_) => drawing.size()?,
             Screen::Classic(_) | Screen::Reader(_) => size()?,
@@ -4024,7 +4081,7 @@ impl Shell<'_> {
                 // the frame is printed, and once printed it stays above the frame. A command
                 // typed in shell mode gets its output only at its end
                 // (own-colours-120x40.json, bang-classic).
-                let pending = self
+                let growing = self
                     .transcript
                     .last()
                     .filter(|entry| {
@@ -4043,15 +4100,20 @@ impl Shell<'_> {
                             && !frame.detailed
                             && (switching || drawing.printed < self.transcript.len())
                     })
-                    .map(|entry| {
-                        let level = frame.colours.level;
-                        let mut group =
-                            view::classic_entry_rows(entry, width, frame.verbose, level);
-                        group.push(String::new());
-                        group
+                    .map(|_| self.transcript.len() - 1);
+                // So does the completion row that counts what runs, with what stands under it
+                // (exit-dialog-kinds-120x40.json, classic-idle), such as that command.
+                let already = if switching { 0 } else { drawing.printed };
+                let pending = [self.held_from(already, frame.detailed), growing]
+                    .into_iter()
+                    .flatten()
+                    .map(|at| {
+                        let entries = self.transcript[at..].iter().filter(|e| prints(e));
+                        let rows = entries.flat_map(|entry| classic_rows(entry, width, &frame));
+                        (at, rows.collect::<Vec<_>>())
                     })
-                    .filter(|group| group.len() + rows.len() < height);
-                let entry_count = self.drawn_entries() - usize::from(pending.is_some());
+                    .find(|(_, held)| held.len() + rows.len() < height);
+                let entry_count = (pending.as_ref()).map_or(self.drawn_entries(), |(at, _)| *at);
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
@@ -4072,15 +4134,7 @@ impl Shell<'_> {
                         *drawn += 1;
                     }
                 }
-                let shown = entries.iter().filter(|entry| match entry {
-                    Entry::Summary(_)
-                    | Entry::Summarized(_)
-                    | Entry::ToolError(_)
-                    | Entry::Folded(_) => false,
-                    Entry::Group(members) => !grouped::silent(members),
-                    _ => true,
-                });
-                for entry in shown {
+                for entry in entries.iter().filter(|entry| prints(entry)) {
                     // A call's own error goes under what precedes it, over the blank row printed
                     // after that.
                     if matches!(entry, Entry::CallError { .. })
@@ -4091,22 +4145,11 @@ impl Shell<'_> {
                     {
                         *drawn += 1;
                     }
-                    printed.extend(match entry {
-                        Entry::Reply { text, .. } => {
-                            view::classic_reply_rows(text, width, frame.colours, frame.plain_code)
-                        }
-                        Entry::Submitted { .. } | Entry::SlashPrompt { .. } => {
-                            view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
-                        }
-                        _ => {
-                            let level = frame.colours.level;
-                            view::classic_entry_rows(entry, width, frame.verbose, level)
-                        }
-                    });
-                    printed.push(String::new());
+                    printed.extend(classic_rows(&conversation::settled(entry), width, &frame));
                 }
-                if let Some(group) = pending {
-                    rows.splice(..0, group);
+                let holds = pending.is_some();
+                if let Some((_, held)) = pending {
+                    rows.splice(..0, held);
                 }
                 // The detailed frame replaces even the rows already printed above the draft. One
                 // of the two transcripts takes the other's place row by row from the bottom: only
@@ -4136,6 +4179,17 @@ impl Shell<'_> {
                 }
                 self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
+                // The console wraps the rows of a frame when it narrows, and the held row at its
+                // top would stay above the new one. Once printed for good it is out of the frame.
+                if let Some((previous, at, cells)) = &self.held_layout {
+                    if *previous > width && *at == drawing.printed && !switching {
+                        *drawn = cells.iter().map(|n| n.div_ceil(width.max(1)).max(1)).sum();
+                    }
+                }
+                let held = holds.then(|| {
+                    let cells = rows.iter().map(|row| shown_cells(row)).collect();
+                    (width, entry_count, cells)
+                });
                 let mut layout = None;
                 if let Some((previous, cells)) = &self.announcement_layout {
                     let mut notice = view::announcement_rows(frame.announcement.as_deref(), width);
@@ -4165,6 +4219,7 @@ impl Shell<'_> {
                     }
                 }
                 self.announcement_layout = layout;
+                self.held_layout = held;
                 self.detailed_rows = detailed_rows;
                 drawing.printed = entry_count;
                 let last = self.transcript[..entry_count].last();
@@ -4241,6 +4296,30 @@ impl Shell<'_> {
     }
 }
 
+/// Whether the classic renderer prints `entry` outside the detailed transcript.
+fn prints(entry: &Entry) -> bool {
+    match entry {
+        Entry::Summary(_) | Entry::Summarized(_) | Entry::ToolError(_) | Entry::Folded(_) => false,
+        Entry::Group(members) => !grouped::silent(members),
+        _ => true,
+    }
+}
+
+/// The rows the classic renderer writes of `entry`, and the blank one after it.
+fn classic_rows(entry: &Entry, width: usize, frame: &Frame<'_>) -> Vec<String> {
+    let mut rows = match entry {
+        Entry::Reply { text, .. } => {
+            view::classic_reply_rows(text, width, frame.colours, frame.plain_code)
+        }
+        Entry::Submitted { .. } | Entry::SlashPrompt { .. } => {
+            view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
+        }
+        _ => view::classic_entry_rows(entry, width, frame.verbose, frame.colours.level),
+    };
+    rows.push(String::new());
+    rows
+}
+
 /// Whether a sub-agent's view opens with the row that names where its task came from:
 /// unless RYUZI_SUBAGENT_HISTORY turns it off (`0`, `false`, `no` or `off`).
 pub(super) fn subagent_history() -> bool {
@@ -4293,6 +4372,21 @@ fn terminal_cursor(
     Some((x, y))
 }
 
+/// The cells that `row` takes on the screen, without its styles and links.
+fn shown_cells(row: &str) -> usize {
+    let mut parts = row.split('\x1b');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        // A style ends at its letter; a link's address at the escape before a backslash.
+        let shown = match part.strip_prefix('[') {
+            Some(style) => style.split_once(|c: char| c.is_ascii_alphabetic()),
+            None => part.split_once('\\'),
+        };
+        text.push_str(shown.map_or("", |(_, shown)| shown));
+    }
+    wrap::cells(text.trim_end())
+}
+
 /// Rewrites a classic frame of `drawn` rows, which ends above the cursor, as `printed`, rows that
 /// stay above the frame from then on, and the frame's new `rows`. The cursor ends on the row below
 /// them, and `drawn` becomes the frame's new height.
@@ -4333,6 +4427,12 @@ pub(super) fn backend() -> Joined<CrosstermBackend<Stdout>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rows_cells_leave_out_its_styles_and_links() {
+        let row = "\x1b[2m──\x1b[0m \x1b]8;;http://a.b\x1b\\link\x1b]8;;\x1b\\ 漢\x1b[7m \x1b[27m";
+        assert_eq!(shown_cells(row), 10);
+    }
 
     #[test]
     fn failed_trial_returns_to_the_classic_composer() {
