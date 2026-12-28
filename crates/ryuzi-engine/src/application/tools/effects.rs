@@ -37,6 +37,9 @@ pub struct Cancel {
     /// A replacement cannot split a local mutation from its result, or
     /// a committed result from its notification.
     results_closed: Arc<Mutex<bool>>,
+    /// The handle of the Turn that runs now, of a run whose Turns have one each
+    /// ([`Cancel::begin_turn`]).
+    turn: Arc<Mutex<Option<Cancel>>>,
     #[cfg(any(test, feature = "testing"))]
     pub file_pause: Arc<Mutex<Option<FilePause>>>,
     #[cfg(any(test, feature = "testing"))]
@@ -181,6 +184,31 @@ impl Cancel {
         }
     }
 
+    /// The handle of a teammate, whose Turns are stopped one by one and whose requests a message
+    /// wakes.
+    pub(super) fn for_teammate() -> Self {
+        Self::with_interrupt(retry::Interrupt::default().wakeable())
+    }
+
+    /// Starts a Turn with a handle of its own ([`Cancel::of_turn`]), which can be stopped alone.
+    /// What stops the run stops its Turn.
+    pub(super) fn begin_turn(&self) {
+        let turn = Self::with_interrupt(self.interrupt.apart());
+        *self.turn() = Some(turn.clone());
+        if self.is_cancelled() {
+            turn.stop();
+        }
+    }
+
+    /// The handle of the Turn that runs now: this one, unless its Turns have their own.
+    pub(in crate::application) fn of_turn(&self) -> Cancel {
+        self.turn().clone().unwrap_or_else(|| self.clone())
+    }
+
+    fn turn(&self) -> MutexGuard<'_, Option<Cancel>> {
+        self.turn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
     }
@@ -197,6 +225,10 @@ impl Cancel {
         self.cancel();
         self.interrupt.set();
         self.hooks.set();
+        let turn = self.turn().clone();
+        if let Some(turn) = turn {
+            turn.stop();
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {

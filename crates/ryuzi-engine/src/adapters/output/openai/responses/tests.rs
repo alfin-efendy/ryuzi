@@ -776,7 +776,7 @@ fn codex_stops_after_five_requests_or_six_empty_streams() {
                 },
             },
             &stop,
-            |due| {
+            |due, _| {
                 deadlines.push(due);
                 false
             },

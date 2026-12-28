@@ -22,16 +22,16 @@ use super::{
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::elsewhere::{Denial, Elsewhere};
-use crate::application::chat::{AgentTurn, Request};
+use crate::application::chat::{condensing, AgentTurn, Request, USER_INTERRUPT};
 use crate::application::driver::launcher::Transcript;
 use crate::application::retry::Interrupt;
-use crate::domain::action::Content;
+use crate::domain::action::{Content, Outcome};
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
-use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::context::{attribution_reminder, rewind_summary, Context};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{parsed_entry, DeclaredMode, Mode, Policy};
 use crate::domain::release::Picked;
-use crate::domain::session::Entrypoint;
+use crate::domain::session::{ContextAnchor, Entrypoint};
 use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Unfinished, Usage};
 use crate::domain::worktree;
@@ -692,6 +692,8 @@ pub struct Runner {
     /// The progress summaries of the background sub-agents, when print mode has them on
     /// ([`Actions::set_progress_summaries`]).
     summaries: Option<Summaries>,
+    /// Whether the history of the teammate these Actions run is summarized before its next Turn.
+    condenses: Option<Condenses>,
     /// This worker's sub-agent where it runs, once [`Actions::isolate_agent`] moved it there.
     ready: Option<Ready>,
     /// What print mode keeps of each sub-agent's run ([`Actions::keep_agents`]).
@@ -1235,7 +1237,9 @@ impl<E: Effects> Actions<E> {
         run_launched(
             self,
             &mut |request| match request {
-                TurnRequest::Isolated(request, agent, _) => send(request, agent, &cancel.interrupt),
+                TurnRequest::Isolated(request, agent, _) => {
+                    send(request, agent, &cancel.of_turn().interrupt)
+                }
                 _ => unreachable!("isolated agent"),
             },
             cancel,
@@ -1336,6 +1340,11 @@ struct Child {
     /// What watches its conversation.
     tap: Option<observers::Tap>,
 }
+
+/// Whether the history of a teammate, whose last reply reported its size, is summarized before its
+/// next Turn ([`Outgoing::condenses`](crate::application::chat::Outgoing::condenses)).
+pub(in crate::application) type Condenses =
+    Arc<dyn Fn(&AgentTurn, &[Message], ContextAnchor) -> bool + Send + Sync>;
 
 /// Makes what a Client keeps of the run of a sub-agent, for its task, if it keeps anything.
 pub type KeepRun = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
@@ -3616,6 +3625,16 @@ pub(super) struct Owner {
 
 type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 
+/// Whether `message` holds the result of a call that did not run.
+fn was_refused(message: &Message) -> bool {
+    let Message::UserBlocks(blocks) = message else {
+        return false;
+    };
+    blocks.iter().any(
+        |block| matches!(block, Content::ToolResult(result) if result.outcome == Outcome::NotRun),
+    )
+}
+
 /// Runs `child`, which the Agent call `call` started, to its end through the Turn loop, on the
 /// Actions with the child's judgement in the place of the main conversation's, and counts how it
 /// ended. `apart` says that it runs on its own worker. Within a call of the shell's main
@@ -3712,6 +3731,13 @@ fn drive<E: Effects>(
         (None, None) => child.opening.clone(),
     };
     let team = actions.agents.team.clone();
+    // What each Turn of a teammate starts with, for its view alone: a Client that cannot keep it
+    // says so at the Turn's next message.
+    if let (Some(_), Some(prompt)) = (&child.mate, messages.last()) {
+        let _ = record(prompt, None);
+    }
+    // The size of the conversation, as its last reply reported it.
+    let mut reported = ContextAnchor::default();
     // The conversation as last sent: what a run without a last reply is kept as, and the history
     // a teammate's failed Turn leaves. A teammate starts each Turn with none.
     let mut sent = Vec::new();
@@ -3723,12 +3749,9 @@ fn drive<E: Effects>(
         || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
     let mut refused = 0;
     let result = loop {
-        if let (Some(_), Some(prompt)) = (&child.mate, messages.last()) {
-            // What each Turn starts with, for the teammate's view alone: a Client that cannot
-            // keep it says so at the Turn's next message.
-            let _ = record(prompt, None);
-        }
         let listed = denials.len();
+        // A teammate's Turn is stopped by a handle of its own ([`Team::interrupt`]).
+        let turn_cancel = &cancel.of_turn();
         let result = run_with_hooks(
             actions,
             &messages,
@@ -3798,6 +3821,9 @@ fn drive<E: Effects>(
                     _ => error,
                 })?;
                 last = reply.usage.clone();
+                if conversation {
+                    reported.observe(reply.usage.context());
+                }
                 let requested = reply.content.iter().filter_map(|content| match content {
                     Content::ToolUse(tool) if conversation && print => Some(tool),
                     _ => None,
@@ -3836,7 +3862,7 @@ fn drive<E: Effects>(
                 }
                 _ => {}
             },
-            cancel,
+            turn_cancel,
             record,
             before,
             &mut refused,
@@ -3853,7 +3879,7 @@ fn drive<E: Effects>(
                 // Nor does one the output limit cut short, after its follow-up too; text alone is
                 // its result, told as cut (ADR 0039). One that owes a structured output is
                 // reminded of it below.
-                let stopped = turn.stopped || cancel.is_cancelled();
+                let stopped = turn.stopped || turn_cancel.is_cancelled();
                 if stopped || structured.is_some() || !turn.reply.at_limit() {
                     return Ok(turn);
                 }
@@ -3876,11 +3902,13 @@ fn drive<E: Effects>(
         // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
         // Turn alone, whose calls and results stay (chunk-azkw7jhh.js, `dt`).
         if child.mate.is_some() {
+            let interrupted = turn_cancel.is_cancelled() && !cancel.is_cancelled();
             let wrote = match &result {
                 Err(_) => team::written_last(sent.get(messages.len()..).unwrap_or_default()),
                 Ok(_) => String::new(),
             };
             let outcome = match &result {
+                _ if interrupted => Ok(""),
                 Ok(turn) if !cancel.is_cancelled() => Ok(turn.reply.text.as_str()),
                 Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
                     let wrote = &wrote;
@@ -3888,17 +3916,68 @@ fn drive<E: Effects>(
                 }
                 _ => break result,
             };
-            team.turn_ended(&child.turn.id, outcome);
+            if interrupted {
+                team.turn_interrupted(&child.turn.id);
+            } else {
+                team.turn_ended(&child.turn.id, outcome);
+            }
+            // The result of a call it stopped says so already (team-interrupt-120x40.json,
+            // t-escape-tool).
+            let refused_call = (result.as_ref())
+                .is_ok_and(|turn| turn.stopped && turn.messages.last().is_some_and(was_refused));
             let sent = std::mem::take(&mut sent);
             match result {
                 Ok(turn) => messages.extend(turn.messages),
                 Err(_) if sent.is_empty() => {}
                 Err(_) => messages = sent,
             }
+            if interrupted {
+                let line = Message::User(USER_INTERRUPT.into());
+                // As a Turn's own record, for the teammate's view.
+                let _ = record(&line, None);
+                if !refused_call {
+                    messages.push(line);
+                }
+            }
             let Some(prompt) = team.wait(&child.turn.id, cancel) else {
                 break Err(TurnError::Interrupted);
             };
-            messages.push(Message::User(prompt));
+            let prompt = Message::User(prompt);
+            let _ = record(&prompt, None);
+            let condenses = actions.agents.condenses.as_ref();
+            if condenses.is_some_and(|condenses| condenses(&child.turn, &messages, reported)) {
+                // It rests until the summary has come (team-interrupt-120x40.json,
+                // t-compact-view and t-compact-escape).
+                team.rests(&child.turn.id);
+                let request = condensing(Request {
+                    model: String::new(),
+                    messages: messages.clone(),
+                    tools: judged(&inventory).offered(shell),
+                    context: child.context.clone(),
+                });
+                match send(TurnRequest::Isolated(request, Some(&child.turn), apart)) {
+                    Ok(reply) => {
+                        if let Some(summary) = rewind_summary(&reply.text, None, &messages) {
+                            messages = vec![Message::Summary(summary)];
+                            reported = ContextAnchor::default();
+                            judged(&inventory).discovery.compact();
+                            actions.compact_reads();
+                            let _ = record(&messages[0], None);
+                            let _ = record(&prompt, None);
+                        }
+                    }
+                    Err(_) if cancel.of_turn().is_cancelled() => {}
+                    // It cannot go on (t-compact-fail). A message starts it again, with the one
+                    // that was not answered.
+                    Err(error) => {
+                        team.fails(&child.turn.id, &failure::reason_in(&error, true));
+                        messages.push(prompt);
+                        break Err(TurnError::Interrupted);
+                    }
+                }
+                team.works(&child.turn.id);
+            }
+            messages.push(prompt);
             refused = 0;
             continue;
         }
@@ -4048,7 +4127,7 @@ fn spawn<E: Effects>(
     );
     child.turn.id.clone_from(&id);
     judged(&child.judgement).teammate = Some(name.clone());
-    let cancel = Cancel::default();
+    let cancel = Cancel::for_teammate();
     child.mate = Some(cancel.clone());
     // It goes on by its mail and, once it left the team, by [`Actions::rejoining`].
     child.resumable = false;

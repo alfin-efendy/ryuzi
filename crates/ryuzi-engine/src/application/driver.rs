@@ -2743,6 +2743,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
         let mating = launcher::Mating {
             session: self.owner.session.clone(),
             effects: Arc::new(effects),
+            auto_compact: self.owner.environment.auto_compact,
             keep,
             ask,
         };

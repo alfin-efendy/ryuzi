@@ -286,7 +286,7 @@ impl<E: Effects> Actions<E> {
             resumer: None,
             run: run.reopen(child.started),
         }));
-        let cancel = Cancel::default();
+        let cancel = Cancel::for_teammate();
         child.mate = Some(cancel.clone());
         child.turn = child.turn.fresh();
         call.clone_into(&mut child.call);

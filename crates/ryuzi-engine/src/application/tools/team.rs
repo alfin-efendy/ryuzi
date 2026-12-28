@@ -344,6 +344,34 @@ struct Member {
     cancel: Cancel,
 }
 
+impl Member {
+    /// The notice that its Turn ended for `reason`, with the last message it `sent` in it.
+    fn notice(&self, reason: Option<&str>, sent: Option<String>) -> Map<String, Value> {
+        let mut notice = Map::new();
+        notice.insert("type".into(), "idle_notification".into());
+        notice.insert("from".into(), self.shown.name.clone().into());
+        notice.insert("timestamp".into(), timestamp().into());
+        if let Some(reason) = reason {
+            notice.insert("idleReason".into(), reason.into());
+        }
+        if let Some(sent) = sent {
+            notice.insert("summary".into(), sent.into());
+        }
+        notice
+    }
+
+    /// The message that carries `notice` to the lead.
+    fn tells(&self, notice: Map<String, Value>) -> Mail {
+        Mail {
+            from: self.shown.name.clone(),
+            colour: Some(self.shown.colour),
+            summary: None,
+            text: Value::Object(notice).to_string(),
+            shutdown: false,
+        }
+    }
+}
+
 /// What a teammate joins the roster with.
 pub(super) struct Joining {
     pub name: String,
@@ -471,6 +499,7 @@ impl Team {
 
     /// Adds the teammate, whose first Turn runs on its prompt; `cancel` stops it.
     pub(super) fn join(&self, joining: Joining, cancel: Cancel) {
+        cancel.begin_turn();
         let mut roster = self.lock();
         roster.joined += 1;
         let colour = COLOURS[roster.joined % COLOURS.len()];
@@ -529,6 +558,7 @@ impl Team {
         // Its view then names it by its description (t-resumed-view).
         let prompt = shown.description.clone();
         roster.tell_sent(from.parties().0, &shown.name, summary, text);
+        cancel.begin_turn();
         let now = Instant::now();
         roster.members.push(Member {
             shown: Teammate {
@@ -613,6 +643,17 @@ impl Team {
         roster.joined = 0;
     }
 
+    /// Interrupts the running Turn of teammate `id`, which stays on the team
+    /// (fixtures/background/team-interrupt-120x40.json, t-escape): false when none runs.
+    pub fn interrupt(&self, id: &str) -> bool {
+        let mut roster = self.lock();
+        let Some(member) = roster.member(id).filter(|member| !member.shown.idle) else {
+            return false;
+        };
+        member.cancel.of_turn().stop();
+        true
+    }
+
     /// Keeps `line`, which the person typed in the view of teammate `id`, as its next prompt.
     pub fn type_to(&self, id: &str, line: String) -> bool {
         let mut roster = self.lock();
@@ -672,6 +713,9 @@ impl Team {
         } else {
             let member = roster.members.iter_mut().find(|m| m.shown.name == target)?;
             member.inbox.push_back(mail);
+            // It need not wait any longer to send a request again (team-interrupt-120x40.json,
+            // t-retry-message).
+            member.cancel.interrupt.wake();
             member.shown.colour
         };
         if target != LEAD {
@@ -714,20 +758,11 @@ impl Team {
             member.shown.idle = true;
             member.idle_since = Instant::now();
         }
-        let mut notice = Map::new();
-        notice.insert("type".into(), "idle_notification".into());
-        notice.insert("from".into(), member.shown.name.clone().into());
-        notice.insert("timestamp".into(), timestamp().into());
         let reason = match outcome {
             Err(_) => Some("failed"),
             Ok(_) => (!waiting).then_some("available"),
         };
-        if let Some(reason) = reason {
-            notice.insert("idleReason".into(), reason.into());
-        }
-        if let Some(sent) = sent {
-            notice.insert("summary".into(), sent.into());
-        }
+        let mut notice = member.notice(reason, sent);
         if let Err(failed) = outcome {
             let reason = cut(failed.reason, PREVIEW);
             notice.insert("failureReason".into(), reason.into());
@@ -739,14 +774,55 @@ impl Team {
             }
             notice.insert("result".into(), told.into());
         }
-        let mail = Mail {
-            from: member.shown.name.clone(),
-            colour: Some(member.shown.colour),
-            summary: None,
-            text: Value::Object(notice).to_string(),
-            shutdown: false,
-        };
+        let mail = member.tells(notice);
         roster.lead.push(mail);
+    }
+
+    /// The Turn of teammate `id` was interrupted ([`Team::interrupt`]): it turns idle and the lead
+    /// is told so, with no result, also while mail waits, which starts its next Turn
+    /// (team-interrupt-120x40.json, t-escape and t-escape-mail).
+    pub(super) fn turn_interrupted(&self, id: &str) {
+        let mut roster = self.lock();
+        let Some(member) = roster.member(id) else {
+            return;
+        };
+        member.shown.idle = true;
+        member.idle_since = Instant::now();
+        let sent = member.sent.take();
+        let mail = member.tells(member.notice(Some("interrupted"), sent));
+        roster.lead.push(mail);
+    }
+
+    /// Teammate `id` rests until [`Team::works`], while the summary of its history is awaited for
+    /// the Turn whose prompt it took (team-interrupt-120x40.json, t-compact-view).
+    pub(super) fn rests(&self, id: &str) {
+        if let Some(member) = self.lock().member(id) {
+            member.shown.idle = true;
+        }
+    }
+
+    /// The Turn of teammate `id` starts after [`Team::rests`].
+    pub(super) fn works(&self, id: &str) {
+        if let Some(member) = self.lock().member(id) {
+            member.shown.idle = false;
+            member.shown.turn_started = Instant::now();
+        }
+    }
+
+    /// Teammate `id` cannot go on for `reason`: it leaves the team, and the lead is told
+    /// (team-interrupt-120x40.json, t-compact-fail).
+    pub(super) fn fails(&self, id: &str, reason: &str) {
+        let mut roster = self.lock();
+        let Some(at) = roster.members.iter().position(|m| m.shown.id == id) else {
+            return;
+        };
+        let member = &mut roster.members[at];
+        let mut notice = member.notice(Some("failed"), None);
+        notice.insert("completedStatus".into(), "failed".into());
+        notice.insert("failureReason".into(), cut(reason, PREVIEW).into());
+        let mail = member.tells(notice);
+        roster.lead.push(mail);
+        roster.leave(at);
     }
 
     /// The next prompt of teammate `id`: a line the person typed or a due job, else a request to
@@ -777,6 +853,7 @@ impl Team {
         };
         member.shown.idle = false;
         member.shown.turn_started = Instant::now();
+        member.cancel.begin_turn();
         Next::Prompt(prompt)
     }
 
@@ -867,8 +944,11 @@ pub fn mail_rows(prompt: &str) -> Option<Vec<Told>> {
             "teammate_terminated" => return Some(shutdown::terminated(from, said("message"))),
             _ => return Some(message(from, attributes, text)),
         }
-        let failed = notice["idleReason"] == "failed";
-        let word = if failed { "failed" } else { "finished" };
+        let word = match notice["idleReason"].as_str() {
+            Some("failed") => "failed",
+            Some("interrupted") => "was interrupted",
+            _ => "finished",
+        };
         let mut row = format!("\u{25cf} Teammate @{from} {word}");
         if let Some(reason) = notice["failureReason"].as_str() {
             row.push_str(&format!(": {reason}"));

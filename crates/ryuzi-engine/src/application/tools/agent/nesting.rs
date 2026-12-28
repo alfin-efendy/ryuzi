@@ -233,6 +233,12 @@ impl Runner {
         self.summaries.clone()
     }
 
+    /// The history of the teammate this worker runs is summarized before a Turn when `condenses`
+    /// says so.
+    pub(in crate::application) fn condense_when(&mut self, condenses: super::Condenses) {
+        self.condenses = Some(condenses);
+    }
+
     /// `writer` writes the progress summaries of this worker and of what it launches.
     pub(in crate::application) fn write_labels_with(&mut self, writer: super::Writer) {
         if let Some(summaries) = &mut self.summaries {
