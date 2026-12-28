@@ -20,6 +20,10 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+/// Tries a server's connection again, until the handle it is given is cancelled: why its tools are
+/// not there yet.
+pub type Retry = Box<dyn FnOnce(&Cancel) -> Option<String> + Send>;
+
 pub trait Mcp: Send {
     fn servers(&self) -> &[Server];
     fn is_stdio(&self, _server: &str) -> bool {
@@ -32,8 +36,9 @@ pub trait Mcp: Send {
     fn refused_server(&self, _tool: &str) -> Option<String> {
         None
     }
-    /// Retry the connection for an unlisted tool, without executing it.
-    fn retry_unavailable(&mut self, _server: &str, _cancel: &Cancel) -> Option<String> {
+    /// What tries the connection again for an unlisted tool, without executing it. It can wait for
+    /// the server for long, so it runs apart from the client.
+    fn retry_unavailable(&mut self, _server: &str) -> Option<Retry> {
         None
     }
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String>;
@@ -48,16 +53,15 @@ pub trait Mcp: Send {
     }
     /// Starts the call on a thread of its own, for a call that may go on running after its Turn
     /// has moved on: the channel its [`Answer`] comes on, the call being cancelled through
-    /// `cancel` alone, and `tasks` saying what a Task the server makes of it may do. What has to
-    /// be waited for before the call has its thread, a server that is started again, ends with
-    /// `turn`, the handle of the Turn that makes the call. None when this server's calls cannot
-    /// run apart; the caller then makes the call as usual.
+    /// `cancel` alone, and `tasks` saying what a Task the server makes of it may do. It waits for
+    /// nothing: a server that has to be started again is started on that thread. None when this
+    /// server's calls cannot run apart; the caller then makes the call as usual.
     fn start_call(
         &mut self,
         _server: &str,
         _tool: &str,
         _call: &ToolUse,
-        (_turn, _cancel): (&Cancel, &Cancel),
+        _cancel: &Cancel,
         _tasks: Tasks,
     ) -> Option<Receiver<Answer>> {
         None
@@ -658,10 +662,11 @@ impl<E: Effects> Actions<E> {
     /// Tries the connection again of the server that a call of the unknown tool `tool` means and
     /// whose sign-in failed: why the tool is not there yet.
     pub(super) fn retry_refused_server(&self, tool: &str, cancel: &Cancel) -> Option<String> {
-        self.of_session(|client| {
+        let retry = self.of_session(|client| {
             let server = client.refused_server(tool)?;
-            client.retry_unavailable(&server, cancel)
-        })
+            client.retry_unavailable(&server)
+        })?;
+        retry(cancel)
     }
 
     /// How this call may run apart: after how long it moves to the background, and what a
@@ -727,7 +732,7 @@ impl<E: Effects> Actions<E> {
         // Beside a call of another conversation it runs apart from the client, which both share.
         let apart = delay.is_some() || tasks != Tasks::Off || child || self.mcp.shares(number);
         let started = apart
-            .then(|| held.start_call(&server, &tool, call, (cancel, &own), tasks))
+            .then(|| held.start_call(&server, &tool, call, &own, tasks))
             .flatten();
         let mut reply = match started {
             Some(answer) => {

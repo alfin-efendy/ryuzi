@@ -401,11 +401,7 @@ fn startup_fault(io: &mut Session, fault: Fault) -> Fault {
     }
 }
 
-pub(super) fn connect(
-    name: String,
-    config: Config,
-    refused: &mut BTreeMap<String, Protocol<Session>>,
-) -> Connection {
+pub(super) fn connect(name: String, config: Config, refused: &mut super::Refused) -> Connection {
     let io = session_for(name, config)?;
     let mut protocol = Protocol {
         io,
@@ -423,7 +419,8 @@ pub(super) fn connect(
                 )
             {
                 // Keep the retry worker or POST socket until a call names this server.
-                refused.insert(protocol.io.name.clone(), protocol);
+                let name = protocol.io.name.clone();
+                refused.insert(name, Arc::new(Mutex::new(protocol)));
             }
             return Err(Error::Http(fault));
         }
@@ -437,6 +434,7 @@ pub(super) fn connect(
             transport: Transport::Http(Arc::new(Mutex::new(Some(protocol)))),
             relisted: None,
             apart: Default::default(),
+            again: Default::default(),
         },
         tools,
     ))
@@ -2048,8 +2046,8 @@ mod tests {
     #[test]
     fn a_skipped_server_does_not_hide_a_refused_one() {
         use crate::application::tools::mcp::Mcp;
-        let refuse: fn(&mut BTreeMap<String, Protocol<Session>>) -> Connection = |refused| {
-            refused.insert("plugin_a_b".into(), loopback().1);
+        let refuse: fn(&mut super::super::Refused) -> Connection = |refused| {
+            refused.insert("plugin_a_b".into(), Arc::new(Mutex::new(loopback().1)));
             Err(Error::Http(Fault::Forbidden(String::new())))
         };
         let entries = vec![

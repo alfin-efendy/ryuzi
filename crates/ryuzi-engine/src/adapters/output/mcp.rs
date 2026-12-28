@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use crate::application::tools::mcp::{Answer, CallResult, Mcp, Server, ServerTask, Tasks, Tool};
+use crate::application::tools::mcp::{
+    Answer, CallResult, Mcp, Retry, Server, ServerTask, Tasks, Tool,
+};
 use crate::application::tools::Cancel;
 use crate::domain::action::ToolUse;
 use crate::domain::permission::Grant;
@@ -275,7 +277,8 @@ pub struct Client {
     added: Vec<String>,
 }
 
-type Refused = BTreeMap<String, Protocol<http::Session>>;
+/// The servers whose sign-in failed, each by itself while it is tried again.
+type Refused = BTreeMap<String, Arc<Mutex<Protocol<http::Session>>>>;
 /// Each offered full name with the server and the place in its tools that hold it.
 type Owners = BTreeMap<String, (String, usize)>;
 /// A server's tools listed again after its notifications/tools/list_changed, until a call takes
@@ -837,6 +840,7 @@ impl Startup {
                     },
                     relisted: None,
                     apart: Default::default(),
+                    again: Default::default(),
                 };
                 Ok((managed, tools))
             });
@@ -1235,10 +1239,17 @@ impl Client {
     }
 
     /// Takes up what the calls that ran apart left ([`Peer::start_call`]), as a call that was
-    /// waited for leaves it: a server's tools listed again, and a server to start again.
+    /// waited for leaves it: a server they started again, a server's tools listed again, and a
+    /// server to start again.
     fn settle(&mut self) {
         let mut relisted = Vec::new();
         for (name, peer) in &mut self.peers {
+            // While a call starts the server, there is nothing to take up yet.
+            let started =
+                unless_held(&peer.again).and_then(|mut again| again.as_mut()?.peer.take());
+            if let Some(started) = started {
+                peer.replace(started);
+            }
             let left = std::mem::take(&mut *lock(&peer.apart));
             if let Some(saved) = peer.launch.as_mut().filter(|_| left.closed) {
                 saved.closed = true;
@@ -1372,8 +1383,11 @@ impl Mcp for Client {
             .map(|server| server.name.clone())
     }
 
-    fn retry_unavailable(&mut self, server: &str, cancel: &Cancel) -> Option<String> {
-        self.refused.get_mut(server)?.retry_initialize(cancel)
+    fn retry_unavailable(&mut self, server: &str) -> Option<Retry> {
+        let refused = self.refused.get(server)?.clone();
+        Some(Box::new(move |cancel| {
+            lock(&refused).retry_initialize(cancel)
+        }))
     }
 
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {
@@ -1414,18 +1428,12 @@ impl Mcp for Client {
         server: &str,
         tool: &str,
         call: &ToolUse,
-        (turn, cancel): (&Cancel, &Cancel),
+        cancel: &Cancel,
         tasks: Tasks,
     ) -> Option<mpsc::Receiver<Answer>> {
         self.settle();
         let listed = self.lists(server, tool, call);
         let peer = self.peers.get_mut(server).filter(|_| listed)?;
-        if let Err(error) = peer.restart_closed(Some(turn)) {
-            let (send, answer) = mpsc::channel();
-            let timeout = peer.launch.as_ref().and_then(|launch| launch.timeout);
-            let _ = send.send(Answer::Done(answered(server, tool, timeout, Err(error))));
-            return Some(answer);
-        }
         peer.start_call(
             server,
             tool,
@@ -1504,6 +1512,20 @@ pub struct Peer {
     relisted: Option<Vec<Tool>>,
     /// What the calls that ran apart left for the server's next use ([`Client::settle`]).
     apart: Arc<Mutex<Left>>,
+    again: Again,
+}
+
+/// The server that takes the place of a closed one. The call that starts it has this meanwhile,
+/// and the others that need the server wait for it.
+type Again = Arc<Mutex<Option<Started>>>;
+
+/// A server that a call started again.
+struct Started {
+    /// The server until it has taken its place ([`Client::settle`]).
+    peer: Option<Peer>,
+    /// What each call that waited for the start uses, and where it leaves what it leaves.
+    call: PipeCall,
+    apart: Arc<Mutex<Left>>,
 }
 
 /// What a call over a stdio server's pipe leaves for the server's next use.
@@ -1524,6 +1546,7 @@ enum Discovery {
     Restart,
 }
 
+#[derive(Clone)]
 struct Launch {
     config: StdioConfig,
     workspace: PathBuf,
@@ -1581,8 +1604,18 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What `mutex` holds, unless somebody has it now.
+fn unless_held<T>(mutex: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
+    match mutex.try_lock() {
+        Ok(held) => Some(held),
+        Err(TryLockError::Poisoned(held)) => Some(held.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
 /// What a call over a stdio server's pipe uses: its own hold on the protocol, so that it is sent
 /// while others wait and is stopped alone.
+#[derive(Clone)]
 struct PipeCall {
     protocol: StdioProtocol,
     process: Arc<stdio::Process>,
@@ -2029,6 +2062,7 @@ impl Peer {
                     },
                     relisted: None,
                     apart: Default::default(),
+                    again: Default::default(),
                 },
                 tools,
             ));
@@ -2046,23 +2080,67 @@ impl Peer {
         self.call_until_cancel(name, arguments, tool_use_id, None)
     }
 
-    /// Starts the server again if a call found it closed. An interrupted call may have run:
-    /// only a later call reconnects, using the existing inventory and fresh request IDs. `cancel`
-    /// ends the wait for the server, which the next call then starts again.
+    /// The launch of a server that a call found closed. An interrupted call may have run: only a
+    /// later call starts the server again.
+    fn closed(&self) -> Option<&Launch> {
+        self.launch.as_deref().filter(|saved| saved.closed)
+    }
+
+    /// Starts a closed server again with the settings `saved`, once for all the calls that need
+    /// it: what a call to it uses, and where the call leaves what it leaves. It keeps the existing
+    /// inventory and numbers its requests afresh. `cancel` ends the wait for the server or for the
+    /// call that starts it, and the start itself, which the next call that needs it makes again.
+    fn start_again(
+        saved: &Launch,
+        again: &Mutex<Option<Started>>,
+        cancel: Option<&Cancel>,
+    ) -> Result<(PipeCall, Arc<Mutex<Left>>), Error> {
+        let mut again = loop {
+            if cancel.is_some_and(Cancel::is_cancelled) {
+                return Err(Error::Failed(CANCELLED.into()));
+            }
+            match unless_held(again) {
+                Some(again) => break again,
+                None => thread::sleep(PIPE_POLL),
+            }
+        };
+        if again.is_none() {
+            let (peer, _) = Self::connect_in_slot(
+                &saved.config,
+                &saved.workspace,
+                None,
+                Instant::now() + START_LIMIT,
+                &Slot::default(),
+                Discovery::Restart,
+                cancel,
+            )?;
+            let call = peer.pipe_call().expect("a started server has a pipe");
+            *again = Some(Started {
+                call: PipeCall {
+                    timeout: saved.timeout,
+                    launched: true,
+                    ..call
+                },
+                apart: peer.apart.clone(),
+                peer: Some(peer),
+            });
+        }
+        let started = again.as_ref().expect("the server was started");
+        Ok((started.call.clone(), started.apart.clone()))
+    }
+
+    /// Starts the server again if a call found it closed ([`Peer::start_again`]).
     fn restart_closed(&mut self, cancel: Option<&Cancel>) -> Result<(), Error> {
-        let Some(saved) = self.launch.as_ref().filter(|saved| saved.closed) else {
+        let Some(saved) = self.closed() else {
             return Ok(());
         };
-        let (peer, _) = Self::connect_in_slot(
-            &saved.config,
-            &saved.workspace,
-            None,
-            Instant::now() + START_LIMIT,
-            &Slot::default(),
-            Discovery::Restart,
-            cancel,
-        )?;
-        self.replace(peer);
+        Self::start_again(saved, &self.again, cancel)?;
+        let started = lock(&self.again)
+            .as_mut()
+            .and_then(|again| again.peer.take());
+        if let Some(started) = started {
+            self.replace(started);
+        }
         Ok(())
     }
 
@@ -2084,7 +2162,8 @@ impl Peer {
 
     /// Makes the call of `name` with `arguments` on a thread of its own, as
     /// [`Peer::call_until_cancel`] makes it, stopped through `cancel` alone: the channel its
-    /// [`Answer`] comes on. Other calls to the same server go beside it
+    /// [`Answer`] comes on. A closed server is started again on that thread, so that nobody else
+    /// waits for it. Other calls to the same server go beside it
     /// (fixtures/background/mcp-move-servers-print.json). `tasks` says whether the call declares
     /// the Tasks extension, which only a stdio server's does, and whether the server's Task is
     /// told at once; the thread follows that Task to its end. What the call leaves for the
@@ -2157,9 +2236,20 @@ impl Peer {
         let mut call = self.pipe_call()?;
         // This Peer's own is a new one with a server that was started again: what a call to the
         // server before it still leaves is not taken for the new server's.
-        let apart = apart.unwrap_or_else(|| self.apart.clone());
+        let mut apart = apart.unwrap_or_else(|| self.apart.clone());
+        let closed = (self.closed()).map(|saved| (saved.clone(), self.again.clone()));
         let cancel = cancel.clone();
         spawn(Box::new(move || {
+            if let Some((saved, again)) = closed {
+                match Self::start_again(&saved, &again, Some(&cancel)) {
+                    Ok(started) => (call, apart) = started,
+                    Err(error) => {
+                        let failed = answered(&server, &name, timeout, Err(error));
+                        let _ = send.send(Answer::Done(failed));
+                        return;
+                    }
+                }
+            }
             let declare = tasks != Tasks::Off;
             let (reply, left) = call.make(
                 &name,
@@ -2323,11 +2413,7 @@ impl Shared {
     fn output(
         &self,
     ) -> Option<std::sync::MutexGuard<'_, Option<mpsc::Receiver<io::Result<Value>>>>> {
-        match self.frames.try_lock() {
-            Ok(frames) => Some(frames),
-            Err(TryLockError::Poisoned(frames)) => Some(frames.into_inner()),
-            Err(TryLockError::WouldBlock) => None,
-        }
+        unless_held(&self.frames)
     }
 
     /// Once the pipe has ended, releases a reader waiting to deliver a frame even if the peer is

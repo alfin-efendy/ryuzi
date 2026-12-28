@@ -1170,7 +1170,7 @@ mod tests {
         tasks: Tasks,
     ) -> std::sync::mpsc::Receiver<Answer> {
         use crate::application::tools::mcp::Mcp;
-        let started = client.start_call("probe", "echo", &echo_call("t1"), (cancel, cancel), tasks);
+        let started = client.start_call("probe", "echo", &echo_call("t1"), cancel, tasks);
         started.expect("the call runs apart")
     }
 
@@ -1340,13 +1340,7 @@ mod tests {
         let (cancel, other) = (Cancel::default(), Cancel::default());
         let answers = apart(&mut client, &cancel, Tasks::Inline);
         wait_for_peer(|| !sent(&requests(&scratch), "tasks/get").is_empty());
-        let held = client.start_call(
-            "probe",
-            "echo",
-            &echo_call("t2"),
-            (&other, &other),
-            Tasks::Off,
-        );
+        let held = client.start_call("probe", "echo", &echo_call("t2"), &other, Tasks::Off);
         wait_for_peer(|| sent(&requests(&scratch), "tools/call").len() == 2);
         cancel.cancel();
         let limit = Duration::from_secs(5);
@@ -1687,13 +1681,7 @@ mod tests {
     ) -> Result<crate::application::tools::mcp::CallResult, String> {
         use crate::application::tools::mcp::Mcp;
         let cancel = crate::application::tools::Cancel::default();
-        let answer = client.start_call(
-            "probe",
-            "echo",
-            &echo_call(id),
-            (&cancel, &cancel),
-            Tasks::Off,
-        );
+        let answer = client.start_call("probe", "echo", &echo_call(id), &cancel, Tasks::Off);
         let limit = Duration::from_secs(5);
         done(answer.unwrap().recv_timeout(limit).expect("an answer"))
     }
@@ -1709,6 +1697,76 @@ mod tests {
         assert!(answer_apart(&mut client, "t2").is_err());
         let third = answer_apart(&mut client, "t3").map(|reply| reply.content);
         assert_eq!(third, Ok(vec![json!({"type":"text","text":"ECHO:one"})]));
+    }
+
+    /// The process of a [`list_changed_peer`] that is `stuck`, once it was started again. The next
+    /// start tells its own.
+    fn started_again(scratch: &Scratch) -> u32 {
+        let (told, mut server) = (scratch.0.join("again"), None);
+        wait_for_peer_within(Duration::from_secs(20), || {
+            let id = fs::read_to_string(&told).ok();
+            server = id.and_then(|id| id.parse().ok());
+            server.is_some()
+        });
+        fs::remove_file(told).unwrap();
+        server.unwrap()
+    }
+
+    /// A call that finds its server closed starts it again apart, so that the other conversations
+    /// can use the client meanwhile. Another call that needs the server waits for the same start
+    /// up to its own cancel, and starts the server itself when the first call is cancelled.
+    #[test]
+    fn a_server_that_is_started_again_holds_up_nobody_else() {
+        use crate::application::tools::{mcp::Mcp, Cancel};
+        let scratch = Scratch::new("mcp-restart-beside");
+        let mut client = probe_client("stuck", &scratch);
+        assert!(answer_apart(&mut client, "t1").is_ok());
+        assert!(answer_apart(&mut client, "t2").is_err());
+        let cancels = [(); 3].map(|()| Cancel::default());
+        let mut start = |id, cancel| {
+            let began = Instant::now();
+            let call = echo_call(id);
+            let answer = client.start_call("probe", "echo", &call, cancel, Tasks::Off);
+            // The start itself has thirty seconds.
+            let held = began.elapsed();
+            assert!(held < Duration::from_secs(5), "{held:?}");
+            answer.unwrap()
+        };
+        let first = start("t3", &cancels[0]);
+        let server = started_again(&scratch);
+        let (second, third) = (start("t4", &cancels[1]), start("t5", &cancels[2]));
+        cancels[1].cancel();
+        assert_eq!(done(next(&second)).unwrap_err(), "MCP call cancelled");
+        assert!(first.try_recv().is_err() && !process::gone(server));
+        cancels[0].cancel();
+        assert_eq!(done(next(&first)).unwrap_err(), "MCP call cancelled");
+        wait_for_peer(|| process::gone(server));
+        let server = started_again(&scratch);
+        assert!(third.try_recv().is_err());
+        cancels[2].cancel();
+        assert_eq!(done(next(&third)).unwrap_err(), "MCP call cancelled");
+        wait_for_peer(|| process::gone(server));
+    }
+
+    /// Calls that need a closed server at the same time start it again once, and the calls after
+    /// them go to that server.
+    #[test]
+    fn calls_that_need_a_closed_server_start_it_again_once() {
+        use crate::application::tools::{mcp::Mcp, Cancel};
+        let scratch = Scratch::new("mcp-restart-once");
+        let mut client = calls_client(&scratch);
+        let cancel = Cancel::default();
+        let mut start = |id, text| {
+            let call = text_call(id, text);
+            let answer = client.start_call("probe", "echo", &call, &cancel, Tasks::Off);
+            answer.unwrap()
+        };
+        assert!(answered_text(&start("t1", "quit")).is_err());
+        let (second, third) = (start("t2", "a"), start("t3", "b"));
+        assert_eq!(answered_text(&second), Ok(json!("ECHO:a")));
+        assert_eq!(answered_text(&third), Ok(json!("ECHO:b")));
+        assert_eq!(answered_text(&start("t4", "c")), Ok(json!("ECHO:c")));
+        assert_eq!(sent(&requests(&scratch), "initialize").len(), 2);
     }
 
     /// The Turn's end ends the wait for a server that is started again and does not answer, for
@@ -1739,11 +1797,10 @@ mod tests {
                     })
                 };
                 let reply = if runs_apart {
-                    let own = Cancel::default();
-                    let both = (&turn, &own);
                     let answer =
-                        client.start_call("probe", "echo", &echo_call(id), both, Tasks::Off);
-                    done(answer.unwrap().try_recv().expect("the answer"))
+                        client.start_call("probe", "echo", &echo_call(id), &turn, Tasks::Off);
+                    let limit = Duration::from_secs(25);
+                    done(answer.unwrap().recv_timeout(limit).expect("an answer"))
                 } else {
                     client.call_with_cancel("probe", "echo", &echo_call(id), &turn)
                 };
@@ -1781,15 +1838,8 @@ mod tests {
         let scratch = Scratch::new("mcp-apart-pipe");
         let mut client = probe_client("unanswering", &scratch);
         let (first, second) = (Cancel::default(), Cancel::default());
-        let mut start = |id, cancel| {
-            client.start_call(
-                "probe",
-                "echo",
-                &echo_call(id),
-                (cancel, cancel),
-                Tasks::Off,
-            )
-        };
+        let mut start =
+            |id, cancel| client.start_call("probe", "echo", &echo_call(id), cancel, Tasks::Off);
         let held = start("t1", &first).unwrap();
         wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
         second.cancel();
@@ -1815,13 +1865,7 @@ mod tests {
         let scratch = Scratch::new("mcp-apart-other");
         let mut client = probe_client("unanswering", &scratch);
         let (first, second) = (Cancel::default(), Cancel::default());
-        let held = client.start_call(
-            "probe",
-            "echo",
-            &echo_call("t1"),
-            (&first, &first),
-            Tasks::Off,
-        );
+        let held = client.start_call("probe", "echo", &echo_call("t1"), &first, Tasks::Off);
         wait_for_peer(|| methods(&scratch).contains(&"tools/call".into()));
         let (send, answer) = std::sync::mpsc::channel();
         let cancel = second.clone();
@@ -1871,13 +1915,7 @@ mod tests {
         cancel: &crate::application::tools::Cancel,
     ) -> (std::sync::mpsc::Receiver<Answer>, Value) {
         use crate::application::tools::mcp::Mcp;
-        let answer = client.start_call(
-            "probe",
-            "echo",
-            &text_call(id, text),
-            (cancel, cancel),
-            Tasks::Off,
-        );
+        let answer = client.start_call("probe", "echo", &text_call(id, text), cancel, Tasks::Off);
         let mut number = Value::Null;
         wait_for_peer(|| {
             let requests = requests(scratch);
