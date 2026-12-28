@@ -2346,8 +2346,13 @@ mod tests {
             &Interrupt::default(),
             Some(&proxy),
         );
-        assert!(matches!(response, Err(Failure::Exchange(error))
-            if error.kind() == io::ErrorKind::InvalidData && error.to_string().contains("307")));
+        match response {
+            Err(Failure::Exchange(error)) if error.kind() == io::ErrorKind::InvalidData => {
+                assert!(error.to_string().contains("307"), "{error}");
+            }
+            Err(failure) => panic!("{failure:?}"),
+            Ok(response) => panic!("HTTP {} {:?}", response.status, response.headers),
+        }
         peer.join().unwrap();
     }
 
